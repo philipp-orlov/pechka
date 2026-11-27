@@ -69,6 +69,11 @@ for (const name of ['Event', 'EventTarget', 'CustomEvent', 'AbortController', 'A
     lazyGlobal(name, () => internalRequire('web/events')[name]);
 for (const name of ['performance', 'structuredClone', 'reportError', 'navigator'])
     lazyGlobal(name, () => internalRequire('web/misc')[name]);
+for (const name of ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader', 'ReadableStreamDefaultController',
+    'ReadableByteStreamController', 'ReadableStreamBYOBRequest', 'WritableStream', 'WritableStreamDefaultWriter',
+    'WritableStreamDefaultController', 'TransformStream', 'TransformStreamDefaultController', 'CountQueuingStrategy',
+    'ByteLengthQueuingStrategy', 'TextEncoderStream', 'TextDecoderStream'])
+    lazyGlobal(name, () => internalRequire('web/streams')[name]);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 internalRequire('internal/polyfills');
 

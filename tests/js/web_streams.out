@@ -1,0 +1,12 @@
+iterate abc
+pipe XY
+tee [ 1, 2, 3 ] [ 1, 2, 3 ]
+text héllo wörld
+byob Uint8Array(2) [ 1, 2 ] Uint8Array(3) [ 3, 4, 5 ] true
+errored bad
+desired 2
+desired after 2 0
+closed
+aborted AbortError
+locked false false
+exit 0
