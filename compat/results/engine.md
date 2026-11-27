@@ -27,8 +27,12 @@ work's engine changes; "pechka" is the runtime, with its polyfills (`js/internal
 | localeCompare | FAIL (code unit order) | FAIL | T4-12 (Intl.Collator) |
 | normalize | FAIL (no change) | FAIL | new card T0-18: `String.prototype.normalize` tables |
 | intl_datetime, intl_number | FAIL (no `Intl`) | FAIL | T4-12 |
-| prepareStackTrace | FAIL | FAIL | T0-06 step 4: only if a package needs it |
-| decorators_ts, class_accessor_keyword, with_statement | not probed | not probed | T3-03b |
+| prepareStackTrace | FAIL | PASS through `Error.captureStackTrace` (polyfill, for depd) | T0-06 step 4 |
+| with_statement | PASS (added 2026-11-27, d6d70d0) | PASS | |
+| jsx (`.jsx`, `.tsx`) | PASS (added 2026-11-27, T0-11) | PASS | |
+| async context (AsyncLocalStorage across `await`) | PASS (added 2026-11-27: `Context::asyncContext`) | PASS | |
+| regexp `\p{RGI_Emoji}` (properties of strings, v flag) | FAIL | FAIL | new card T0-21 |
+| decorators_ts, class_accessor_keyword | not probed | not probed | T3-03b |
 
 Also found while building, not probes:
 

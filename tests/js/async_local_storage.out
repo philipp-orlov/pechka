@@ -1,0 +1,21 @@
+outside=undefined/undefined
+start 1=r1/undefined
+start 2=r2/undefined
+after run=undefined/undefined
+enterWith=entered/undefined
+await 1=r1/undefined
+await 2=r2/undefined
+timer 2=r2/undefined
+micro 2=r2/undefined
+nested 2=r2/o2
+tick 2=r2/undefined
+immediate 2=r2/undefined
+timer 1=r1/undefined
+micro 1=r1/undefined
+nested 1=r1/o1
+bound=bound/undefined
+snapshot=snap/undefined
+exit=undefined/undefined
+tick 1=r1/undefined
+immediate 1=r1/undefined
+exit 0

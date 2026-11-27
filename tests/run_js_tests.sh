@@ -5,12 +5,12 @@ PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
 fail=0
 n=0
-for t in *.js *.mjs *.ts; do
+for t in *.js *.mjs *.ts *.jsx *.tsx; do
     [ -f "$t" ] || continue
     expected="${t%.*}.out"
     [ -f "$expected" ] || continue
     n=$((n + 1))
-    actual=$("$PECHKA" "$t" 2>&1; echo "exit $?")
+    actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
     if [ "$actual" != "$(cat "$expected")" ]; then
         echo "FAIL $t"
         printf '%s\n' "$actual" | diff "$expected" - | head -20

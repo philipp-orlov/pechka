@@ -14,4 +14,5 @@ One line for each card: date, card, commit, gates. Engine changes are also in `.
 | 2026-11-27 | T2-03 (libhttp http::Client, plain http), T4-06 | ddc7e93 | libhttp 37/37; 14,500 fetches/s; heap flat 80,000 to 200,000 fetches |
 | 2026-11-27 | T5-13 crypto (OpenSSL), assert, tty, diagnostics_channel | de56183 | same output as node 22 |
 | 2026-11-27 | T2-01 (libzip, zlib only), T5-11 node:http, T5-12 node:zlib | 3d7d377 | Express 18,000 req/s; npm smoke 38/43 |
-| 2026-11-27 | T14-04 bun:test and `pechka test` (no snapshots, no mock.module) | (this) | tests/bun_test 17 tests; tests/js 18/18 |
+| 2026-11-27 | T14-04 bun:test and `pechka test` (no snapshots, no mock.module) | 0db36ae | tests/bun_test 17 tests; tests/js 18/18 |
+| 2026-11-27 | T0-11 JSX, T0-22 async context, T0-23 script names in ES modules (engine); T2-03b TLS client, T4-07 WebSocket client (libhttp); T5-10 net and tls client sockets (libnet TcpConnect); https and gzip in fetch, node:https, node:http upgrade; Bun.serve tls and websocket; node:async_hooks, node:v8; T13-06 CryptoHasher, SHA classes, Bun.password (libcore libpass) | libscript 666b4ab, 77222ed, 7efc76b; this | tests/js 27/27; React renderToString, Koa, ws as node; https fetch flat over 3,000 requests; WebSocket echo 155,000 round trips/s, 19 MB |

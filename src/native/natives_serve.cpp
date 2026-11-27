@@ -4,10 +4,19 @@
 // Bun.serve on libhttp: one http::Server attached to the runtime's loop, so a request's handler runs on the
 // JavaScript thread with no hop (match-bun.md T2-05, T13-03).
 //
-//   listen(options, onRequest)  -> [id, port] or throws; onRequest(requestId, method, target, headers, body, address)
+//   listen(options, onRequest)  -> [id, port] or throws; options.tls { cert, key, passphrase } as PEM text: HTTPS only; onRequest(requestId, method, target, headers, body, address)
 //                                  with headers flat [name, value, ...] and body a Uint8Array or null
 //   respond(requestId, status, headers, body)   body: a string, a Uint8Array, or null
 //   staticRoute(id, method, path, status, headers, body)   answered in C++, no JavaScript runs
+//   With options.websocket { maxPayloadLength, idleTimeout } and listen's third argument { upgrade, open, message,
+//   close }: an upgrade request on any path calls upgrade(method, target, headers, address) at once; it gives a
+//   socket id (> 0) to accept, 0 to pass the request on to onRequest, or a status (< 0, negated) to refuse. Then
+//   open(socketId), message(socketId, data, binary) with data a string or a Uint8Array, close(socketId, code, reason).
+//   wsSend(socketId, data, binary) -> bytes queued, 0 when closed; wsClose(socketId, code, reason)
+//   With options.raw and listen's fourth argument { open, data, end, close }: a request with an Upgrade header, while
+//   rawOn(id, true), leaves HTTP and is a raw connection: open(rawId, head, address), then data(rawId, Uint8Array) for
+//   every byte after the head, end(rawId) when the client stops sending, close(rawId). rawWrite(rawId, data) -> bool,
+//   rawEnd(rawId) closes once written, rawDestroy(rawId), rawPause(rawId, on). node:http's 'upgrade' event.
 //   stop(id)    close the listener and the connections
 //   ref(id, on) hold the loop open while listening (the default), or not
 #include <cstring>
@@ -16,6 +25,7 @@
 #include <string>
 #include <utility>
 
+#include "http/raw_connection.hpp"
 #include "http/server.hpp"
 #include "rt/runtime.hpp"
 
@@ -37,6 +47,9 @@ struct Served
 {
     std::unique_ptr<http::Server> server;
     Value onRequest;
+    Value wsHooks;  ///< { upgrade, open, message, close }, or undefined
+    Value rawHooks;  ///< { open, data, end, close }, or undefined
+    bool rawOn = false;  ///< upgrade requests become raw connections (node:http has 'upgrade' listeners)
     bool refHeld = false;
 };
 
@@ -45,6 +58,8 @@ struct Serve
     Runtime& rt;
     std::map<int, std::unique_ptr<Served>> servers;
     std::map<double, Pending> pending;
+    std::map<double, std::shared_ptr<http::WebSocketConnection>> sockets;
+    std::map<double, std::shared_ptr<http::RawConnection>> raws;
     double nextRequest = 1;
     int nextServer = 1;
     explicit Serve(Runtime& r) : rt(r) {}
@@ -105,9 +120,13 @@ void installServeNatives(Runtime& rt, Value& native)
         for (auto& [id, s] : serve->servers) {
             s->server->detach();
             s->onRequest = Value();
+            s->wsHooks = Value();
+            s->rawHooks = Value();
         }
         serve->servers.clear();
         serve->pending.clear();
+        serve->sockets.clear();
+        serve->raws.clear();
     });
 
     def(ctx, n, "listen", [serve, &ctx](CallInfo& ci) -> Value {
@@ -121,9 +140,26 @@ void installServeNatives(Runtime& rt, Value& native)
             config.maxBodyBytes = std::size_t(o.get("maxRequestBodySize").toDouble());
         if (o.get("idleTimeout").isNumber())
             config.keepAliveTimeoutSeconds = o.get("idleTimeout").toInt();
+        const Value tls = o.get("tls");
+        if (tls.isObject()) {
+            // HTTPS only, on the port asked for.
+            http::TlsConfig t;
+            t.port = config.port;
+            t.certificatePem = tls.get("cert").toString();
+            t.privateKeyPem = tls.get("key").toString();
+            t.passphrase = tls.get("passphrase").toString();
+            config.tls = std::move(t);
+            config.httpEnabled = false;
+        }
         auto served = std::make_unique<Served>();
-        served->server = std::make_unique<http::Server>(config);
+        try {
+            served->server = std::make_unique<http::Server>(config);
+        } catch (const std::exception& e) {
+            ci.fail(script::ErrorCode::Exception, std::string("Failed to start server: ") + e.what());
+        }
         served->onRequest = ci.arg(1);
+        served->wsHooks = ci.arg(2);
+        served->rawOn = o.get("upgradeListeners").toBool();
         const int id = serve->nextServer++;
         Serve* s = serve.get();
         served->server->onRequest([s, id](http::HttpContext& c, std::function<void()> done) {
@@ -158,12 +194,198 @@ void installServeNatives(Runtime& rt, Value& native)
             ci.fail(script::ErrorCode::Exception, std::string("Failed to start server. Is port ") + std::to_string(config.port) +
                                                       " in use? (" + e.what() + ")");
         }
-        const int port = served->server->boundPort();
+        if (served->wsHooks.isObject()) {
+            http::WebSocketRouteOptions options;
+            options.idleTimeoutSeconds = o.get("websocket").get("idleTimeout").isNumber() ? o.get("websocket").get("idleTimeout").toInt() : 120;
+            if (o.get("websocket").get("maxPayloadLength").isNumber())
+                options.maxMessageBytes = std::size_t(o.get("websocket").get("maxPayloadLength").toDouble());
+            // The fetch handler decides, at once (server.upgrade), on the loop thread this runs on.
+            options.accept = [s, id](const http::WebSocketHandshakeRequest& h) {
+                http::WebSocketAccept decision;
+                decision.status = 0;
+                const auto it = s->servers.find(id);
+                if (it == s->servers.end())
+                    return decision;
+                script::Context& cx = s->rt.context();
+                std::vector<Value> headers;
+                for (const auto& [name, value] : h.request.headers.items()) {
+                    headers.push_back(cx.str(name));
+                    headers.push_back(cx.str(value));
+                }
+                Value r;
+                try {
+                    r = it->second->wsHooks.get("upgrade").call({cx.str(http::methodName(h.request.method)),
+                                                                 cx.str(h.request.rawTarget), cx.array(headers),
+                                                                 cx.str(std::string(h.remoteAddress))});
+                } catch (const script::Exception& e) {
+                    s->rt.hooks.get("onUncaught").call({e.value()});
+                    decision.status = 500;
+                    return decision;
+                }
+                // What the handler queued runs after this hook, not inside the server's handshake.
+                Runtime* rt = &s->rt;
+                s->rt.loop().post([rt] { rt->afterCallback(); });
+                const double v = r.toDouble();
+                if (v > 0) {
+                    decision.status = 101;
+                    decision.userData = std::make_shared<double>(v);
+                } else {
+                    decision.status = int(-v);
+                }
+                return decision;
+            };
+            served->server->onWebSocketFallback([s, id](std::shared_ptr<http::WebSocketConnection> c) {
+                const auto data = std::static_pointer_cast<double>(c->userData());
+                const auto it = s->servers.find(id);
+                if (!data || it == s->servers.end()) {
+                    c->close(1011, "server stopped");
+                    return;
+                }
+                const double socketId = *data;
+                s->sockets[socketId] = c;
+                // The hooks are looked up at each call, not kept here: a connection may outlive the server and the
+                // context.
+                c->onMessage([s, id, socketId](std::string_view message, bool binary) {
+                    const auto served = s->servers.find(id);
+                    if (served == s->servers.end())
+                        return;
+                    script::Context& cx = s->rt.context();
+                    Value payload;
+                    if (binary) {
+                        payload = cx.newUint8Array(message.size());
+                        if (!message.empty())
+                            std::memcpy(payload.bytes().data, message.data(), message.size());
+                    } else {
+                        payload = cx.str(std::string(message));
+                    }
+                    s->rt.callback(served->second->wsHooks.get("message"), {Value(socketId), payload, Value(binary)});
+                });
+                http::WebSocketConnection* raw = c.get();
+                c->onClose([s, id, socketId, raw] {
+                    s->sockets.erase(socketId);
+                    const auto served = s->servers.find(id);
+                    if (served != s->servers.end())
+                        s->rt.callback(served->second->wsHooks.get("close"),
+                                       {Value(socketId), Value(int(raw->closeCode())), s->rt.context().str(raw->closeReason())});
+                });
+                s->rt.callback(it->second->wsHooks.get("open"), {Value(socketId)});
+            }, options);
+        }
+        served->rawHooks = ci.arg(3);
+        if (served->rawHooks.isObject()) {
+            // Decided per request, on the loop thread: an Upgrade header, while JavaScript listens for it.
+            served->server->onRaw(
+                [s, id](std::string_view head) {
+                    const auto it = s->servers.find(id);
+                    return it != s->servers.end() && it->second->rawOn && !http::rawHeader(head, "upgrade").empty();
+                },
+                [s, id](std::string_view head, std::shared_ptr<http::RawConnection> c) {
+                    const auto it = s->servers.find(id);
+                    if (it == s->servers.end()) {
+                        c->abort();
+                        return;
+                    }
+                    const double rawId = s->nextRequest++;
+                    s->raws[rawId] = c;
+                    // The first bytes are the head itself: they are skipped, it went to open.
+                    auto skip = std::make_shared<std::size_t>(head.size());
+                    c->onData([s, id, rawId, skip](std::string_view data) {
+                        if (*skip) {
+                            const std::size_t n = std::min(*skip, data.size());
+                            *skip -= n;
+                            data.remove_prefix(n);
+                            if (data.empty())
+                                return;
+                        }
+                        const auto served = s->servers.find(id);
+                        if (served == s->servers.end())
+                            return;
+                        script::Context& cx = s->rt.context();
+                        Value chunk = cx.newUint8Array(data.size());
+                        std::memcpy(chunk.bytes().data, data.data(), data.size());
+                        s->rt.callback(served->second->rawHooks.get("data"), {Value(rawId), chunk});
+                    });
+                    c->onEof([s, id, rawId] {
+                        const auto served = s->servers.find(id);
+                        if (served != s->servers.end())
+                            s->rt.callback(served->second->rawHooks.get("end"), {Value(rawId)});
+                    });
+                    c->onClose([s, id, rawId] {
+                        s->raws.erase(rawId);
+                        const auto served = s->servers.find(id);
+                        if (served != s->servers.end())
+                            s->rt.callback(served->second->rawHooks.get("close"), {Value(rawId)});
+                    });
+                    script::Context& cx = s->rt.context();
+                    s->rt.callback(it->second->rawHooks.get("open"), {Value(rawId), cx.str(std::string(head)), cx.str(c->remoteAddress())});
+                });
+        }
+        const int port = config.tls ? served->server->boundTlsPort() : served->server->boundPort();
         served->refHeld = true;
         s->rt.ref();
         s->servers[id] = std::move(served);
         return ctx.array({Value(id), Value(port)});
+    }, 4);
+
+    def(ctx, n, "rawOn", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->servers.find(ci.arg(0).toInt());
+        if (it != serve->servers.end())
+            it->second->rawOn = ci.arg(1).toBool();
+        return Value::undefined();
     }, 2);
+    def(ctx, n, "rawWrite", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->raws.find(ci.arg(0).toDouble());
+        if (it == serve->raws.end())
+            return Value(false);
+        const Value data = ci.arg(1);
+        if (data.isString())
+            return Value(it->second->write(data.toString()));
+        const Value::Bytes b = data.bytes();
+        return Value(it->second->write(std::string_view(reinterpret_cast<const char*>(b.data), b.size)));
+    }, 2);
+    def(ctx, n, "rawEnd", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->raws.find(ci.arg(0).toDouble());
+        if (it != serve->raws.end())
+            it->second->close();
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "rawDestroy", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->raws.find(ci.arg(0).toDouble());
+        if (it != serve->raws.end())
+            it->second->abort();
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "rawPause", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->raws.find(ci.arg(0).toDouble());
+        if (it != serve->raws.end()) {
+            if (ci.arg(1).toBool())
+                it->second->pauseReading();
+            else
+                it->second->resumeReading();
+        }
+        return Value::undefined();
+    }, 2);
+
+    def(ctx, n, "wsSend", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->sockets.find(ci.arg(0).toDouble());
+        if (it == serve->sockets.end())
+            return Value(0);
+        const Value data = ci.arg(1);
+        if (data.isString()) {
+            const std::string text = data.toString();
+            it->second->send(text, ci.arg(2).toBool());
+            return Value(double(text.size()));
+        }
+        const Value::Bytes b = data.bytes();
+        it->second->send(std::string_view(reinterpret_cast<const char*>(b.data), b.size), true);
+        return Value(double(b.size));
+    }, 3);
+    def(ctx, n, "wsClose", [serve](CallInfo& ci) -> Value {
+        const auto it = serve->sockets.find(ci.arg(0).toDouble());
+        if (it != serve->sockets.end())
+            it->second->close(std::uint16_t(ci.arg(1).isNumber() ? ci.arg(1).toInt() : 1000), ci.arg(2).isString() ? ci.arg(2).toString() : std::string());
+        return Value::undefined();
+    }, 3);
 
     def(ctx, n, "respond", [serve](CallInfo& ci) -> Value {
         const auto it = serve->pending.find(ci.arg(0).toDouble());

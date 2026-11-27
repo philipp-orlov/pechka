@@ -36,6 +36,25 @@ function flatHeaders(headers) {
     return out;
 }
 
+/// Bun.serve's `tls`: key and cert as strings, Buffers, BunFiles or arrays of them; { cert, key, passphrase } as PEM
+/// text, or null without tls. (An array of tls objects, for SNI, takes the first.)
+function tlsOptions(tls) {
+    if (Array.isArray(tls)) tls = tls[0];
+    if (!tls || typeof tls !== 'object') return null;
+    const pem = (v) => {
+        if (v === undefined || v === null) return '';
+        if (Array.isArray(v)) return v.map(pem).join('\n');
+        if (typeof v === 'string') return v;
+        if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return Buffer.from(v).toString('utf8');
+        if (typeof v === 'object' && typeof v.name === 'string') return require('node/fs').readFileSync(v.name, 'utf8');  // a BunFile
+        throw new TypeError('tls.key and tls.cert must be strings, Buffers, BunFiles or arrays of them');
+    };
+    const cert = pem(tls.cert), key = pem(tls.key);
+    if (!cert && !key) return null;
+    if (!cert || !key) throw new TypeError('tls needs both a cert and a key');
+    return { cert, key, passphrase: tls.passphrase === undefined ? '' : String(tls.passphrase) };
+}
+
 function serve(options) {
     if (!options || typeof options !== 'object') throw new TypeError('Bun.serve needs an options object');
     let { fetch: fetchHandler, routes, error: errorHandler, websocket } = options;
@@ -45,7 +64,8 @@ function serve(options) {
         env.PORT !== undefined ? Number(env.PORT) : env.NODE_PORT !== undefined ? Number(env.NODE_PORT) : 3000;
     const hostname = options.hostname || '0.0.0.0';
     if (options.unix) throw require('internal/errors').notImplemented('Bun.serve on a unix socket');
-    if (options.tls) throw require('internal/errors').notImplemented('Bun.serve with tls');
+    const tls = tlsOptions(options.tls);
+    const scheme = tls ? 'https' : 'http';
     let compiled = [];
     let pending = 0;
     let stopped = false;
@@ -53,10 +73,10 @@ function serve(options) {
     const server = {
         get port() { return boundPort; },
         get hostname() { return hostname === '0.0.0.0' ? 'localhost' : hostname; },
-        get url() { return new URL(`http://${server.hostname}:${boundPort}/`); },
+        get url() { return new URL(`${scheme}://${server.hostname}:${boundPort}/`); },
         get development() { return !!options.development; },
         get pendingRequests() { return pending; },
-        get pendingWebSockets() { return 0; },
+        get pendingWebSockets() { return sockets.size; },
         get id() { return options.id === undefined ? '' : String(options.id); },
         stop(closeActive) {
             if (stopped) return Promise.resolve();
@@ -80,9 +100,14 @@ function serve(options) {
             return { address, port: colon > 0 ? Number(a.slice(colon + 1)) : 0, family: address.includes(':') ? 'IPv6' : 'IPv4' };
         },
         timeout() {},
-        upgrade() { return false; },
-        publish() { return 0; },
-        subscriberCount() { return 0; },
+        // Only while the fetch handler runs for an upgrade request, and at once (not after an await).
+        upgrade(request, opts) {
+            if (!upgrading || upgrading.request !== request || upgrading.result) return false;
+            upgrading.result = opts || {};
+            return true;
+        },
+        publish(topic, data, compress) { return publish(topic, data, null); },
+        subscriberCount(topic) { const t = topics.get(String(topic)); return t ? t.size : 0; },
         [Symbol.dispose]() { server.stop(true); },
     };
 
@@ -128,15 +153,28 @@ function serve(options) {
         nserve.respond(requestId, response.status || 200, headers, body);
     }
 
-    function onRequest(requestId, method, target, headers, body, address) {
-        pending++;
+    function makeRequest(method, target, headers, body, address) {
         let host = 'localhost';
         for (let i = 0; i < headers.length; i += 2) {
             if (headers[i].length === 4 && headers[i].toLowerCase() === 'host') { host = headers[i + 1]; break; }
         }
-        const request = requestFromServer(`http://${host}${target}`, method, headers,
+        const request = requestFromServer(`${scheme}://${host}${target}`, method, headers,
             body === null || method === 'GET' || method === 'HEAD' ? null : body);
         request._ip = address;
+        return request;
+    }
+
+    function onRequest(requestId, method, target, headers, body, address) {
+        pending++;
+        if (stashed !== null && stashed.method === method && stashed.target === target) {
+            // The fetch handler ran already for this upgrade request and did not upgrade: its answer is sent as it is.
+            const s = stashed;
+            stashed = null;
+            answer(requestId, s.request, () => s.value, s.params);
+            return;
+        }
+        stashed = null;
+        const request = makeRequest(method, target, headers, body, address);
         const path = target.split('?')[0];
         for (const r of compiled) {
             const m = r.regexp.exec(path);
@@ -158,10 +196,149 @@ function serve(options) {
         else send(requestId, new Response('Not Found', { status: 404 }));
     }
 
+    // ---- WebSockets: server.upgrade in the fetch handler, then the `websocket` handlers ----
+    let upgrading = null;  // { request, result } while the fetch handler runs for an upgrade request
+    let stashed = null;    // what that handler gave when it did not upgrade: onRequest sends it next
+    const sockets = new Map();  // socket id -> ServerWebSocket
+    const topics = new Map();   // topic -> Set of ServerWebSocket
+    let nextSocket = 1;
+
+    function onUpgrade(method, target, headers, address) {
+        const request = makeRequest(method, target, headers, null, address);
+        const path = target.split('?')[0];
+        let handler = fetchHandler, params = null;
+        for (const r of compiled) {
+            const m = r.regexp.exec(path);
+            if (!m) continue;
+            let h = r.value;
+            if (h && typeof h === 'object' && !(h instanceof Response)) h = h[method];
+            if (typeof h !== 'function') continue;
+            handler = h;
+            params = {};
+            r.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); });
+            request.params = params;
+            break;
+        }
+        if (typeof handler !== 'function') return 0;
+        upgrading = { request, result: null };
+        let value;
+        try {
+            value = handler(request, server);
+        } catch (e) {
+            value = Promise.reject(e);
+        }
+        const result = upgrading.result;
+        upgrading = null;
+        if (result) {
+            if (value && typeof value.then === 'function') value.then(undefined, (e) => console.error(e));
+            const ws = new ServerWebSocket(nextSocket++, result.data, address);
+            sockets.set(ws._id, ws);
+            return ws._id;
+        }
+        stashed = { method, target, value, request, params };
+        return 0;
+    }
+
+    function hook(name, ws, ...args) {
+        const f = websocket && websocket[name];
+        if (typeof f !== 'function') return;
+        try {
+            const r = f.call(websocket, ws, ...args);
+            if (r && typeof r.then === 'function') r.then(undefined, (e) => console.error(e));
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    function publish(topic, data, except) {
+        const set = topics.get(String(topic));
+        if (!set) return 0;
+        let sent = 0;
+        for (const ws of set) if (ws !== except) sent += ws.send(data);
+        return sent;
+    }
+
+    class ServerWebSocket {
+        constructor(id, data, address) {
+            this._id = id;
+            this.data = data;
+            this._address = address;
+            this.readyState = 1;
+            this.binaryType = 'nodebuffer';
+            this._topics = null;
+        }
+        get remoteAddress() {
+            const a = this._address, colon = a.lastIndexOf(':');
+            return (colon > 0 ? a.slice(0, colon) : a).replace(/^\[|\]$/g, '');
+        }
+        send(data, compress) {
+            if (this.readyState !== 1) return 0;
+            if (typeof data === 'string') return nserve.wsSend(this._id, data, false);
+            if (data instanceof ArrayBuffer) data = new Uint8Array(data);
+            else if (ArrayBuffer.isView(data)) data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            else data = String(data);
+            return nserve.wsSend(this._id, data, typeof data !== 'string');
+        }
+        sendText(data) { return this.send(String(data)); }
+        sendBinary(data) { return this.send(typeof data === 'string' ? Buffer.from(data) : data); }
+        close(code, reason) {
+            if (this.readyState !== 1) return;
+            this.readyState = 2;
+            nserve.wsClose(this._id, code === undefined ? 1000 : code, reason === undefined ? '' : String(reason));
+        }
+        terminate() { this.close(1006); }
+        ping() { return 0; }
+        pong() { return 0; }
+        cork(callback) { return callback(this); }
+        getBufferedAmount() { return 0; }
+        subscribe(topic) {
+            topic = String(topic);
+            if (!this._topics) this._topics = new Set();
+            this._topics.add(topic);
+            let set = topics.get(topic);
+            if (!set) topics.set(topic, (set = new Set()));
+            set.add(this);
+        }
+        unsubscribe(topic) {
+            topic = String(topic);
+            if (this._topics) this._topics.delete(topic);
+            const set = topics.get(topic);
+            if (set) { set.delete(this); if (!set.size) topics.delete(topic); }
+        }
+        isSubscribed(topic) { return !!this._topics && this._topics.has(String(topic)); }
+        get subscriptions() { return this._topics ? [...this._topics] : []; }
+        publish(topic, data) { return publish(topic, data, websocket && websocket.publishToSelf ? null : this); }
+        publishText(topic, data) { return this.publish(topic, String(data)); }
+        publishBinary(topic, data) { return this.publish(topic, data); }
+    }
+
+    const wsHooks = websocket ? {
+        upgrade: onUpgrade,
+        open(socketId) { const ws = sockets.get(socketId); if (ws) hook('open', ws); },
+        message(socketId, data, binary) {
+            const ws = sockets.get(socketId);
+            if (!ws) return;
+            if (binary) {
+                data = ws.binaryType === 'arraybuffer' ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+                    : ws.binaryType === 'uint8array' ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+            }
+            hook('message', ws, data);
+        },
+        close(socketId, code, reason) {
+            const ws = sockets.get(socketId);
+            if (!ws) return;
+            sockets.delete(socketId);
+            ws.readyState = 3;
+            if (ws._topics) for (const t of [...ws._topics]) ws.unsubscribe(t);
+            hook('close', ws, code, reason);
+        },
+    } : undefined;
+
     const [id, boundPort] = nserve.listen({
         hostname, port, reusePort: !!options.reusePort, maxRequestBodySize: options.maxRequestBodySize,
-        idleTimeout: options.idleTimeout,
-    }, onRequest);
+        idleTimeout: options.idleTimeout, tls,
+        websocket: websocket ? { maxPayloadLength: websocket.maxPayloadLength, idleTimeout: websocket.idleTimeout } : undefined,
+    }, onRequest, wsHooks);
 
     function setRoutes(r) {
         compiled = [];

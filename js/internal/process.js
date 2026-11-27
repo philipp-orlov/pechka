@@ -1,6 +1,8 @@
 // `process`: an EventEmitter with Node's fields, the nextTick queue, and what happens to errors nothing caught.
 'use strict';
 
+const asyncContext = require('internal/async_context');
+
 const EventEmitter = require('node/events');
 const timers = require('internal/timers');
 
@@ -187,19 +189,23 @@ process.nextTick = function nextTick(callback, ...args) {
         e.code = 'ERR_INVALID_ARG_TYPE';
         throw e;
     }
-    ticks.push(args.length ? { callback, args } : callback);
+    // A bare function when there is nothing else to keep: most ticks.
+    const context = asyncContext.used ? native.getAsyncContext() : undefined;
+    ticks.push(args.length || context !== undefined ? { callback, args, context } : callback);
     flags[0] = 1;
 };
 function runTicks() {
     while (tickHead < ticks.length) {
         const t = ticks[tickHead];
         ticks[tickHead++] = undefined;
+        const around = asyncContext.used ? asyncContext.enter(typeof t === 'function' ? undefined : t.context) : undefined;
         try {
             if (typeof t === 'function') t();
             else t.callback(...t.args);
         } catch (e) {
             onUncaught(e);
         }
+        if (asyncContext.used) native.setAsyncContext(around);
         if (tickHead > 1024 && tickHead * 2 > ticks.length) {
             ticks = ticks.slice(tickHead);
             tickHead = 0;

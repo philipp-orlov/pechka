@@ -377,13 +377,66 @@ function compileInto(m, source, filename) {
         m.jsonSource = source;
         return;
     }
-    if (ext === '.jsx' || ext === '.tsx') {
-        // JSX is not parsed yet (match-bun.md T0-11): a file without JSX elements still compiles.
+    if ((ext === '.jsx' || ext === '.tsx') && !source.includes('@jsx')) {
+        // The engine reads the JSX settings from pragmas; those of the nearest tsconfig.json go in front, on line 1.
+        const pragma = jsxPragmaFor(path.dirname(filename));
+        if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
     }
     const compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
     m.info = compiled;
     m.kind = compiled.isModule ? 'esm' : 'cjs';
     if (m.kind === 'esm') link(m);
+}
+
+/// tsconfig.json or jsconfig.json, with comments and trailing commas as TypeScript allows them.
+function readConfigJson(file) {
+    const text = fsn.readFile(file, true);
+    if (typeof text !== 'string') return null;
+    let out = '';
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '"') {
+            const start = i;
+            for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+            out += text.slice(start, i + 1);
+        } else if (c === '/' && text[i + 1] === '/') {
+            while (i < text.length && text[i] !== '\n') i++;
+            out += '\n';
+        } else if (c === '/' && text[i + 1] === '*') {
+            const end = text.indexOf('*/', i + 2);
+            i = end < 0 ? text.length : end + 1;
+        } else {
+            out += c;
+        }
+    }
+    try { return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')); } catch { return null; }
+}
+
+const jsxPragmas = new Map();
+/// The JSX settings of the nearest tsconfig.json (or jsconfig.json) above `dir`, as a pragma comment; '' for the
+/// engine's default (the automatic runtime from react, as Bun).
+function jsxPragmaFor(dir) {
+    if (jsxPragmas.has(dir)) return jsxPragmas.get(dir);
+    let pragma = '';
+    const config = readConfigJson(path.join(dir, 'tsconfig.json')) || readConfigJson(path.join(dir, 'jsconfig.json'));
+    if (config) {
+        const o = config.compilerOptions || {};
+        const words = [];
+        if (o.jsx === 'react') {
+            words.push('@jsxRuntime classic');
+            if (o.jsxFactory) words.push('@jsx ' + o.jsxFactory);
+            if (o.jsxFragmentFactory) words.push('@jsxFrag ' + o.jsxFragmentFactory);
+        } else if (o.jsxImportSource) {
+            words.push('@jsxRuntime automatic');
+        }
+        if (o.jsxImportSource) words.push('@jsxImportSource ' + o.jsxImportSource);
+        if (words.length) pragma = '/* ' + words.join(' ') + ' */';
+    } else {
+        const parent = path.dirname(dir);
+        pragma = parent === dir ? '' : jsxPragmaFor(parent);
+    }
+    jsxPragmas.set(dir, pragma);
+    return pragma;
 }
 
 /// The record for `filename`, compiled and (ES) linked; made on first use.
@@ -451,6 +504,12 @@ class ModuleHost {
         Object.defineProperty(this, 'meta', { value: meta });
         return meta;
     }
+    // The CommonJS names an ES module may use, as in Bun (the engine reads them from here: libscript T0-23).
+    get require() { return this.meta.require; }
+    get module() { return this.m; }
+    get exports() { return this.m.exports; }
+    get __filename() { return this.m.filename; }
+    get __dirname() { return this.m.path; }
 }
 
 function emptyNamespace() {

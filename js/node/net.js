@@ -1,4 +1,4 @@
-// node:net: the address helpers now; TCP sockets and servers come with match-bun.md T5-10 (libnet), and throw.
+// node:net: TCP sockets (a Duplex) and servers on libnet (natives_net.cpp), and the address helpers. Unix sockets: not yet.
 'use strict';
 
 const EventEmitter = require('node/events');
@@ -21,24 +21,223 @@ const isIPv4 = (s) => IPv4Reg.test(String(s));
 const isIPv6 = (s) => IPv6Reg.test(String(s));
 const isIP = (s) => (isIPv4(s) ? 4 : isIPv6(s) ? 6 : 0);
 
-function unavailable(what) { return require('internal/errors').notImplemented(`net.${what}`); }
+const nnet = native.net;
+const { Duplex } = require('node/stream');
 
-class Socket extends EventEmitter {
-    constructor() { super(); this.readable = false; this.writable = false; }
-    connect() { throw unavailable('Socket.connect'); }
-    setNoDelay() { return this; }
-    setKeepAlive() { return this; }
-    setTimeout() { return this; }
-    ref() { return this; }
-    unref() { return this; }
-    destroy() { return this; }
-    end() { return this; }
+function errnoError(code, syscall, address, port) {
+    const [name, message] = native.fs.errname(-code);
+    const e = new Error(`${syscall} ${name}${address !== undefined ? ` ${address}${port !== undefined ? ':' + port : ''}` : ''}`);
+    e.errno = -code;
+    e.code = name;
+    e.syscall = syscall;
+    if (address !== undefined) e.address = address;
+    if (port !== undefined) e.port = port;
+    void message;
+    return e;
 }
+
+function normalizeConnectArgs(args) {
+    let options = {}, cb;
+    if (args.length && typeof args[args.length - 1] === 'function') cb = args[args.length - 1];
+    const a = args[0];
+    if (a !== null && typeof a === 'object') options = Object.assign({}, a);
+    else if (typeof a === 'string' && !/^\d+$/.test(a)) options = { path: a };
+    else { options.port = a; if (typeof args[1] === 'string') options.host = args[1]; }
+    return [options, cb];
+}
+
+class Socket extends Duplex {
+    constructor(options = {}) {
+        super({ allowHalfOpen: !!options.allowHalfOpen, emitClose: false, autoDestroy: true, decodeStrings: false,
+            readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark });
+        this._id = null;
+        this._handleId = options._socketId === undefined ? null : options._socketId;
+        this.connecting = false;
+        this._pendingEnd = false;
+        this.bytesRead = 0;
+        this._bytesWritten = 0;
+        this._timeout = 0;
+        this._timer = null;
+        this._refed = true;
+        this.encrypted = false;
+        if (this._handleId !== null) this._attach(this._handleId);
+    }
+    get bytesWritten() { return this._bytesWritten; }
+    get pending() { return this._id === null; }
+    get readyState() {
+        if (this.connecting) return 'opening';
+        if (this.readable && this.writable) return 'open';
+        if (this.readable) return 'readOnly';
+        if (this.writable) return 'writeOnly';
+        return 'closed';
+    }
+    _attach(id) {
+        this._id = id;
+        const a = nnet.addresses(id);
+        if (a) {
+            this.localAddress = a[0]; this.localPort = a[1];
+            this.remoteAddress = a[2]; this.remotePort = a[3];
+            this.remoteFamily = a[4];
+        }
+        nnet.read(id, (data) => this._onData(data));
+        if (this.isPaused() && this.readableFlowing === false) nnet.pause(id);
+        if (!this._refed) nnet.ref(id, false, false);
+    }
+    _onData(data) {
+        this._touch();
+        if (data === null) { this.push(null); return; }
+        if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
+        this.bytesRead += data.length;
+        if (!this.push(Buffer.from(data.buffer, data.byteOffset, data.byteLength))) nnet.pause(this._id);
+    }
+    _read() { if (this._id !== null) nnet.resume(this._id); }
+    _write(chunk, encoding, cb) {
+        if (this._id === null) { this.once('connect', () => this._write(chunk, encoding, cb)); return; }
+        const data = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
+        this._bytesWritten += data.length;
+        this._touch();
+        nnet.write(this._id, data, (err) => cb(err ? errnoError(err, 'write') : null));
+    }
+    _final(cb) {
+        if (this._id === null) { this.once('connect', () => this._final(cb)); return; }
+        nnet.shutdown(this._id, (err) => cb(err && err !== 107 ? errnoError(err, 'shutdown') : null));  // ENOTCONN: already gone
+    }
+    _destroy(err, cb) {
+        this._clearTimer();
+        if (this._handedOver) { cb(err); return; }  // its native socket went to a TLSSocket
+        if (this._id !== null) nnet.close(this._id);
+        else if (this._connectId !== undefined) nnet.close(this._connectId);
+        this._id = null;
+        this.connecting = false;
+        cb(err);
+        process.nextTick(() => this.emit('close', !!err));
+    }
+    connect(...args) {
+        const [options, cb] = normalizeConnectArgs(args);
+        if (options.path) throw require('internal/errors').notImplemented('net.Socket.connect to a unix socket');
+        const port = Number(options.port);
+        if (!(port >= 0 && port < 65536) || options.port === undefined || options.port === null || options.port === '') {
+            const e = new RangeError(`Port should be >= 0 and < 65536. Received ${options.port}.`);
+            e.code = 'ERR_SOCKET_BAD_PORT';
+            throw e;
+        }
+        const host = options.host || 'localhost';
+        if (cb) this.once('connect', cb);
+        this.connecting = true;
+        this._connectId = nnet.connect(host, port, options.timeout, (err, message) => {
+            if (this.destroyed) return;
+            this.connecting = false;
+            if (err) {
+                const e = err === -3008 ? Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', errno: -3008, syscall: 'getaddrinfo', hostname: host })
+                    : errnoError(err, 'connect', host === 'localhost' ? '127.0.0.1' : host, port);
+                this.destroy(e);
+                return;
+            }
+            this._attach(this._connectId);
+            this.emit('connect');
+            this.emit('ready');
+        });
+        if (!this._refed) nnet.ref(this._connectId, false, false);
+        return this;
+    }
+    setNoDelay(on = true) { if (this._id !== null) nnet.setNoDelay(this._id, on); return this; }
+    setKeepAlive(on = false, delay = 0) { if (this._id !== null) nnet.setKeepAlive(this._id, on, Math.floor(delay / 1000)); return this; }
+    setTimeout(ms, cb) {
+        this._timeout = ms;
+        if (cb) { if (ms === 0) this.removeListener('timeout', cb); else this.once('timeout', cb); }
+        this._touch();
+        return this;
+    }
+    _touch() {
+        this._clearTimer();
+        if (this._timeout > 0 && !this.destroyed) {
+            this._timer = setTimeout(() => this.emit('timeout'), this._timeout);
+            if (this._timer.unref) this._timer.unref();
+        }
+    }
+    _clearTimer() { if (this._timer) { clearTimeout(this._timer); this._timer = null; } }
+    address() { return this._id === null ? {} : { address: this.localAddress, family: this.remoteFamily || 'IPv4', port: this.localPort }; }
+    ref() { this._refed = true; const id = this._id !== null ? this._id : this._connectId; if (id !== undefined && id !== null) nnet.ref(id, true, false); return this; }
+    unref() { this._refed = false; const id = this._id !== null ? this._id : this._connectId; if (id !== undefined && id !== null) nnet.ref(id, false, false); return this; }
+    resetAndDestroy() { return this.destroy(); }
+}
+
 class Server extends EventEmitter {
-    listen() { throw unavailable('Server.listen'); }
-    close(cb) { if (cb) process.nextTick(cb); return this; }
-    address() { return null; }
+    constructor(options, listener) {
+        super();
+        if (typeof options === 'function') { listener = options; options = {}; }
+        this._options = options || {};
+        if (listener) this.on('connection', listener);
+        this._id = null;
+        this._port = null;
+        this._host = null;
+        this._connections = new Set();
+        this.listening = false;
+        this.maxConnections = undefined;
+    }
+    listen(...args) {
+        let port = 0, host, cb;
+        for (const a of args) {
+            if (typeof a === 'function') cb = a;
+            else if (typeof a === 'number' || (typeof a === 'string' && /^\d+$/.test(a))) { if (port === 0) port = Number(a); }
+            else if (typeof a === 'string') { if (host === undefined) host = a; }
+            else if (a && typeof a === 'object') { if (a.port !== undefined) port = Number(a.port); if (a.host) host = a.host; if (a.path) throw require('internal/errors').notImplemented('net.Server.listen on a unix socket'); }
+        }
+        if (cb) this.once('listening', cb);
+        const hostname = host === undefined || host === '::' ? '0.0.0.0' : host === 'localhost' ? '127.0.0.1' : host;
+        const r = nnet.listen(hostname, port, (socketId) => this._onConnection(socketId));
+        if (r[0] < 0) {
+            const e = errnoError(-r[0], 'listen', host || '::', port);
+            process.nextTick(() => this.emit('error', e));
+            return this;
+        }
+        this._id = r[0];
+        this._port = r[1];
+        this._host = host === undefined ? '::' : host;
+        this.listening = true;
+        process.nextTick(() => this.emit('listening'));
+        return this;
+    }
+    _onConnection(socketId) {
+        if (this.maxConnections !== undefined && this._connections.size >= this.maxConnections) { nnet.close(socketId); return; }
+        const socket = new Socket({ _socketId: socketId, allowHalfOpen: !!this._options.allowHalfOpen });
+        socket.server = this;
+        this._connections.add(socket);
+        socket.once('close', () => { this._connections.delete(socket); this._maybeClosed(); });
+        if (this._options.noDelay) socket.setNoDelay(true);
+        this.emit('connection', socket);
+    }
+    address() {
+        if (!this.listening) return null;
+        const family = this._host.includes(':') ? 'IPv6' : 'IPv4';
+        return { address: this._host, family, port: this._port };
+    }
+    close(cb) {
+        if (cb) this.once('close', cb);
+        if (this._id !== null) { nnet.closeServer(this._id); this._id = null; }
+        if (!this.listening) {
+            if (cb) process.nextTick(() => cb(Object.assign(new Error('Server is not running.'), { code: 'ERR_SERVER_NOT_RUNNING' })));
+            return this;
+        }
+        this.listening = false;
+        this._closing = true;
+        this._maybeClosed();
+        return this;
+    }
+    _maybeClosed() { if (this._closing && this._connections.size === 0) { this._closing = false; process.nextTick(() => this.emit('close')); } }
+    getConnections(cb) { process.nextTick(cb, null, this._connections.size); return this; }
+    ref() { if (this._id !== null) nnet.ref(this._id, true, true); return this; }
+    unref() { if (this._id !== null) nnet.ref(this._id, false, true); return this; }
+    [Symbol.asyncDispose]() { return new Promise((r) => this.close(() => r())); }
 }
+
+function connect(...args) {
+    const [options, cb] = normalizeConnectArgs(args);
+    const socket = new Socket(options);
+    if (options.timeout) socket.setTimeout(options.timeout);
+    return socket.connect(options, cb);
+}
+
 class SocketAddress {
     constructor(options = {}) {
         this.address = options.address || (options.family === 'ipv6' ? '::' : '127.0.0.1');
@@ -58,9 +257,8 @@ class BlockList {
 
 module.exports = {
     isIP, isIPv4, isIPv6, Socket, Stream: Socket, Server, SocketAddress, BlockList,
-    createServer() { return new Server(); },
-    connect() { throw unavailable('connect'); },
-    createConnection() { throw unavailable('createConnection'); },
+    createServer: (options, listener) => new Server(options, listener),
+    connect, createConnection: connect,
     getDefaultAutoSelectFamily: () => true, setDefaultAutoSelectFamily() {},
     getDefaultAutoSelectFamilyAttemptTimeout: () => 250, setDefaultAutoSelectFamilyAttemptTimeout() {},
 };

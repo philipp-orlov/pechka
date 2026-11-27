@@ -2,6 +2,8 @@
 // Node's order: timers due at the same time run in the order they were made; microtasks run after each callback.
 'use strict';
 
+const asyncContext = require('internal/async_context');
+
 const kMaxDelay = 2 ** 31 - 1;
 let nextId = 1;
 let seq = 0;
@@ -24,6 +26,7 @@ class Timeout {
         this._when = 0;
         this._seq = 0;
         this._index = -1;
+        this._context = asyncContext.used ? native.getAsyncContext() : undefined;
         refCount++;
         schedule(this, native.now() + delay);
     }
@@ -131,6 +134,7 @@ function onTimer() {
             t._destroyed = true;
             if (t._ref) refCount--;
         }
+        const around = asyncContext.used ? asyncContext.enter(t._context) : undefined;
         try {
             const args = t._timerArgs;
             if (args === undefined) t._onTimeout();
@@ -138,6 +142,7 @@ function onTimer() {
         } catch (e) {
             internal.onUncaught(e);
         }
+        if (asyncContext.used) native.setAsyncContext(around);
         if (runMicrotasks) runMicrotasks();
     }
     rearm();
@@ -158,6 +163,7 @@ class Immediate {
     constructor(callback, args) {
         this._onImmediate = callback;
         this._argv = args;
+        this._context = asyncContext.used ? native.getAsyncContext() : undefined;
         this._destroyed = false;
         this._ref = true;
     }
@@ -188,12 +194,14 @@ function onImmediate() {
         if (im._destroyed) continue;
         im._destroyed = true;
         if (im._ref) immediateRefs--;
+        const around = asyncContext.used ? asyncContext.enter(im._context) : undefined;
         try {
             if (im._argv === undefined) im._onImmediate();
             else im._onImmediate(...im._argv);
         } catch (e) {
             internal.onUncaught(e);
         }
+        if (asyncContext.used) native.setAsyncContext(around);
         if (runMicrotasks) runMicrotasks();
     }
     if (immediates.length) native.scheduleImmediate(immediateRefs > 0);

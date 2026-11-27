@@ -3,7 +3,7 @@
 'use strict';
 
 const EventEmitter = require('node/events');
-const { Readable, Writable } = require('node/stream');
+const { Readable, Writable, Duplex } = require('node/stream');
 const nserve = native.serve;
 const nclient = native.client;
 
@@ -167,9 +167,55 @@ class ServerResponse extends OutgoingMessage {
 }
 
 // ---- Server ----
+/// The connection of an 'upgrade' request: a Duplex over libhttp's raw connection.
+class UpgradeSocket extends Duplex {
+    constructor(rawId, address, localPort, encrypted) {
+        super({ allowHalfOpen: true, emitClose: false, decodeStrings: false });
+        this._rawId = rawId;
+        const colon = address.lastIndexOf(':');
+        this.remoteAddress = (colon > 0 ? address.slice(0, colon) : address).replace(/^\[|\]$/g, '');
+        this.remotePort = colon > 0 ? Number(address.slice(colon + 1)) : 0;
+        this.remoteFamily = this.remoteAddress.includes(':') ? 'IPv6' : 'IPv4';
+        this.localPort = localPort;
+        this.encrypted = encrypted;
+        this.bytesRead = 0;
+        this.bytesWritten = 0;
+        this._closed = false;
+    }
+    _onData(chunk) {
+        this.bytesRead += chunk.length;
+        if (!this.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))) nserve.rawPause(this._rawId, true);
+    }
+    _onClose() {
+        this._closed = true;
+        if (!this.readableEnded) this.push(null);
+        if (!this.destroyed) this.destroy();
+        else this.emit('close', false);
+    }
+    _read() { if (!this._closed) nserve.rawPause(this._rawId, false); }
+    _write(chunk, encoding, cb) {
+        const data = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
+        this.bytesWritten += data.length;
+        cb(nserve.rawWrite(this._rawId, data) ? null : Object.assign(new Error('This socket has been ended by the other party'), { code: 'EPIPE' }));
+    }
+    _final(cb) { nserve.rawEnd(this._rawId); cb(); }
+    _destroy(err, cb) {
+        if (!this._closed) { this._closed = true; nserve.rawDestroy(this._rawId); }
+        cb(err);
+        process.nextTick(() => this.emit('close', !!err));
+    }
+    setNoDelay() { return this; }
+    setKeepAlive() { return this; }
+    setTimeout(ms, cb) { if (cb) this.once('timeout', cb); return this; }
+    ref() { return this; }
+    unref() { return this; }
+    address() { return { port: this.localPort }; }
+}
+
 class Server extends EventEmitter {
     constructor(options, requestListener) {
         super();
+        this.on('newListener', (event) => { if (event === 'upgrade' && this._id !== null) nserve.rawOn(this._id, true); });
         if (typeof options === 'function') { requestListener = options; options = {}; }
         this._options = options || {};
         if (requestListener) this.on('request', requestListener);
@@ -196,7 +242,10 @@ class Server extends EventEmitter {
         const hostname = host === undefined || host === '::' ? '0.0.0.0' : host === 'localhost' ? '127.0.0.1' : host;
         let r;
         try {
-            r = nserve.listen({ hostname, port, maxRequestBodySize: this._options.maxRequestBodySize }, (id, method, target, headers, body, address) => this._onRequest(id, method, target, headers, body, address));
+            r = nserve.listen({ hostname, port, maxRequestBodySize: this._options.maxRequestBodySize, tls: this._tls || undefined,
+                raw: true, upgradeListeners: this.listenerCount('upgrade') > 0 },
+                (id, method, target, headers, body, address) => this._onRequest(id, method, target, headers, body, address),
+                undefined, this._rawHooks());
         } catch (e) {
             const err = new Error(`listen EADDRINUSE: address already in use ${host || '::'}:${port}`);
             err.code = 'EADDRINUSE';
@@ -212,11 +261,42 @@ class Server extends EventEmitter {
         process.nextTick(() => this.emit('listening'));
         return this;
     }
+    // 'upgrade': a request with an Upgrade header leaves HTTP while anyone listens for it (libhttp's raw route).
+    _rawHooks() {
+        const sockets = (this._rawSockets = new Map());
+        return {
+            open: (rawId, head, address) => {
+                const socket = new UpgradeSocket(rawId, address, this._port, !!this._tls);
+                sockets.set(rawId, socket);
+                const req = new IncomingMessage(socket);
+                const lines = head.split('\r\n');
+                const [method, target, version] = lines[0].split(' ');
+                req.method = method;
+                req.url = target;
+                if (version === 'HTTP/1.0') { req.httpVersion = '1.0'; req.httpVersionMinor = 0; }
+                const raw = [];
+                for (const line of lines.slice(1)) {
+                    const colon = line.indexOf(':');
+                    if (colon > 0) raw.push(line.slice(0, colon), line.slice(colon + 1).trim());
+                }
+                req.rawHeaders = raw;
+                req.headers = headersObject(raw);
+                req.upgrade = true;
+                req.push(null);
+                req.complete = true;
+                if (this.listenerCount('upgrade') === 0) { socket.destroy(); return; }
+                this.emit('upgrade', req, socket, Buffer.alloc(0));
+            },
+            data: (rawId, chunk) => { const s = sockets.get(rawId); if (s) s._onData(chunk); },
+            end: (rawId) => { const s = sockets.get(rawId); if (s) s.push(null); },
+            close: (rawId) => { const s = sockets.get(rawId); sockets.delete(rawId); if (s) s._onClose(); },
+        };
+    }
     _onRequest(id, method, target, headers, body, address) {
         const colon = address.lastIndexOf(':');
         // A stand-in for the connection: libhttp owns the socket. on-finished (Express) reads `readable` and `writable`.
         const socket = { remoteAddress: colon > 0 ? address.slice(0, colon) : address, remotePort: colon > 0 ? Number(address.slice(colon + 1)) : 0,
-            remoteFamily: address.includes('.') ? 'IPv4' : 'IPv6', localPort: this._port, encrypted: false, readable: true, writable: true,
+            remoteFamily: address.includes('.') ? 'IPv4' : 'IPv6', localPort: this._port, encrypted: !!this._tls, readable: true, writable: true,
             destroy() {}, setTimeout() {}, setNoDelay() {}, setKeepAlive() {}, on() { return this; }, once() { return this; },
             removeListener() { return this; }, end() {}, address: () => ({ port: this._port }) };
         const req = new IncomingMessage(socket);
@@ -296,17 +376,23 @@ class ClientRequest extends OutgoingMessage {
             cb = options;
             options = input || {};
         }
-        if (options.protocol && options.protocol !== 'http:') {
-            const e = new Error(`Protocol "${options.protocol}" not supported. Expected "http:"`);
+        // node:https makes these with `_defaultProtocol` 'https:'.
+        const expected = options._defaultProtocol || 'http:';
+        if (options.protocol && options.protocol !== expected) {
+            const e = new TypeError(`Protocol "${options.protocol}" not supported. Expected "${expected}"`);
             e.code = 'ERR_INVALID_PROTOCOL';
             throw e;
         }
+        this._tls = expected === 'https:';
+        const agentOptions = (options.agent && options.agent.options) || {};
+        this._insecure = this._tls && (options.rejectUnauthorized === false || agentOptions.rejectUnauthorized === false ||
+            process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
         if (cb) this.once('response', cb);
         this.method = (options.method || 'GET').toUpperCase();
         this.host = (options.hostname || options.host || 'localhost').replace(/^\[|\]$/g, '');
-        this.port = Number(options.port) || 80;
+        this.port = Number(options.port) || (this._tls ? 443 : 80);
         this.path = options.path || '/';
-        this.protocol = 'http:';
+        this.protocol = expected;
         this.aborted = false;
         this.reusedSocket = false;
         this._timeout = options.timeout;
@@ -330,7 +416,8 @@ class ClientRequest extends OutgoingMessage {
         const res = new IncomingMessage(this.socket);
         let done = false;
         this._id = nclient.request(
-            { method: this.method, host: this.host, port: this.port, target: this.path, headers: this._flatHeaders(), body, timeout: this._timeout },
+            { method: this.method, host: this.host, port: this.port, tls: this._tls, insecure: this._insecure, target: this.path,
+              headers: this._flatHeaders(), body, timeout: this._timeout },
             (status, reason, flat) => {
                 res.statusCode = status;
                 res.statusMessage = reason;
@@ -352,6 +439,16 @@ class ClientRequest extends OutgoingMessage {
                 const [name] = native.fs.errname(-code);
                 const e = new Error(code === 111 ? `connect ECONNREFUSED ${this.host}:${this.port}` : `${message}`);
                 e.code = name;
+                const tls = /^certificate verify failed: (.*)$/.exec(message || '');
+                if (tls) {
+                    // Node's codes for OpenSSL's reasons.
+                    e.message = tls[1];
+                    e.code = /self.signed certificate$/.test(tls[1]) ? 'DEPTH_ZERO_SELF_SIGNED_CERT'
+                        : /self.signed certificate in certificate chain/.test(tls[1]) ? 'SELF_SIGNED_CERT_IN_CHAIN'
+                        : /unable to get local issuer/.test(tls[1]) ? 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'
+                        : /hostname mismatch|IP address mismatch/.test(tls[1]) ? 'ERR_TLS_CERT_ALTNAME_INVALID'
+                        : /has expired/.test(tls[1]) ? 'CERT_HAS_EXPIRED' : 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
+                }
                 e.errno = -code;
                 e.syscall = code === 111 ? 'connect' : 'read';
                 e.address = this.host;

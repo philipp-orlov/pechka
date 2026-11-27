@@ -1,0 +1,5 @@
+secureConnect true
+direct: tls ok /direct
+verify: DEPTH_ZERO_SELF_SIGNED_CERT
+starttls: tls ok /upgraded
+exit 0

@@ -1,0 +1,485 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// node:net's sockets and servers on libnet (match-bun.md T5-10): TcpConnect for connects (a name resolved on the
+// pool), TcpListener for servers, TcpConnection for the bytes. Every callback runs on the loop thread. A socket or
+// server holds the loop open until it closes or is unref'd.
+//   connect(host, port, timeoutMs, done(error, message)) -> socketId     error 0 on success
+//   listen(host, port, onConnection(socketId)) -> [serverId, port], or [-errno] when it cannot listen
+//   read(socketId, onData)    onData(Uint8Array) for bytes, onData(null) at the end, onData(-errno) on an error
+//   pause(socketId), resume(socketId)
+//   write(socketId, data, done(error)), shutdown(socketId, done(error)) after the writes before it
+//   close(socketId), closeServer(serverId), ref(id, on, isServer)
+//   addresses(socketId) -> [localAddress, localPort, remoteAddress, remotePort, family]
+//   setNoDelay(socketId, on), setKeepAlive(socketId, on, delaySeconds)
+//   startTls(socketId, serverName, insecure) -> true, or an error message: from now on the socket's bytes go through
+//   libhttp's TLS client (SNI, the system's roots, the name checked unless insecure); for tls.connect, also over a
+//   socket that spoke plain TCP first (STARTTLS)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "http/internal/tls_stream.hpp"
+#include "net/connect.hpp"
+#include "rt/runtime.hpp"
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+struct Write
+{
+    std::string bytes;
+    Value done;
+    bool shutdown = false;  ///< not bytes: the end of the writing side
+};
+
+struct Sock
+{
+    std::shared_ptr<net::TcpConnection> conn;
+    std::shared_ptr<http::internal::TlsStream> tls;  ///< after startTls: the bytes go through it
+    std::unique_ptr<net::TcpConnect> connecting;
+    Value onData;
+    bool reading = false, paused = false, readPending = false;
+    bool refHeld = false;
+    std::deque<Write> writes;
+    bool writing = false;
+};
+
+struct Server
+{
+    std::unique_ptr<net::TcpListener> listener;
+    Value onConnection;
+    bool refHeld = false;
+};
+
+struct NetState
+{
+    Runtime& rt;
+    http::internal::TlsContext secure, insecure;  ///< client contexts, made when first needed
+    std::map<double, std::shared_ptr<Sock>> sockets;
+    std::map<double, std::unique_ptr<Server>> servers;
+    double next = 1;
+    explicit NetState(Runtime& r) : rt(r) {}
+
+    void hold(bool& refHeld)
+    {
+        if (!refHeld) {
+            refHeld = true;
+            rt.ref();
+        }
+    }
+    void letGo(bool& refHeld)
+    {
+        if (refHeld) {
+            refHeld = false;
+            rt.unref();
+        }
+    }
+
+    void closeSocket(double id)
+    {
+        const auto it = sockets.find(id);
+        if (it == sockets.end())
+            return;
+        std::shared_ptr<Sock> s = it->second;
+        sockets.erase(it);
+        if (s->connecting)
+            s->connecting->cancel();
+        if (s->tls)
+            s->tls->close();
+        else if (s->conn)
+            s->conn->close();
+        letGo(s->refHeld);
+        s->onData = Value();
+        s->writes.clear();
+    }
+
+    void readMore(double id)
+    {
+        const auto it = sockets.find(id);
+        if (it == sockets.end())
+            return;
+        Sock& s = *it->second;
+        if (!s.conn || !s.reading || s.paused || s.readPending)
+            return;
+        s.readPending = true;
+        auto onRead = [this, id](net::IoResult r) {
+            const auto found = sockets.find(id);
+            if (found == sockets.end())
+                return;
+            std::shared_ptr<Sock> sock = found->second;
+            sock->readPending = false;
+            script::Context& ctx = rt.context();
+            if (!r.ok) {
+                if (sock->tls) {
+                    const std::string why = sock->tls->verifyError();
+                    if (!why.empty()) {
+                        rt.callback(sock->onData, {ctx.str("certificate verify failed: " + why)});
+                        return;
+                    }
+                }
+                rt.callback(sock->onData, {Value(-(r.errorCode ? r.errorCode : ECONNRESET))});
+                return;
+            }
+            if (r.bytes == 0) {
+                sock->reading = false;
+                rt.callback(sock->onData, {Value::null()});
+                return;
+            }
+            Value chunk = ctx.newUint8Array(r.bytes);
+            std::memcpy(chunk.bytes().data, r.data, r.bytes);
+            rt.callback(sock->onData, {chunk});
+            readMore(id);
+        };
+        if (s.tls)
+            s.tls->asyncRead(nullptr, 0, std::move(onRead));
+        else
+            s.conn->asyncRead(nullptr, 0, std::move(onRead));
+    }
+
+    void writeNext(double id)
+    {
+        const auto it = sockets.find(id);
+        if (it == sockets.end())
+            return;
+        Sock& s = *it->second;
+        if (s.writing || s.writes.empty() || !s.conn)
+            return;
+        Write& w = s.writes.front();
+        if (w.shutdown) {
+            int err = 0;
+            if (s.tls) {
+                s.tls->close();  // close_notify: TLS has no half-close
+            } else if (::shutdown(s.conn->nativeHandle(), SHUT_WR) != 0) {
+                err = errno;
+            }
+            Value done = w.done;
+            s.writes.pop_front();
+            rt.callback(done, {Value(err)});
+            writeNext(id);
+            return;
+        }
+        s.writing = true;
+        auto onWritten = [this, id](net::IoResult r) {
+            const auto found = sockets.find(id);
+            if (found == sockets.end())
+                return;
+            std::shared_ptr<Sock> sock = found->second;
+            sock->writing = false;
+            Value done = sock->writes.front().done;
+            sock->writes.pop_front();
+            rt.callback(done, {Value(r.ok ? 0 : (r.errorCode ? r.errorCode : EPIPE))});
+            writeNext(id);
+        };
+        const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data());
+        if (s.tls)
+            s.tls->asyncWrite(data, w.bytes.size(), std::move(onWritten));
+        else
+            s.conn->asyncWrite(data, w.bytes.size(), std::move(onWritten));
+    }
+
+    double adopt(int fd)
+    {
+        auto s = std::make_shared<Sock>();
+        s->conn = std::make_shared<net::TcpConnection>(rt.loop(), fd);
+        const double id = next++;
+        sockets[id] = s;
+        hold(s->refHeld);
+        return id;
+    }
+};
+
+void addressOf(const sockaddr_storage& a, std::string& host, int& port, std::string& family)
+{
+    char buf[INET6_ADDRSTRLEN] = {};
+    if (a.ss_family == AF_INET) {
+        const auto* v4 = reinterpret_cast<const sockaddr_in*>(&a);
+        ::inet_ntop(AF_INET, &v4->sin_addr, buf, sizeof buf);
+        port = ntohs(v4->sin_port);
+        family = "IPv4";
+    } else if (a.ss_family == AF_INET6) {
+        const auto* v6 = reinterpret_cast<const sockaddr_in6*>(&a);
+        ::inet_ntop(AF_INET6, &v6->sin6_addr, buf, sizeof buf);
+        port = ntohs(v6->sin6_port);
+        family = "IPv6";
+    }
+    host = buf;
+}
+
+}  // namespace
+
+void installNetNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    auto st = std::make_shared<NetState>(rt);
+    Value n = ctx.object();
+    native.set("net", n);
+    rt.atShutdown([st] {
+        for (auto& [id, s] : st->sockets) {
+            if (s->connecting)
+                s->connecting->cancel();
+            if (s->conn)
+                s->conn->close();
+            s->tls.reset();
+            s->onData = Value();
+            s->writes.clear();
+        }
+        st->sockets.clear();
+        for (auto& [id, s] : st->servers)
+            s->onConnection = Value();
+        st->servers.clear();
+    });
+
+    def(ctx, n, "connect", [st](CallInfo& ci) -> Value {
+        const std::string host = ci.arg(0).toString();
+        const std::uint16_t port = std::uint16_t(ci.arg(1).toInt());
+        const std::chrono::milliseconds timeout(ci.arg(2).isNumber() ? std::int64_t(ci.arg(2).toDouble()) : 0);
+        const Value done = ci.arg(3);
+        auto s = std::make_shared<Sock>();
+        s->connecting = std::make_unique<net::TcpConnect>(st->rt.loop());
+        const double id = st->next++;
+        st->sockets[id] = s;
+        st->hold(s->refHeld);
+        auto start = [st, id, timeout, done](const sockaddr_storage& address, socklen_t length) {
+            const auto it = st->sockets.find(id);
+            if (it == st->sockets.end())
+                return;
+            it->second->connecting->start(address, length, timeout, [st, id, done](int fd, int error) {
+                const auto found = st->sockets.find(id);
+                if (found == st->sockets.end()) {
+                    if (fd >= 0)
+                        ::close(fd);
+                    return;
+                }
+                if (error) {
+                    st->rt.callback(done, {Value(error), st->rt.context().str(std::strerror(error))});
+                    return;
+                }
+                found->second->conn = std::make_shared<net::TcpConnection>(st->rt.loop(), fd);
+                found->second->connecting.reset();
+                st->rt.callback(done, {Value(0), Value::undefined()});
+                st->writeNext(id);
+            });
+        };
+        sockaddr_storage address;
+        socklen_t length = 0;
+        if (net::numericAddress(host, port, address, length)) {
+            start(address, length);
+            return Value(id);
+        }
+        // A name: resolved on the pool.
+        auto result = std::make_shared<std::pair<sockaddr_storage, socklen_t>>();
+        auto rc = std::make_shared<int>(0);
+        st->rt.runBlocking([host, port, result, rc] { *rc = net::resolveAddress(host, port, result->first, result->second); },
+                           [st, id, result, rc, start, done] {
+                               if (st->sockets.find(id) == st->sockets.end())
+                                   return;
+                               if (*rc != 0) {
+                                   done.call({Value(-3008), st->rt.context().str(::gai_strerror(*rc))});  // ENOTFOUND
+                                   return;
+                               }
+                               start(result->first, result->second);
+                           });
+        return Value(id);
+    }, 4);
+
+    def(ctx, n, "listen", [st](CallInfo& ci) -> Value {
+        auto server = std::make_unique<Server>();
+        try {
+            server->listener = std::make_unique<net::TcpListener>(st->rt.loop(), ci.arg(0).toString(),
+                                                                  std::uint16_t(ci.arg(1).toInt()), false);
+        } catch (const std::exception&) {
+            return st->rt.context().array({Value(-(errno ? errno : EADDRINUSE))});
+        }
+        server->onConnection = ci.arg(2);
+        const double id = st->next++;
+        Server* raw = server.get();
+        raw->listener->asyncAccept([st, id](net::socket_t fd) {
+            const auto it = st->servers.find(id);
+            if (it == st->servers.end()) {
+                ::close(fd);
+                return;
+            }
+            const double socketId = st->adopt(fd);
+            st->rt.callback(it->second->onConnection, {Value(socketId)});
+        });
+        const int port = raw->listener->localPort();
+        st->hold(raw->refHeld);
+        st->servers[id] = std::move(server);
+        return st->rt.context().array({Value(id), Value(port)});
+    }, 3);
+
+    def(ctx, n, "read", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(false);
+        it->second->onData = ci.arg(1);
+        it->second->reading = true;
+        st->readMore(id);
+        return Value(true);
+    }, 2);
+    def(ctx, n, "pause", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end())
+            it->second->paused = true;
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "resume", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it != st->sockets.end()) {
+            it->second->paused = false;
+            st->readMore(id);
+        }
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "write", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(false);
+        Write w;
+        const Value data = ci.arg(1);
+        if (data.isString()) {
+            w.bytes = data.toString();
+        } else {
+            const Value::Bytes b = data.bytes();
+            w.bytes.assign(reinterpret_cast<const char*>(b.data), b.size);
+        }
+        w.done = ci.arg(2);
+        it->second->writes.push_back(std::move(w));
+        st->writeNext(id);
+        return Value(true);
+    }, 3);
+    def(ctx, n, "shutdown", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(false);
+        Write w;
+        w.shutdown = true;
+        w.done = ci.arg(1);
+        it->second->writes.push_back(std::move(w));
+        st->writeNext(id);
+        return Value(true);
+    }, 2);
+    def(ctx, n, "close", [st](CallInfo& ci) -> Value {
+        st->closeSocket(ci.arg(0).toDouble());
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "closeServer", [st](CallInfo& ci) -> Value {
+        const auto it = st->servers.find(ci.arg(0).toDouble());
+        if (it == st->servers.end())
+            return Value::undefined();
+        st->letGo(it->second->refHeld);
+        it->second->onConnection = Value();
+        // The listener goes at the end of this round: an accept being handled may still refer to it.
+        std::shared_ptr<Server> keep(it->second.release());
+        st->servers.erase(it);
+        keep->listener->close();
+        st->rt.loop().post([keep] {});
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "ref", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const bool on = ci.arg(1).toBool();
+        if (ci.arg(2).toBool()) {
+            const auto it = st->servers.find(id);
+            if (it != st->servers.end())
+                on ? st->hold(it->second->refHeld) : st->letGo(it->second->refHeld);
+        } else {
+            const auto it = st->sockets.find(id);
+            if (it != st->sockets.end())
+                on ? st->hold(it->second->refHeld) : st->letGo(it->second->refHeld);
+        }
+        return Value::undefined();
+    }, 3);
+    def(ctx, n, "addresses", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        script::Context& c = st->rt.context();
+        if (it == st->sockets.end() || !it->second->conn)
+            return Value::undefined();
+        const int fd = it->second->conn->nativeHandle();
+        sockaddr_storage local{}, remote{};
+        socklen_t ll = sizeof local, rl = sizeof remote;
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&local), &ll);
+        const bool peer = ::getpeername(fd, reinterpret_cast<sockaddr*>(&remote), &rl) == 0;
+        std::string lh, rh, lf, rf;
+        int lp = 0, rp = 0;
+        addressOf(local, lh, lp, lf);
+        if (peer)
+            addressOf(remote, rh, rp, rf);
+        return c.array({c.str(lh), Value(lp), peer ? c.str(rh) : Value::undefined(), peer ? Value(rp) : Value::undefined(), c.str(lf)});
+    }, 1);
+    def(ctx, n, "startTls", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it == st->sockets.end() || !it->second->conn)
+            return st->rt.context().str("the socket is not connected");
+        Sock& s = *it->second;
+        // A plain read waiting for bytes is withdrawn: the TLS stream reads from now on (readMore starts it again).
+        if (s.readPending) {
+            if (!s.conn->cancelRead())
+                return st->rt.context().str("the socket is busy: its read cannot be withdrawn");
+            s.readPending = false;
+        }
+        if (s.writing)
+            return st->rt.context().str("the socket is busy writing: TLS starts once the writes are done");
+        const bool insecure = ci.arg(2).toBool();
+        try {
+            http::internal::TlsContext& context = insecure ? st->insecure : st->secure;
+            if (!context)
+                context = http::internal::makeClientTlsContext(!insecure, std::string());
+            std::string name = ci.arg(1).isString() ? ci.arg(1).toString() : std::string();
+            if (name.empty())
+                name = "localhost";
+            s.tls = std::make_shared<http::internal::TlsStream>(s.conn, context, name);
+        } catch (const std::exception& e) {
+            return st->rt.context().str(e.what());
+        }
+        return Value(true);
+    }, 3);
+    def(ctx, n, "setNoDelay", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end() && it->second->conn) {
+            int on = ci.arg(1).toBool() ? 1 : 0;
+            ::setsockopt(it->second->conn->nativeHandle(), IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        }
+        return Value::undefined();
+    }, 2);
+    def(ctx, n, "setKeepAlive", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end() && it->second->conn) {
+            const int fd = it->second->conn->nativeHandle();
+            int on = ci.arg(1).toBool() ? 1 : 0;
+            ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+            if (on && ci.arg(2).isNumber() && ci.arg(2).toInt() > 0) {
+                int idle = ci.arg(2).toInt();
+                ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+            }
+        }
+        return Value::undefined();
+    }, 3);
+}
+
+}  // namespace pechka

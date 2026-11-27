@@ -47,6 +47,7 @@ if(NOT TARGET http)
     set(HTTP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(HTTP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(HTTP_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+    set(HTTP_WITH_SSL ON CACHE BOOL "" FORCE)  # https in fetch and node:https: the TLS client
     add_subdirectory("${PECHKA_HTTP_DIR}" libhttp)
 endif()
 
@@ -70,9 +71,11 @@ add_library(pechka_rt STATIC
     src/native/natives_client.cpp
     src/native/natives_crypto.cpp
     src/native/natives_zip.cpp
+    src/native/natives_pass.cpp
+    src/native/natives_net.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::net core::sched core::sys core::base Threads::Threads)
+target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::pass core::net core::sched core::sys core::base Threads::Threads)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)

@@ -1,0 +1,8 @@
+true
+hello https: gzip, deflate
+untrusted: DEPTH_ZERO_SELF_SIGNED_CERT
+gzip gzip true
+deflate true
+raw true
+200 node https true
+exit 0

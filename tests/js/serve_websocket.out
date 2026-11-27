@@ -1,0 +1,17 @@
+states 1 1 ws://127.0.0.1:PORT/chat?name=ann
+ann got ann joined
+ann got bob joined
+ann got you said hi
+bob got ann: hi
+bob got binary 3
+bob got bob joined
+ann closed 4000 see you true
+server close ann 4000 see you
+server close bob 1000 leaving
+200
+deny: Expected 101 status code, got 403
+deny close 1006
+refused close 1006 3
+send after close: ignored
+SyntaxError
+exit 0

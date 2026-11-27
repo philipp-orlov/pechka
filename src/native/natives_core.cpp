@@ -187,6 +187,12 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.push(Value(std::int32_t(::getegid())));
         return out;
     });
+    // The engine's async context (AsyncLocalStorage, js/internal/async_context.js): promise jobs carry it themselves.
+    def(ctx, native, "getAsyncContext", [&ctx](CallInfo&) -> Value { return ctx.asyncContext(); });
+    def(ctx, native, "setAsyncContext", [&ctx](CallInfo& ci) -> Value {
+        ctx.setAsyncContext(ci.arg(0));
+        return Value::undefined();
+    }, 1);
     def(ctx, native, "memoryUsage", [&ctx](CallInfo&) -> Value {
         const script::Context::Stats s = ctx.stats();
         Value out = ctx.object();

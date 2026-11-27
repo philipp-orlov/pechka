@@ -414,6 +414,11 @@ function endReadableNT(state, stream) {
         state.endEmitted = true;
         stream.emit('end');
         const w = stream._writableState;
+        // A Duplex that does not allow half-open ends its writable side with its readable one (net.Socket's default).
+        if (w && stream.allowHalfOpen === false && !w.ending && !w.destroyed) {
+            process.nextTick(() => { if (!w.ending && !w.destroyed) stream.end(); });
+            return;
+        }
         const autoDestroy = !w || (w.autoDestroy && (w.finished || w.writable === false));
         if (state.autoDestroy && autoDestroy && !(w && !w.finished && stream.writable !== false && !(w.ending && w.length === 0))) stream.destroy();
         else if (state.autoDestroy && !w) stream.destroy();

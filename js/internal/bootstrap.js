@@ -78,6 +78,8 @@ for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response'
     lazyGlobal(name, () => internalRequire('web/fetch_types')[name]);
 lazyGlobal('crypto', () => internalRequire('web/crypto').crypto);
 lazyGlobal('fetch', () => internalRequire('web/fetch').fetch);
+for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent', 'ErrorEvent'])
+    lazyGlobal(name, () => internalRequire('web/websocket')[name]);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 internalRequire('internal/polyfills');
 

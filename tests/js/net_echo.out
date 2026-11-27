@@ -1,0 +1,8 @@
+listening IPv4 number
+connected 127.0.0.1 true 127.0.0.1
+client got: echo: hello thereserver got 11 bytes
+big: server got 8388608 bytes
+refused: ECONNREFUSED connect 127.0.0.1 1 connect ECONNREFUSED 127.0.0.1:1
+timeout fired
+server closed
+exit 0

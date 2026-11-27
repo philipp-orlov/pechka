@@ -16,6 +16,18 @@ function fetchError(code, message, url) {
     else if (code === 110) e = new Error('The operation timed out.');
     else e = new Error(message || 'fetch failed');
     e.code = names[code] || 'ConnectionClosed';
+    const tls = /^certificate verify failed: (.*)$/.exec(message || '');
+    if (tls) {
+        // OpenSSL's reason, as Bun names it.
+        const reason = tls[1];
+        e.code = /self.signed certificate$/.test(reason) ? 'DEPTH_ZERO_SELF_SIGNED_CERT'
+            : /self.signed certificate in certificate chain/.test(reason) ? 'SELF_SIGNED_CERT_IN_CHAIN'
+            : /unable to get local issuer/.test(reason) ? 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'
+            : /hostname mismatch|IP address mismatch/.test(reason) ? 'ERR_TLS_CERT_ALTNAME_INVALID'
+            : /has expired/.test(reason) ? 'CERT_HAS_EXPIRED'
+            : 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
+        e.message = reason;
+    }
     e.path = url;
     e.errno = code;
     return e;
@@ -28,7 +40,7 @@ async function bodyBytes(request) {
 }
 
 async function fetchHttp(request, url, redirects = 0) {
-    if (url.protocol === 'https:') throw require('internal/errors').notImplemented('fetch over https (the TLS client is a later card)');
+    const tls = url.protocol === 'https:';
     const signal = request.signal;
     const extra = request._extra || {};
     const body = await bodyBytes(request);
@@ -42,20 +54,27 @@ async function fetchHttp(request, url, redirects = 0) {
     }
     if (!hasUA) headers.push('User-Agent', `Bun/1.3.0`);
     if (!hasAccept) headers.push('Accept', '*/*');
-    if (!hasEncoding) headers.push('Accept-Encoding', 'identity');
+    const decompress = extra.decompress !== false;
+    if (!hasEncoding) headers.push('Accept-Encoding', decompress ? 'gzip, deflate' : 'identity');
     let host = url.hostname;
     if (host.startsWith('[')) host = host.slice(1, -1);
-    const port = url.port ? Number(url.port) : 80;
+    const port = url.port ? Number(url.port) : tls ? 443 : 80;
+    // `tls: { rejectUnauthorized: false }` (Bun), or NODE_TLS_REJECT_UNAUTHORIZED=0: no certificate check.
+    const insecure = tls && ((extra.tls && extra.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
+    let inflater = null;  // a gzip or deflate body: inflated as it comes
     return new Promise((resolve, reject) => {
         let controller = null;
         let settled = false;
         let response = null;
         const id = nclient.request(
-            { method: request.method, host, port, target: url.pathname + url.search, headers, body, timeout: extra.timeout,
+            { method: request.method, host, port, tls, insecure, target: url.pathname + url.search, headers, body, timeout: extra.timeout,
               keepAlive: request.keepalive !== false },
             (status, reason, flat) => {
                 const h = new Headers();
                 for (let i = 0; i < flat.length; i += 2) h.append(flat[i], flat[i + 1]);
+                const encoding = decompress && (h.get('content-encoding') || '').trim().toLowerCase();
+                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate')
+                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : 1);
                 const stream = request.method === 'HEAD' || status === 204 || status === 304 ? null : new ReadableStream({
                     type: 'bytes',
                     start(c) { controller = c; },
@@ -73,8 +92,17 @@ async function fetchHttp(request, url, redirects = 0) {
                 settled = true;
                 resolve(response);
             },
-            (chunk) => { if (controller) { try { controller.enqueue(chunk); } catch {} } },
+            (chunk) => {
+                if (!controller) return;
+                if (inflater !== null) chunk = inflate(chunk, 0);
+                if (chunk !== null && chunk.length) { try { controller.enqueue(chunk); } catch {} }
+            },
             () => {
+                if (controller && inflater !== null) {
+                    const rest = inflate(null, 4);
+                    if (rest === null) return;
+                    if (rest.length) { try { controller.enqueue(rest); } catch {} }
+                }
                 if (controller) { try { controller.close(); } catch {} }
                 if (!settled && response) {
                     settled = true;
@@ -91,6 +119,17 @@ async function fetchHttp(request, url, redirects = 0) {
                 if (controller) { try { controller.error(e); } catch {} }
                 if (!settled) { settled = true; reject(e); }
             });
+        /// A piece of a compressed body through the inflater; null after a bad one, which errors the body.
+        function inflate(chunk, flush) {
+            const out = native.zip.streamWrite(inflater, chunk, flush);
+            if (!Array.isArray(out)) return out;
+            const e = new Error(`Decompression error: ${out[1]}`);
+            e.code = 'ZlibError';
+            try { controller.error(e); } catch {}
+            controller = null;
+            nclient.cancel(id);
+            return null;
+        }
         if (signal) {
             if (signal.aborted) nclient.cancel(id);
             else signal.addEventListener('abort', () => nclient.cancel(id), { once: true });
