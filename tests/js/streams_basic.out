@@ -1,0 +1,10 @@
+pipeline undefined ABC
+readable 1,2,3 true
+async iter hello
+backpressure false true
+drained
+fs streams "line1\nline2\n" 3
+helpers [ 4, 6, 8 ]
+error event boom
+close after error
+exit 0

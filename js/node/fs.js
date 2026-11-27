@@ -597,6 +597,8 @@ const fs = {
     symlink, readlink, realpath, chmod, lchmod, chown, lchown, utimes, lutimes, truncate, copyFile, cp, mkdtemp, open, close,
     read, write, fsync, fdatasync, ftruncate, opendir,
     createReadStream, createWriteStream, watch, watchFile, unwatchFile,
+    get ReadStream() { return require('internal/fs_streams').ReadStream; },
+    get WriteStream() { return require('internal/fs_streams').WriteStream; },
     futimesSync(fd) { throw require('internal/errors').notImplemented('fs.futimesSync'); },
     fchmodSync(fd) { throw require('internal/errors').notImplemented('fs.fchmodSync'); },
     // Shared with fs/promises.

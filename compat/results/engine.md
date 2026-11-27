@@ -32,5 +32,8 @@ work's engine changes; "pechka" is the runtime, with its polyfills (`js/internal
 
 Also found while building, not probes:
 
+- `Function.prototype[Symbol.hasInstance]` does not exist (`instanceof` works). Node's streams call it. Engine card
+  later; node/stream.js walks the prototype chain itself.
+
 - A C++ `Error(OutOfMemory, "array too large")` from `JSArray::reserve` leaves the VM as a C++ exception, not as a
   JavaScript `RangeError` a program can catch. Seen through a loop in pechka's loader (fixed there). Engine card later.
