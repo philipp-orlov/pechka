@@ -28,6 +28,7 @@ public:
         std::vector<std::string> argv;  ///< process.argv: the runtime's path, the script, its arguments
         std::string evalSource;         ///< `-e`: run this instead of a file
         bool printResult = false;       ///< `-p`: print the value of `evalSource`
+        std::string command;            ///< "test" for `pechka test`; empty to run a file
     };
 
     explicit Runtime(Options options);

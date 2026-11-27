@@ -1,0 +1,38 @@
+pechka test v0.1.0 (bun:test)
+
+api.test.js:
+✓ matchers > equality
+✓ matchers > asymmetric
+✓ matchers > throws
+✓ matchers > async
+✓ matchers > done callback
+✓ mocks > mock
+✓ mocks > spyOn
+✓ each and modifiers > add(1, 1) = 2
+✓ each and modifiers > add(2, 3) = 5
+» each and modifiers > skipped
+✎ each and modifiers > later
+✓ each and modifiers > known bug
+✓ each and modifiers > hooks ran in order
+
+fail.test.js:
+✓ passes
+
+expect(received).toEqual(expected)
+
+Expected: { a: 2 }
+Received: { a: 1 }
+
+✗ fails
+
+types.test.ts:
+✓ scale 1 > adds
+✓ scale 2 > adds
+
+ 14 pass
+ 1 skip
+ 1 todo
+ 1 fail
+ 45 expect() calls
+Ran 17 tests across 3 files.
+exit 0

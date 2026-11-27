@@ -17,5 +17,13 @@ for t in *.js *.mjs *.ts; do
         fail=$((fail + 1))
     fi
 done
+# pechka test over tests/bun_test (timings left out).
+n=$((n + 1))
+actual=$(cd ../bun_test && "$PECHKA" test 2>&1 | sed -E 's/ \[[0-9.]+ms\]//'; echo "exit $?")
+if [ "$actual" != "$(cat ../bun_test/expected.out)" ]; then
+    echo "FAIL pechka test"
+    printf '%s\n' "$actual" | diff ../bun_test/expected.out - | head -20
+    fail=$((fail + 1))
+fi
 echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]

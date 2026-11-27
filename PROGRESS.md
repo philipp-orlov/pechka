@@ -12,3 +12,6 @@ One line for each card: date, card, commit, gates. Engine changes are also in `.
 | 2026-11-27 | T13-01 (part), T13-02, T13-04 without Bun.$ | 54778e9 | tests/js 13/13 |
 | 2026-11-27 | T2-05 (libhttp Server::attach), T13-03 without WebSockets and TLS | 3773c87 | static route 223,000 req/s, fetch handler 116,000 (node http 122,000), 24 MB |
 | 2026-11-27 | T2-03 (libhttp http::Client, plain http), T4-06 | ddc7e93 | libhttp 37/37; 14,500 fetches/s; heap flat 80,000 to 200,000 fetches |
+| 2026-11-27 | T5-13 crypto (OpenSSL), assert, tty, diagnostics_channel | de56183 | same output as node 22 |
+| 2026-11-27 | T2-01 (libzip, zlib only), T5-11 node:http, T5-12 node:zlib | 3d7d377 | Express 18,000 req/s; npm smoke 38/43 |
+| 2026-11-27 | T14-04 bun:test and `pechka test` (no snapshots, no mock.module) | (this) | tests/bun_test 17 tests; tests/js 18/18 |

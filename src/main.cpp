@@ -21,6 +21,7 @@ void usage(std::FILE* out)
                  "pechka %s: a JavaScript and TypeScript runtime\n\n"
                  "usage: pechka [options] <file> [args...]\n"
                  "       pechka run <file> [args...]\n"
+                 "       pechka test [filters...]  run *.test.{js,ts} files with bun:test\n"
                  "       pechka -e <code>     run the code\n"
                  "       pechka -p <code>     run the code and print its value\n\n"
                  "  -v, --version   print the version\n"
@@ -77,6 +78,13 @@ int main(int argc, char** argv)
         }
         if (std::strcmp(a, "run") == 0 && i == 1)
             continue;
+        if (std::strcmp(a, "test") == 0 && i == 1) {
+            // pechka test [filters...] [--flags]: the runner (js/internal/test_runner.js) reads the rest.
+            job.options.command = "test";
+            for (++i; i < argc; ++i)
+                job.options.argv.push_back(argv[i]);
+            break;
+        }
         if (a[0] == '-' && a[1] != '\0') {
             std::fprintf(stderr, "pechka: unknown option %s\n\n", a);
             usage(stderr);
@@ -84,7 +92,7 @@ int main(int argc, char** argv)
         }
         break;
     }
-    if (job.options.evalSource.empty() && i >= argc) {
+    if (job.options.evalSource.empty() && job.options.command.empty() && i >= argc) {
         usage(stderr);
         return 2;
     }

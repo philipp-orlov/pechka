@@ -86,6 +86,10 @@ const loader = internalRequire('internal/loader');
 // ---- the hooks ----
 return {
     runMain() {
+        if (native.command === 'test') {
+            internalRequire('internal/test_runner').run(native.argv.slice(1));
+            return;
+        }
         if (native.evalSource !== undefined) {
             const value = loader.runEval(native.evalSource);
             if (native.printResult) {

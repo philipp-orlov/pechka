@@ -670,6 +670,15 @@ function runMain(file) {
     if (r) r.catch((e) => internal.onUncaught(e));
 }
 
+/// For the test runner: load and run one file as a module of its own; a promise when it is an async ES module.
+function loadFile(filename) {
+    const m = new Module(filename, null);
+    registry.set(filename, m);
+    Module._cache[filename] = m;
+    compileInto(m, readSource(filename), filename);
+    return evaluate(m);
+}
+
 function runEval(source) {
     const filename = path.join(process.cwd(), '[eval]');
     const m = new Module(filename, null);
@@ -693,4 +702,4 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, builtinModules, makeRequire, loadBuiltin, builtinId };
+module.exports = { Module, resolve, runMain, runEval, loadFile, builtinModules, makeRequire, loadBuiltin, builtinId };

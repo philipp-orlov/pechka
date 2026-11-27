@@ -124,6 +124,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }
     native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
     native.set("printResult", Value(rt.options().printResult));
+    native.set("command", ctx.str(rt.options().command));
     native.set("pid", Value(std::int32_t(::getpid())));
     native.set("ppid", Value(std::int32_t(::getppid())));
 #if defined(__aarch64__)
