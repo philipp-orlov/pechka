@@ -54,6 +54,7 @@ add_library(pechka_rt STATIC
     src/native/natives_core.cpp
     src/native/natives_fs.cpp
     src/native/natives_text.cpp
+    src/native/natives_io.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(pechka_rt PUBLIC script::script core::net core::sched core::sys core::base Threads::Threads)

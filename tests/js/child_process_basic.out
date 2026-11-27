@@ -1,0 +1,11 @@
+sync
+4 fed null
+threw 2
+ENOENT
+exit 3 null
+close 3 "got:hello\n[e]"
+exec null "bar\n"
+killed null SIGTERM true
+execFile error ENOENT
+big 3000000
+exit 0

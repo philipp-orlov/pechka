@@ -66,6 +66,9 @@ public:
     /// Flush what is buffered and leave the process with `code`.
     [[noreturn]] void exit(int code);
 
+    /// Run when the runtime ends, before the loop and the context go: natives let go of their watchers and values here.
+    void atShutdown(std::function<void()> hook) { shutdown_.push_back(std::move(hook)); }
+
     /// The hooks the bootstrap module returned.
     script::Value hooks;
     /// What JavaScript sets to tell C++ that work waits: [0] nextTick callbacks queued.
@@ -91,11 +94,13 @@ private:
     std::vector<script::Value> jobErrors_;
     script::Value flagsArray_;
     bool stopping_ = false;
+    std::vector<std::function<void()>> shutdown_;
 };
 
 /// The natives: each adds its functions to `native`.
 void installCoreNatives(Runtime& rt, script::Value& native);
 void installFsNatives(Runtime& rt, script::Value& native);
 void installTextNatives(Runtime& rt, script::Value& native);
+void installIoNatives(Runtime& rt, script::Value& native);
 
 }  // namespace pechka
