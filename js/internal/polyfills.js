@@ -99,3 +99,50 @@ Object.defineProperty(Number.prototype, 'toLocaleString', {
     },
     writable: true, configurable: true, enumerable: false,
 });
+
+// Error.prepareStackTrace for Error.captureStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text;
+// its lines become V8-style CallSite objects for a program's prepareStackTrace (depd, callsites). `new Error().stack`
+// does not go through it yet (an engine card).
+{
+    const capture = Error.captureStackTrace;
+    const frameRe = /^\s*at (?:(.*?) \()?(.*?):(\d+)(?::(\d+))?\)?$/;
+    class CallSite {
+        constructor(name, file, line, column) { this._name = name; this._file = file; this._line = line; this._column = column; }
+        getThis() { return undefined; }
+        getTypeName() { return null; }
+        getFunction() { return undefined; }
+        getFunctionName() { return this._name === '<anonymous>' || this._name === '<program>' ? null : this._name; }
+        getMethodName() { const n = this.getFunctionName(); return n && n.includes('.') ? n.slice(n.lastIndexOf('.') + 1) : n; }
+        getFileName() { return this._file; }
+        getLineNumber() { return this._line; }
+        getColumnNumber() { return this._column; }
+        getEvalOrigin() { return undefined; }
+        getScriptNameOrSourceURL() { return this._file; }
+        isToplevel() { return this._name === '<program>' || this._name === '<anonymous>'; }
+        isEval() { return this._file === '<eval>'; }
+        isNative() { return false; }
+        isConstructor() { return false; }
+        isAsync() { return false; }
+        isPromiseAll() { return false; }
+        getPromiseIndex() { return null; }
+        toString() { return `${this._name} (${this._file}:${this._line}:${this._column})`; }
+    }
+    Object.defineProperty(Error, 'captureStackTrace', {
+        value: function captureStackTrace(target, constructorOpt) {
+            capture(target, constructorOpt || captureStackTrace);
+            const prepare = Error.prepareStackTrace;
+            if (typeof prepare !== 'function') return;
+            const lines = String(target.stack).split('\n');
+            const sites = [];
+            for (const l of lines.slice(1)) {
+                const m = frameRe.exec(l);
+                if (!m) continue;
+                if (m[2].startsWith('pechka:internal/')) continue;
+                sites.push(new CallSite(m[1] || '<anonymous>', m[2], Number(m[3]), m[4] === undefined ? 1 : Number(m[4])));
+            }
+            const value = prepare(target, sites);
+            Object.defineProperty(target, 'stack', { value, writable: true, configurable: true, enumerable: false });
+        },
+        writable: true, configurable: true, enumerable: false,
+    });
+}

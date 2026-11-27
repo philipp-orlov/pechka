@@ -1,0 +1,11 @@
+gzipSync true true
+deflateSync true true
+deflateRawSync true true
+unzip a b
+error Z_DATA_ERROR
+cap ERR_BUFFER_TOO_LARGE
+crc32 907060870 907060870
+pipeline undefined stream of pieces
+promise promise form
+callback null null cb form
+exit 0

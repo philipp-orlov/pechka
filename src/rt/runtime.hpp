@@ -105,5 +105,6 @@ void installIoNatives(Runtime& rt, script::Value& native);
 void installServeNatives(Runtime& rt, script::Value& native);
 void installClientNatives(Runtime& rt, script::Value& native);
 void installCryptoNatives(Runtime& rt, script::Value& native);
+void installZipNatives(Runtime& rt, script::Value& native);
 
 }  // namespace pechka
