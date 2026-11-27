@@ -2,7 +2,6 @@
 // It runs as the body of a function of `native` (the C++ functions) and returns the hooks.
 'use strict';
 
-const sources = native.sources;
 const internalCache = new Map();
 
 // The internal modules (js/**.js) are CommonJS with two more parameters: `native` and `internal` (this object).
@@ -18,7 +17,7 @@ function internalRequire(id) {
     let m = internalCache.get(id);
     if (m) return m.exports;
     const file = id.endsWith('.js') ? id : id + '.js';
-    const source = sources[file];
+    const source = native.source(file);
     if (source === undefined) throw new Error(`pechka: no internal module '${id}'`);
     m = { id, exports: {}, loaded: false };
     internalCache.set(id, m);

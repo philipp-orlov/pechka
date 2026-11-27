@@ -74,11 +74,14 @@ void Runtime::install()
     installFsNatives(*this, native);
     installTextNatives(*this, native);
 
-    // The embedded sources, by name: the loader compiles them on first use.
-    script::Value sources = ctx_.object();
-    for (std::size_t i = 0; i < embed::kSourceCount; ++i)
-        sources.set(embed::kSources[i].name, ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size)));
-    native.set("sources", sources);
+    // source(name): an embedded source as a string, made when the loader first asks for it.
+    native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {
+        const std::string name = ci.arg(0).toString();
+        for (std::size_t i = 0; i < embed::kSourceCount; ++i)
+            if (name == embed::kSources[i].name)
+                return ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size));
+        return script::Value::undefined();
+    }, 1));
 
     const embed::Source* boot = nullptr;
     for (std::size_t i = 0; i < embed::kSourceCount; ++i)
