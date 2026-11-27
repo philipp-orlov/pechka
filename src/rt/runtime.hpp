@@ -1,0 +1,101 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// The runtime: one Context, one IoLoop that owns the thread JavaScript runs on, and a pool for blocking work.
+//
+// Everything that touches a `script::Value` runs on the loop thread. Work on the pool sees plain C++ data only and comes
+// back with `post`. The loop runs while something holds a reference (`ref`/`unref`): a timer, a pending operation, a
+// server. After every call into JavaScript, `afterCallback` runs the `process.nextTick` queue and the promise jobs.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "net/io_loop.hpp"
+#include "script/script.hpp"
+#include "sched/thread_pool.hpp"
+
+namespace pechka {
+
+class Runtime
+{
+public:
+    struct Options
+    {
+        std::vector<std::string> argv;  ///< process.argv: the runtime's path, the script, its arguments
+        std::string evalSource;         ///< `-e`: run this instead of a file
+        bool printResult = false;       ///< `-p`: print the value of `evalSource`
+    };
+
+    explicit Runtime(Options options);
+    ~Runtime();
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+
+    /// Run the program and the loop until no work is left; the exit code.
+    int run();
+
+    script::Context& context() noexcept { return ctx_; }
+    net::IoLoop& loop() noexcept { return *loop_; }
+    const Options& options() const noexcept { return options_; }
+
+    /// Hold the loop open, and let it go. The loop stops when the count reaches zero.
+    void ref() noexcept { ++refs_; }
+    void unref() noexcept;
+
+    /// Call a JavaScript function from the loop, then run what it queued (`afterCallback`). An exception goes to the
+    /// program's `uncaughtException` handling.
+    void callback(const script::Value& fn, const std::vector<script::Value>& args = {});
+    void afterCallback();
+
+    /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
+    /// what it needs; `work` must not touch a Value.
+    void runBlocking(std::function<void()> work, std::function<void()> done);
+
+    /// The deadline of the next JavaScript timer, in milliseconds of `nowMs`, or a negative value for none; `keepsAlive`
+    /// says whether it holds the loop open.
+    void armTimer(double deadlineMs, bool keepsAlive);
+    /// Milliseconds since the runtime started, from the monotonic clock, with fractions.
+    double nowMs() const noexcept;
+    /// `setImmediate`'s queue has callbacks: run them on the next round of the loop.
+    void scheduleImmediate(bool keepsAlive);
+
+    /// Flush what is buffered and leave the process with `code`.
+    [[noreturn]] void exit(int code);
+
+    /// The hooks the bootstrap module returned.
+    script::Value hooks;
+    /// What JavaScript sets to tell C++ that work waits: [0] nextTick callbacks queued.
+    std::int32_t* flags = nullptr;
+
+private:
+    void install();
+    void runImmediates();
+    void reportPending();
+
+    Options options_;
+    script::Context ctx_;
+    std::unique_ptr<net::IoLoop> loop_;
+    std::unique_ptr<sched::ThreadPool> pool_;
+    std::int64_t refs_ = 0;
+    std::uint64_t timerId_ = 0;
+    double timerDeadline_ = -1;
+    bool timerRef_ = false;
+    bool immediatePosted_ = false;
+    bool immediateRef_ = false;
+    std::int64_t startNs_ = 0;
+    std::vector<script::Value> rejections_;
+    std::vector<script::Value> jobErrors_;
+    script::Value flagsArray_;
+    bool stopping_ = false;
+};
+
+/// The natives: each adds its functions to `native`.
+void installCoreNatives(Runtime& rt, script::Value& native);
+void installFsNatives(Runtime& rt, script::Value& native);
+void installTextNatives(Runtime& rt, script::Value& native);
+
+}  // namespace pechka

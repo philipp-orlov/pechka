@@ -1,0 +1,1 @@
+try { const g = Object.groupBy([1,2,3], x => x % 2 ? "odd" : "even"); console.log(g.odd.length === 2 && Map.groupBy([1], x => x).get(1)[0] === 1 ? "PASS object_groupBy" : "FAIL object_groupBy: value"); } catch (e) { console.log('FAIL object_groupBy: ' + e); }

@@ -1,0 +1,1 @@
+try { const o = { [Symbol.asyncIterator]() { let i = 0; return { next: async () => ({ done: i > 1, value: i++ }) }; } }; (async () => { let s = 0; for await (const x of o) s += x; console.log(s === 1 ? "PASS symbol_async_iterator" : "FAIL symbol_async_iterator: " + s); })(); } catch (e) { console.log('FAIL symbol_async_iterator: ' + e); }

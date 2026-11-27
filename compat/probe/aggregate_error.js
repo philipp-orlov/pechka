@@ -1,0 +1,1 @@
+try { const e = new AggregateError([1], "m"); console.log(e.errors[0] === 1 && e.message === "m" ? "PASS aggregate_error" : "FAIL aggregate_error: value"); } catch (e) { console.log('FAIL aggregate_error: ' + e); }

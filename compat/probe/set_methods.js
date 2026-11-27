@@ -1,0 +1,1 @@
+try { const a = new Set([1,2]), b = new Set([2,3]); console.log(a.union(b).size === 3 && a.intersection(b).size === 1 ? "PASS set_methods" : "FAIL set_methods: value"); } catch (e) { console.log('FAIL set_methods: ' + e); }

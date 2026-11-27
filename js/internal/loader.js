@@ -1,0 +1,696 @@
+// Modules: resolution, CommonJS, ES modules (compiled by the engine into one function each), JSON, and the builtins.
+//
+// A file is compiled once with `native.compile`. Without `import`, `export` or a top-level `await` it is CommonJS (the
+// function takes exports, require, module, __filename, __dirname); with them it is an ES module, whose function takes
+// a host object and the namespace object of each import. A namespace object has a getter for each export, so imported
+// bindings are live.
+'use strict';
+
+const path = require('node/path');
+const fsn = native.fs;
+
+const kScriptParams = ['exports', 'require', 'module', '__filename', '__dirname'];
+const registry = new Map();  // absolute path -> Module
+const builtinCache = new Map();
+
+// ---- builtins ----
+const nodeBuiltins = {
+    assert: 'node/assert', 'assert/strict': 'node/assert_strict', buffer: 'node/buffer', child_process: 'node/child_process',
+    console: 'node/console', constants: 'node/constants', crypto: 'node/crypto', events: 'node/events', fs: 'node/fs',
+    'fs/promises': 'node/fs_promises', module: 'node/module', os: 'node/os', path: 'node/path', 'path/posix': 'node/path',
+    'path/win32': 'node/path', perf_hooks: 'node/perf_hooks', process: 'node/process', querystring: 'node/querystring',
+    readline: 'node/readline', 'readline/promises': 'node/readline_promises', stream: 'node/stream',
+    'stream/promises': 'node/stream_promises', 'stream/web': 'node/stream_web', string_decoder: 'node/string_decoder',
+    timers: 'node/timers', 'timers/promises': 'node/timers_promises', tty: 'node/tty', url: 'node/url', util: 'node/util',
+    'util/types': 'node/util_types', sys: 'node/util', worker_threads: 'node/worker_threads', async_hooks: 'node/async_hooks',
+    diagnostics_channel: 'node/diagnostics_channel', zlib: 'node/zlib', http: 'node/http', https: 'node/https',
+    net: 'node/net', dns: 'node/dns', 'dns/promises': 'node/dns_promises', vm: 'node/vm', v8: 'node/v8',
+    punycode: 'node/punycode', domain: 'node/domain', tls: 'node/tls', dgram: 'node/dgram', cluster: 'node/cluster',
+    inspector: 'node/inspector', http2: 'node/http2', trace_events: 'node/trace_events', wasi: 'node/wasi', repl: 'node/repl',
+    sqlite: 'node/sqlite', test: 'node/test',
+};
+const bunBuiltins = { bun: 'bun/bun_module', 'bun:test': 'bun/test', 'bun:sqlite': 'bun/sqlite', 'bun:ffi': 'bun/ffi', 'bun:jsc': 'bun/jsc' };
+const builtinModules = Object.keys(nodeBuiltins);
+
+function builtinId(specifier) {
+    if (specifier.startsWith('node:')) {
+        const name = specifier.slice(5);
+        return nodeBuiltins[name] ? 'node:' + name : null;
+    }
+    if (nodeBuiltins[specifier]) return 'node:' + specifier;
+    if (bunBuiltins[specifier]) return specifier;
+    return null;
+}
+
+function loadBuiltin(id) {
+    let m = builtinCache.get(id);
+    if (m) return m;
+    const internalId = id.startsWith('node:') ? nodeBuiltins[id.slice(5)] : bunBuiltins[id];
+    if (native.sources[internalId + '.js'] === undefined) {
+        const e = new Error(`pechka does not have the module '${id}' yet`);
+        e.code = 'ERR_UNKNOWN_BUILTIN_MODULE';
+        throw e;
+    }
+    const exports = internal.require(internalId);
+    m = new Module(id, null);
+    m.kind = 'builtin';
+    m.exports = exports;
+    m.state = kEvaluated;
+    m.loaded = true;
+    builtinCache.set(id, m);
+    return m;
+}
+
+// ---- resolution ----
+const kExtensions = ['.tsx', '.jsx', '.ts', '.mjs', '.js', '.cjs', '.json'];
+const kindCache = new Map();
+const packageJsonCache = new Map();
+
+function kind(p) {
+    let k = kindCache.get(p);
+    if (k === undefined) {
+        k = fsn.kind(p);
+        kindCache.set(p, k);
+    }
+    return k;
+}
+
+function readPackageJson(dir) {
+    const file = dir + '/package.json';
+    let pj = packageJsonCache.get(file);
+    if (pj !== undefined) return pj;
+    pj = null;
+    if (kind(file) === 1) {
+        const text = fsn.readFile(file, true);
+        if (typeof text === 'string') {
+            try { pj = JSON.parse(text); } catch (e) {
+                const err = new SyntaxError(`${file}: ${e.message}`);
+                err.code = 'ERR_INVALID_PACKAGE_CONFIG';
+                throw err;
+            }
+            if (pj === null || typeof pj !== 'object') pj = {};
+        }
+    }
+    packageJsonCache.set(file, pj);
+    return pj;
+}
+
+/// The nearest package.json above `dir`: [dir, data], or null.
+function packageScope(dir) {
+    for (let d = dir; ; d = path.dirname(d)) {
+        if (path.basename(d) === 'node_modules') return null;
+        const pj = readPackageJson(d);
+        if (pj) return [d, pj];
+        if (d === '/') return null;
+    }
+}
+
+function tryFile(p) {
+    if (kind(p) === 1) return p;
+    return null;
+}
+
+function tryExtensions(p) {
+    for (const ext of kExtensions) {
+        const f = tryFile(p + ext);
+        if (f) return f;
+    }
+    return null;
+}
+
+function tryDirectory(dir, conditions) {
+    const pj = readPackageJson(dir);
+    if (pj) {
+        for (const field of conditions.has('import') ? ['module', 'main'] : ['main']) {
+            const main = pj[field];
+            if (typeof main === 'string' && main) {
+                const p = path.resolve(dir, main);
+                const f = tryFile(p) || tryExtensions(p) || (kind(p) === 2 && tryIndex(p));
+                if (f) return f;
+            }
+        }
+    }
+    return tryIndex(dir);
+}
+
+function tryIndex(dir) { return tryExtensions(dir + '/index'); }
+
+/// A file, by the rules for a relative or absolute path.
+function resolvePath(p, conditions) {
+    const k = kind(p);
+    if (k === 1) return p;
+    const f = tryExtensions(p);
+    if (f) return f;
+    // `./a.js` written for a file that is `./a.ts`.
+    const ext = path.extname(p);
+    if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') {
+        const base = p.slice(0, -ext.length);
+        for (const alt of ext === '.mjs' ? ['.mts'] : ext === '.cjs' ? ['.cts'] : ['.ts', '.tsx']) {
+            const g = tryFile(base + alt);
+            if (g) return g;
+        }
+    }
+    if (k === 2) return tryDirectory(p, conditions);
+    return null;
+}
+
+function matchConditions(target, conditions) {
+    if (typeof target === 'string' || target === null) return target;
+    if (Array.isArray(target)) {
+        for (const t of target) {
+            const r = matchConditions(t, conditions);
+            if (r !== undefined && r !== null) return r;
+        }
+        return undefined;
+    }
+    if (typeof target === 'object') {
+        for (const key of Object.keys(target)) {
+            if (key === 'default' || conditions.has(key)) {
+                const r = matchConditions(target[key], conditions);
+                if (r !== undefined) return r;
+            }
+        }
+    }
+    return undefined;
+}
+
+/// `exports` or `imports` of a package.json for `subpath` ("." or "./x" or "#x"): the target, or undefined.
+function resolveMap(map, subpath, conditions) {
+    if (typeof map === 'string' || Array.isArray(map) || (map && typeof map === 'object' && !Object.keys(map).some((k) => k[0] === '.' || k[0] === '#'))) {
+        return subpath === '.' ? matchConditions(map, conditions) : undefined;
+    }
+    if (!map || typeof map !== 'object') return undefined;
+    if (Object.prototype.hasOwnProperty.call(map, subpath) && !subpath.includes('*'))
+        return matchConditions(map[subpath], conditions);
+    let best = null;
+    let bestKey = '';
+    for (const key of Object.keys(map)) {
+        const star = key.indexOf('*');
+        if (star < 0) continue;
+        const prefix = key.slice(0, star), suffix = key.slice(star + 1);
+        if (subpath.startsWith(prefix) && subpath.length >= key.length && subpath.endsWith(suffix) &&
+            (prefix.length > bestKey.indexOf('*') || (prefix.length === bestKey.indexOf('*') && key.length > bestKey.length))) {
+            best = subpath.slice(prefix.length, subpath.length - suffix.length);
+            bestKey = key;
+        }
+    }
+    if (bestKey) {
+        const target = matchConditions(map[bestKey], conditions);
+        if (typeof target === 'string') return target.split('*').join(best);
+        return target;
+    }
+    // The old folder form: "./dir/".
+    for (const key of Object.keys(map)) {
+        if (key.endsWith('/') && subpath.startsWith(key)) {
+            const target = matchConditions(map[key], conditions);
+            if (typeof target === 'string') return target + subpath.slice(key.length);
+        }
+    }
+    return undefined;
+}
+
+function notFound(specifier, from, esm) {
+    const e = new Error(`Cannot find ${specifier.startsWith('.') || specifier.startsWith('/') ? 'module' : 'package'} '${specifier}' from '${from}'`);
+    e.code = esm ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
+    e.specifier = specifier;
+    return e;
+}
+
+function conditionsFor(esm) { return esm ? kImportConditions : kRequireConditions; }
+const kImportConditions = new Set(['bun', 'import', 'node', 'module', 'default']);
+const kRequireConditions = new Set(['bun', 'require', 'node', 'module', 'default']);
+
+/// specifier -> builtin id, or an absolute file path.
+function resolve(specifier, fromFile, esm) {
+    if (typeof specifier !== 'string') throw new TypeError('The module specifier must be a string');
+    const b = builtinId(specifier);
+    if (b) return b;
+    const fromDir = fromFile ? path.dirname(fromFile) : process.cwd();
+    const conditions = conditionsFor(esm);
+    if (specifier.startsWith('file://')) specifier = decodeURIComponent(new URL(specifier).pathname);
+    if (specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..' || specifier.startsWith('/')) {
+        const p = path.resolve(fromDir, specifier);
+        const f = resolvePath(p, conditions);
+        if (f) return f;
+        throw notFound(specifier, fromFile || fromDir, esm);
+    }
+    if (specifier.startsWith('#')) {
+        const scope = packageScope(fromDir);
+        if (scope && scope[1].imports) {
+            const target = resolveMap(scope[1].imports, specifier, conditions);
+            if (typeof target === 'string') {
+                if (target.startsWith('./')) {
+                    const f = resolvePath(path.resolve(scope[0], target), conditions);
+                    if (f) return f;
+                } else {
+                    return resolve(target, scope[0] + '/package.json', esm);
+                }
+            }
+        }
+        throw notFound(specifier, fromFile || fromDir, esm);
+    }
+    // A package: name and subpath.
+    let name, subpath;
+    const firstSlash = specifier.indexOf('/');
+    if (specifier[0] === '@') {
+        const second = specifier.indexOf('/', firstSlash + 1);
+        name = second < 0 ? specifier : specifier.slice(0, second);
+        subpath = second < 0 ? '.' : '.' + specifier.slice(second);
+    } else {
+        name = firstSlash < 0 ? specifier : specifier.slice(0, firstSlash);
+        subpath = firstSlash < 0 ? '.' : '.' + specifier.slice(firstSlash);
+    }
+    // Itself, by its own name.
+    const self = packageScope(fromDir);
+    if (self && self[1].name === name && self[1].exports !== undefined) {
+        const r = resolvePackage(self[0], self[1], subpath, conditions);
+        if (r) return r;
+    }
+    for (let d = fromDir; ; d = path.dirname(d)) {
+        if (path.basename(d) !== 'node_modules') {
+            const dir = d + '/node_modules/' + name;
+            if (kind(dir) === 2) {
+                const pj = readPackageJson(dir);
+                const r = resolvePackage(dir, pj, subpath, conditions);
+                if (r) return r;
+            }
+        }
+        if (d === '/') break;
+    }
+    const nodePath = process.env.NODE_PATH;
+    if (nodePath) {
+        for (const base of nodePath.split(':')) {
+            if (!base) continue;
+            const f = resolvePath(path.resolve(base, specifier), conditions);
+            if (f) return f;
+        }
+    }
+    throw notFound(specifier, fromFile || fromDir, esm);
+}
+
+function resolvePackage(dir, pj, subpath, conditions) {
+    if (pj && pj.exports !== undefined && pj.exports !== null) {
+        const target = resolveMap(pj.exports, subpath, conditions);
+        if (typeof target === 'string') {
+            const f = resolvePath(path.resolve(dir, target), conditions);
+            if (f) return f;
+        }
+        const e = new Error(`Package subpath '${subpath}' is not defined by "exports" in ${dir}/package.json`);
+        e.code = 'ERR_PACKAGE_PATH_NOT_EXPORTED';
+        throw e;
+    }
+    if (subpath === '.') return tryDirectory(dir, conditions);
+    return resolvePath(path.resolve(dir, subpath), conditions);
+}
+
+// ---- module records ----
+const kNew = 0, kLinked = 1, kEvaluating = 2, kEvaluated = 3, kErrored = 4;
+
+class Module {
+    constructor(id, parent) {
+        this.id = id;
+        this.filename = id;
+        this.path = id ? path.dirname(id) : '.';
+        this.exports = {};
+        this.parent = parent;
+        this.children = [];
+        this.loaded = false;
+        this.paths = id && id[0] === '/' ? nodeModulePaths(path.dirname(id)) : [];
+        this.kind = 'cjs';
+        this.state = kNew;
+        this.ns = null;
+        this.info = null;
+        this.deps = null;
+        this.promise = null;
+        this.error = undefined;
+        this.isMain = false;
+    }
+    require(id) { return makeRequire(this)(id); }
+    _compile(content, filename) {
+        compileInto(this, content, filename);
+        evaluate(this);
+    }
+}
+Module._cache = Object.create(null);
+Module._extensions = Object.create(null);
+Module.builtinModules = builtinModules;
+Module.wrap = (script) => `(function (exports, require, module, __filename, __dirname) { ${script}\n});`;
+Module.wrapper = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
+Module._resolveFilename = (request, parent) => resolve(request, parent && parent.filename, false);
+Module._load = (request, parent) => makeRequire(parent || mainModule || new Module(path.join(process.cwd(), '[eval]'), null))(request);
+Module._nodeModulePaths = nodeModulePaths;
+Module.isBuiltin = (s) => builtinId(s) !== null;
+Module.createRequire = (filename) => {
+    if (filename instanceof URL || (typeof filename === 'string' && filename.startsWith('file:')))
+        filename = decodeURIComponent(new URL(filename).pathname);
+    const m = new Module(filename, null);
+    return makeRequire(m);
+};
+Module.register = () => {};
+Module.syncBuiltinESMExports = () => {};
+Module.findSourceMap = () => undefined;
+Module.Module = Module;
+
+function nodeModulePaths(from) {
+    const out = [];
+    from = path.resolve(from);
+    for (let d = from; ; d = path.dirname(d)) {
+        if (path.basename(d) !== 'node_modules') out.push(d === '/' ? '/node_modules' : d + '/node_modules');
+        if (d === '/') break;
+    }
+    return out;
+}
+
+const kTsExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
+
+function readSource(filename) {
+    const text = fsn.readFile(filename, true);
+    if (typeof text === 'number') throw require('internal/errors').uvException(text, 'open', filename);
+    return text;
+}
+
+/// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs.
+function compileInto(m, source, filename) {
+    const ext = path.extname(filename);
+    if (ext === '.json') {
+        m.kind = 'json';
+        m.jsonSource = source;
+        return;
+    }
+    if (ext === '.jsx' || ext === '.tsx') {
+        // JSX is not parsed yet (match-bun.md T0-11): a file without JSX elements still compiles.
+    }
+    const compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
+    m.info = compiled;
+    m.kind = compiled.isModule ? 'esm' : 'cjs';
+    if (m.kind === 'esm') link(m);
+}
+
+/// The record for `filename`, compiled and (ES) linked; made on first use.
+function load(filename, parent) {
+    let m = registry.get(filename);
+    if (m) return m;
+    m = new Module(filename, parent);
+    registry.set(filename, m);
+    Module._cache[filename] = m;
+    if (parent && parent.children) parent.children.push(m);
+    try {
+        compileInto(m, readSource(filename), filename);
+    } catch (e) {
+        registry.delete(filename);
+        delete Module._cache[filename];
+        throw e;
+    }
+    return m;
+}
+
+function moduleFor(specifier, parent, esm) {
+    const id = resolve(specifier, parent && parent.filename, esm);
+    if (!id.startsWith('/')) return loadBuiltin(id);
+    return load(id, parent);
+}
+
+// ---- ES modules ----
+class ModuleHost {
+    constructor(m) { this.m = m; }
+    export(list) {
+        const ns = this.m.ns;
+        for (let i = 0; i < list.length; i += 2)
+            Object.defineProperty(ns, list[i], { get: list[i + 1], enumerable: true, configurable: true });
+    }
+    import(specifier, options) {
+        const from = this.m;
+        return new Promise((resolve, reject) => {
+            try {
+                const dep = moduleFor(String(specifier), from, true);
+                const p = evaluate(dep);
+                if (p) p.then(() => resolve(namespaceOf(dep)), reject);
+                else resolve(namespaceOf(dep));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    }
+    get meta() {
+        const m = this.m;
+        const meta = {
+            url: 'file://' + encodeURI(m.filename).replace(/[?#]/g, encodeURIComponent),
+            path: m.filename,
+            dir: m.path,
+            file: path.basename(m.filename),
+            dirname: m.path,
+            filename: m.filename,
+            main: m.isMain,
+            resolve: (s) => {
+                const r = resolve(String(s), m.filename, true);
+                return r.startsWith('/') ? 'file://' + r : r;
+            },
+            require: makeRequire(m),
+            env: process.env,
+        };
+        Object.defineProperty(this, 'meta', { value: meta });
+        return meta;
+    }
+}
+
+function emptyNamespace() {
+    const ns = Object.create(null);
+    Object.defineProperty(ns, Symbol.toStringTag, { value: 'Module' });
+    return ns;
+}
+
+function link(m) {
+    if (m.ns) return;
+    m.ns = emptyNamespace();
+    m.state = kLinked;
+    const info = m.info;
+    m.deps = info.requests.map((r) => {
+        const dep = moduleFor(r.specifier, m, true);
+        if (r.type === 'json' && dep.kind !== 'json') {
+            const e = new TypeError(`Module "${dep.id}" is not of type "json"`);
+            throw e;
+        }
+        return dep;
+    });
+    for (const e of info.exports) {
+        if (e.request < 0) continue;
+        const dep = m.deps[e.request];
+        if (e.importName === '*') {
+            Object.defineProperty(m.ns, e.name, { get: () => namespaceOf(dep), enumerable: true, configurable: true });
+        } else {
+            const name = e.importName;
+            Object.defineProperty(m.ns, e.name, { get: () => namespaceOf(dep)[name], enumerable: true, configurable: true });
+        }
+    }
+    for (const s of info.stars) {
+        const dep = m.deps[s];
+        for (const name of exportNames(dep, new Set())) {
+            if (name === 'default' || Object.prototype.hasOwnProperty.call(m.ns, name)) continue;
+            Object.defineProperty(m.ns, name, { get: () => namespaceOf(dep)[name], enumerable: true, configurable: true });
+        }
+    }
+}
+
+/// What a module exports, known before it runs for an ES module; a CommonJS module's keys once it ran.
+function exportNames(m, seen) {
+    if (seen.has(m)) return [];
+    seen.add(m);
+    if (m.kind === 'esm') {
+        const out = m.info.exports.map((e) => e.name);
+        for (const s of m.info.stars) for (const n of exportNames(m.deps[s], seen)) if (n !== 'default') out.push(n);
+        return out;
+    }
+    if (m.kind === 'builtin' || m.kind === 'cjs') {
+        if (m.state !== kEvaluated) evaluate(m);
+        const ex = m.exports;
+        return ex !== null && (typeof ex === 'object' || typeof ex === 'function') ? Object.keys(ex) : [];
+    }
+    return [];
+}
+
+/// The namespace object an import of `m` sees.
+function namespaceOf(m) {
+    if (m.ns) return m.ns;
+    if (m.kind === 'json') {
+        if (m.state !== kEvaluated) evaluate(m);
+        m.ns = emptyNamespace();
+        Object.defineProperty(m.ns, 'default', { value: m.exports, enumerable: true });
+        return m.ns;
+    }
+    // CommonJS and builtins: `default` is module.exports (its `default` for a Babel-made `__esModule`), and each own key
+    // of module.exports a live named export.
+    if (m.state !== kEvaluated && m.state !== kEvaluating) evaluate(m);
+    const ns = emptyNamespace();
+    const ex = m.exports;
+    const interop = ex && ex.__esModule && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
+    Object.defineProperty(ns, 'default', { get: () => (interop ? m.exports.default : m.exports), enumerable: true });
+    if (ex !== null && (typeof ex === 'object' || typeof ex === 'function')) {
+        for (const k of Object.keys(ex)) {
+            if (k === 'default') continue;
+            Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: true });
+        }
+        if (m.kind === 'builtin' && typeof ex === 'object') {
+            // Builtins export methods that are not enumerable on some classes; their own names are what Node offers.
+            for (const k of Object.getOwnPropertyNames(ex)) {
+                if (k === 'default' || Object.prototype.hasOwnProperty.call(ns, k)) continue;
+                Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: true });
+            }
+        }
+    }
+    if (m.state === kEvaluated) m.ns = ns;
+    return ns;
+}
+
+/// Run `m` and what it imports, depth first. Undefined when everything ran now; a promise when a module awaits at its
+/// top level.
+function evaluate(m) {
+    if (m.state === kEvaluated) return m.promise || undefined;
+    if (m.state === kErrored) throw m.error;
+    if (m.state === kEvaluating) return undefined;  // a cycle: it is further up this chain
+    m.state = kEvaluating;
+    try {
+        if (m.kind === 'json') {
+            try { m.exports = JSON.parse(m.jsonSource); } catch (e) { throw new SyntaxError(`${m.filename}: ${e.message}`); }
+            m.jsonSource = undefined;
+            finish(m);
+            return undefined;
+        }
+        if (m.kind === 'cjs') {
+            runCommonJS(m);
+            finish(m);
+            return undefined;
+        }
+        let pending = null;
+        for (const dep of m.deps) {
+            const p = evaluate(dep);
+            if (p) (pending || (pending = [])).push(p);
+        }
+        const run = () => {
+            const fn = m.info.fn;
+            const args = [new ModuleHost(m)];
+            for (const i of m.info.imports) {
+                const dep = m.deps[i.request];
+                args.push(namespaceOf(dep));
+            }
+            const r = fn.apply(undefined, args);
+            if (m.info.isAsync) return r.then(() => finish(m), (e) => fail(m, e));
+            finish(m);
+            return undefined;
+        };
+        if (pending) {
+            m.promise = Promise.all(pending).then(run).catch((e) => { fail(m, e); throw e; });
+            return m.promise;
+        }
+        const r = run();
+        if (r) {
+            m.promise = r.then(() => { if (m.state === kErrored) throw m.error; });
+            return m.promise;
+        }
+        return undefined;
+    } catch (e) {
+        fail(m, e);
+        throw e;
+    }
+}
+
+function finish(m) {
+    m.state = kEvaluated;
+    m.loaded = true;
+    m.info = m.info ? { exports: m.info.exports, stars: m.info.stars, isAsync: m.info.isAsync } : null;
+}
+function fail(m, e) {
+    m.state = kErrored;
+    m.error = e;
+}
+
+function runCommonJS(m) {
+    const fn = m.info.fn;
+    const require = makeRequire(m);
+    fn.call(m.exports, m.exports, require, m, m.filename, m.path, new ModuleHost(m));
+}
+
+function makeRequire(m) {
+    const require = function require(specifier) {
+        const dep = moduleFor(specifier, m, false);
+        if (dep.kind === 'builtin') return dep.exports;
+        if (dep.kind === 'esm') {
+            const p = evaluate(dep);
+            if (p) {
+                const e = new Error(`require() cannot be used on an ESM graph with top-level await. Use import() instead. To see where the top-level await occurs, use --experimental-print-required-tla.\n  From ${m.filename}\n  Requiring ${dep.filename}`);
+                e.code = 'ERR_REQUIRE_ASYNC_MODULE';
+                throw e;
+            }
+            return dep.ns;
+        }
+        if (dep.state !== kEvaluated && dep.state !== kEvaluating) evaluate(dep);
+        return dep.exports;
+    };
+    require.resolve = function resolveFn(specifier, options) {
+        if (options && options.paths) {
+            for (const p of options.paths) {
+                try { return resolve(specifier, path.join(path.resolve(p), 'index.js'), false); } catch {}
+            }
+        }
+        return resolve(specifier, m.filename, false);
+    };
+    require.resolve.paths = (s) => (builtinId(s) ? null : nodeModulePaths(m.path));
+    require.cache = Module._cache;
+    require.main = mainModule;
+    require.extensions = Module._extensions;
+    return require;
+}
+
+let mainModule = null;
+
+function runMain(file) {
+    const p = path.resolve(file);
+    let filename;
+    try {
+        filename = resolvePath(p, kImportConditions);
+    } catch {}
+    if (!filename) {
+        if (!file.startsWith('.') && !file.startsWith('/')) {
+            try { filename = resolve(file, null, true); } catch {}
+        }
+    }
+    if (!filename || !filename.startsWith('/')) {
+        const e = new Error(`Module not found "${file}"`);
+        e.code = 'ERR_MODULE_NOT_FOUND';
+        throw e;
+    }
+    process.argv[1] = filename;
+    const m = new Module(filename, null);
+    m.isMain = true;
+    mainModule = m;
+    registry.set(filename, m);
+    Module._cache[filename] = m;
+    process.mainModule = m;
+    compileInto(m, readSource(filename), filename);
+    const r = evaluate(m);
+    if (r) r.catch((e) => internal.onUncaught(e));
+}
+
+function runEval(source) {
+    const filename = path.join(process.cwd(), '[eval]');
+    const m = new Module(filename, null);
+    m.isMain = true;
+    mainModule = m;
+    const compiled = native.compile(source, '[eval]', false, kScriptParams);
+    if (compiled.isModule) {
+        m.info = compiled;
+        m.kind = 'esm';
+        link(m);
+        const r = evaluate(m);
+        if (r) r.catch((e) => internal.onUncaught(e));
+        return undefined;
+    }
+    // A script: its value is that of its last statement, in the global scope as with `node -e`.
+    globalThis.require = makeRequire(m);
+    globalThis.module = m;
+    globalThis.exports = m.exports;
+    globalThis.__filename = filename;
+    globalThis.__dirname = m.path;
+    return native.evalScript(source, '[eval]');
+}
+
+module.exports = { Module, resolve, runMain, runEval, builtinModules, makeRequire, loadBuiltin, builtinId };

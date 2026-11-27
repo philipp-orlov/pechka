@@ -1,0 +1,1 @@
+try { const { promise, resolve } = Promise.withResolvers(); resolve(1); promise.then(v => console.log(v === 1 ? "PASS promise_withResolvers" : "FAIL promise_withResolvers")); } catch (e) { console.log('FAIL promise_withResolvers: ' + e); }

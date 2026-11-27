@@ -1,0 +1,68 @@
+# pechka: a Bun-class JavaScript runtime on libscript. See README.md and ../match-bun.md.
+#
+# The engine, the loop, the file system and the rest are the sibling libraries; pechka binds them to JavaScript
+# ("thin native, thick JavaScript"): src/ holds the bindings, js/ the modules a program sees.
+cmake_minimum_required(VERSION 3.16...3.28)
+project(pechka VERSION 0.1.0 LANGUAGES CXX)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(PECHKA_BUILD_TESTS "Build the test suite" ON)
+set(PECHKA_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libscript" CACHE PATH "Source directory of libscript")
+set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libcore" CACHE PATH "Source directory of libcore")
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    enable_testing()
+endif()
+find_package(Threads REQUIRED)
+
+# --- siblings -----------------------------------------------------------------------------------------------
+if(NOT TARGET core::mem)
+    set(CORE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${PECHKA_CORE_DIR}" libcore)
+endif()
+if(NOT TARGET script::script)
+    set(SCRIPT_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
+    set(SCRIPT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(SCRIPT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SCRIPT_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    # pechka runs JavaScript and TypeScript only.
+    foreach(lang CSHARP PYTHON C CPP)
+        set(SCRIPT_LANG_${lang} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    add_subdirectory("${PECHKA_SCRIPT_DIR}" libscript)
+endif()
+
+# --- the JavaScript side, embedded -------------------------------------------------------------------------
+file(GLOB_RECURSE PECHKA_JS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js")
+set(PECHKA_EMBED_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_sources.cpp")
+add_custom_command(
+    OUTPUT "${PECHKA_EMBED_CPP}"
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/js -DOUT=${PECHKA_EMBED_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${PECHKA_JS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    COMMENT "Embedding the JavaScript sources")
+
+# --- the runtime -------------------------------------------------------------------------------------------
+add_library(pechka_rt STATIC
+    src/rt/runtime.cpp
+    src/native/natives_core.cpp
+    src/native/natives_fs.cpp
+    src/native/natives_text.cpp
+    ${PECHKA_EMBED_CPP})
+target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(pechka_rt PUBLIC script::script core::net core::sched core::sys core::base Threads::Threads)
+target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+
+add_executable(pechka src/main.cpp)
+target_link_libraries(pechka PRIVATE pechka_rt)
+target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+
+if(PECHKA_BUILD_TESTS)
+    add_test(NAME pechka.js COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_js_tests.sh $<TARGET_FILE:pechka>)
+endif()

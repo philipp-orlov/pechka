@@ -1,0 +1,1 @@
+try { let n = 0; outer: for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) { if (j == 1) continue outer; if (i == 2) break outer; n++; } } console.log(n === 2 ? "PASS labels" : "FAIL labels: " + n); } catch (e) { console.log('FAIL labels: ' + e); }

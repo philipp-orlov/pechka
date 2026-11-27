@@ -1,0 +1,436 @@
+// node:buffer: Buffer is a Uint8Array with Node's methods. Text conversions are natives (native.text).
+'use strict';
+
+const text = native.text;
+const { codes } = require('internal/errors');
+
+const kMaxLength = 2 ** 32;
+const kStringMaxLength = 2 ** 29 - 24;
+const encodings = new Set(['utf8', 'utf-8', 'hex', 'base64', 'base64url', 'ascii', 'latin1', 'binary', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le']);
+
+function normalizeEncoding(enc) {
+    if (enc === undefined || enc === null || enc === '') return 'utf8';
+    const e = String(enc).toLowerCase();
+    switch (e) {
+        case 'utf8': case 'utf-8': return 'utf8';
+        case 'hex': return 'hex';
+        case 'base64': return 'base64';
+        case 'base64url': return 'base64url';
+        case 'ascii': return 'ascii';
+        case 'latin1': case 'binary': return 'latin1';
+        case 'ucs2': case 'ucs-2': case 'utf16le': case 'utf-16le': return 'utf16le';
+    }
+    return undefined;
+}
+function encodingOrThrow(enc) {
+    const e = normalizeEncoding(enc);
+    if (e === undefined) throw codes.ERR_UNKNOWN_ENCODING(enc);
+    return e;
+}
+
+function encodeString(string, enc) {
+    switch (enc) {
+        case 'utf8': return text.encodeUtf8(string);
+        case 'hex': return text.decodeHex(string);
+        case 'base64': case 'base64url': return text.decodeBase64(string);
+        case 'ascii': case 'latin1': return text.encodeLatin1(string);
+        case 'utf16le': return text.encodeUtf16le(string);
+    }
+    throw codes.ERR_UNKNOWN_ENCODING(enc);
+}
+
+function fromBytes(u8) { return new FastBuffer(u8.buffer, u8.byteOffset, u8.byteLength); }
+
+class FastBuffer extends Uint8Array {}
+
+function Buffer(arg, encodingOrOffset, length) {
+    if (typeof arg === 'number') {
+        if (typeof encodingOrOffset === 'string') throw codes.ERR_INVALID_ARG_TYPE('string', 'string', arg);
+        return Buffer.alloc(arg);
+    }
+    return Buffer.from(arg, encodingOrOffset, length);
+}
+Object.setPrototypeOf(Buffer, Uint8Array);
+Buffer.prototype = FastBuffer.prototype;
+Object.defineProperty(FastBuffer.prototype, 'constructor', { value: Buffer, writable: true, configurable: true });
+Buffer.poolSize = 8192;
+
+function checkSize(size) {
+    if (typeof size !== 'number') throw codes.ERR_INVALID_ARG_TYPE('size', 'number', size);
+    if (!(size >= 0 && size <= kMaxLength)) throw codes.ERR_OUT_OF_RANGE('size', `>= 0 && <= ${kMaxLength}`, size);
+}
+
+Buffer.alloc = function alloc(size, fill, encoding) {
+    checkSize(size);
+    const b = new FastBuffer(size);
+    if (fill !== undefined && fill !== 0 && size > 0) b.fill(fill, 0, size, encoding);
+    return b;
+};
+// Small buffers share one 8 KiB slab, as in Node; the bytes are not cleared (they are zero when first made).
+let pool = null;
+let poolOffset = 0;
+Buffer.allocUnsafe = function allocUnsafe(size) {
+    checkSize(size);
+    if (size > 0 && size < Buffer.poolSize >>> 1) {
+        if (pool === null || poolOffset + size > pool.byteLength) {
+            pool = new ArrayBuffer(Buffer.poolSize);
+            poolOffset = 0;
+        }
+        const b = new FastBuffer(pool, poolOffset, size);
+        poolOffset += (size + 7) & ~7;
+        return b;
+    }
+    return new FastBuffer(size);
+};
+Buffer.allocUnsafeSlow = function allocUnsafeSlow(size) { checkSize(size); return new FastBuffer(size); };
+
+Buffer.from = function from(value, encodingOrOffset, length) {
+    if (typeof value === 'string') return fromBytes(encodeString(value, encodingOrThrow(encodingOrOffset)));
+    if (typeof value === 'object' && value !== null) {
+        if (value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') {
+            const offset = encodingOrOffset === undefined ? 0 : +encodingOrOffset;
+            const len = length === undefined ? value.byteLength - offset : +length;
+            if (offset > value.byteLength) throw codes.ERR_OUT_OF_RANGE('offset', `<= ${value.byteLength}`, offset);
+            if (offset + len > value.byteLength) throw codes.ERR_OUT_OF_RANGE('length', `<= ${value.byteLength - offset}`, len);
+            return new FastBuffer(value, offset, len);
+        }
+        if (ArrayBuffer.isView(value)) {
+            if (value instanceof Uint8Array) {
+                const b = new FastBuffer(value.length);
+                b.set(value);
+                return b;
+            }
+            const b = new FastBuffer(value.length);
+            for (let i = 0; i < value.length; i++) b[i] = Number(value[i]) & 255;
+            return b;
+        }
+        const prim = typeof value.valueOf === 'function' ? value.valueOf() : value;
+        if (prim !== value && prim !== null && (typeof prim === 'string' || typeof prim === 'object')) return Buffer.from(prim, encodingOrOffset, length);
+        if (value.type === 'Buffer' && Array.isArray(value.data)) return fromArrayLike(value.data);
+        if (typeof value.length === 'number' || Array.isArray(value)) return fromArrayLike(value);
+        if (typeof value[Symbol.toPrimitive] === 'function') {
+            const p = value[Symbol.toPrimitive]('string');
+            if (typeof p === 'string') return Buffer.from(p, encodingOrOffset);
+        }
+    }
+    throw codes.ERR_INVALID_ARG_TYPE('first argument', 'string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object', value);
+};
+function fromArrayLike(a) {
+    const n = a.length >>> 0;
+    const b = new FastBuffer(n);
+    for (let i = 0; i < n; i++) b[i] = a[i] & 255;
+    return b;
+}
+Buffer.of = function of(...items) { return fromArrayLike(items); };
+Buffer.isBuffer = function isBuffer(b) { return b instanceof Buffer; };
+Buffer.isEncoding = function isEncoding(e) { return typeof e === 'string' && e.length > 0 && normalizeEncoding(e) !== undefined; };
+Buffer.byteLength = function byteLength(string, encoding) {
+    if (typeof string !== 'string') {
+        if (ArrayBuffer.isView(string) || string instanceof ArrayBuffer) return string.byteLength;
+        throw codes.ERR_INVALID_ARG_TYPE('string', 'string or an instance of Buffer or ArrayBuffer', string);
+    }
+    const enc = normalizeEncoding(encoding) || 'utf8';
+    switch (enc) {
+        case 'utf8': return text.byteLengthUtf8(string);
+        case 'ascii': case 'latin1': return string.length;
+        case 'utf16le': return string.length * 2;
+        case 'hex': return string.length >>> 1;
+        default: return encodeString(string, enc).length;
+    }
+};
+Buffer.compare = function compare(a, b) {
+    if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('buf1', 'Buffer or Uint8Array', a);
+    return compareBytes(a, 0, a.length, b, 0, b.length);
+};
+function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
+    const n = Math.min(aEnd - aStart, bEnd - bStart);
+    for (let i = 0; i < n; i++) {
+        const x = a[aStart + i], y = b[bStart + i];
+        if (x !== y) return x < y ? -1 : 1;
+    }
+    const la = aEnd - aStart, lb = bEnd - bStart;
+    return la < lb ? -1 : la > lb ? 1 : 0;
+}
+Buffer.concat = function concat(list, totalLength) {
+    if (!Array.isArray(list)) throw codes.ERR_INVALID_ARG_TYPE('list', 'Array', list);
+    if (list.length === 0) return new FastBuffer(0);
+    if (totalLength === undefined) {
+        totalLength = 0;
+        for (const b of list) totalLength += b.length;
+    }
+    const out = Buffer.allocUnsafe(totalLength);
+    let pos = 0;
+    for (const b of list) {
+        if (!(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('list[i]', 'Buffer or Uint8Array', b);
+        if (pos + b.length > totalLength) {
+            out.set(b.subarray(0, totalLength - pos), pos);
+            pos = totalLength;
+            break;
+        }
+        out.set(b, pos);
+        pos += b.length;
+    }
+    if (pos < totalLength) out.fill(0, pos);
+    return out;
+};
+Buffer.copyBytesFrom = function copyBytesFrom(view, offset = 0, length) {
+    const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    const size = view.BYTES_PER_ELEMENT || 1;
+    const end = length === undefined ? view.length : offset + length;
+    return Buffer.from(bytes.slice(offset * size, end * size));
+};
+
+const proto = FastBuffer.prototype;
+
+proto.toString = function toString(encoding, start, end) {
+    if (arguments.length === 0) return text.decodeUtf8(this, 0, this.length, false, false);
+    const len = this.length;
+    start = start === undefined || start < 0 ? 0 : start | 0;
+    end = end === undefined || end > len ? len : end | 0;
+    if (end <= start) return '';
+    const enc = encodingOrThrow(encoding);
+    switch (enc) {
+        case 'utf8': return text.decodeUtf8(this, start, end, false, false);
+        case 'hex': return text.encodeHex(this, start, end);
+        case 'base64': return text.encodeBase64(this, start, end, false);
+        case 'base64url': return text.encodeBase64(this, start, end, true);
+        case 'latin1': return text.decodeLatin1(this, start, end, false);
+        case 'ascii': return text.decodeLatin1(this, start, end, true);
+        case 'utf16le': return text.decodeUtf16le(this, start, end);
+    }
+};
+proto.toLocaleString = proto.toString;
+proto.equals = function equals(other) {
+    if (!(other instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('otherBuffer', 'Buffer or Uint8Array', other);
+    return this === other || compareBytes(this, 0, this.length, other, 0, other.length) === 0;
+};
+proto.compare = function compare(target, targetStart = 0, targetEnd = target.length, sourceStart = 0, sourceEnd = this.length) {
+    return compareBytes(this, sourceStart, sourceEnd, target, targetStart, targetEnd);
+};
+proto.copy = function copy(target, targetStart = 0, sourceStart = 0, sourceEnd = this.length) {
+    if (sourceEnd > this.length) sourceEnd = this.length;
+    if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
+    const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
+    target.set(this.subarray(sourceStart, sourceStart + n), targetStart);
+    return n;
+};
+proto.slice = function slice(start, end) { return this.subarray(start, end); };
+proto.subarray = function subarray(start, end) {
+    const len = this.length;
+    start = start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
+    end = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
+    if (end < start) end = start;
+    return new FastBuffer(this.buffer, this.byteOffset + start, end - start);
+};
+proto.write = function write(string, offset, length, encoding) {
+    if (typeof offset === 'string') { encoding = offset; offset = 0; length = this.length; }
+    else if (typeof length === 'string') { encoding = length; length = this.length - (offset | 0); }
+    offset = offset === undefined ? 0 : offset >>> 0;
+    const room = this.length - offset;
+    if (length === undefined || length > room) length = room;
+    const enc = encodingOrThrow(encoding);
+    if (enc === 'utf8') {
+        const [, written] = text.encodeUtf8Into(string, this.subarray(offset, offset + length), 0);
+        return written;
+    }
+    const bytes = encodeString(string, enc);
+    const n = Math.min(bytes.length, length);
+    this.set(bytes.subarray(0, n), offset);
+    return n;
+};
+proto.fill = function fill(value, offset = 0, end = this.length, encoding) {
+    if (typeof offset === 'string') { encoding = offset; offset = 0; end = this.length; }
+    else if (typeof end === 'string') { encoding = end; end = this.length; }
+    if (offset < 0 || end > this.length) throw codes.ERR_OUT_OF_RANGE('offset', `>= 0 && <= ${this.length}`, offset);
+    if (typeof value === 'number' || typeof value === 'boolean') {
+        Uint8Array.prototype.fill.call(this, Number(value) & 255, offset, end);
+        return this;
+    }
+    const bytes = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
+    if (bytes.length === 0) {
+        if (typeof value === 'string' && value.length > 0) throw codes.ERR_INVALID_ARG_VALUE('value', value);
+        Uint8Array.prototype.fill.call(this, 0, offset, end);
+        return this;
+    }
+    for (let i = offset, j = 0; i < end; i++, j = (j + 1) % bytes.length) this[i] = bytes[j];
+    return this;
+};
+function indexOfImpl(buf, value, byteOffset, encoding, last) {
+    if (typeof byteOffset === 'string') { encoding = byteOffset; byteOffset = undefined; }
+    const len = buf.length;
+    let from = byteOffset === undefined ? (last ? len - 1 : 0) : Number(byteOffset);
+    if (Number.isNaN(from)) from = last ? len - 1 : 0;
+    if (from < 0) from = len + from;
+    if (typeof value === 'number') {
+        value &= 255;
+        if (last) { for (let i = Math.min(from, len - 1); i >= 0; i--) if (buf[i] === value) return i; }
+        else { for (let i = Math.max(from, 0); i < len; i++) if (buf[i] === value) return i; }
+        return -1;
+    }
+    const needle = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
+    const n = needle.length;
+    if (n === 0) return last ? Math.min(from, len) : Math.min(Math.max(from, 0), len);
+    if (last) {
+        for (let i = Math.min(from, len - n); i >= 0; i--) {
+            let j = 0;
+            while (j < n && buf[i + j] === needle[j]) j++;
+            if (j === n) return i;
+        }
+    } else {
+        const first = needle[0];
+        for (let i = Math.max(from, 0); i <= len - n; i++) {
+            if (buf[i] !== first) continue;
+            let j = 1;
+            while (j < n && buf[i + j] === needle[j]) j++;
+            if (j === n) return i;
+        }
+    }
+    return -1;
+}
+proto.indexOf = function indexOf(value, byteOffset, encoding) { return indexOfImpl(this, value, byteOffset, encoding, false); };
+proto.lastIndexOf = function lastIndexOf(value, byteOffset, encoding) { return indexOfImpl(this, value, byteOffset, encoding, true); };
+proto.includes = function includes(value, byteOffset, encoding) { return indexOfImpl(this, value, byteOffset, encoding, false) !== -1; };
+proto.toJSON = function toJSON() { return { type: 'Buffer', data: Array.from(this) }; };
+proto.swap16 = function swap16() {
+    if (this.length % 2) throw new RangeError('Buffer size must be a multiple of 16-bits');
+    for (let i = 0; i < this.length; i += 2) { const t = this[i]; this[i] = this[i + 1]; this[i + 1] = t; }
+    return this;
+};
+proto.swap32 = function swap32() {
+    if (this.length % 4) throw new RangeError('Buffer size must be a multiple of 32-bits');
+    for (let i = 0; i < this.length; i += 4) this.subarray(i, i + 4).reverse();
+    return this;
+};
+proto.swap64 = function swap64() {
+    if (this.length % 8) throw new RangeError('Buffer size must be a multiple of 64-bits');
+    for (let i = 0; i < this.length; i += 8) this.subarray(i, i + 8).reverse();
+    return this;
+};
+proto.inspect = function inspect(recurseTimes, ctx) {
+    const max = 50;
+    let s = '';
+    const n = Math.min(this.length, max);
+    for (let i = 0; i < n; i++) s += (i ? ' ' : '') + this[i].toString(16).padStart(2, '0');
+    if (this.length > max) s += ` ... ${this.length - max} more byte${this.length - max > 1 ? 's' : ''}`;
+    return `<Buffer${s ? ' ' + s : ''}>`;
+};
+proto[Symbol.for('nodejs.util.inspect.custom')] = proto.inspect;
+Object.defineProperty(proto, 'parent', { get() { return this.buffer; }, configurable: true });
+Object.defineProperty(proto, 'offset', { get() { return this.byteOffset; }, configurable: true });
+
+// ---- numbers ----
+function view(buf) {
+    let v = buf._dv;
+    if (v === undefined || v.buffer !== buf.buffer) {
+        v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+        Object.defineProperty(buf, '_dv', { value: v, writable: true, configurable: true, enumerable: false });
+    }
+    return v;
+}
+function checkOffset(buf, offset, size) {
+    if (offset === undefined) offset = 0;
+    if (typeof offset !== 'number') throw codes.ERR_INVALID_ARG_TYPE('offset', 'number', offset);
+    if (!Number.isInteger(offset) || offset < 0 || offset + size > buf.length) {
+        if (buf.length - size < 0) {
+            const e = new RangeError('Attempt to access memory outside buffer bounds');
+            e.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
+            throw e;
+        }
+        throw codes.ERR_OUT_OF_RANGE('offset', `>= 0 and <= ${buf.length - size}`, offset);
+    }
+    return offset;
+}
+function defineRW(name, size, get, set, little) {
+    proto['read' + name] = function (offset) {
+        offset = checkOffset(this, offset, size);
+        return view(this)[get](offset, little);
+    };
+    proto['write' + name] = function (value, offset) {
+        offset = checkOffset(this, offset, size);
+        view(this)[set](offset, value, little);
+        return offset + size;
+    };
+}
+defineRW('UInt8', 1, 'getUint8', 'setUint8');
+defineRW('Int8', 1, 'getInt8', 'setInt8');
+defineRW('UInt16LE', 2, 'getUint16', 'setUint16', true);
+defineRW('UInt16BE', 2, 'getUint16', 'setUint16', false);
+defineRW('Int16LE', 2, 'getInt16', 'setInt16', true);
+defineRW('Int16BE', 2, 'getInt16', 'setInt16', false);
+defineRW('UInt32LE', 4, 'getUint32', 'setUint32', true);
+defineRW('UInt32BE', 4, 'getUint32', 'setUint32', false);
+defineRW('Int32LE', 4, 'getInt32', 'setInt32', true);
+defineRW('Int32BE', 4, 'getInt32', 'setInt32', false);
+defineRW('FloatLE', 4, 'getFloat32', 'setFloat32', true);
+defineRW('FloatBE', 4, 'getFloat32', 'setFloat32', false);
+defineRW('DoubleLE', 8, 'getFloat64', 'setFloat64', true);
+defineRW('DoubleBE', 8, 'getFloat64', 'setFloat64', false);
+defineRW('BigUInt64LE', 8, 'getBigUint64', 'setBigUint64', true);
+defineRW('BigUInt64BE', 8, 'getBigUint64', 'setBigUint64', false);
+defineRW('BigInt64LE', 8, 'getBigInt64', 'setBigInt64', true);
+defineRW('BigInt64BE', 8, 'getBigInt64', 'setBigInt64', false);
+for (const n of ['UInt8', 'UInt16LE', 'UInt16BE', 'UInt32LE', 'UInt32BE', 'BigUInt64LE', 'BigUInt64BE']) {
+    proto['read' + n.replace('UInt', 'Uint')] = proto['read' + n];
+    proto['write' + n.replace('UInt', 'Uint')] = proto['write' + n];
+}
+proto.readUIntLE = proto.readUintLE = function readUIntLE(offset, byteLength) {
+    checkOffset(this, offset, byteLength);
+    let v = 0, mul = 1;
+    for (let i = 0; i < byteLength; i++, mul *= 256) v += this[offset + i] * mul;
+    return v;
+};
+proto.readUIntBE = proto.readUintBE = function readUIntBE(offset, byteLength) {
+    checkOffset(this, offset, byteLength);
+    let v = 0;
+    for (let i = 0; i < byteLength; i++) v = v * 256 + this[offset + i];
+    return v;
+};
+proto.readIntLE = function readIntLE(offset, byteLength) {
+    const v = this.readUIntLE(offset, byteLength);
+    const lim = 2 ** (8 * byteLength - 1);
+    return v >= lim ? v - 2 * lim : v;
+};
+proto.readIntBE = function readIntBE(offset, byteLength) {
+    const v = this.readUIntBE(offset, byteLength);
+    const lim = 2 ** (8 * byteLength - 1);
+    return v >= lim ? v - 2 * lim : v;
+};
+proto.writeUIntLE = proto.writeUintLE = function writeUIntLE(value, offset, byteLength) {
+    checkOffset(this, offset, byteLength);
+    let v = value;
+    for (let i = 0; i < byteLength; i++) { this[offset + i] = v & 255; v = Math.floor(v / 256); }
+    return offset + byteLength;
+};
+proto.writeUIntBE = proto.writeUintBE = function writeUIntBE(value, offset, byteLength) {
+    checkOffset(this, offset, byteLength);
+    let v = value;
+    for (let i = byteLength - 1; i >= 0; i--) { this[offset + i] = v & 255; v = Math.floor(v / 256); }
+    return offset + byteLength;
+};
+proto.writeIntLE = function writeIntLE(value, offset, byteLength) {
+    return this.writeUIntLE(value < 0 ? value + 2 ** (8 * byteLength) : value, offset, byteLength);
+};
+proto.writeIntBE = function writeIntBE(value, offset, byteLength) {
+    return this.writeUIntBE(value < 0 ? value + 2 ** (8 * byteLength) : value, offset, byteLength);
+};
+
+function isUtf8(input) {
+    const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    return text.decodeUtf8(bytes, 0, bytes.length, true, false) !== null;
+}
+function isAscii(input) {
+    const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    for (let i = 0; i < bytes.length; i++) if (bytes[i] > 127) return false;
+    return true;
+}
+function transcode(source, fromEnc, toEnc) {
+    return Buffer.from(Buffer.from(source).toString(fromEnc), toEnc);
+}
+
+const { atob, btoa } = require('web/encoding');
+
+module.exports = {
+    Buffer, SlowBuffer: Buffer.allocUnsafeSlow, kMaxLength, kStringMaxLength, constants: { MAX_LENGTH: kMaxLength, MAX_STRING_LENGTH: kStringMaxLength },
+    INSPECT_MAX_BYTES: 50, atob, btoa, isUtf8, isAscii, transcode,
+    get Blob() { return globalThis.Blob; }, get File() { return globalThis.File; },
+};

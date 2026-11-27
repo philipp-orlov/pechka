@@ -1,0 +1,1 @@
+try { class A { static get x() { return 1; } get y() { return 2; } } console.log(A.x + new A().y === 3 ? "PASS getter_on_class" : "FAIL getter_on_class"); } catch (e) { console.log('FAIL getter_on_class: ' + e); }

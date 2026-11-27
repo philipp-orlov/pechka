@@ -1,0 +1,304 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// The natives of the process: output, timers, the environment, module compilation, and a look inside values.
+#include <signal.h>
+#include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/utsname.h>
+#include <unistd.h>
+
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+
+#include "rt/runtime.hpp"
+#include "sys/fs.hpp"
+
+extern char** environ;
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+/// A native function on `target` named `name`.
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity = 0)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+/// The bytes a string or a byte view stands for: a string goes through UTF-8 into `scratch`.
+std::string_view bytesOf(const Value& v, std::string& scratch)
+{
+    if (v.isString()) {
+        scratch = v.toString();
+        return scratch;
+    }
+    const Value::Bytes b = v.bytes();
+    return std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+}
+
+Value strings(script::Context& ctx, const std::vector<std::string>& items)
+{
+    Value out = ctx.array(items.size());
+    for (const std::string& s : items)
+        out.push(ctx.str(s));
+    return out;
+}
+
+std::uint64_t residentBytes()
+{
+    std::ifstream in("/proc/self/statm");
+    std::uint64_t pages = 0, resident = 0;
+    in >> pages >> resident;
+    return resident * std::uint64_t(::sysconf(_SC_PAGESIZE));
+}
+
+}  // namespace
+
+void installCoreNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+
+    // write(fd, stringOrBytes): the whole of it, now. Negative errno on failure.
+    def(ctx, native, "write", [](CallInfo& ci) -> Value {
+        std::string scratch;
+        const std::string_view data = bytesOf(ci.arg(1), scratch);
+        const int e = sys::fs::writeAll(ci.arg(0).toInt(), data.data(), data.size());
+        return Value(e ? -e : std::int32_t(data.size()));
+    }, 2);
+    def(ctx, native, "isatty", [](CallInfo& ci) -> Value { return Value(::isatty(ci.arg(0).toInt()) == 1); }, 1);
+    def(ctx, native, "terminalSize", [&ctx](CallInfo& ci) -> Value {
+        struct winsize ws;
+        if (::ioctl(ci.arg(0).toInt(), TIOCGWINSZ, &ws) != 0)
+            return Value::undefined();
+        Value out = ctx.array();
+        out.push(Value(std::int32_t(ws.ws_col)));
+        out.push(Value(std::int32_t(ws.ws_row)));
+        return out;
+    }, 1);
+
+    // ---- the loop ----
+    def(ctx, native, "now", [&rt](CallInfo&) -> Value { return Value(rt.nowMs()); });
+    def(ctx, native, "armTimer", [&rt](CallInfo& ci) -> Value {
+        rt.armTimer(ci.arg(0).toDouble(), ci.arg(1).toBool());
+        return Value::undefined();
+    }, 2);
+    def(ctx, native, "scheduleImmediate", [&rt](CallInfo& ci) -> Value {
+        rt.scheduleImmediate(ci.arg(0).toBool());
+        return Value::undefined();
+    }, 1);
+    def(ctx, native, "ref", [&rt](CallInfo&) -> Value {
+        rt.ref();
+        return Value::undefined();
+    });
+    def(ctx, native, "unref", [&rt](CallInfo&) -> Value {
+        rt.unref();
+        return Value::undefined();
+    });
+    // drainJobs(): the nextTick queue and the promise jobs, now (between two timers, as Node does).
+    def(ctx, native, "drainJobs", [&rt](CallInfo&) -> Value {
+        rt.afterCallback();
+        return Value::undefined();
+    });
+    def(ctx, native, "exit", [&rt](CallInfo& ci) -> Value { rt.exit(ci.arg(0).toInt()); }, 1);
+    def(ctx, native, "gc", [&ctx](CallInfo&) -> Value {
+        ctx.collectGarbage();
+        return Value::undefined();
+    });
+
+    // ---- the process ----
+    native.set("argv", strings(ctx, rt.options().argv));
+    {
+        char path[PATH_MAX];
+        const ssize_t n = ::readlink("/proc/self/exe", path, sizeof path - 1);
+        native.set("execPath", ctx.str(n > 0 ? std::string(path, std::size_t(n)) : rt.options().argv.at(0)));
+    }
+    native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
+    native.set("printResult", Value(rt.options().printResult));
+    native.set("pid", Value(std::int32_t(::getpid())));
+    native.set("ppid", Value(std::int32_t(::getppid())));
+#if defined(__aarch64__)
+    native.set("arch", ctx.str("arm64"));
+#elif defined(__x86_64__)
+    native.set("arch", ctx.str("x64"));
+#else
+    native.set("arch", ctx.str("unknown"));
+#endif
+#if defined(__linux__)
+    native.set("platform", ctx.str("linux"));
+#elif defined(__APPLE__)
+    native.set("platform", ctx.str("darwin"));
+#else
+    native.set("platform", ctx.str("unknown"));
+#endif
+    def(ctx, native, "getenv", [&ctx](CallInfo& ci) -> Value {
+        const char* v = std::getenv(ci.arg(0).toString().c_str());
+        return v ? ctx.str(v) : Value::undefined();
+    }, 1);
+    def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
+        ::setenv(ci.arg(0).toString().c_str(), ci.arg(1).toString().c_str(), 1);
+        return Value::undefined();
+    }, 2);
+    def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
+        ::unsetenv(ci.arg(0).toString().c_str());
+        return Value::undefined();
+    }, 1);
+    def(ctx, native, "envKeys", [&ctx](CallInfo&) -> Value {
+        Value out = ctx.array();
+        for (char** e = environ; e && *e; ++e) {
+            const char* eq = std::strchr(*e, '=');
+            out.push(ctx.str(eq ? std::string_view(*e, std::size_t(eq - *e)) : std::string_view(*e)));
+        }
+        return out;
+    });
+    def(ctx, native, "cwd", [&ctx](CallInfo&) -> Value {
+        char buf[PATH_MAX];
+        return ::getcwd(buf, sizeof buf) ? ctx.str(buf) : Value::undefined();
+    });
+    def(ctx, native, "chdir", [](CallInfo& ci) -> Value {
+        return Value(::chdir(ci.arg(0).toString().c_str()) == 0 ? 0 : -errno);
+    }, 1);
+    def(ctx, native, "umask", [](CallInfo& ci) -> Value {
+        if (ci.arg(0).isUndefined()) {
+            const mode_t old = ::umask(0);
+            ::umask(old);
+            return Value(std::int32_t(old));
+        }
+        return Value(std::int32_t(::umask(mode_t(ci.arg(0).toInt()))));
+    }, 1);
+    def(ctx, native, "kill", [](CallInfo& ci) -> Value {
+        return Value(::kill(pid_t(ci.arg(0).toInt()), ci.arg(1).toInt()) == 0 ? 0 : -errno);
+    }, 2);
+    def(ctx, native, "ids", [&ctx](CallInfo&) -> Value {
+        Value out = ctx.array();
+        out.push(Value(std::int32_t(::getuid())));
+        out.push(Value(std::int32_t(::geteuid())));
+        out.push(Value(std::int32_t(::getgid())));
+        out.push(Value(std::int32_t(::getegid())));
+        return out;
+    });
+    def(ctx, native, "memoryUsage", [&ctx](CallInfo&) -> Value {
+        const script::Context::Stats s = ctx.stats();
+        Value out = ctx.object();
+        out.set("rss", Value(double(residentBytes())));
+        out.set("heapTotal", Value(double(s.reservedBytes)));
+        out.set("heapUsed", Value(double(s.heapBytes)));
+        out.set("liveObjects", Value(double(s.liveObjects)));
+        return out;
+    });
+    def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
+        struct rusage ru;
+        ::getrusage(RUSAGE_SELF, &ru);
+        Value out = ctx.array();
+        out.push(Value(double(ru.ru_utime.tv_sec) * 1e6 + double(ru.ru_utime.tv_usec)));
+        out.push(Value(double(ru.ru_stime.tv_sec) * 1e6 + double(ru.ru_stime.tv_usec)));
+        out.push(Value(double(ru.ru_maxrss)));
+        return out;
+    });
+    def(ctx, native, "osInfo", [&ctx](CallInfo&) -> Value {
+        struct utsname u;
+        ::uname(&u);
+        char host[256] = {};
+        ::gethostname(host, sizeof host - 1);
+        Value out = ctx.object();
+        out.set("sysname", ctx.str(u.sysname));
+        out.set("release", ctx.str(u.release));
+        out.set("version", ctx.str(u.version));
+        out.set("machine", ctx.str(u.machine));
+        out.set("hostname", ctx.str(host));
+        out.set("cpus", Value(std::int32_t(::sysconf(_SC_NPROCESSORS_ONLN))));
+        out.set("totalmem", Value(double(::sysconf(_SC_PHYS_PAGES)) * double(::sysconf(_SC_PAGESIZE))));
+        out.set("freemem", Value(double(::sysconf(_SC_AVPHYS_PAGES)) * double(::sysconf(_SC_PAGESIZE))));
+        double uptime = 0;
+        std::ifstream in("/proc/uptime");
+        in >> uptime;
+        out.set("uptime", Value(uptime));
+        double load[3] = {0, 0, 0};
+        ::getloadavg(load, 3);
+        Value l = ctx.array();
+        for (double d : load)
+            l.push(Value(d));
+        out.set("loadavg", l);
+        return out;
+    });
+
+    // ---- modules ----
+    // compile(source, name, typescript, scriptParams) -> { fn, requests, imports, exports, stars, isModule, isAsync }
+    def(ctx, native, "compile", [&ctx](CallInfo& ci) -> Value {
+        const std::string source = ci.arg(0).toString();
+        const std::string name = ci.arg(1).toString();
+        std::vector<std::string> params;
+        const Value list = ci.arg(3);
+        if (!list.isNullish())
+            for (std::uint32_t i = 0, n = list.length(); i < n; ++i)
+                params.push_back(list.get(i).toString());
+        script::ModuleInfo info;
+        const script::Assembly a = ctx.compileModule(source, name, info, params,
+                                                     ci.arg(2).toBool() ? script::Language::TypeScript : script::Language::JavaScript);
+        Value out = ctx.object();
+        out.set("fn", ctx.run(a));
+        Value requests = ctx.array();
+        for (const script::ModuleInfo::Request& r : info.requests) {
+            Value o = ctx.object();
+            o.set("specifier", ctx.str(r.specifier));
+            o.set("type", ctx.str(r.type));
+            requests.push(o);
+        }
+        out.set("requests", requests);
+        Value imports = ctx.array();
+        for (const script::ModuleInfo::Import& i : info.imports) {
+            Value o = ctx.object();
+            o.set("request", Value(i.request));
+            o.set("name", ctx.str(i.name));
+            imports.push(o);
+        }
+        out.set("imports", imports);
+        Value exports = ctx.array();
+        for (const script::ModuleInfo::Export& e : info.exports) {
+            Value o = ctx.object();
+            o.set("name", ctx.str(e.name));
+            o.set("request", e.request == script::ModuleInfo::kLocal ? Value(-1) : Value(e.request));
+            o.set("importName", ctx.str(e.importName));
+            o.set("fixed", Value(e.fixed));
+            exports.push(o);
+        }
+        out.set("exports", exports);
+        Value stars = ctx.array();
+        for (std::uint32_t s : info.starExports)
+            stars.push(Value(s));
+        out.set("stars", stars);
+        out.set("isModule", Value(info.isModule));
+        out.set("isAsync", Value(info.isAsync));
+        return out;
+    }, 4);
+    // evalScript(source, name): a classic script in the global scope (`-e`, `vm.runInThisContext`).
+    def(ctx, native, "evalScript", [&ctx](CallInfo& ci) -> Value {
+        return ctx.eval(ci.arg(0).toString(), ci.arg(1).isUndefined() ? "[eval]" : ci.arg(1).toString());
+    }, 2);
+
+    // ---- a look inside values (util.inspect, util.types, Bun.peek) ----
+    // promiseState(p) -> [state, value]: 0 pending, 1 fulfilled, 2 rejected; undefined for a value that is no promise.
+    def(ctx, native, "promiseState", [&ctx](CallInfo& ci) -> Value {
+        const Value p = ci.arg(0);
+        if (!p.isPromise())
+            return Value::undefined();
+        Value result;
+        const Value::PromiseState s = p.promiseState(&result);
+        Value out = ctx.array();
+        out.push(Value(std::int32_t(s)));
+        out.push(s == Value::PromiseState::Pending ? Value::undefined() : result);
+        return out;
+    }, 1);
+    def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
+}
+
+}  // namespace pechka

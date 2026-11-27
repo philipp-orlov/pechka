@@ -1,0 +1,53 @@
+// node:os.
+'use strict';
+
+const info = native.osInfo();
+const signals = {
+    SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGIOT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGUSR1: 10,
+    SIGSEGV: 11, SIGUSR2: 12, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15, SIGCHLD: 17, SIGSTKFLT: 16, SIGCONT: 18, SIGSTOP: 19,
+    SIGTSTP: 20, SIGTTIN: 21, SIGTTOU: 22, SIGURG: 23, SIGXCPU: 24, SIGXFSZ: 25, SIGVTALRM: 26, SIGPROF: 27, SIGWINCH: 28,
+    SIGIO: 29, SIGPOLL: 29, SIGPWR: 30, SIGSYS: 31,
+};
+const errno = {};
+for (let e = 1; e < 134; e++) {
+    const [name] = native.fs.errname(-e);
+    if (name !== 'UNKNOWN') errno[name] = e;
+}
+
+module.exports = {
+    EOL: '\n',
+    devNull: '/dev/null',
+    arch: () => native.arch,
+    platform: () => native.platform,
+    type: () => info.sysname,
+    release: () => info.release,
+    version: () => info.version,
+    machine: () => info.machine,
+    hostname: () => native.osInfo().hostname,
+    homedir: () => process.env.HOME || '/',
+    tmpdir: () => {
+        let t = process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp';
+        if (t.length > 1 && t.endsWith('/')) t = t.slice(0, -1);
+        return t;
+    },
+    endianness: () => 'LE',
+    uptime: () => native.osInfo().uptime,
+    loadavg: () => native.osInfo().loadavg,
+    totalmem: () => info.totalmem,
+    freemem: () => native.osInfo().freemem,
+    availableParallelism: () => info.cpus,
+    cpus: () => Array.from({ length: info.cpus }, () => ({ model: info.machine, speed: 0, times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 } })),
+    networkInterfaces: () => ({}),
+    userInfo: (options) => ({
+        uid: process.getuid(), gid: process.getgid(), username: process.env.USER || process.env.LOGNAME || '',
+        homedir: process.env.HOME || '/', shell: process.env.SHELL || null,
+    }),
+    getPriority: () => 0,
+    setPriority: () => {},
+    constants: {
+        signals, errno,
+        priority: { PRIORITY_LOW: 19, PRIORITY_BELOW_NORMAL: 10, PRIORITY_NORMAL: 0, PRIORITY_ABOVE_NORMAL: -7, PRIORITY_HIGH: -14, PRIORITY_HIGHEST: -20 },
+        dlopen: { RTLD_LAZY: 1, RTLD_NOW: 2, RTLD_GLOBAL: 256, RTLD_LOCAL: 0 },
+        UV_UDP_REUSEADDR: 4,
+    },
+};

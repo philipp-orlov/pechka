@@ -1,0 +1,13 @@
+import def, { x, inc } from './fixtures/esm/b.mjs';
+import * as ns from './fixtures/esm/b.mjs';
+import cjs, { named } from './fixtures/esm/c.cjs';
+import data from './fixtures/esm/d.json' with { type: 'json' };
+import path from 'node:path';
+import { readFileSync } from 'fs';
+console.log(def, x, ns.x);
+inc();
+console.log(x, ns.x);
+console.log(cjs, named, data.k, path.basename(import.meta.url), typeof readFileSync);
+console.log(import.meta.filename.endsWith('esm_imports.mjs'), import.meta.main);
+const dyn = await import('./fixtures/esm/b.mjs');
+console.log(dyn === ns, await Promise.resolve(7));

@@ -1,0 +1,1 @@
+try { const o = {}; Error.captureStackTrace(o); console.log(typeof o.stack === "string" ? "PASS captureStackTrace" : "FAIL captureStackTrace: " + typeof o.stack); } catch (e) { console.log('FAIL captureStackTrace: ' + e); }

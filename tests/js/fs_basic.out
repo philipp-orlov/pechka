@@ -1,0 +1,13 @@
+héllo world 12 true true
+[ "a.txt", "x" ] [ "y", "y/b.bin", "y/z" ]
+[ "b.bin:false", "z:true" ]
+ENOENT open -2 ENOENT: no such file or directory, open 'DIR/missing'
+5 héll
+HE
+SEWpbGxvIHdvcmxk
+cb null 12
+promise 12 true
+3 via true
+gone false
+ENOENT
+exit 0

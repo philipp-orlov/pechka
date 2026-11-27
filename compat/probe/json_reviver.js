@@ -1,0 +1,1 @@
+try { const o = JSON.parse("{\"a\":1,\"b\":[2]}", (k, v) => typeof v === "number" ? v * 10 : v); console.log(o.a === 10 && o.b[0] === 20 ? "PASS json_reviver" : "FAIL json_reviver: value"); } catch (e) { console.log('FAIL json_reviver: ' + e); }

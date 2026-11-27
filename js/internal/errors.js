@@ -1,0 +1,63 @@
+// Errors as Node makes them: a system call's (`code`, `errno`, `syscall`, `path`) and the ERR_* kinds.
+'use strict';
+
+/// `err` is a negative errno from a native.
+function uvException(err, syscall, path, dest) {
+    const [code, text] = native.fs.errname(err);
+    let message = `${code}: ${text}, ${syscall}`;
+    if (path !== undefined) message += ` '${path}'`;
+    if (dest !== undefined) message += ` -> '${dest}'`;
+    const e = new Error(message);
+    e.errno = err;
+    e.code = code;
+    e.syscall = syscall;
+    if (path !== undefined) e.path = path;
+    if (dest !== undefined) e.dest = dest;
+    Error.captureStackTrace(e, uvException);
+    return e;
+}
+
+function makeError(Base, code, message) {
+    const e = new Base(message);
+    e.code = code;
+    return e;
+}
+
+function describe(value) {
+    if (value === null) return 'null';
+    if (value === undefined) return 'undefined';
+    if (typeof value === 'function') return `function ${value.name}`;
+    if (typeof value === 'object') {
+        if (value.constructor && value.constructor.name) return `an instance of ${value.constructor.name}`;
+        return 'an object';
+    }
+    let shown = String(value);
+    if (typeof value === 'string') shown = `'${shown.length > 28 ? shown.slice(0, 25) + '...' : shown}'`;
+    return `type ${typeof value} (${shown})`;
+}
+
+const codes = {
+    ERR_INVALID_ARG_TYPE(name, expected, actual) {
+        return makeError(TypeError, 'ERR_INVALID_ARG_TYPE',
+            `The "${name}" argument must be ${Array.isArray(expected) ? 'one of type ' + expected.join(', ') : 'of type ' + expected}. Received ${describe(actual)}`);
+    },
+    ERR_INVALID_ARG_VALUE(name, value, reason = 'is invalid') {
+        return makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument '${name}' ${reason}. Received ${describe(value)}`);
+    },
+    ERR_OUT_OF_RANGE(name, range, value) {
+        return makeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "${name}" is out of range. It must be ${range}. Received ${String(value)}`);
+    },
+    ERR_METHOD_NOT_IMPLEMENTED(name) {
+        return makeError(Error, 'ERR_METHOD_NOT_IMPLEMENTED', `The ${name} method is not implemented`);
+    },
+    ERR_NOT_IMPLEMENTED(what) {
+        return makeError(Error, 'ERR_NOT_IMPLEMENTED', `${what} is not implemented in pechka yet`);
+    },
+    ERR_UNKNOWN_ENCODING(enc) {
+        return makeError(TypeError, 'ERR_UNKNOWN_ENCODING', `Unknown encoding: ${enc}`);
+    },
+};
+
+function notImplemented(what) { return codes.ERR_NOT_IMPLEMENTED(what); }
+
+module.exports = { uvException, makeError, codes, notImplemented };

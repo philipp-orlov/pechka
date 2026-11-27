@@ -1,0 +1,98 @@
+// The first code that runs: the internal module system, the globals, `process`, and the hooks the C++ runtime calls.
+// It runs as the body of a function of `native` (the C++ functions) and returns the hooks.
+'use strict';
+
+const sources = native.sources;
+const internalCache = new Map();
+
+// The internal modules (js/**.js) are CommonJS with two more parameters: `native` and `internal` (this object).
+const internal = {
+    native,
+    require: internalRequire,
+    // Set below and by the modules that own them.
+    process: null,
+    onUncaught: null,
+};
+
+function internalRequire(id) {
+    let m = internalCache.get(id);
+    if (m) return m.exports;
+    const file = id.endsWith('.js') ? id : id + '.js';
+    const source = sources[file];
+    if (source === undefined) throw new Error(`pechka: no internal module '${id}'`);
+    m = { id, exports: {}, loaded: false };
+    internalCache.set(id, m);
+    const compiled = native.compile(source, 'pechka:' + file, false, ['exports', 'require', 'module', 'native', 'internal']);
+    const fn = compiled.fn;
+    fn.call(m.exports, m.exports, internalRequire, m, native, internal);
+    m.loaded = true;
+    return m.exports;
+}
+
+// ---- globals: each made on first use, then a plain property ----
+function lazyGlobal(name, make) {
+    Object.defineProperty(globalThis, name, {
+        configurable: true,
+        enumerable: false,
+        get() {
+            const value = make();
+            Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
+            return value;
+        },
+        set(value) {
+            Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
+        },
+    });
+}
+function plainGlobal(name, value) {
+    Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
+}
+
+plainGlobal('global', globalThis);
+plainGlobal('self', globalThis);
+
+const timers = internalRequire('internal/timers');
+for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'])
+    plainGlobal(name, timers[name]);
+
+const processModule = internalRequire('internal/process');
+const process = processModule.process;
+internal.process = process;
+plainGlobal('process', process);
+
+lazyGlobal('console', () => internalRequire('web/console').console);
+lazyGlobal('Buffer', () => internalRequire('node/buffer').Buffer);
+for (const name of ['TextEncoder', 'TextDecoder', 'atob', 'btoa'])
+    lazyGlobal(name, () => internalRequire('web/encoding')[name]);
+for (const name of ['URL', 'URLSearchParams'])
+    lazyGlobal(name, () => internalRequire('web/url')[name]);
+for (const name of ['Event', 'EventTarget', 'CustomEvent', 'AbortController', 'AbortSignal', 'DOMException'])
+    lazyGlobal(name, () => internalRequire('web/events')[name]);
+for (const name of ['performance', 'structuredClone', 'reportError', 'navigator'])
+    lazyGlobal(name, () => internalRequire('web/misc')[name]);
+lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
+internalRequire('internal/polyfills');
+
+const loader = internalRequire('internal/loader');
+
+// ---- the hooks ----
+return {
+    runMain() {
+        if (native.evalSource !== undefined) {
+            const value = loader.runEval(native.evalSource);
+            if (native.printResult) {
+                const { inspect } = internalRequire('internal/inspect');
+                Promise.resolve(value).then((v) => native.write(1, (typeof v === 'string' ? v : inspect(v)) + '\n'));
+            }
+            return;
+        }
+        loader.runMain(native.argv[1]);
+    },
+    runTicks: processModule.runTicks,
+    onTimer: timers.onTimer,
+    onImmediate: timers.onImmediate,
+    onUncaught: processModule.onUncaught,
+    onUnhandledRejection: processModule.onUnhandledRejection,
+    beforeExit: processModule.beforeExit,
+    exit: processModule.onExit,
+};

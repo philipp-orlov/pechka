@@ -1,0 +1,1 @@
+try { (async () => { let s = 0; for await (const x of [Promise.resolve(1), 2]) s += x; console.log(s === 3 ? "PASS for_await" : "FAIL for_await: value"); })(); } catch (e) { console.log('FAIL for_await: ' + e); }

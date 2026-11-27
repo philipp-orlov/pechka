@@ -1,0 +1,1 @@
+try { const w = new WeakMap(); const k = Symbol("k"); try { w.set(k, 1); console.log(w.get(k) === 1 ? "PASS weakmap_symbols" : "FAIL weakmap_symbols"); } catch (e) { console.log("FAIL weakmap_symbols: " + e); } } catch (e) { console.log('FAIL weakmap_symbols: ' + e); }

@@ -1,0 +1,1 @@
+try { const r = [1,2,3,4].values().filter(x => x % 2).map(x => x * 10).toArray(); console.log(r.join() === "10,30" && typeof Iterator.from === "function" ? "PASS iterator_helpers" : "FAIL iterator_helpers: " + r); } catch (e) { console.log('FAIL iterator_helpers: ' + e); }

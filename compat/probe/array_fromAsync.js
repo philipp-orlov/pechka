@@ -1,0 +1,1 @@
+try { Array.fromAsync([1, Promise.resolve(2)]).then(a => console.log(a.join() === "1,2" ? "PASS array_fromAsync" : "FAIL array_fromAsync: value")); } catch (e) { console.log('FAIL array_fromAsync: ' + e); }

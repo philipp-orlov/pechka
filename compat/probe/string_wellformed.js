@@ -1,0 +1,1 @@
+try { console.log("a\uD800".isWellFormed() === false && "a\uD800".toWellFormed() === "a�" && "abc".at(-1) === "c" && "a-b".replaceAll("-", "+") === "a+b" ? "PASS string_wellformed" : "FAIL string_wellformed: value"); } catch (e) { console.log('FAIL string_wellformed: ' + e); }

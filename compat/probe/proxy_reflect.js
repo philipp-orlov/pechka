@@ -1,0 +1,1 @@
+try { const p = new Proxy({}, { get: (t, k) => k }); console.log(p.foo === "foo" && Reflect.ownKeys({a:1}).length === 1 ? "PASS proxy_reflect" : "FAIL proxy_reflect: value"); } catch (e) { console.log('FAIL proxy_reflect: ' + e); }

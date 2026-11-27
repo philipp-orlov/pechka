@@ -1,0 +1,1 @@
+try { const b = new ArrayBuffer(4, { maxByteLength: 16 }); b.resize(8); console.log(b.byteLength === 8 && b.resizable ? "PASS array_buffer_resizable" : "FAIL array_buffer_resizable: value"); } catch (e) { console.log('FAIL array_buffer_resizable: ' + e); }

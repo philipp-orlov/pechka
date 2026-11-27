@@ -1,0 +1,31 @@
+{ a: 1, b: "two", c: [ 1, 2, 3 ], d: { e: { f: [Object] } } }
+[ { a: 1, b: 2 }, { a: 3, b: 4 } ] [ [ 1, [ 2, [Array] ] ] ]
+{
+  root: "/",
+  dir: "/home/u",
+  base: "f.tar.gz",
+  ext: ".gz",
+  name: "f.tar"
+}
+Set(2) { "a", "b" } Map(1) { "k" => { v: 1 } } [ undefined, null, -0, 1n, Symbol(s) ]
+Foo { x: 1 } [ [Function: named], [Function (anonymous)], [class K] ] /re/g 1970-01-01T00:00:00.000Z
+<ref *1> { name: "c", self: [Circular *1] }
+[ 1, <1 empty item>, 3 ] [ <5 empty items> ] { "needs quote": 1, valid_id: 2 } [Object: null prototype] {}
+boom Uint8Array(2) [ 1, 2 ] Promise { 4 } Promise { <pending> }
+Bob is 42.5 years and 42, {"a":1} [ 1, [length]: 1 ]
+[
+  "item0",
+  "item1",
+  "item2",
+  "item3",
+  "item4",
+  "item5",
+  "item6",
+  "item7"
+]
+{
+  longPropertyName1: "some long value here",
+  longPropertyName2: "another long value",
+  n: 3
+}
+exit 0

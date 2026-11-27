@@ -1,0 +1,1 @@
+try { const b = new ArrayBuffer(4); const c = b.transfer(8); console.log(b.detached && c.byteLength === 8 ? "PASS array_buffer_transfer" : "FAIL array_buffer_transfer: value"); } catch (e) { console.log('FAIL array_buffer_transfer: ' + e); }

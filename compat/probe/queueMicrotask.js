@@ -1,0 +1,1 @@
+try { let o = []; queueMicrotask(() => o.push(1)); Promise.resolve().then(() => o.push(2)).then(() => console.log(o.join() === "1,2" ? "PASS queueMicrotask" : "FAIL queueMicrotask: " + o)); } catch (e) { console.log('FAIL queueMicrotask: ' + e); }

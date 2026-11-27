@@ -1,0 +1,1 @@
+try { class A { #x = 1; #m() { return this.#x; } get v() { return this.#m(); } static #s = 2; static s() { return A.#s; } } console.log(new A().v === 1 && A.s() === 2 ? "PASS private_fields" : "FAIL private_fields: value"); } catch (e) { console.log('FAIL private_fields: ' + e); }

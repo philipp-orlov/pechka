@@ -1,0 +1,377 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// The file system natives, on sys::fs. Each runs now, or on the pool when its last argument is a callback, which then
+// gets (error, result). An error is a negative errno: the JavaScript side makes Node's error object of it.
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "rt/runtime.hpp"
+#include "sys/fs.hpp"
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+/// What an operation found, on the pool: plain data, made into a Value on the loop thread.
+struct Out
+{
+    enum Kind : std::uint8_t
+    {
+        None,
+        Number,
+        Text,        ///< `text` as a string
+        Bytes,       ///< `text` as a Uint8Array
+        MaybeText,   ///< `text` as a string, or undefined when empty
+        Names,       ///< `names`
+        TypedNames,  ///< [names, types]
+        Stats,
+    };
+    int err = 0;
+    Kind kind = None;
+    double number = 0;
+    std::string text;
+    std::vector<std::string> names;
+    std::vector<std::uint8_t> types;
+    sys::fs::Stat stat;
+};
+
+Value toValue(script::Context& ctx, Out& o)
+{
+    switch (o.kind) {
+        case Out::None: return Value::undefined();
+        case Out::Number: return Value(o.number);
+        case Out::Text: return ctx.str(o.text);
+        case Out::MaybeText: return o.text.empty() ? Value::undefined() : ctx.str(o.text);
+        case Out::Bytes: {
+            Value u8 = ctx.newUint8Array(o.text.size());
+            if (!o.text.empty())
+                std::memcpy(u8.bytes().data, o.text.data(), o.text.size());
+            return u8;
+        }
+        case Out::Names:
+        case Out::TypedNames: {
+            std::vector<Value> names;
+            names.reserve(o.names.size());
+            for (const std::string& n : o.names)
+                names.push_back(ctx.str(n));
+            Value list = ctx.array(names);
+            if (o.kind == Out::Names)
+                return list;
+            std::vector<Value> types;
+            types.reserve(o.types.size());
+            for (std::uint8_t t : o.types)
+                types.push_back(Value(std::int32_t(t)));
+            return ctx.array({list, ctx.array(types)});
+        }
+        case Out::Stats: {
+            const sys::fs::Stat& s = o.stat;
+            return ctx.array({Value(double(s.dev)), Value(double(s.mode)), Value(double(s.nlink)), Value(double(s.uid)),
+                              Value(double(s.gid)), Value(double(s.rdev)), Value(double(s.blksize)), Value(double(s.ino)),
+                              Value(double(s.size)), Value(double(s.blocks)), Value(double(s.atimeNs) / 1e6),
+                              Value(double(s.mtimeNs) / 1e6), Value(double(s.ctimeNs) / 1e6),
+                              Value(double(s.birthtimeNs) / 1e6)});
+        }
+    }
+    return Value::undefined();
+}
+
+/// Run `work` now, or on the pool when the argument at `cbIndex` is a function.
+template <class Work>
+Value run(Runtime& rt, CallInfo& ci, std::size_t cbIndex, Work work)
+{
+    const Value cb = ci.arg(cbIndex);
+    if (!cb.isFunction()) {
+        Out o;
+        work(o);
+        if (o.err)
+            return Value(-o.err);
+        return toValue(rt.context(), o);
+    }
+    auto out = std::make_shared<Out>();
+    rt.runBlocking([out, work]() mutable { work(*out); },
+                   [&rt, out, cb] {
+                       script::Context& ctx = rt.context();
+                       if (out->err) {
+                           cb.call({Value(-out->err)});
+                           return;
+                       }
+                       cb.call({Value::null(), toValue(ctx, *out)});
+                   });
+    return Value::undefined();
+}
+
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+std::int64_t nanosOfMs(double ms) { return std::int64_t(ms * 1e6); }
+
+}  // namespace
+
+void installFsNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    Value fs = ctx.object();
+    native.set("fs", fs);
+
+    def(ctx, fs, "errname", [&ctx](CallInfo& ci) -> Value {
+        const int e = -ci.arg(0).toInt();
+        return ctx.array({ctx.str(sys::fs::errorName(e)), ctx.str(sys::fs::errorText(e))});
+    }, 1);
+    // kind(path): 0 missing, 1 file, 2 directory, 3 other. For the module resolver: no object is made.
+    def(ctx, fs, "kind", [](CallInfo& ci) -> Value {
+        sys::fs::Stat st;
+        if (sys::fs::stat(ci.arg(0).toString().c_str(), st) != 0)
+            return Value(0);
+        return Value(st.isFile() ? 1 : st.isDirectory() ? 2 : 3);
+    }, 1);
+    def(ctx, fs, "stat", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const bool follow = ci.arg(1).toBool();
+        return run(rt, ci, 2, [path, follow](Out& o) {
+            o.err = sys::fs::stat(path.c_str(), o.stat, follow);
+            o.kind = Out::Stats;
+        });
+    }, 3);
+    def(ctx, fs, "fstat", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        return run(rt, ci, 1, [fd](Out& o) {
+            o.err = sys::fs::fstat(fd, o.stat);
+            o.kind = Out::Stats;
+        });
+    }, 2);
+    // readFile(path, asText, cb?)
+    def(ctx, fs, "readFile", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const bool asText = ci.arg(1).toBool();
+        return run(rt, ci, 2, [path, asText](Out& o) {
+            o.err = sys::fs::readFile(path.c_str(), o.text);
+            o.kind = asText ? Out::Text : Out::Bytes;
+        });
+    }, 3);
+    // writeFile(path, data, append, exclusive, mode, cb?)
+    def(ctx, fs, "writeFile", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        std::string data;
+        const Value d = ci.arg(1);
+        if (d.isString()) {
+            data = d.toString();
+        } else {
+            const Value::Bytes b = d.bytes();
+            data.assign(reinterpret_cast<const char*>(b.data), b.size);
+        }
+        const bool append = ci.arg(2).toBool(), exclusive = ci.arg(3).toBool();
+        const unsigned mode = ci.arg(4).isUndefined() ? 0666u : unsigned(ci.arg(4).toInt());
+        return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
+            o.err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), mode, append, exclusive);
+        });
+    }, 6);
+    // readdir(path, withTypes, cb?)
+    def(ctx, fs, "readdir", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const bool withTypes = ci.arg(1).toBool();
+        return run(rt, ci, 2, [path, withTypes](Out& o) {
+            std::vector<sys::fs::DirEntry> entries;
+            o.err = sys::fs::readDirectory(path.c_str(), entries);
+            o.kind = withTypes ? Out::TypedNames : Out::Names;
+            for (sys::fs::DirEntry& e : entries) {
+                o.names.push_back(std::move(e.name));
+                o.types.push_back(std::uint8_t(e.type));
+            }
+        });
+    }, 3);
+    // mkdir(path, mode, recursive, cb?) -> the first directory made (recursive), or undefined
+    def(ctx, fs, "mkdir", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const unsigned mode = ci.arg(1).isUndefined() ? 0777u : unsigned(ci.arg(1).toInt());
+        const bool recursive = ci.arg(2).toBool();
+        return run(rt, ci, 3, [path, mode, recursive](Out& o) {
+            o.err = sys::fs::makeDirectory(path.c_str(), mode, recursive, &o.text);
+            o.kind = recursive ? Out::MaybeText : Out::None;
+        });
+    }, 4);
+    def(ctx, fs, "rm", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const bool recursive = ci.arg(1).toBool(), force = ci.arg(2).toBool();
+        return run(rt, ci, 3, [path, recursive, force](Out& o) { o.err = sys::fs::remove(path.c_str(), recursive, force); });
+    }, 4);
+    def(ctx, fs, "rmdir", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        return run(rt, ci, 1, [path](Out& o) { o.err = sys::fs::removeDirectory(path.c_str()); });
+    }, 2);
+    def(ctx, fs, "unlink", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        return run(rt, ci, 1, [path](Out& o) { o.err = sys::fs::unlink(path.c_str()); });
+    }, 2);
+    def(ctx, fs, "rename", [&rt](CallInfo& ci) -> Value {
+        std::string from = ci.arg(0).toString(), to = ci.arg(1).toString();
+        return run(rt, ci, 2, [from, to](Out& o) { o.err = sys::fs::rename(from.c_str(), to.c_str()); });
+    }, 3);
+    def(ctx, fs, "link", [&rt](CallInfo& ci) -> Value {
+        std::string from = ci.arg(0).toString(), to = ci.arg(1).toString();
+        return run(rt, ci, 2, [from, to](Out& o) { o.err = sys::fs::link(from.c_str(), to.c_str()); });
+    }, 3);
+    def(ctx, fs, "symlink", [&rt](CallInfo& ci) -> Value {
+        std::string target = ci.arg(0).toString(), path = ci.arg(1).toString();
+        return run(rt, ci, 2, [target, path](Out& o) { o.err = sys::fs::symlink(target.c_str(), path.c_str()); });
+    }, 3);
+    def(ctx, fs, "readlink", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        return run(rt, ci, 1, [path](Out& o) {
+            o.err = sys::fs::readLink(path.c_str(), o.text);
+            o.kind = Out::Text;
+        });
+    }, 2);
+    def(ctx, fs, "realpath", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        return run(rt, ci, 1, [path](Out& o) {
+            o.err = sys::fs::realPath(path.c_str(), o.text);
+            o.kind = Out::Text;
+        });
+    }, 2);
+    def(ctx, fs, "chmod", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const unsigned mode = unsigned(ci.arg(1).toInt());
+        const bool follow = ci.arg(2).isUndefined() || ci.arg(2).toBool();
+        return run(rt, ci, 3, [path, mode, follow](Out& o) { o.err = sys::fs::chmod(path.c_str(), mode, follow); });
+    }, 4);
+    def(ctx, fs, "chown", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const auto uid = std::uint32_t(ci.arg(1).toDouble()), gid = std::uint32_t(ci.arg(2).toDouble());
+        const bool follow = ci.arg(3).isUndefined() || ci.arg(3).toBool();
+        return run(rt, ci, 4, [path, uid, gid, follow](Out& o) { o.err = sys::fs::chown(path.c_str(), uid, gid, follow); });
+    }, 5);
+    def(ctx, fs, "utimes", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const std::int64_t at = nanosOfMs(ci.arg(1).toDouble()), mt = nanosOfMs(ci.arg(2).toDouble());
+        const bool follow = ci.arg(3).isUndefined() || ci.arg(3).toBool();
+        return run(rt, ci, 4, [path, at, mt, follow](Out& o) { o.err = sys::fs::setTimes(path.c_str(), at, mt, follow); });
+    }, 5);
+    def(ctx, fs, "truncate", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const auto len = std::uint64_t(ci.arg(1).toDouble());
+        return run(rt, ci, 2, [path, len](Out& o) { o.err = sys::fs::truncate(path.c_str(), len); });
+    }, 3);
+    def(ctx, fs, "access", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const int mode = ci.arg(1).toInt();
+        return run(rt, ci, 2, [path, mode](Out& o) { o.err = sys::fs::access(path.c_str(), mode); });
+    }, 3);
+    def(ctx, fs, "copyFile", [&rt](CallInfo& ci) -> Value {
+        std::string from = ci.arg(0).toString(), to = ci.arg(1).toString();
+        const bool exclusive = ci.arg(2).toBool();
+        return run(rt, ci, 3, [from, to, exclusive](Out& o) { o.err = sys::fs::copyFile(from.c_str(), to.c_str(), exclusive); });
+    }, 4);
+    def(ctx, fs, "mkdtemp", [&rt](CallInfo& ci) -> Value {
+        std::string prefix = ci.arg(0).toString();
+        return run(rt, ci, 1, [prefix](Out& o) {
+            o.err = sys::fs::makeTempDirectory(prefix, o.text);
+            o.kind = Out::Text;
+        });
+    }, 2);
+
+    // ---- descriptors ----
+    def(ctx, fs, "open", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const int flags = ci.arg(1).toInt();
+        const unsigned mode = ci.arg(2).isUndefined() ? 0666u : unsigned(ci.arg(2).toInt());
+        return run(rt, ci, 3, [path, flags, mode](Out& o) {
+            int fd = -1;
+            o.err = sys::fs::open(path.c_str(), flags, mode, fd);
+            o.kind = Out::Number;
+            o.number = fd;
+        });
+    }, 4);
+    def(ctx, fs, "close", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        return run(rt, ci, 1, [fd](Out& o) { o.err = sys::fs::close(fd); });
+    }, 2);
+    // read(fd, view, offset, length, position, cb?) -> bytes read
+    def(ctx, fs, "read", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        const Value::Bytes b = ci.arg(1).bytes();
+        const auto offset = std::size_t(ci.arg(2).toDouble());
+        std::size_t length = std::size_t(ci.arg(3).toDouble());
+        const std::int64_t position = ci.arg(4).isNullish() ? -1 : std::int64_t(ci.arg(4).toDouble());
+        if (offset > b.size)
+            return Value(-EINVAL);
+        if (length > b.size - offset)
+            length = b.size - offset;
+        std::uint8_t* at = b.data + offset;
+        // The view stays alive while the work runs: the work's closure holds it, and is let go on the loop thread.
+        const Value keep = ci.arg(1);
+        return run(rt, ci, 5, [fd, at, length, position, keep](Out& o) {
+            std::size_t done = 0;
+            o.err = sys::fs::read(fd, at, length, position, done);
+            o.kind = Out::Number;
+            o.number = double(done);
+        });
+    }, 6);
+    // write(fd, stringOrView, offset, length, position, cb?) -> bytes written
+    def(ctx, fs, "write", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        std::string data;
+        const Value d = ci.arg(1);
+        if (d.isString()) {
+            data = d.toString();
+        } else {
+            const Value::Bytes b = d.bytes();
+            const auto offset = std::size_t(ci.arg(2).toDouble());
+            std::size_t length = ci.arg(3).isUndefined() ? b.size : std::size_t(ci.arg(3).toDouble());
+            if (offset > b.size)
+                return Value(-EINVAL);
+            if (length > b.size - offset)
+                length = b.size - offset;
+            data.assign(reinterpret_cast<const char*>(b.data) + offset, length);
+        }
+        const std::int64_t position = ci.arg(4).isNullish() ? -1 : std::int64_t(ci.arg(4).toDouble());
+        return run(rt, ci, 5, [fd, data = std::move(data), position](Out& o) {
+            std::size_t done = 0;
+            o.err = sys::fs::write(fd, data.data(), data.size(), position, done);
+            o.kind = Out::Number;
+            o.number = double(done);
+        });
+    }, 6);
+    def(ctx, fs, "fsync", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        const bool dataOnly = ci.arg(1).toBool();
+        return run(rt, ci, 2, [fd, dataOnly](Out& o) { o.err = sys::fs::fsync(fd, dataOnly); });
+    }, 3);
+    def(ctx, fs, "ftruncate", [&rt](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        const auto len = std::uint64_t(ci.arg(1).toDouble());
+        return run(rt, ci, 2, [fd, len](Out& o) { o.err = sys::fs::ftruncate(fd, len); });
+    }, 3);
+
+    Value constants = ctx.object();
+    constants.set("O_RDONLY", Value(O_RDONLY));
+    constants.set("O_WRONLY", Value(O_WRONLY));
+    constants.set("O_RDWR", Value(O_RDWR));
+    constants.set("O_CREAT", Value(O_CREAT));
+    constants.set("O_EXCL", Value(O_EXCL));
+    constants.set("O_TRUNC", Value(O_TRUNC));
+    constants.set("O_APPEND", Value(O_APPEND));
+    constants.set("O_SYNC", Value(O_SYNC));
+    constants.set("O_NOFOLLOW", Value(O_NOFOLLOW));
+    constants.set("O_DIRECTORY", Value(O_DIRECTORY));
+    constants.set("O_NONBLOCK", Value(O_NONBLOCK));
+    constants.set("O_NOCTTY", Value(O_NOCTTY));
+    constants.set("F_OK", Value(F_OK));
+    constants.set("R_OK", Value(R_OK));
+    constants.set("W_OK", Value(W_OK));
+    constants.set("X_OK", Value(X_OK));
+    fs.set("constants", constants);
+}
+
+}  // namespace pechka

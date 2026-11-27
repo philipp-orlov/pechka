@@ -1,0 +1,1 @@
+try { const a = [3,1,2]; console.log(a.toSorted().join() === "1,2,3" && a.join() === "3,1,2" && a.toReversed()[0] === 2 && a.with(0, 9)[0] === 9 && a.toSpliced(0,1).length === 2 ? "PASS toSorted" : "FAIL toSorted: value"); } catch (e) { console.log('FAIL toSorted: ' + e); }

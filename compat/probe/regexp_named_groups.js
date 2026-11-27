@@ -1,0 +1,1 @@
+try { const m = /(?<y>\d{4})-(?<m>\d\d)/.exec("2020-12"); console.log(m.groups.y === "2020" && "2020-12".replace(/(?<y>\d+)-(?<m>\d+)/, "$<m>/$<y>") === "12/2020" ? "PASS regexp_named_groups" : "FAIL regexp_named_groups: value"); } catch (e) { console.log('FAIL regexp_named_groups: ' + e); }

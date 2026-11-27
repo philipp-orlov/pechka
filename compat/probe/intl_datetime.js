@@ -1,0 +1,1 @@
+try { console.log(new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date(0)) === "1/1/1970" ? "PASS intl_datetime" : "FAIL intl_datetime: value"); } catch (e) { console.log('FAIL intl_datetime: ' + e); }

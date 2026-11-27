@@ -1,0 +1,152 @@
+// node:url: the WHATWG classes, file URL helpers, and the legacy parse, format and resolve.
+'use strict';
+
+const { URL, URLSearchParams, domainToASCII } = require('web/url');
+const path = require('node/path');
+
+function fileURLToPath(url) {
+    if (typeof url === 'string') url = new URL(url);
+    else if (!(url instanceof URL)) throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('path', 'string or an instance of URL', url);
+    if (url.protocol !== 'file:') {
+        const e = new TypeError('The URL must be of scheme file');
+        e.code = 'ERR_INVALID_URL_SCHEME';
+        throw e;
+    }
+    if (url.hostname !== '') {
+        const e = new TypeError(`File URL host must be "localhost" or empty on ${process.platform}`);
+        e.code = 'ERR_INVALID_FILE_URL_HOST';
+        throw e;
+    }
+    const p = url.pathname;
+    if (/%2f/i.test(p)) {
+        const e = new TypeError('File URL path must not include encoded / characters');
+        e.code = 'ERR_INVALID_FILE_URL_PATH';
+        throw e;
+    }
+    return decodeURIComponent(p);
+}
+function pathToFileURL(filepath) {
+    let resolved = path.resolve(filepath);
+    if (filepath.endsWith('/') && !resolved.endsWith('/')) resolved += '/';
+    const u = new URL('file://');
+    u.pathname = resolved.replace(/%/g, '%25').replace(/\\/g, '%5C').replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/\t/g, '%09');
+    return u;
+}
+function urlToHttpOptions(url) {
+    const o = {
+        protocol: url.protocol, hostname: url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname,
+        hash: url.hash, search: url.search, pathname: url.pathname, path: `${url.pathname || ''}${url.search || ''}`, href: url.href,
+    };
+    if (url.port !== '') o.port = Number(url.port);
+    if (url.username || url.password) o.auth = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+    return o;
+}
+
+// ---- legacy ----
+function Url() {
+    this.protocol = null; this.slashes = null; this.auth = null; this.host = null; this.port = null; this.hostname = null;
+    this.hash = null; this.search = null; this.query = null; this.pathname = null; this.path = null; this.href = null;
+}
+const slashedProtocols = new Set(['http:', 'https:', 'ftp:', 'gopher:', 'file:', 'ws:', 'wss:']);
+function urlParse(url, parseQueryString, slashesDenoteHost) {
+    if (url instanceof Url) return url;
+    const u = new Url();
+    let rest = String(url).trim();
+    const hashAt = rest.indexOf('#');
+    if (hashAt >= 0) { u.hash = rest.slice(hashAt); rest = rest.slice(0, hashAt); }
+    const qAt = rest.indexOf('?');
+    if (qAt >= 0) {
+        u.search = rest.slice(qAt);
+        u.query = rest.slice(qAt + 1);
+        rest = rest.slice(0, qAt);
+    } else if (parseQueryString) {
+        u.search = '';
+        u.query = {};
+    }
+    if (parseQueryString && typeof u.query === 'string') u.query = require('node/querystring').parse(u.query);
+    const proto = /^([a-z0-9.+-]+:)/i.exec(rest);
+    if (proto) {
+        u.protocol = proto[1].toLowerCase();
+        rest = rest.slice(proto[1].length);
+    }
+    if (slashesDenoteHost || proto || /^\/\/[^@/]+@[^@/]+/.test(rest)) {
+        const slashes = rest.startsWith('//');
+        if (slashes && !(u.protocol === 'javascript:')) {
+            rest = rest.slice(2);
+            u.slashes = true;
+        }
+    }
+    if (u.slashes || (u.protocol && !slashedProtocols.has(u.protocol) && false)) {
+        let end = rest.search(/[/\\]/);
+        if (end < 0) end = rest.length;
+        let hostPart = rest.slice(0, end);
+        rest = rest.slice(end);
+        const at = hostPart.lastIndexOf('@');
+        if (at >= 0) {
+            u.auth = decodeURIComponent(hostPart.slice(0, at));
+            hostPart = hostPart.slice(at + 1);
+        }
+        const portMatch = /:([0-9]*)$/.exec(hostPart);
+        if (portMatch) {
+            if (portMatch[1]) u.port = portMatch[1];
+            hostPart = hostPart.slice(0, -portMatch[0].length);
+        }
+        u.hostname = hostPart.startsWith('[') ? hostPart.slice(1, -1).toLowerCase() : hostPart.toLowerCase();
+        u.host = u.port ? `${hostPart.toLowerCase()}:${u.port}` : hostPart.toLowerCase();
+        if (slashedProtocols.has(u.protocol) && rest === '') rest = '/';
+    }
+    u.pathname = rest === '' ? (u.slashes ? '/' : null) : rest;
+    if (u.search === null && u.pathname === null) u.path = null;
+    else u.path = (u.pathname || '') + (u.search || '');
+    u.href = urlFormat(u);
+    return u;
+}
+function urlFormat(obj, options) {
+    if (typeof obj === 'string') obj = urlParse(obj);
+    if (obj instanceof URL) {
+        const o = options || {};
+        let href = obj.protocol + (obj.host ? '//' : '');
+        if (o.auth !== false && (obj.username || obj.password)) href += obj.username + (obj.password ? ':' + obj.password : '') + '@';
+        href += o.unicode ? obj.host : obj.host;
+        href += obj.pathname;
+        if (o.search !== false) href += obj.search;
+        if (o.fragment !== false) href += obj.hash;
+        return href;
+    }
+    let auth = obj.auth || '';
+    if (auth) auth = encodeURIComponent(auth).replace(/%3A/i, ':') + '@';
+    let protocol = obj.protocol || '';
+    let pathname = obj.pathname || '';
+    let hash = obj.hash || '';
+    let host = '';
+    let query = '';
+    if (obj.host) host = auth + obj.host;
+    else if (obj.hostname) {
+        host = auth + (obj.hostname.includes(':') ? '[' + obj.hostname + ']' : obj.hostname);
+        if (obj.port) host += ':' + obj.port;
+    }
+    if (obj.query && typeof obj.query === 'object') query = require('node/querystring').stringify(obj.query);
+    let search = obj.search || (query && '?' + query) || '';
+    if (protocol && !protocol.endsWith(':')) protocol += ':';
+    if (obj.slashes || ((!protocol || slashedProtocols.has(protocol)) && host !== '')) {
+        host = '//' + host;
+        if (pathname && pathname[0] !== '/') pathname = '/' + pathname;
+    }
+    if (hash && hash[0] !== '#') hash = '#' + hash;
+    if (search && search[0] !== '?') search = '?' + search;
+    pathname = pathname.replace(/[?#]/g, encodeURIComponent);
+    search = search.replace('#', '%23');
+    return protocol + host + pathname + search + hash;
+}
+function urlResolve(source, relative) {
+    return new URL(relative, new URL(source, 'resolve://')).href.replace(/^resolve:\/\/\/?/, source.startsWith('/') ? '/' : '');
+}
+
+Url.prototype.format = function () { return urlFormat(this); };
+Url.prototype.resolve = function (rel) { return urlResolve(this.href, rel); };
+
+module.exports = {
+    URL, URLSearchParams, fileURLToPath, pathToFileURL, urlToHttpOptions, domainToASCII,
+    domainToUnicode: (d) => String(d).toLowerCase(),
+    parse: urlParse, format: urlFormat, resolve: urlResolve, resolveObject: (s, r) => urlParse(urlResolve(s, r)), Url,
+};

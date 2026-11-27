@@ -1,0 +1,1 @@
+try { (1234.5).toLocaleString() === "1,234.5" ? console.log("PASS toLocaleString") : console.log("FAIL toLocaleString: " + (1234.5).toLocaleString()); } catch (e) { console.log('FAIL toLocaleString: ' + e); }

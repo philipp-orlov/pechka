@@ -1,0 +1,1 @@
+try { Error.prepareStackTrace = (e, cs) => cs; const s = new Error("x").stack; Error.prepareStackTrace = undefined; console.log(Array.isArray(s) && typeof s[0].getFileName === "function" ? "PASS prepareStackTrace" : "FAIL prepareStackTrace: " + typeof s); } catch (e) { console.log('FAIL prepareStackTrace: ' + e); }

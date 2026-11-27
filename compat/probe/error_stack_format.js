@@ -1,0 +1,1 @@
+try { function foo() { return new Error("x").stack; } const s = foo(); console.log(/\n    at foo \(/.test(s) ? "PASS error_stack_format" : "FAIL error_stack_format: " + JSON.stringify(s)); } catch (e) { console.log('FAIL error_stack_format: ' + e); }

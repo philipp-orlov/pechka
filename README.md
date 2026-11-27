@@ -1,0 +1,41 @@
+# pechka
+
+A JavaScript and TypeScript runtime in the manner of Bun, on the libscript engine.
+
+Pechka (PETCH-ka): Russian for a little stove.
+
+The plan is `../match-bun.md`; what is done is in `PROGRESS.md`. pechka is a facade: the engine, the loop, the file
+system and the rest are the sibling libraries (libscript, libcore, later libhttp and libsql), and pechka binds them to
+JavaScript. The C++ in `src/` is thin, and the modules a program sees are JavaScript in `js/`, embedded in the binary
+and compiled on first use.
+
+## Build
+
+1. Put `libscript` and `libcore` next to this directory.
+2. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`.
+3. Run `cmake --build build -j`.
+4. Run `tests/run_js_tests.sh build/pechka`.
+
+## Use
+
+```
+pechka file.js [args...]      # also .mjs, .cjs, .ts, .mts
+pechka run file.ts
+pechka -e 'console.log(1 + 1)'
+pechka -p '[1, 2].map((x) => x * 2)'
+```
+
+## What works (M1, in progress)
+
+- ES modules and CommonJS in one loader: `import`/`export` with live bindings, top-level `await`, `import()`,
+  `import.meta`, `require` of an ES module, JSON modules, named imports from CommonJS, package `exports`/`imports`
+  maps, Bun's extension order, `./x.js` written for `./x.ts`.
+- TypeScript, erased and not checked.
+- The event loop in Node's order: `process.nextTick`, promise jobs, timers, `setImmediate`.
+- `console`, `process`, `Bun` (first members), and the modules `fs` (sync, callback, promises), `path`, `events`,
+  `buffer`, `util`, `os`, `url`, `timers`, `timers/promises`, `string_decoder`, `querystring`, `module`.
+- Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
+  `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`.
+
+Not yet: JSX, `fetch`, `Bun.serve`, `child_process`, streams, `crypto`, `zlib`, workers, the test runner, the bundler,
+the package manager. Linux only (macOS and Windows later, see D12).

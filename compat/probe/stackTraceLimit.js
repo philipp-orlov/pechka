@@ -1,0 +1,1 @@
+try { console.log(typeof Error.stackTraceLimit === "number" ? "PASS stackTraceLimit" : "FAIL stackTraceLimit: " + typeof Error.stackTraceLimit); } catch (e) { console.log('FAIL stackTraceLimit: ' + e); }

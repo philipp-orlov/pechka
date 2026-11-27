@@ -1,0 +1,1 @@
+try { async function* g() { yield 1; yield 2; } (async () => { let s = 0; for await (const x of g()) s += x; console.log(s === 3 ? "PASS async_generator" : "FAIL async_generator: value"); })(); } catch (e) { console.log('FAIL async_generator: ' + e); }

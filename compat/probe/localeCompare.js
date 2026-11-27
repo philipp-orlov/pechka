@@ -1,0 +1,1 @@
+try { console.log("a".localeCompare("b") < 0 && ["b","a","C"].sort((x,y)=>x.localeCompare(y)).join() === "a,b,C" ? "PASS localeCompare" : "FAIL localeCompare: " + ["b","a","C"].sort((x,y)=>x.localeCompare(y))); } catch (e) { console.log('FAIL localeCompare: ' + e); }

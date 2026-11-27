@@ -1,0 +1,13 @@
+const log = [];
+setTimeout(() => log.push('timeout1'), 0);
+setImmediate(() => log.push('immediate'));
+process.nextTick(() => log.push('tick1'));
+Promise.resolve().then(() => { log.push('promise1'); process.nextTick(() => log.push('tick-in-promise')); });
+queueMicrotask(() => log.push('micro'));
+setTimeout(() => { log.push('timeout2'); Promise.resolve().then(() => log.push('promise-in-timeout')); }, 0);
+setTimeout(() => log.push('timeout3'), 0);
+setTimeout(() => console.log(log.join(' ')), 20);
+const t = setInterval(() => { log.push('iv'); if (log.filter((x) => x === 'iv').length === 2) clearInterval(t); }, 1);
+const u = setTimeout(() => console.log('never'), 100000);
+u.unref();
+process.on('exit', (c) => console.log('exit', c));

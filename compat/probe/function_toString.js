@@ -1,0 +1,1 @@
+try { function foo(a, b) { return a + b; } console.log(foo.toString() === "function foo(a, b) { return a + b; }" ? "PASS function_toString" : "FAIL function_toString: " + foo.toString()); } catch (e) { console.log('FAIL function_toString: ' + e); }

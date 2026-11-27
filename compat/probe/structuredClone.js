@@ -1,0 +1,1 @@
+try { const o = { a: [1, { b: 2 }], d: new Date(0), m: new Map([[1,2]]) }; o.self = o; const c = structuredClone(o); console.log(c !== o && c.self === c && c.a[1].b === 2 && c.m.get(1) === 2 && c.d.getTime() === 0 ? "PASS structuredClone" : "FAIL structuredClone: value"); } catch (e) { console.log('FAIL structuredClone: ' + e); }

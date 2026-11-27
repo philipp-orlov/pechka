@@ -1,0 +1,1 @@
+try { console.log(typeof Symbol.dispose === "symbol" && typeof Symbol.asyncDispose === "symbol" ? "PASS symbol_dispose" : "FAIL symbol_dispose: " + typeof Symbol.dispose); } catch (e) { console.log('FAIL symbol_dispose: ' + e); }

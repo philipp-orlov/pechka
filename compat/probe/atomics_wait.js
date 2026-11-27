@@ -1,0 +1,1 @@
+try { const ia = new Int32Array(new SharedArrayBuffer(4)); console.log(Atomics.wait(ia, 0, 1) === "not-equal" ? "PASS atomics_wait" : "FAIL atomics_wait: value"); } catch (e) { console.log('FAIL atomics_wait: ' + e); }

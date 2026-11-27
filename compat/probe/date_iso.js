@@ -1,0 +1,1 @@
+try { console.log(Date.parse("2020-01-02T03:04:05.678Z") === 1577934245678 && !isNaN(Date.parse("2020-01-02")) && new Date(0).toISOString() === "1970-01-01T00:00:00.000Z" ? "PASS date_iso" : "FAIL date_iso: value"); } catch (e) { console.log('FAIL date_iso: ' + e); }

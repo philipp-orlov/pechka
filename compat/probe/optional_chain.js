@@ -1,0 +1,1 @@
+try { const o = { a: { b: null } }; console.log(o?.a?.b?.c === undefined && (o.x ?? 5) === 5 && (o.a.b ||= 3) === 3 ? "PASS optional_chain" : "FAIL optional_chain: value"); } catch (e) { console.log('FAIL optional_chain: ' + e); }

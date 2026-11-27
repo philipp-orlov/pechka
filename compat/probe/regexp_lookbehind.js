@@ -1,0 +1,1 @@
+try { console.log("$10 €20".match(/(?<=\$)\d+/)[0] === "10" && /(?<!\$)\b\d+/.exec("$10 20")[0] === "20" ? "PASS regexp_lookbehind" : "FAIL regexp_lookbehind: value"); } catch (e) { console.log('FAIL regexp_lookbehind: ' + e); }

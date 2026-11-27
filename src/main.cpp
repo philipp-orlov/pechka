@@ -1,0 +1,106 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// pechka: the command line. `pechka file [args]`, `pechka run file [args]`, `pechka -e code`, `pechka -p code`.
+#include <pthread.h>
+
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <string>
+
+#include "rt/runtime.hpp"
+
+namespace {
+
+constexpr const char* kVersion = "0.1.0";
+
+void usage(std::FILE* out)
+{
+    std::fprintf(out,
+                 "pechka %s: a JavaScript and TypeScript runtime\n\n"
+                 "usage: pechka [options] <file> [args...]\n"
+                 "       pechka run <file> [args...]\n"
+                 "       pechka -e <code>     run the code\n"
+                 "       pechka -p <code>     run the code and print its value\n\n"
+                 "  -v, --version   print the version\n"
+                 "  -h, --help      print this text\n",
+                 kVersion);
+}
+
+struct Job
+{
+    pechka::Runtime::Options options;
+    int code = 0;
+};
+
+void* runJob(void* p)
+{
+    Job& job = *static_cast<Job*>(p);
+    try {
+        pechka::Runtime rt(job.options);
+        job.code = rt.run();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "pechka: %s\n", e.what());
+        job.code = 1;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    Job job;
+    job.options.argv.push_back(argv[0]);
+    int i = 1;
+    for (; i < argc; ++i) {
+        const char* a = argv[i];
+        if (std::strcmp(a, "-v") == 0 || std::strcmp(a, "--version") == 0) {
+            std::printf("%s\n", kVersion);
+            return 0;
+        }
+        if (std::strcmp(a, "-h") == 0 || std::strcmp(a, "--help") == 0) {
+            usage(stdout);
+            return 0;
+        }
+        if (std::strcmp(a, "-e") == 0 || std::strcmp(a, "--eval") == 0 || std::strcmp(a, "-p") == 0 ||
+            std::strcmp(a, "--print") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "pechka: %s needs an argument\n", a);
+                return 2;
+            }
+            job.options.printResult = a[1] == 'p' || std::strcmp(a, "--print") == 0;
+            job.options.evalSource = argv[++i];
+            ++i;
+            break;
+        }
+        if (std::strcmp(a, "run") == 0 && i == 1)
+            continue;
+        if (a[0] == '-' && a[1] != '\0') {
+            std::fprintf(stderr, "pechka: unknown option %s\n\n", a);
+            usage(stderr);
+            return 2;
+        }
+        break;
+    }
+    if (job.options.evalSource.empty() && i >= argc) {
+        usage(stderr);
+        return 2;
+    }
+    for (; i < argc; ++i)
+        job.options.argv.push_back(argv[i]);
+
+    // JavaScript recursion is deep: a thread with a large stack (reserved, not committed) runs the program.
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, std::size_t(256) << 20);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, runJob, &job) != 0) {
+        runJob(&job);
+    } else {
+        pthread_join(thread, nullptr);
+    }
+    pthread_attr_destroy(&attr);
+    return job.code;
+}

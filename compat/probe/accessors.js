@@ -1,0 +1,1 @@
+try { const o = { _v: 1, get v() { return this._v; }, set v(x) { this._v = x * 2; } }; o.v = 3; console.log(o.v === 6 ? "PASS accessors" : "FAIL accessors: value"); } catch (e) { console.log('FAIL accessors: ' + e); }

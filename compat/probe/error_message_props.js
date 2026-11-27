@@ -1,0 +1,1 @@
+try { try { null.x; } catch (e) { console.log(e instanceof TypeError ? "PASS error_message_props " + e.message : "FAIL error_message_props"); } } catch (e) { console.log('FAIL error_message_props: ' + e); }

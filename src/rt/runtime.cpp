@@ -1,0 +1,270 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+#include "rt/runtime.hpp"
+
+#include <unistd.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+
+namespace pechka {
+
+namespace embed {
+struct Source
+{
+    const char* name;
+    const char* data;
+    std::size_t size;
+};
+extern const Source kSources[];
+extern const std::size_t kSourceCount;
+}  // namespace embed
+
+namespace {
+
+std::int64_t monotonicNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+script::Context::Options contextOptions()
+{
+    script::Context::Options o;
+    o.threadSafe = false;
+    o.runtimeCode = true;
+    o.stackLimit = 10000;
+    o.language = script::Language::JavaScript;
+    o.core = script::Context::Options::Core::Vm;
+    return o;
+}
+
+}  // namespace
+
+Runtime::Runtime(Options options)
+    : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 64)),
+      startNs_(monotonicNs())
+{
+    sched::ThreadPoolOptions po;
+    po.threads = 4;
+    po.namePrefix = "pechka";
+    pool_ = std::make_unique<sched::ThreadPool>(po);
+    ctx_.setUnhandledRejectionHandler([this](const script::Value& reason) { rejections_.push_back(reason); });
+    ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
+    install();
+}
+
+Runtime::~Runtime()
+{
+    hooks = script::Value();
+    flagsArray_ = script::Value();
+    rejections_.clear();
+    jobErrors_.clear();
+    pool_->shutdown();
+}
+
+void Runtime::install()
+{
+    script::Value native = ctx_.object();
+    flagsArray_ = ctx_.eval("new Int32Array(8)", "<flags>");
+    flags = reinterpret_cast<std::int32_t*>(flagsArray_.bytes().data);
+    native.set("flags", flagsArray_);
+    installCoreNatives(*this, native);
+    installFsNatives(*this, native);
+    installTextNatives(*this, native);
+
+    // The embedded sources, by name: the loader compiles them on first use.
+    script::Value sources = ctx_.object();
+    for (std::size_t i = 0; i < embed::kSourceCount; ++i)
+        sources.set(embed::kSources[i].name, ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size)));
+    native.set("sources", sources);
+
+    const embed::Source* boot = nullptr;
+    for (std::size_t i = 0; i < embed::kSourceCount; ++i)
+        if (std::strcmp(embed::kSources[i].name, "internal/bootstrap.js") == 0)
+            boot = &embed::kSources[i];
+    if (!boot)
+        throw std::runtime_error("the bootstrap module is not embedded");
+    script::ModuleInfo info;
+    script::Assembly a = ctx_.compileModule(std::string_view(boot->data, boot->size), "pechka:internal/bootstrap.js", info,
+                                            {"native"});
+    hooks = ctx_.run(a).call({native});
+}
+
+int Runtime::run()
+{
+    try {
+        hooks.get("runMain").call();
+    } catch (const script::Exception& e) {
+        hooks.get("onUncaught").call({e.value()});
+    }
+    afterCallback();
+    for (;;) {
+        if (refs_ > 0 && !stopping_)
+            loop_->runWhile([this] { return refs_ > 0; });
+        // No work is left: `beforeExit` may make more.
+        try {
+            hooks.get("beforeExit").call();
+        } catch (const script::Exception& e) {
+            hooks.get("onUncaught").call({e.value()});
+        }
+        afterCallback();
+        if (refs_ <= 0)
+            break;
+    }
+    const script::Value code = hooks.get("exit").call();
+    std::fflush(stdout);
+    std::fflush(stderr);
+    return code.toInt();
+}
+
+void Runtime::unref() noexcept { --refs_; }
+
+void Runtime::callback(const script::Value& fn, const std::vector<script::Value>& args)
+{
+    try {
+        fn.call(args);
+    } catch (const script::Exception& e) {
+        hooks.get("onUncaught").call({e.value()});
+    }
+    afterCallback();
+}
+
+void Runtime::afterCallback()
+{
+    // Node's order: the nextTick queue, then the promise jobs, until both are empty.
+    for (;;) {
+        if (flags[0]) {
+            try {
+                hooks.get("runTicks").call();
+            } catch (const script::Exception& e) {
+                hooks.get("onUncaught").call({e.value()});
+            }
+        }
+        ctx_.runJobs();
+        if (!rejections_.empty() || !jobErrors_.empty())
+            reportPending();
+        if (!flags[0] && !ctx_.hasPendingJobs())
+            break;
+    }
+}
+
+void Runtime::reportPending()
+{
+    std::vector<script::Value> errors, rejections;
+    errors.swap(jobErrors_);
+    rejections.swap(rejections_);
+    for (const script::Value& e : errors) {
+        try {
+            hooks.get("onUncaught").call({e});
+        } catch (const script::Exception& inner) {
+            hooks.get("onUncaught").call({inner.value()});
+        }
+    }
+    for (const script::Value& r : rejections) {
+        try {
+            hooks.get("onUnhandledRejection").call({r});
+        } catch (const script::Exception& inner) {
+            hooks.get("onUncaught").call({inner.value()});
+        }
+    }
+}
+
+void Runtime::runBlocking(std::function<void()> work, std::function<void()> done)
+{
+    ref();
+    struct Op
+    {
+        Runtime* rt;
+        std::function<void()> work, done;
+    };
+    auto* op = new Op{this, std::move(work), std::move(done)};
+    auto finish = [op] {
+        std::unique_ptr<Op> owned(op);
+        owned->rt->unref();
+        owned->done();
+        owned->rt->afterCallback();
+    };
+    const bool queued = pool_->tryEnqueue([op, finish] {
+        op->work();
+        op->rt->loop_->post(finish);
+    });
+    if (!queued) {
+        // The pool is full: the work runs on the loop thread, after the callback that asked for it.
+        loop_->post([op, finish] {
+            op->work();
+            finish();
+        });
+    }
+}
+
+double Runtime::nowMs() const noexcept { return double(monotonicNs() - startNs_) / 1e6; }
+
+void Runtime::armTimer(double deadlineMs, bool keepsAlive)
+{
+    if (timerRef_ != keepsAlive) {
+        keepsAlive ? ref() : unref();
+        timerRef_ = keepsAlive;
+    }
+    if (deadlineMs < 0) {
+        if (timerId_)
+            loop_->cancelTimer(timerId_);
+        timerId_ = 0;
+        timerDeadline_ = -1;
+        if (timerRef_) {
+            unref();
+            timerRef_ = false;
+        }
+        return;
+    }
+    if (timerId_ && timerDeadline_ == deadlineMs)
+        return;
+    if (timerId_)
+        loop_->cancelTimer(timerId_);
+    double delay = deadlineMs - nowMs();
+    if (delay < 0)
+        delay = 0;
+    timerDeadline_ = deadlineMs;
+    // The loop's timers have whole milliseconds: round up, so a timer never fires before its time.
+    timerId_ = loop_->addTimer(std::chrono::milliseconds(std::int64_t(delay) + (delay > std::int64_t(delay) ? 1 : 0)), [this] {
+        timerId_ = 0;
+        timerDeadline_ = -1;
+        if (timerRef_) {
+            unref();
+            timerRef_ = false;
+        }
+        callback(hooks.get("onTimer"));
+    });
+}
+
+void Runtime::scheduleImmediate(bool keepsAlive)
+{
+    if (keepsAlive && !immediateRef_) {
+        ref();
+        immediateRef_ = true;
+    }
+    if (immediatePosted_)
+        return;
+    immediatePosted_ = true;
+    loop_->post([this] { runImmediates(); });
+}
+
+void Runtime::runImmediates()
+{
+    immediatePosted_ = false;
+    if (immediateRef_) {
+        unref();
+        immediateRef_ = false;
+    }
+    callback(hooks.get("onImmediate"));
+}
+
+void Runtime::exit(int code)
+{
+    std::fflush(stdout);
+    std::fflush(stderr);
+    ::_exit(code);
+}
+
+}  // namespace pechka

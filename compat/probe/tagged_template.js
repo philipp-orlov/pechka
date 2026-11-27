@@ -1,0 +1,1 @@
+try { function t(s, ...v) { return s.raw[0] + v[0]; } console.log(t`a\n${1}` === "a\\n1" ? "PASS tagged_template" : "FAIL tagged_template: value"); } catch (e) { console.log('FAIL tagged_template: ' + e); }

@@ -1,0 +1,4 @@
+TypeError: bad thing
+    at f (/home/philipp/develop/pechka/tests/js/uncaught_error.js:1)
+    at <anonymous> (/home/philipp/develop/pechka/tests/js/uncaught_error.js:2)
+exit 1
