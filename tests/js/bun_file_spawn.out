@@ -1,0 +1,13 @@
+14
+14 text/plain;charset=utf-8 hello bun file bun true false
+hello bun file 14
+{ k: 1 }
+hell|o bu|n fi|le|
+abc
+"to cat\n" "err\n" 2 2
+5
+sync
+ 3 false
+143 SIGTERM true
+spawn error ENOENT
+exit 0

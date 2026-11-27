@@ -99,6 +99,13 @@ const Bun = {
     resolveSync: (specifier, from) => require('internal/loader').resolve(specifier, from && from.endsWith('/') ? from + 'index.js' : from ? path.join(from, 'index.js') : null, true),
     resolve: async (specifier, from) => Bun.resolveSync(specifier, from),
     openInEditor() {},
+    file: (target, options) => require('bun/file').file(target, options),
+    write: (dest, data, options) => require('bun/file').write(dest, data, options),
+    get stdin() { return require('bun/file').stdin; },
+    get stdout() { return require('bun/file').stdout; },
+    get stderr() { return require('bun/file').stderr; },
+    spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
+    spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),
     shrink() {},
     unsafe: { gcAggressionLevel: () => 0 },
 };

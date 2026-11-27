@@ -1,0 +1,34 @@
+import { tmpdir } from 'os';
+import { join } from 'path';
+const dir = join(tmpdir(), `pechka-bun-${process.pid}`);
+const p = join(dir, 'sub', 'a.txt');
+console.log(await Bun.write(p, 'hello bun file'));
+const f = Bun.file(p);
+console.log(f.size, f.type, await f.text(), await f.slice(6, 9).text(), await f.exists(), await Bun.file(join(dir, 'nope')).exists());
+const copy = join(dir, 'b.txt');
+await Bun.write(copy, f);
+console.log(await Bun.file(copy).text(), (await Bun.file(copy).bytes()).length);
+await Bun.write(Bun.file(join(dir, 'c.json')), new Response(JSON.stringify({ k: 1 })));
+console.log(await Bun.file(join(dir, 'c.json')).json());
+let streamed = '';
+for await (const chunk of Bun.file(p).stream(4)) streamed += new TextDecoder().decode(chunk) + '|';
+console.log(streamed);
+const w = Bun.file(join(dir, 'd.txt')).writer();
+w.write('ab'); w.write(new Uint8Array([99])); w.end();
+console.log(await Bun.file(join(dir, 'd.txt')).text());
+
+const proc = Bun.spawn(['sh', '-c', 'cat; echo err >&2; exit 2'], { stdin: 'pipe', stderr: 'pipe' });
+proc.stdin.write('to cat\n');
+proc.stdin.end();
+const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+console.log(JSON.stringify(out), JSON.stringify(err), code, proc.exitCode);
+const fed = Bun.spawn(['wc', '-c'], { stdin: new Blob(['12345']) });
+console.log((await new Response(fed.stdout).text()).trim());
+const s = Bun.spawnSync(['sh', '-c', 'echo sync; exit 3']);
+console.log(s.stdout.toString(), s.exitCode, s.success);
+const k = Bun.spawn(['sleep', '5']);
+k.kill();
+console.log(await k.exited, k.signalCode, k.killed);
+try { Bun.spawn(['no-such-program-y']); } catch (e) { console.log('spawn error', e.code); }
+const { rmSync } = await import('fs');
+rmSync(dir, { recursive: true });
