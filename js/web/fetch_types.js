@@ -432,7 +432,22 @@ class Request {
     }
     get url() { return this._url; }
     get method() { return this._method; }
-    get headers() { return this._headers; }
+    get headers() {
+        if (this._headers === null) {
+            // A request the server made: its headers become an object when asked for.
+            const h = new Headers();
+            const raw = this._rawHeaders;
+            for (let i = 0; i < raw.length; i += 2) {
+                const key = raw[i].toLowerCase();
+                const e = h._map.get(key);
+                if (e) e[1].push(raw[i + 1]);
+                else h._map.set(key, [raw[i], [raw[i + 1]]]);
+            }
+            this._headers = h;
+            this._rawHeaders = null;
+        }
+        return this._headers;
+    }
     get redirect() { return this._redirect; }
     get signal() { return this._signal; }
     get keepalive() { return this._keepalive; }
@@ -456,6 +471,25 @@ class Request {
     }
 }
 defineBody(Request.prototype);
+
+const kRequestDefaults = {
+    _redirect: 'follow', _keepalive: false, _cache: 'default', _credentials: 'same-origin', _mode: 'cors',
+    _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined,
+};
+let serverSignal = null;
+/// A Request from what the server parsed, with nothing checked or built until asked for (Bun.serve's hot path).
+function requestFromServer(url, method, rawHeaders, body) {
+    const r = Object.create(Request.prototype);
+    r._url = url;
+    r._method = method;
+    r._headers = null;
+    r._rawHeaders = rawHeaders;
+    Object.assign(r, kRequestDefaults);
+    if (serverSignal === null) serverSignal = new (require('web/events').AbortController)().signal;
+    r._signal = serverSignal;
+    r[kBody] = new BodyState(body);
+    return r;
+}
 
 function cloneBody(obj) {
     const b = obj[kBody];
@@ -543,6 +577,6 @@ class Response {
 defineBody(Response.prototype);
 
 module.exports = {
-    Blob, File, FormData, Headers, Request, Response, kBody, BodyState, extractBody, consumeBody, encodeMultipart,
+    Blob, File, FormData, Headers, Request, Response, kBody, requestFromServer, BodyState, extractBody, consumeBody, encodeMultipart,
     parseFormData, statusText,
 };

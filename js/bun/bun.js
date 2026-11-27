@@ -104,6 +104,7 @@ const Bun = {
     get stdin() { return require('bun/file').stdin; },
     get stdout() { return require('bun/file').stdout; },
     get stderr() { return require('bun/file').stderr; },
+    serve: (options) => require('bun/serve').serve(options),
     spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
     spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),
     shrink() {},

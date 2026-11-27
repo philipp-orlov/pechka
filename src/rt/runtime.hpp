@@ -102,5 +102,6 @@ void installCoreNatives(Runtime& rt, script::Value& native);
 void installFsNatives(Runtime& rt, script::Value& native);
 void installTextNatives(Runtime& rt, script::Value& native);
 void installIoNatives(Runtime& rt, script::Value& native);
+void installServeNatives(Runtime& rt, script::Value& native);
 
 }  // namespace pechka

@@ -12,6 +12,7 @@ endif()
 option(PECHKA_BUILD_TESTS "Build the test suite" ON)
 set(PECHKA_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libscript" CACHE PATH "Source directory of libscript")
 set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libcore" CACHE PATH "Source directory of libcore")
+set(PECHKA_HTTP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libhttp" CACHE PATH "Source directory of libhttp")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,6 +40,14 @@ if(NOT TARGET script::script)
     add_subdirectory("${PECHKA_SCRIPT_DIR}" libscript)
 endif()
 
+if(NOT TARGET http)
+    set(HTTP_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
+    set(HTTP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(HTTP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(HTTP_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${PECHKA_HTTP_DIR}" libhttp)
+endif()
+
 # --- the JavaScript side, embedded -------------------------------------------------------------------------
 file(GLOB_RECURSE PECHKA_JS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js")
 set(PECHKA_EMBED_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_sources.cpp")
@@ -55,9 +64,10 @@ add_library(pechka_rt STATIC
     src/native/natives_fs.cpp
     src/native/natives_text.cpp
     src/native/natives_io.cpp
+    src/native/natives_serve.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(pechka_rt PUBLIC script::script core::net core::sched core::sys core::base Threads::Threads)
+target_link_libraries(pechka_rt PUBLIC script::script http core::net core::sched core::sys core::base Threads::Threads)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)
@@ -66,4 +76,5 @@ target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wext
 
 if(PECHKA_BUILD_TESTS)
     add_test(NAME pechka.js COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_js_tests.sh $<TARGET_FILE:pechka>)
+    add_test(NAME pechka.serve COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_serve_test.sh $<TARGET_FILE:pechka>)
 endif()
