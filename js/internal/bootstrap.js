@@ -76,6 +76,7 @@ for (const name of ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableSt
     lazyGlobal(name, () => internalRequire('web/streams')[name]);
 for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response'])
     lazyGlobal(name, () => internalRequire('web/fetch_types')[name]);
+lazyGlobal('crypto', () => internalRequire('web/crypto').crypto);
 lazyGlobal('fetch', () => internalRequire('web/fetch').fetch);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 internalRequire('internal/polyfills');

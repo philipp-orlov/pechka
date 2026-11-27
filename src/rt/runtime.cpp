@@ -79,6 +79,7 @@ void Runtime::install()
     installIoNatives(*this, native);
     installServeNatives(*this, native);
     installClientNatives(*this, native);
+    installCryptoNatives(*this, native);
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {

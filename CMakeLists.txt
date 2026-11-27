@@ -22,6 +22,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     enable_testing()
 endif()
 find_package(Threads REQUIRED)
+# OpenSSL 3 (libcrypto) for node:crypto. The system's for now; match-bun.md D9 vendors it later.
+find_package(OpenSSL 3 REQUIRED)
 
 # --- siblings -----------------------------------------------------------------------------------------------
 if(NOT TARGET core::mem)
@@ -66,9 +68,10 @@ add_library(pechka_rt STATIC
     src/native/natives_io.cpp
     src/native/natives_serve.cpp
     src/native/natives_client.cpp
+    src/native/natives_crypto.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(pechka_rt PUBLIC script::script http core::net core::sched core::sys core::base Threads::Threads)
+target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::net core::sched core::sys core::base Threads::Threads)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)

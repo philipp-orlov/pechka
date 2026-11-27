@@ -1,0 +1,316 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// Crypto natives on OpenSSL 3's EVP interface (match-bun.md T2-02, D9): digests and HMAC as incremental objects,
+// random bytes, PBKDF2, scrypt, and symmetric ciphers (with the tag of an AEAD mode). Each object owns an OpenSSL
+// context, freed when the JavaScript object is collected.
+//
+//   hash(name) -> h | null        hashUpdate(h, data)   hashDigest(h) -> Uint8Array   hashCopy(h) -> h
+//   hmac(name, key) -> h | null   (then hashUpdate, hashDigest)
+//   random(view)                  fills the view
+//   pbkdf2(password, salt, iterations, length, digest) -> Uint8Array | null
+//   scrypt(password, salt, length, N, r, p, maxmem) -> Uint8Array | null
+//   cipher(name, key, iv, decrypt) -> c | null   cipherUpdate(c, data) -> Uint8Array   cipherFinal(c) -> Uint8Array | null
+//   cipherSetAAD(c, data)  cipherGetTag(c, length) -> Uint8Array   cipherSetTag(c, tag)   cipherSetPadding(c, on)
+//   digestNames() -> [names]   cipherNames() -> [names]
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/kdf.h>
+#include <openssl/rand.h>
+
+#include <cstring>
+#include <string>
+
+#include "rt/runtime.hpp"
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+struct Digest
+{
+    EVP_MD_CTX* md = nullptr;
+    EVP_MAC_CTX* mac = nullptr;
+    ~Digest()
+    {
+        if (md)
+            EVP_MD_CTX_free(md);
+        if (mac)
+            EVP_MAC_CTX_free(mac);
+    }
+};
+struct Cipher
+{
+    EVP_CIPHER_CTX* ctx = nullptr;
+    bool aead = false;
+    ~Cipher()
+    {
+        if (ctx)
+            EVP_CIPHER_CTX_free(ctx);
+    }
+};
+
+const int kDigestKey = 0, kCipherKey = 0;
+const void* digestKey() { return &kDigestKey; }
+const void* cipherKey() { return &kCipherKey; }
+
+void freeDigest(void* p) { delete static_cast<Digest*>(p); }
+void freeCipher(void* p) { delete static_cast<Cipher*>(p); }
+
+/// The bytes of a string (UTF-8) or a view, kept for the call.
+struct Bytes
+{
+    std::string text;
+    const unsigned char* data = nullptr;
+    std::size_t size = 0;
+    explicit Bytes(const Value& v)
+    {
+        if (v.isString()) {
+            text = v.toString();
+            data = reinterpret_cast<const unsigned char*>(text.data());
+            size = text.size();
+        } else if (!v.isNullish()) {
+            const Value::Bytes b = v.bytes();
+            data = b.data;
+            size = b.size;
+        }
+    }
+};
+
+Value bytesValue(script::Context& ctx, const unsigned char* data, std::size_t size)
+{
+    Value u8 = ctx.newUint8Array(size);
+    if (size)
+        std::memcpy(u8.bytes().data, data, size);
+    return u8;
+}
+
+/// Node's names for digests, as OpenSSL takes them.
+std::string digestName(std::string name)
+{
+    for (char& c : name)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (name == "rsa-sha256")
+        return "sha256";
+    if (name == "sha512-256")
+        return "sha512-256";
+    if (name == "sha512-224")
+        return "sha512-224";
+    return name;
+}
+
+}  // namespace
+
+void installCryptoNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    Value n = ctx.object();
+    native.set("crypto", n);
+
+    def(ctx, n, "hash", [&ctx](CallInfo& ci) -> Value {
+        const EVP_MD* md = EVP_get_digestbyname(digestName(ci.arg(0).toString()).c_str());
+        if (!md)
+            return Value::null();
+        auto* d = new Digest();
+        d->md = EVP_MD_CTX_new();
+        if (!d->md || EVP_DigestInit_ex(d->md, md, nullptr) != 1) {
+            delete d;
+            return Value::null();
+        }
+        return ctx.native(digestKey(), d, freeDigest);
+    }, 1);
+    def(ctx, n, "hmac", [&ctx](CallInfo& ci) -> Value {
+        const std::string name = digestName(ci.arg(0).toString());
+        if (!EVP_get_digestbyname(name.c_str()))
+            return Value::null();
+        const Bytes key(ci.arg(1));
+        EVP_MAC* mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
+        if (!mac)
+            return Value::null();
+        auto* d = new Digest();
+        d->mac = EVP_MAC_CTX_new(mac);
+        EVP_MAC_free(mac);
+        OSSL_PARAM params[] = {OSSL_PARAM_construct_utf8_string("digest", const_cast<char*>(name.c_str()), 0), OSSL_PARAM_construct_end()};
+        static const unsigned char empty = 0;
+        if (!d->mac || EVP_MAC_init(d->mac, key.size ? key.data : &empty, key.size, params) != 1) {
+            delete d;
+            return Value::null();
+        }
+        return ctx.native(digestKey(), d, freeDigest);
+    }, 2);
+    def(ctx, n, "hashUpdate", [](CallInfo& ci) -> Value {
+        auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
+        if (!d)
+            ci.fail(script::ErrorCode::TypeError, "not a hash");
+        const Bytes data(ci.arg(1));
+        const int ok = d->md ? EVP_DigestUpdate(d->md, data.data, data.size) : EVP_MAC_update(d->mac, data.data, data.size);
+        return Value(ok == 1);
+    }, 2);
+    def(ctx, n, "hashDigest", [&ctx](CallInfo& ci) -> Value {
+        auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
+        if (!d)
+            ci.fail(script::ErrorCode::TypeError, "not a hash");
+        unsigned char out[EVP_MAX_MD_SIZE];
+        if (d->md) {
+            unsigned int len = 0;
+            const EVP_MD* md = EVP_MD_CTX_get0_md(d->md);
+            const int xof = (EVP_MD_get_flags(md) & EVP_MD_FLAG_XOF) != 0;
+            if (xof) {
+                const std::size_t want = ci.arg(1).isNumber() ? std::size_t(ci.arg(1).toInt()) : std::size_t(EVP_MD_get_size(md));
+                std::string buf(want, '\0');
+                EVP_DigestFinalXOF(d->md, reinterpret_cast<unsigned char*>(&buf[0]), want);
+                return bytesValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want);
+            }
+            EVP_DigestFinal_ex(d->md, out, &len);
+            return bytesValue(ctx, out, len);
+        }
+        std::size_t len = 0;
+        EVP_MAC_final(d->mac, out, &len, sizeof out);
+        return bytesValue(ctx, out, len);
+    }, 2);
+    def(ctx, n, "hashCopy", [&ctx](CallInfo& ci) -> Value {
+        auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
+        if (!d || !d->md)
+            ci.fail(script::ErrorCode::TypeError, "not a hash");
+        auto* c = new Digest();
+        c->md = EVP_MD_CTX_new();
+        EVP_MD_CTX_copy_ex(c->md, d->md);
+        return ctx.native(digestKey(), c, freeDigest);
+    }, 1);
+
+    def(ctx, n, "random", [](CallInfo& ci) -> Value {
+        const Value::Bytes b = ci.arg(0).bytes();
+        if (b.size && RAND_bytes(b.data, int(b.size)) != 1)
+            ci.fail(script::ErrorCode::Exception, "the random number generator failed");
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "pbkdf2", [&ctx](CallInfo& ci) -> Value {
+        const Bytes password(ci.arg(0)), salt(ci.arg(1));
+        const int iterations = ci.arg(2).toInt();
+        const std::size_t length = std::size_t(ci.arg(3).toDouble());
+        const EVP_MD* md = EVP_get_digestbyname(digestName(ci.arg(4).toString()).c_str());
+        if (!md)
+            return Value::null();
+        std::string out(length, '\0');
+        if (PKCS5_PBKDF2_HMAC(reinterpret_cast<const char*>(password.data), int(password.size), salt.data, int(salt.size), iterations, md,
+                              int(length), reinterpret_cast<unsigned char*>(&out[0])) != 1)
+            return Value::null();
+        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), length);
+    }, 5);
+    def(ctx, n, "scrypt", [&ctx](CallInfo& ci) -> Value {
+        const Bytes password(ci.arg(0)), salt(ci.arg(1));
+        const std::size_t length = std::size_t(ci.arg(2).toDouble());
+        const std::uint64_t N = std::uint64_t(ci.arg(3).toDouble());
+        const std::uint64_t r = std::uint64_t(ci.arg(4).toDouble()), p = std::uint64_t(ci.arg(5).toDouble());
+        const std::uint64_t maxmem = std::uint64_t(ci.arg(6).toDouble());
+        std::string out(length, '\0');
+        if (EVP_PBE_scrypt(reinterpret_cast<const char*>(password.data), password.size, salt.data, salt.size, N, r, p, maxmem,
+                           reinterpret_cast<unsigned char*>(&out[0]), length) != 1)
+            return Value::null();
+        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), length);
+    }, 7);
+
+    def(ctx, n, "cipher", [&ctx](CallInfo& ci) -> Value {
+        std::string name = ci.arg(0).toString();
+        for (char& c : name)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        const EVP_CIPHER* cipher = EVP_get_cipherbyname(name.c_str());
+        if (!cipher)
+            return Value::null();
+        const Bytes key(ci.arg(1)), iv(ci.arg(2));
+        const bool decrypt = ci.arg(3).toBool();
+        if (int(key.size) != EVP_CIPHER_get_key_length(cipher))
+            ci.fail(script::ErrorCode::RangeError, "Invalid key length");
+        auto* c = new Cipher();
+        c->ctx = EVP_CIPHER_CTX_new();
+        c->aead = (EVP_CIPHER_get_flags(cipher) & EVP_CIPH_FLAG_AEAD_CIPHER) != 0;
+        if (EVP_CipherInit_ex(c->ctx, cipher, nullptr, nullptr, nullptr, decrypt ? 0 : 1) != 1) {
+            delete c;
+            return Value::null();
+        }
+        if (c->aead && iv.size && int(iv.size) != EVP_CIPHER_get_iv_length(cipher))
+            EVP_CIPHER_CTX_ctrl(c->ctx, EVP_CTRL_AEAD_SET_IVLEN, int(iv.size), nullptr);
+        else if (!c->aead && int(iv.size) != EVP_CIPHER_get_iv_length(cipher)) {
+            delete c;
+            ci.fail(script::ErrorCode::TypeError, "Invalid initialization vector");
+        }
+        if (EVP_CipherInit_ex(c->ctx, nullptr, nullptr, key.data, iv.size ? iv.data : nullptr, decrypt ? 0 : 1) != 1) {
+            delete c;
+            return Value::null();
+        }
+        return ctx.native(cipherKey(), c, freeCipher);
+    }, 4);
+    def(ctx, n, "cipherUpdate", [&ctx](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        if (!c)
+            ci.fail(script::ErrorCode::TypeError, "not a cipher");
+        const Bytes data(ci.arg(1));
+        std::string out(data.size + EVP_MAX_BLOCK_LENGTH, '\0');
+        int len = 0;
+        if (EVP_CipherUpdate(c->ctx, reinterpret_cast<unsigned char*>(&out[0]), &len, data.data, int(data.size)) != 1)
+            ci.fail(script::ErrorCode::Exception, "cipher update failed");
+        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), std::size_t(len));
+    }, 2);
+    def(ctx, n, "cipherFinal", [&ctx](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        if (!c)
+            ci.fail(script::ErrorCode::TypeError, "not a cipher");
+        unsigned char out[EVP_MAX_BLOCK_LENGTH];
+        int len = 0;
+        if (EVP_CipherFinal_ex(c->ctx, out, &len) != 1)
+            return Value::null();
+        return bytesValue(ctx, out, std::size_t(len));
+    }, 1);
+    def(ctx, n, "cipherSetAAD", [](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        const Bytes data(ci.arg(1));
+        int len = 0;
+        return Value(c && EVP_CipherUpdate(c->ctx, nullptr, &len, data.data, int(data.size)) == 1);
+    }, 2);
+    def(ctx, n, "cipherGetTag", [&ctx](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        unsigned char tag[16];
+        const int len = ci.arg(1).isNumber() ? ci.arg(1).toInt() : 16;
+        if (!c || len > 16 || EVP_CIPHER_CTX_ctrl(c->ctx, EVP_CTRL_AEAD_GET_TAG, len, tag) != 1)
+            return Value::null();
+        return bytesValue(ctx, tag, std::size_t(len));
+    }, 2);
+    def(ctx, n, "cipherSetTag", [](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        const Bytes tag(ci.arg(1));
+        return Value(c && EVP_CIPHER_CTX_ctrl(c->ctx, EVP_CTRL_AEAD_SET_TAG, int(tag.size), const_cast<unsigned char*>(tag.data)) == 1);
+    }, 2);
+    def(ctx, n, "cipherSetPadding", [](CallInfo& ci) -> Value {
+        auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
+        return Value(c && EVP_CIPHER_CTX_set_padding(c->ctx, ci.arg(1).toBool() ? 1 : 0) == 1);
+    }, 2);
+    def(ctx, n, "digestNames", [&ctx](CallInfo&) -> Value {
+        std::vector<Value> names;
+        for (const char* s : {"blake2b512", "blake2s256", "md5", "md5-sha1", "ripemd160", "sha1", "sha224", "sha256", "sha3-224",
+                              "sha3-256", "sha3-384", "sha3-512", "sha384", "sha512", "sha512-224", "sha512-256", "shake128",
+                              "shake256", "sm3"})
+            if (EVP_get_digestbyname(s))
+                names.push_back(ctx.str(s));
+        return ctx.array(names);
+    }, 0);
+    def(ctx, n, "cipherNames", [&ctx](CallInfo&) -> Value {
+        std::vector<Value> names;
+        for (const char* s : {"aes-128-cbc", "aes-192-cbc", "aes-256-cbc", "aes-128-ctr", "aes-192-ctr", "aes-256-ctr", "aes-128-ecb",
+                              "aes-192-ecb", "aes-256-ecb", "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "aes-128-ofb", "aes-256-ofb",
+                              "aes-128-cfb", "aes-256-cfb", "chacha20", "chacha20-poly1305", "des-ede3-cbc"})
+            if (EVP_get_cipherbyname(s))
+                names.push_back(ctx.str(s));
+        return ctx.array(names);
+    }, 0);
+}
+
+}  // namespace pechka
