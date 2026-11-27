@@ -540,10 +540,10 @@ class Response {
     }
     static redirect(url, status = 302) {
         if (!redirectStatus.has(status)) throw new RangeError(`Invalid status code ${status}`);
-        const URLClass = require('web/url').URL;
-        const parsed = new URLClass(String(url));
-        const r = new Response(null, { status, headers: { location: parsed.href } });
-        return r;
+        // An absolute URL is normalized; a relative one is kept as given, as Bun does (a server's own paths).
+        let location = String(url);
+        try { location = new (require('web/url').URL)(location).href; } catch {}
+        return new Response(null, { status, headers: { location } });
     }
     static json(data, init = {}) {
         const s = JSON.stringify(data);

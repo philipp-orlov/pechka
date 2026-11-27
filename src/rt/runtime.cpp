@@ -43,7 +43,7 @@ script::Context::Options contextOptions()
 }  // namespace
 
 Runtime::Runtime(Options options)
-    : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 64)),
+    : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),
       startNs_(monotonicNs())
 {
     sched::ThreadPoolOptions po;
@@ -78,6 +78,7 @@ void Runtime::install()
     installTextNatives(*this, native);
     installIoNatives(*this, native);
     installServeNatives(*this, native);
+    installClientNatives(*this, native);
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {

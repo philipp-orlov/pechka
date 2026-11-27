@@ -30,6 +30,7 @@ struct Pending
 {
     http::HttpContext* context = nullptr;
     std::function<void()> done;
+    int server = 0;
 };
 
 struct Served
@@ -56,6 +57,9 @@ struct Serve
         it->second->server->detach();
         if (it->second->refHeld)
             rt.unref();
+        // Its requests still unanswered go with it: an answer that comes later finds nothing to answer.
+        for (auto p = pending.begin(); p != pending.end();)
+            p = p->second.server == id ? pending.erase(p) : std::next(p);
         // The server object goes at the end of this round of the loop: a connection being served may still refer to it.
         std::shared_ptr<Served> keep(it->second.release());
         servers.erase(it);
@@ -132,7 +136,7 @@ void installServeNatives(Runtime& rt, Value& native)
             script::Context& cx = s->rt.context();
             const http::HttpRequest& req = c.request();
             const double requestId = s->nextRequest++;
-            s->pending[requestId] = Pending{&c, std::move(done)};
+            s->pending[requestId] = Pending{&c, std::move(done), id};
             std::vector<Value> headers;
             headers.reserve(req.headers.size() * 2);
             for (const auto& [name, value] : req.headers.items()) {
