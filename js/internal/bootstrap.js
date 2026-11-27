@@ -74,6 +74,9 @@ for (const name of ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableSt
     'WritableStreamDefaultController', 'TransformStream', 'TransformStreamDefaultController', 'CountQueuingStrategy',
     'ByteLengthQueuingStrategy', 'TextEncoderStream', 'TextDecoderStream'])
     lazyGlobal(name, () => internalRequire('web/streams')[name]);
+for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response'])
+    lazyGlobal(name, () => internalRequire('web/fetch_types')[name]);
+lazyGlobal('fetch', () => internalRequire('web/fetch').fetch);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 internalRequire('internal/polyfills');
 

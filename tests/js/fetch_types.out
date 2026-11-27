@@ -1,0 +1,15 @@
+1, 2 text/plain true [ "a=1", "b=2" ] [ "content-type", "set-cookie", "set-cookie", "x-a" ]
+201 true text/plain;charset=UTF-8 hello false
+hello true
+second read TypeError
+application/json;charset=utf-8 { a: [ 1, 2 ] }
+POST https://example.com/x?y=1 { q: 1 }
+4 text/plain abcd bc Uint8Array(4) [ 97, 98, 99, 100 ]
+a.txt 1 true
+true value c.txt content
+stream
+301 https://a.example/
+text/plain hello
+true text/javascript;charset=utf-8
+application/x-www-form-urlencoded;charset=UTF-8 a=1+2
+exit 0

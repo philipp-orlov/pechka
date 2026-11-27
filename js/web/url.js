@@ -509,8 +509,8 @@ class URL {
     static parse(input, base) {
         try { return new URL(input, base); } catch { return null; }
     }
-    static createObjectURL(blob) { return require('web/blob').createObjectURL(blob); }
-    static revokeObjectURL(url) { require('web/blob').revokeObjectURL(url); }
+    static createObjectURL(blob) { return require('web/blob_urls').createObjectURL(blob); }
+    static revokeObjectURL(url) { require('web/blob_urls').revokeObjectURL(url); }
     get href() { return serialize(this[kUrl]); }
     set href(v) {
         const u = parse(String(v), null);
