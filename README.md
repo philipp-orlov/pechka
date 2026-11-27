@@ -32,10 +32,15 @@ pechka -p '[1, 2].map((x) => x * 2)'
   maps, Bun's extension order, `./x.js` written for `./x.ts`.
 - TypeScript, erased and not checked.
 - The event loop in Node's order: `process.nextTick`, promise jobs, timers, `setImmediate`.
-- `console`, `process`, `Bun` (first members), and the modules `fs` (sync, callback, promises), `path`, `events`,
-  `buffer`, `util`, `os`, `url`, `timers`, `timers/promises`, `string_decoder`, `querystring`, `module`.
+- `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
+  `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
+  `string_decoder`, `querystring`, `module`.
+- `Bun.serve` (fetch, routes with params and methods, static responses answered in C++), `fetch` (http, data:,
+  file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`, `Bun.sleep`, `Bun.which` and other members.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
-  `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`.
+  `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`, the streams
+  (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
+  `Request`, `Response`.
 
-Not yet: JSX, `fetch`, `Bun.serve`, `child_process`, streams, `crypto`, `zlib`, workers, the test runner, the bundler,
-the package manager. Linux only (macOS and Windows later, see D12).
+Not yet: JSX, https and TLS, WebSockets, `node:http`, `crypto`, `zlib`, workers, the test runner, the bundler, the
+package manager. Linux only (macOS and Windows later, see D12).

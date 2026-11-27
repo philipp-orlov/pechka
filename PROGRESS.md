@@ -9,4 +9,6 @@ One line for each card: date, card, commit, gates. Engine changes are also in `.
 | 2026-11-27 | T2-04 (FdWatcher), T2-06 (libsys child), T5-09 child_process, stdin | 1c70ab8 | libsys sys_test_child 6/6; same output as node 22 |
 | 2026-11-27 | T4-05 web streams | e4f7cd6 | same output as node 22 |
 | 2026-11-27 | T4-04, T4-06 without the network | 71bfd6b | as node 22 but for Bun's differences |
-| 2026-11-27 | T13-01 (part), T13-02, T13-04 without Bun.$ | (this commit) | tests/js 13/13 |
+| 2026-11-27 | T13-01 (part), T13-02, T13-04 without Bun.$ | 54778e9 | tests/js 13/13 |
+| 2026-11-27 | T2-05 (libhttp Server::attach), T13-03 without WebSockets and TLS | 3773c87 | static route 223,000 req/s, fetch handler 116,000 (node http 122,000), 24 MB |
+| 2026-11-27 | T2-03 (libhttp http::Client, plain http), T4-06 | ddc7e93 | libhttp 37/37; 14,500 fetches/s; heap flat 80,000 to 200,000 fetches |
