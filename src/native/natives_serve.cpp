@@ -52,12 +52,17 @@ struct Served
     Value wsMessage;  ///< wsHooks.message: one call for each message, so it is not looked up by name
     Value rawHooks;  ///< { open, data, end, close }, or undefined
     bool rawOn = false;  ///< upgrade requests become raw connections (node:http has 'upgrade' listeners)
+    bool lazyHead = false;  ///< onRequest gets the header lines as one string and no address (Bun.serve)
     bool refHeld = false;
 };
 
 struct Serve
 {
     Runtime& rt;
+    std::map<int, Value> methodNames;  ///< "GET", "POST", ...: made once, not for each request
+    std::string headScratch;
+    std::string lastTarget;  ///< the target of the request before, with its string: a busy path is asked for again
+    Value lastTargetValue;
     std::map<int, std::unique_ptr<Served>> servers;
     std::map<double, Pending> pending;
     std::map<double, std::shared_ptr<http::WebSocketConnection>> sockets;
@@ -94,6 +99,14 @@ void setHeaders(http::HttpResponse& response, const Value& headers)
 {
     if (headers.isNullish())
         return;
+    if (headers.isBool()) {  // only the type of a string body
+        response.headers.add("content-type", "text/plain;charset=utf-8");
+        return;
+    }
+    if (headers.isString()) {  // only the body's type
+        response.headers.add("content-type", headers.toString());
+        return;
+    }
     for (std::uint32_t i = 0, n = headers.length(); i + 1 < n; i += 2)
         response.headers.add(headers.get(i).toString(), headers.get(i + 1).toString());
 }
@@ -103,7 +116,7 @@ void setBody(http::HttpResponse& response, const Value& body)
     if (body.isNullish())
         return;
     if (body.isString()) {
-        response.body = body.toString();
+        response.body = wellFormedUtf8(body);  // as TextEncoder: U+FFFD for a surrogate with no partner
         return;
     }
     const Value::Bytes b = body.bytes();
@@ -127,6 +140,8 @@ void installServeNatives(Runtime& rt, Value& native)
             s->rawHooks = Value();
         }
         serve->servers.clear();
+        serve->methodNames.clear();
+        serve->lastTargetValue = Value();
         serve->pending.clear();
         serve->sockets.clear();
         serve->raws.clear();
@@ -177,6 +192,7 @@ void installServeNatives(Runtime& rt, Value& native)
         if (served->wsHooks.isObject())
             served->wsMessage = served->wsHooks.get("message");
         served->rawOn = o.get("upgradeListeners").toBool();
+        served->lazyHead = o.get("lazyHead").toBool();
         const int id = serve->nextServer++;
         Serve* s = serve.get();
         served->server->onRequest([s, id](http::HttpContext& c, std::function<void()> done) {
@@ -190,18 +206,47 @@ void installServeNatives(Runtime& rt, Value& native)
             const http::HttpRequest& req = c.request();
             const double requestId = s->nextRequest++;
             s->pending[requestId] = Pending{&c, std::move(done), id};
-            std::vector<Value> headers;
-            headers.reserve(req.headers.size() * 2);
-            for (const auto& [name, value] : req.headers.items()) {
-                headers.push_back(cx.str(name));
-                headers.push_back(cx.str(value));
-            }
             Value body = Value::null();
             if (req.body.size()) {
                 body = cx.newUint8Array(req.body.size());
                 std::memcpy(body.bytes().data, req.body.data(), req.body.size());
             }
             const Value cb = it->second->onRequest;
+            if (it->second->lazyHead) {
+                // Bun.serve: most handlers read no header, or one. The lines go over as one string (name, value, name,
+                // ... with a line feed between, which no header holds), split when `headers` or `url` is read; the
+                // address is asked for by `remoteAddress`.
+                std::string& head = s->headScratch;
+                head.clear();
+                for (const auto& [name, value] : req.headers.items()) {
+                    if (!head.empty())
+                        head += '\n';
+                    head += name;
+                    head += '\n';
+                    head += value;
+                }
+                Value& method = s->methodNames[int(req.method)];
+                if (!method.isString())
+                    method = cx.str(http::methodName(req.method));
+                if (!s->lastTargetValue.isString() || s->lastTarget != req.rawTarget) {
+                    s->lastTarget = req.rawTarget;
+                    s->lastTargetValue = cx.str(req.rawTarget);
+                }
+                // ASCII (nearly every request): a string kept as bytes, with nothing converted until it is read.
+                bool ascii = true;
+                for (const char ch : head)
+                    ascii = ascii && static_cast<unsigned char>(ch) < 0x80;
+                const Value lines = ascii ? cx.strFill8(head.size(), [&head](std::uint8_t* to) { std::memcpy(to, head.data(), head.size()); })
+                                          : cx.str(head);
+                s->rt.callback(cb, {Value(requestId), method, s->lastTargetValue, lines, body});
+                return;
+            }
+            std::vector<Value> headers;
+            headers.reserve(req.headers.size() * 2);
+            for (const auto& [name, value] : req.headers.items()) {
+                headers.push_back(cx.str(name));
+                headers.push_back(cx.str(value));
+            }
             s->rt.callback(cb, {Value(requestId), cx.str(http::methodName(req.method)), cx.str(req.rawTarget), cx.array(headers),
                                 body, cx.str(c.remoteAddress())});
         });
@@ -405,6 +450,10 @@ void installServeNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 3);
 
+    def(ctx, n, "remoteAddress", [serve, &ctx](CallInfo& ci) -> Value {
+        const auto it = serve->pending.find(ci.arg(0).toDouble());
+        return it == serve->pending.end() ? Value::null() : ctx.str(it->second.context->remoteAddress());
+    }, 1);
     def(ctx, n, "respond", [serve](CallInfo& ci) -> Value {
         const auto it = serve->pending.find(ci.arg(0).toDouble());
         if (it == serve->pending.end())

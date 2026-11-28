@@ -2,7 +2,7 @@
 // C++ without entering JavaScript; the rest come here as a Request.
 'use strict';
 
-const { Request, Response, Headers, kBody, requestFromServer } = require('web/fetch_types');
+const { Request, Response, Headers, requestFromServer } = require('web/fetch_types');
 const { readAll, ReadableStream } = require('web/streams');
 const nserve = native.serve;
 const text = native.text;
@@ -23,7 +23,8 @@ function compileRoute(path) {
 }
 
 function bodyBytesNow(response) {
-    const b = response[kBody];
+    const b = response._bodyState;
+    if (b && b._text !== null) return b._text;  // a string body goes to the native as it is
     if (!b || b.source === null) return null;
     if (b.source instanceof Uint8Array) return b.source;
     if (typeof b.source._bytes === 'function' && b.source.constructor.name !== 'BunFile') return b.source._bytes();
@@ -97,6 +98,7 @@ function serve(options) {
         ref() { nserve.ref(id, true); },
         unref() { nserve.ref(id, false); },
         requestIP(request) {
+            if (request && request._ip === undefined) request._ip = nserve.remoteAddress(request._id);  // null once answered
             const a = request && request._ip;
             if (!a) return null;
             const colon = a.lastIndexOf(':');
@@ -171,8 +173,8 @@ function serve(options) {
         // A response that fetch made keeps its header lines until they are read: they are read here, to pass them on.
         if (response._headers === null && response._rawHeaders !== null) response.headers;
         if (response._headers === null) {
-            // Headers nobody asked for: only the body's type (a string's is Bun's text/plain on the wire).
-            headers = response._bodyType ? ['content-type', response._bodyType] : response._textBody ? ['content-type', 'text/plain;charset=utf-8'] : [];
+            // Headers nobody asked for: only the body's type (a string's is Bun's text/plain on the wire), as a string.
+            headers = response._bodyType ? response._bodyType : response._textBody ? true : null;  // true: text/plain;charset=utf-8
         } else {
             headers = flatHeaders(response._headers);
             // A string body has no content-type in its headers; Bun sends one.
@@ -193,7 +195,7 @@ function serve(options) {
         return request;
     }
 
-    function onRequest(requestId, method, target, headers, body, address) {
+    function onRequest(requestId, method, target, head, body) {
         pending++;
         if (stashed !== null && stashed.method === method && stashed.target === target) {
             // The fetch handler ran already for this upgrade request and did not upgrade: its answer is sent as it is.
@@ -203,7 +205,8 @@ function serve(options) {
             return;
         }
         stashed = null;
-        const request = makeRequest(method, target, headers, body, address);
+        // (The request's number: `server.requestIP` asks the native for the address with it.)
+        const request = requestFromServer(null, method, head, body === null || method === 'GET' || method === 'HEAD' ? null : body, scheme, target, requestId);
         const path = compiled.length ? target.split('?')[0] : '';
         for (const r of compiled) {
             const m = r.regexp.exec(path);
@@ -372,6 +375,7 @@ function serve(options) {
     } : undefined;
 
     const [id, boundPort] = nserve.listen({
+        lazyHead: true,
         hostname: unixPath || hostname, port: unixPath ? 0 : port, reusePort: !!options.reusePort, maxRequestBodySize: options.maxRequestBodySize,
         idleTimeout: options.idleTimeout, tls,
         websocket: websocket ? { maxPayloadLength: websocket.maxPayloadLength, idleTimeout: websocket.idleTimeout } : undefined,

@@ -279,7 +279,6 @@ class Headers {
 }
 
 // ---- the body ----
-const kBody = Symbol('body');
 /// What a body is made of, from what a program gave: { source, type, length } with source a Uint8Array, a Blob or a
 /// ReadableStream (or null).
 function extractBody(init, keepalive) {
@@ -371,15 +370,29 @@ class IncomingBody {
 
 class BodyState {
     constructor(source) {
-        this.source = source;
+        this._src = source;
+        this._text = null;  // a string body that nobody asked the bytes of yet (see `source`)
         this.stream = null;
         this.used = false;
+    }
+    /// The bytes, a Blob, a stream or null. A Response made of a string (the common answer of a server) keeps the
+    /// string until its bytes are asked for: Bun.serve sends it as it is.
+    get source() {
+        if (this._text !== null) {
+            this._src = enc(this._text);
+            this._text = null;
+        }
+        return this._src;
+    }
+    set source(v) {
+        this._text = null;
+        this._src = v;
     }
 }
 
 const bodyMixin = {
     get body() {
-        const b = this[kBody];
+        const b = this._bodyState;
         if (!b || b.source === null) return null;
         if (b.stream === null) {
             const src = b.source;
@@ -404,13 +417,13 @@ const bodyMixin = {
         return b.stream;
     },
     get bodyUsed() {
-        const b = this[kBody];
+        const b = this._bodyState;
         return !!b && (b.used || (b.stream !== null && require('web/streams').isDisturbed(b.stream)));
     },
 };
 
 async function consumeBody(obj) {
-    const b = obj[kBody];
+    const b = obj._bodyState;
     if (!b || b.source === null) return new Uint8Array(0);
     if (obj.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
     if (b.stream !== null && b.stream.locked) throw new TypeError('ReadableStream is locked');
@@ -485,26 +498,41 @@ class Request {
         this._duplex = init.duplex;
         this._extra = { proxy: init.proxy, tls: init.tls, unix: init.unix, verbose: init.verbose, decompress: init.decompress, timeout: init.timeout };
         let body = init.body !== undefined ? init.body : null;
-        if (body === null && base && base[kBody] && base[kBody].source !== null && init.body === undefined) {
+        if (body === null && base && base._bodyState && base._bodyState.source !== null && init.body === undefined) {
             if (base.bodyUsed) throw new TypeError('Cannot construct a Request with a Request whose body was used');
-            this[kBody] = base[kBody];
-            base[kBody] = new BodyState(null);
-            base[kBody].used = true;
+            this._bodyState = base._bodyState;
+            base._bodyState = new BodyState(null);
+            base._bodyState.used = true;
         } else {
             if (body !== null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
             const extracted = extractBody(body, this._keepalive);
-            this[kBody] = new BodyState(extracted.source);
+            this._bodyState = new BodyState(extracted.source);
         this._textBody = !!extracted.text;
             if (extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
         }
     }
-    get url() { return this._url; }
+    get url() {
+        if (this._url === null) {
+            // A request the server made: its URL is put together when asked for, with the Host header.
+            let host = 'localhost';
+            if (this._headers !== null) {
+                host = this._headers.get('host') || host;
+            } else {
+                const raw = rawHeaderList(this);
+                for (let i = 0; i < raw.length; i += 2) {
+                    if (raw[i].length === 4 && raw[i].toLowerCase() === 'host') { host = raw[i + 1]; break; }
+                }
+            }
+            this._url = `${this._scheme}://${host}${this._target}`;
+        }
+        return this._url;
+    }
     get method() { return this._method; }
     get headers() {
         if (this._headers === null) {
             // A request the server made: its headers become an object when asked for.
             const h = new Headers();
-            const raw = this._rawHeaders;
+            const raw = rawHeaderList(this);
             for (let i = 0; i < raw.length; i += 2) {
                 const key = raw[i].toLowerCase();
                 const e = h._map.get(key);
@@ -533,38 +561,51 @@ class Request {
     clone() {
         if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
         const out = new Request(this, { body: null });
-        out[kBody] = cloneBody(this);
+        out._bodyState = cloneBody(this);
         return out;
     }
     get [Symbol.toStringTag]() { return 'Request'; }
     [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) {
-        return `Request (${this[kBody].source === null ? 0 : 'body'}) ${inspect({ method: this.method, url: this.url, headers: this.headers.toJSON() }, options)}`;
+        return `Request (${this._bodyState.source === null ? 0 : 'body'}) ${inspect({ method: this.method, url: this.url, headers: this.headers.toJSON() }, options)}`;
     }
 }
 defineBody(Request.prototype);
 
+// What a request the server made does not set: it reads these from the prototype, so that it has few fields of its
+// own to set and to free (Bun.serve makes one for each request). `_signal` is made when `signal` is read.
 const kRequestDefaults = {
     _redirect: 'follow', _keepalive: false, _cache: 'default', _credentials: 'same-origin', _mode: 'cors',
-    _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined,
+    _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined, _signal: null, _ip: undefined,
 };
-let serverSignal = null;
-/// A Request from what the server parsed, with nothing checked or built until asked for (Bun.serve's hot path).
-function requestFromServer(url, method, rawHeaders, body) {
-    const r = Object.create(Request.prototype);
-    r._url = url;
-    r._method = method;
-    r._headers = null;
-    r._rawHeaders = rawHeaders;
-    r._redirect = 'follow'; r._keepalive = false; r._cache = 'default'; r._credentials = 'same-origin'; r._mode = 'cors';
-    r._referrer = 'about:client'; r._integrity = ''; r._duplex = undefined; r._extra = undefined;  // kRequestDefaults
-    if (serverSignal === null) serverSignal = new (require('web/events').AbortController)().signal;
-    r._signal = serverSignal;
-    r[kBody] = new BodyState(body);
-    return r;
+for (const [name, value] of Object.entries(kRequestDefaults)) Object.defineProperty(Request.prototype, name, { value, writable: true, configurable: true });
+/// The header lines of a request the server made, as [name, value, name, ...]: the server gives them as that list or
+/// as one string with a line feed between the items, which is split here once.
+function rawHeaderList(request) {
+    let raw = request._rawHeaders;
+    if (typeof raw === 'string') raw = request._rawHeaders = raw === '' ? [] : raw.split('\n');
+    return raw;
 }
+/// A Request from what the server parsed, with nothing checked or built until asked for (Bun.serve's hot path).
+/// `url` is the whole URL, or null with `scheme` and `target` given: the URL is then made when `url` is read.
+function requestFromServer(url, method, rawHeaders, body, scheme, target, id) {
+    return new ServerRequest(url, method, rawHeaders, body, scheme, target, id);
+}
+// A constructor with Request's prototype: the engine sets the fields of an object it constructs three times faster
+// than those of one that Object.create made. `id` is the server's number of the request (Bun.serve), or undefined.
+function ServerRequest(url, method, rawHeaders, body, scheme, target, id) {
+    this._url = url;
+    this._scheme = scheme;
+    this._target = target;
+    this._method = method;
+    this._headers = null;
+    this._rawHeaders = rawHeaders;  // the rest: kRequestDefaults
+    this._bodyState = new BodyState(body);
+    this._id = id;
+}
+ServerRequest.prototype = Request.prototype;
 
 function cloneBody(obj) {
-    const b = obj[kBody];
+    const b = obj._bodyState;
     if (!b || b.source === null) return new BodyState(null);
     if (b.source instanceof ReadableStream || b.source instanceof IncomingBody || b.stream !== null) {
         const [a, c] = obj.body.tee();
@@ -576,7 +617,7 @@ function cloneBody(obj) {
 }
 
 // ---- Response ----
-const nullBodyStatus = new Set([101, 103, 204, 205, 304]);
+const isNullBodyStatus = (status) => status === 204 || status === 304 || status === 205 || status === 101 || status === 103;
 const redirectStatus = new Set([301, 302, 303, 307, 308]);
 const statusText = {
     200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 206: 'Partial Content', 301: 'Moved Permanently', 302: 'Found',
@@ -592,19 +633,23 @@ class Response {
         if (!(status >= 200 && status <= 599) || !Number.isInteger(status))
             throw new RangeError(`The status provided (${init.status}) is outside the range [200, 599].`);
         this._status = status;
-        this._statusText = init.statusText !== undefined ? String(init.statusText) : '';
+        if (init.statusText !== undefined) this._statusText = String(init.statusText);
         // Without init.headers the Headers object is made when first asked for (most responses never are, on a server).
         this._headers = init.headers === undefined ? null : new Headers(init.headers);
-        this._rawHeaders = null;  // the header lines of a response from the network, until `headers` is read
-        this._type = 'default';
-        this._url = '';
-        this._redirected = false;
-        if (body !== null && body !== undefined && nullBodyStatus.has(status))
+        // (`_statusText`, `_rawHeaders`, `_type`, `_url`, `_redirected`, `_textBody`, `_bodyType`: kResponseDefaults.)
+        if (body !== null && body !== undefined && isNullBodyStatus(status))
             throw new TypeError(`Response with null body status cannot have body`);
+        if (typeof body === 'string') {
+            const state = new BodyState(null);
+            state._text = body;
+            this._bodyState = state;
+            if (body !== '') this._textBody = true;  // Bun sends no content-type for an empty string
+            return;
+        }
         const extracted = extractBody(body);
-        this[kBody] = new BodyState(extracted.source);
-        this._textBody = !!extracted.text;
-        this._bodyType = extracted.type || null;
+        this._bodyState = new BodyState(extracted.source);
+        if (extracted.text) this._textBody = true;
+        if (extracted.type) this._bodyType = extracted.type;
         if (this._headers !== null && extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
     }
     static error() {
@@ -660,35 +705,38 @@ class Response {
         out._type = this._type;
         out._url = this._url;
         out._redirected = this._redirected;
-        out[kBody] = cloneBody(this);
+        out._bodyState = cloneBody(this);
         return out;
     }
     get [Symbol.toStringTag]() { return 'Response'; }
     [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) {
-        return `Response (${this[kBody].source === null ? 0 : 'body'}) ${inspect({ ok: this.ok, url: this.url, status: this.status, statusText: this.statusText, headers: this.headers.toJSON(), redirected: this.redirected }, options)}`;
+        return `Response (${this._bodyState.source === null ? 0 : 'body'}) ${inspect({ ok: this.ok, url: this.url, status: this.status, statusText: this.statusText, headers: this.headers.toJSON(), redirected: this.redirected }, options)}`;
     }
 }
 defineBody(Response.prototype);
+// What the constructor sets only when it differs (most responses of a server keep them all): read from the prototype.
+const kResponseDefaults = { _statusText: '', _rawHeaders: null, _type: 'default', _url: '', _redirected: false, _textBody: false, _bodyType: null };
+for (const [name, value] of Object.entries(kResponseDefaults)) Object.defineProperty(Response.prototype, name, { value, writable: true, configurable: true });
 
 /// A Response from what the HTTP client parsed, with no Headers object and no stream until a program asks for them
 /// (fetch's hot path). `body` is an IncomingBody or null.
 function responseFromNetwork(status, reason, rawHeaders, body, url, redirected) {
-    const r = Object.create(Response.prototype);
-    r._status = status;
-    r._statusText = reason;
-    r._headers = null;
-    r._rawHeaders = rawHeaders;
-    r._type = 'default';
-    r._url = url;
-    r._redirected = redirected;
-    r[kBody] = new BodyState(body);
-    r._textBody = false;
-    r._bodyType = null;
-    return r;
+    return new NetworkResponse(status, reason, rawHeaders, body, url, redirected);
 }
+// (A constructor with Response's prototype, as ServerRequest. `_type`, `_textBody`, `_bodyType`: kResponseDefaults.)
+function NetworkResponse(status, reason, rawHeaders, body, url, redirected) {
+    this._status = status;
+    this._statusText = reason;
+    this._headers = null;
+    this._rawHeaders = rawHeaders;
+    this._url = url;
+    this._redirected = redirected;
+    this._bodyState = new BodyState(body);
+}
+NetworkResponse.prototype = Response.prototype;
 
 module.exports = {
-    Blob, File, FormData, Headers, Request, Response, kBody, requestFromServer, responseFromNetwork, IncomingBody, BodyState, extractBody,
+    Blob, File, FormData, Headers, Request, Response, requestFromServer, responseFromNetwork, IncomingBody, BodyState, extractBody,
     consumeBody, encodeMultipart,
     parseFormData, statusText,
 };

@@ -2,7 +2,7 @@
 // redirects are followed here (up to 20, with the Fetch standard's method rules).
 'use strict';
 
-const { Headers, kBody, responseFromNetwork, IncomingBody } = require('web/fetch_types');
+const { Headers, responseFromNetwork, IncomingBody } = require('web/fetch_types');
 const nclient = native.client;
 
 const kRedirects = new Set([301, 302, 303, 307, 308]);
@@ -73,7 +73,7 @@ async function fetchHttp(request, url, redirects = 0) {
     const tls = url.protocol === 'https:';
     const signal = request._signal;  // null: none was given
     const extra = request._extra || {};
-    const b = request[kBody];
+    const b = request._bodyState;
     const body = !b || b.source === null ? null : new Uint8Array(await request.arrayBuffer());
     const user = [];
     if (request.headers._map.size !== 0)
