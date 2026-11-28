@@ -4,7 +4,8 @@
 'use strict';
 
 const EventEmitter = require('node/events');
-const { serialize, deserialize } = require('internal/serialize');
+const { serialize, deserialize, serializeFor, deserializeFrom } = require('internal/serialize');
+const postBytes = (bytes, length) => nw.post(bytes, length);
 const nw = native.worker;
 
 let webListeners = 0;
@@ -16,7 +17,7 @@ class MessagePort extends EventEmitter {
         this.on('newListener', (name) => { if (name === 'message') process.nextTick(keep); });
         this.on('removeListener', (name) => { if (name === 'message') keep(); });
     }
-    postMessage(value) { nw.post(serialize(value)); }
+    postMessage(value) { serializeFor(value, postBytes); }
     close() { this.removeAllListeners('message'); keep(); }
     ref() { keep(); }
     unref() { nw.keepAlive(false); }
@@ -50,11 +51,11 @@ for (const name of ['addEventListener', 'removeEventListener']) {
     });
 }
 Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, writable: true, value: (e) => scope.dispatchEvent(e) });
-Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value) => nw.post(serialize(value)) });
+Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value) => { serializeFor(value, postBytes); } });
 Object.defineProperty(globalThis, 'close', { configurable: true, writable: true, value: () => process.exit(0) });
 
 nw.onMessage((bytes) => {
-    const value = deserialize(bytes);
+    const value = deserializeFrom(bytes);  // the bytes are in a buffer the next message overwrites
     parentPort.emit('message', value);
     if (onmessage || webListeners) {
         const { MessageEvent } = require('web/websocket');

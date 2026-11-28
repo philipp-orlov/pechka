@@ -4,7 +4,7 @@
 'use strict';
 
 const EventEmitter = require('node/events');
-const { startWorker } = require('internal/worker_core');
+const { startWorker, sendTo } = require('internal/worker_core');
 const nw = native.worker;
 const isMainThread = !nw.isWorker;
 const scope = isMainThread ? null : require('internal/worker_scope');
@@ -27,7 +27,7 @@ class Worker extends EventEmitter {
         this._id = handle.id;
         this.threadId = handle.threadId;
     }
-    postMessage(value) { nw.send(this._id, require('internal/serialize').serialize(value)); }
+    postMessage(value) { sendTo(this._id, value); }
     terminate() {
         if (this._exitCode !== undefined) return Promise.resolve(undefined);
         return new Promise((resolve) => {

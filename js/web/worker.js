@@ -34,7 +34,7 @@ class Worker extends EventTarget {
         this._id = handle.id;
         this.threadId = handle.threadId;
     }
-    postMessage(value) { nw.send(this._id, serialize(value)); }
+    postMessage(value) { require('internal/worker_core').sendTo(this._id, value); }
     terminate() { if (!this._exited) nw.terminate(this._id); }
     ref() { nw.ref(this._id, true); }
     unref() { nw.ref(this._id, false); }

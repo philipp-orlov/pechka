@@ -9,6 +9,7 @@
 //   worker:  isWorker, threadId, data; post(bytes); error(bytes); onMessage(fn); keepAlive(on)
 #include <pthread.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <deque>
@@ -32,6 +33,7 @@ struct ChildState
 {
     Runtime* rt = nullptr;
     Value onMessage;
+    Value inbox;        ///< where a message's bytes are put for `onMessage` (`messageBytes`)
     bool kept = false;  ///< holds the worker's loop open (a 'message' listener is there)
 };
 
@@ -65,10 +67,28 @@ Value bytesOf(script::Context& ctx, const std::string& s)
     return u8;
 }
 
-std::string stringOf(const Value& v)
+/// The bytes of a view; with `length` a number, the first `length` of them.
+std::string stringOf(const Value& v, const Value& length = Value())
 {
     const Value::Bytes b = v.bytes();
-    return std::string(reinterpret_cast<const char*>(b.data), b.size);
+    std::size_t n = b.size;
+    if (length.isNumber())
+        n = std::min(n, std::size_t(length.toDouble()));
+    return std::string(reinterpret_cast<const char*>(b.data), n);
+}
+
+/// A message's bytes for a callback: copied into `inbox`, one buffer for every message that fits (the callback reads
+/// it before the next message comes), or into an array of its own for a large one.
+Value messageBytes(script::Context& ctx, Value& inbox, const std::string& s)
+{
+    constexpr std::size_t kInbox = 16384;  // js/internal/serialize.js `kInboxBytes`
+    if (s.size() >= kInbox)  // (an array of exactly the inbox's size would be taken for it)
+        return bytesOf(ctx, s);
+    if (inbox.isNullish())  // (a `Value` starts as null)
+        inbox = ctx.newUint8Array(kInbox);
+    if (!s.empty())
+        std::memcpy(inbox.bytes().data, s.data(), s.size());
+    return inbox;
 }
 
 void drainParent(const std::shared_ptr<WorkerLink>& link)
@@ -113,7 +133,7 @@ void drainChild(const std::shared_ptr<WorkerLink>& link, const std::shared_ptr<C
     for (std::string& bytes : box) {
         if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
             return;
-        cs->rt->callback(cs->onMessage, {bytesOf(cs->rt->context(), bytes)});
+        cs->rt->callback(cs->onMessage, {messageBytes(cs->rt->context(), cs->inbox, bytes)});
     }
 }
 
@@ -187,6 +207,7 @@ struct ParentState
         bool refd = true;
     };
     std::map<int, Entry> workers;
+    Value inbox;  ///< where a worker's message is put for `onEvent` (`messageBytes`)
     int nextId = 1;
 };
 
@@ -208,6 +229,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
         }
         ps->workers.clear();
         ps->rt = nullptr;
+        ps->inbox = Value();
     });
 
     // ---- the parent's side ----
@@ -258,7 +280,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
                 }
                 ps->workers.erase(it);
             }
-            Value arg = kind == 1 || kind == 2 ? bytesOf(prt.context(), payload)
+            Value arg = kind == 1 || kind == 2 ? messageBytes(prt.context(), ps->inbox, payload)
                         : kind == 3            ? Value(std::stoi(payload))
                         : kind == 4            ? prt.context().str(payload)
                                                : Value::undefined();
@@ -288,10 +310,10 @@ void installWorkerNatives(Runtime& rt, Value& native)
             return Value(false);
         const auto& link = it->second.link;
         std::lock_guard<std::mutex> g(link->m);
-        link->toChild.push_back(stringOf(ci.arg(1)));
+        link->toChild.push_back(stringOf(ci.arg(1), ci.arg(2)));
         wakeChild(link);
         return Value(true);
-    }, 2));
+    }, 3));
     w.set("terminate", ctx.function("terminate", [ps](CallInfo& ci) -> Value {
         auto it = ps->workers.find(ci.arg(0).toInt());
         if (it == ps->workers.end())
@@ -336,12 +358,13 @@ void installWorkerNatives(Runtime& rt, Value& native)
     link->made = cs;
     rt.atShutdown([cs] {
         cs->onMessage = Value();
+        cs->inbox = Value();
         cs->rt = nullptr;
     });
     w.set("post", ctx.function("post", [link](CallInfo& ci) -> Value {
-        sendToParent(link, 1, stringOf(ci.arg(0)));
+        sendToParent(link, 1, stringOf(ci.arg(0), ci.arg(1)));
         return Value::undefined();
-    }, 1));
+    }, 2));
     w.set("error", ctx.function("error", [link](CallInfo& ci) -> Value {
         sendToParent(link, 2, stringOf(ci.arg(0)));
         return Value::undefined();

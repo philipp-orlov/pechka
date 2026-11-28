@@ -22,7 +22,7 @@ function dataCloneError(what) {
 class Writer {
     constructor() {
         this.buf = new Uint8Array(256);
-        this.dv = new DataView(this.buf.buffer);
+        this.dv = null;  // made for the first double
         this.at = 0;
         this.seen = new Map();
     }
@@ -33,7 +33,7 @@ class Writer {
         const next = new Uint8Array(size);
         next.set(this.buf.subarray(0, this.at));
         this.buf = next;
-        this.dv = new DataView(next.buffer);
+        this.dv = null;
     }
     byte(b) { this.room(1); this.buf[this.at++] = b; }
     uint(n) {  // LEB128
@@ -45,9 +45,25 @@ class Writer {
             this.buf[this.at++] = b;
         } while (n > 0);
     }
-    double(x) { this.room(8); this.dv.setFloat64(this.at, x, true); this.at += 8; }
+    double(x) {
+        this.room(8);
+        if (this.dv === null) this.dv = new DataView(this.buf.buffer);
+        this.dv.setFloat64(this.at, x, true);
+        this.at += 8;
+    }
     bytes(u8) { this.uint(u8.length); this.room(u8.length); this.buf.set(u8, this.at); this.at += u8.length; }
-    string(s) { this.bytes(native.text.encodeUtf8(s)); }
+    string(s) {
+        // A short string (most keys and values) is written in place: at most three bytes a unit, so its length is one byte.
+        const most = s.length * 3;
+        if (most < 128) {
+            this.room(most + 1);
+            const n = native.text.writeUtf8(s, this.buf, this.at + 1);
+            this.buf[this.at] = n;
+            this.at += n + 1;
+            return;
+        }
+        this.bytes(native.text.encodeUtf8(s));
+    }
 
     value(v) {
         switch (typeof v) {
@@ -142,7 +158,7 @@ class Writer {
 class Reader {
     constructor(u8) {
         this.buf = u8;
-        this.dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        this.dv = null;  // made for the first double
         this.at = 0;
         this.objects = [];
     }
@@ -152,7 +168,12 @@ class Reader {
         do { b = this.buf[this.at++]; n += (b & 127) * scale; scale *= 128; } while (b & 128);
         return n;
     }
-    double() { const x = this.dv.getFloat64(this.at, true); this.at += 8; return x; }
+    double() {
+        if (this.dv === null) this.dv = new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength);
+        const x = this.dv.getFloat64(this.at, true);
+        this.at += 8;
+        return x;
+    }
     bytes() { const n = this.uint(); const out = this.buf.slice(this.at, this.at + n); this.at += n; return out; }
     string() { const n = this.uint(); const s = native.text.decodeUtf8(this.buf, this.at, this.at + n, false, false); this.at += n; return s; }
     keep(o) { this.objects.push(o); return o; }
@@ -247,4 +268,42 @@ function deserialize(bytes) {
     return r.value();
 }
 
-module.exports = { serialize, deserialize };
+// ---- messages between threads: one writer and one reader for all of them, with nothing made for each message ----
+const kInboxBytes = 16384;  // natives_worker.cpp `messageBytes`
+let sharedWriter = null;
+let writing = false;
+/// `send(buffer, length)` with `value` as the first `length` bytes of `buffer`, which is the writer's own: `send` copies
+/// what it keeps. Its result is given back.
+function serializeFor(value, send) {
+    if (writing) {
+        // A getter of `value` sends a message of its own.
+        const bytes = serialize(value);
+        return send(bytes, bytes.length);
+    }
+    const w = sharedWriter || (sharedWriter = new Writer());
+    writing = true;
+    try {
+        w.at = 0;
+        w.byte(1);
+        w.value(value);
+        return send(w.buf, w.at);
+    } finally {
+        if (w.seen.size !== 0) w.seen.clear();
+        if (w.buf.length > 65536) sharedWriter = null;  // a large message does not keep its buffer
+        writing = false;
+    }
+}
+let sharedReader = null;
+/// The value in the bytes of `inbox`, a buffer that the next message overwrites: all of it is copied out here. A large
+/// message comes in an array of its own, which is not kept.
+function deserializeFrom(inbox) {
+    if (inbox.length !== kInboxBytes) return deserialize(inbox);
+    let r = sharedReader;
+    if (r === null || r.buf !== inbox) r = sharedReader = new Reader(inbox);
+    r.at = 0;
+    if (r.objects.length !== 0) r.objects = [];
+    if (r.byte() !== 1) throw new Error('the serialized data is of another version');
+    return r.value();
+}
+
+module.exports = { serialize, deserialize, serializeFor, deserializeFrom };

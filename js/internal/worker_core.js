@@ -3,7 +3,7 @@
 'use strict';
 
 const path = require('node/path');
-const { serialize, deserialize } = require('internal/serialize');
+const { serialize, deserialize, deserializeFrom } = require('internal/serialize');
 
 /// A file: URL, a URL object or a path (relative to the working directory) as an absolute path.
 function scriptPath(target) {
@@ -16,6 +16,14 @@ function scriptPath(target) {
     return path.resolve(target);
 }
 
+/// `value` to worker `id`, as bytes.
+const sendBytes = (bytes, length) => native.worker.send(sendId, bytes, length);
+let sendId = 0;
+function sendTo(id, value) {
+    sendId = id;
+    require('internal/serialize').serializeFor(value, sendBytes);
+}
+
 /// start(target, { eval, argv, workerData }, handlers) -> { id, threadId }. handlers: online(), message(value),
 /// error(err), exit(code).
 function startWorker(target, options, handlers) {
@@ -26,8 +34,8 @@ function startWorker(target, options, handlers) {
     const [id, threadId] = native.worker.start(spec, (kind, payload) => {
         switch (kind) {
             case 0: handlers.online(); break;
-            case 1: handlers.message(deserialize(payload)); break;
-            case 2: handlers.error(deserialize(payload)); break;
+            case 1: handlers.message(deserializeFrom(payload)); break;  // the bytes are in a buffer the next event overwrites
+            case 2: handlers.error(deserializeFrom(payload)); break;
             case 3: handlers.exit(payload); break;
             case 4: handlers.error(new Error(payload)); break;
         }
@@ -35,4 +43,4 @@ function startWorker(target, options, handlers) {
     return { id, threadId };
 }
 
-module.exports = { startWorker, serialize, deserialize };
+module.exports = { startWorker, sendTo, serialize, deserialize };
