@@ -187,7 +187,11 @@ function formatRaw(ctx, value, depth) {
         if (keys.length === 0) return base;
     } else if (isError(value)) {
         base = formatError(ctx, value);
+        // Inside another value, the stack's lines move in with it (node's formatError).
+        if (ctx.indentationLvl) base = base.split('\n').join('\n' + ' '.repeat(ctx.indentationLvl));
         keys = keys.filter((k) => k !== 'stack' && k !== 'message');
+        // An own `cause` shows even when it is not enumerable (as `new Error(m, { cause })` makes it), as in node.
+        if (!keys.includes('cause') && Object.prototype.hasOwnProperty.call(value, 'cause')) keys.push('cause');
         if (keys.length === 0) return base;
         if (depth > ctx.depth && ctx.depth !== null) return base;
     } else if (value instanceof Map) {
@@ -232,8 +236,9 @@ function formatRaw(ctx, value, depth) {
         entries.push(`[Uint8Contents]: <${hex}>`, `[byteLength]: ${formatNumber(ctx, value.byteLength)}`);
     } else if (value instanceof DataView) {
         braces = ['DataView {', '}'];
-        entries.push(`byteLength: ${formatNumber(ctx, value.byteLength)}`, `byteOffset: ${formatNumber(ctx, value.byteOffset)}`,
-            `buffer: ${formatValue(ctx, value.buffer, depth + 1)}`);
+        // Node 22 marks them as getters of the prototype.
+        entries.push(`[byteLength]: ${formatNumber(ctx, value.byteLength)}`, `[byteOffset]: ${formatNumber(ctx, value.byteOffset)}`,
+            `[buffer]: ${formatValue(ctx, value.buffer, depth + 1)}`);
     } else if (value instanceof Promise || native.promiseState(value) !== undefined) {
         const st = native.promiseState(value);
         braces = [`${getPrefix(ctorName, tag, 'Promise')}{`, '}'];
@@ -296,7 +301,7 @@ function formatRaw(ctx, value, depth) {
         if (output.length === 0) return base;
         braces[0] = `${base} {`;
     }
-    const r = reduceToSingleString(ctx, output, braces, depth, undefined, extrasType, value);
+    const r = reduceToSingleString(ctx, output, braces, depth, base, extrasType, value);
     return r;
 }
 
@@ -430,9 +435,10 @@ function reduceToSingleString(ctx, output, braces, depth, base, extrasType, valu
         const entries = output.length;
         if (extrasType === 'array' && entries > 6) output = groupArrayElements(ctx, output, value);
         if (ctx.currentDepth - depth < ctx.compact && entries === output.length) {
-            const start = output.length + ctx.indentationLvl + braces[0].length + (base ? base.length : 0) + 10;
+            const start = output.length + ctx.indentationLvl + braces[0].length + 10;  // (braces[0] holds the base)
             let total = output.length + start;
-            let fits = total + output.length <= ctx.breakLength;
+            // (A base of several lines, an error's stack, never shares its line: node's isBelowBreakLength.)
+            let fits = total + output.length <= ctx.breakLength && !(base && base.includes('\n'));
             for (let i = 0; fits && i < output.length; i++) {
                 total += visibleLength(output[i]);
                 if (total > ctx.breakLength) fits = false;

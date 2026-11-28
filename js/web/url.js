@@ -490,6 +490,34 @@ function serialize(u, excludeFragment) {
 const kUrl = Symbol('url');
 const kSearchParams = Symbol('searchParams');
 
+// The common absolute URL (http, https, ws, wss; a lower-case or upper-case ASCII host name or a plain IPv4 address; a
+// path, query and fragment of characters none of the encode sets touch, without dot segments): the record the basic
+// parser would make, made by one regular expression. Anything else goes to the parser.
+const kSimple = /^(https?|wss?):\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)(?::(\d{1,5}))?(\/[A-Za-z0-9\-._~!$&'()*+,;=:@%\/]*)?(\?[A-Za-z0-9\-._~!$&()*+,;=:@%\/?]*)?(#[A-Za-z0-9\-._~!$&'()*+,;=:@%\/?#]*)?$/;
+const kDotSegment = /(^|\/)(\.|%2e){1,2}(\/|$)/i;
+const kIPv4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+function fastParse(input) {
+    const m = kSimple.exec(input);
+    if (m === null) return null;
+    const scheme = m[1] + ':';
+    const host = m[2].toLowerCase();
+    // A host that ends in a number is an IPv4 address: only the canonical dotted form is taken as it is.
+    if (/(^|\.)(\d+|0x[0-9a-f]*)\.?$/.test(host) && !kIPv4.test(host)) return null;
+    if (/(^|\.)xn--/.test(host)) return null;  // punycode labels are checked by the parser
+    let port = null;
+    if (m[3] !== undefined) {
+        const n = Number(m[3]);
+        if (n > 65535) return null;
+        port = n === special[scheme] ? null : n;
+    }
+    const pathText = m[4] === undefined ? '/' : m[4];
+    if (kDotSegment.test(pathText)) return null;
+    return {
+        scheme, username: '', password: '', host, port, path: pathText.slice(1).split('/'), opaque: null,
+        query: m[5] === undefined ? null : m[5].slice(1), fragment: m[6] === undefined ? null : m[6].slice(1),
+    };
+}
+
 class URL {
     constructor(input, base) {
         input = String(input);
@@ -498,7 +526,7 @@ class URL {
             b = parse(String(base), null);
             if (!b) throw failure(String(base));
         }
-        const u = parse(input, b);
+        const u = (b === null && fastParse(input)) || parse(input, b);
         if (!u) throw failure(input);
         this[kUrl] = u;
         this[kSearchParams] = null;
@@ -692,4 +720,4 @@ class URLSearchParams {
     }
 }
 
-module.exports = { URL, URLSearchParams, domainToASCII, percentDecode };
+module.exports = { URL, URLSearchParams, domainToASCII, percentDecode, fastParse, parse };

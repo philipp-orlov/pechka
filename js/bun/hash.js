@@ -105,35 +105,36 @@ const crc32 = (data) => native.zip.crc32(typeof data === 'string' ? Buffer.from(
 
 /// A seed as Bun 1.3.0 reads it, as two 32-bit halves: a BigInt's low 64 bits; a number only when it is an integer
 /// strictly between -2^51 and 2^51 (a negative one wraps), else 0; anything else 0. xxHash3 keeps the low 32 bits.
+const kNoSeed = [0, 0];
 function seedHalves(seed, bits) {
+    if (seed === undefined) return kNoSeed;  // the common case, without BigInt arithmetic
     let big = 0n;
     if (typeof seed === 'bigint') big = BigInt.asUintN(64, seed);
     else if (typeof seed === 'number' && Number.isInteger(seed) && Math.abs(seed) < 2 ** 51) big = BigInt.asUintN(64, BigInt(seed));
     if (bits === 32) big &= 0xffffffffn;
     return [Number(big & 0xffffffffn), Number(big >> 32n)];
 }
-function hashFn(kind, name, wide, seedBits) {
+function hashFn(kind, name, seedBits) {
     const f = function (data, seed) {
-        const [lo, hi] = seedHalves(seed, seedBits);
-        const r = native.hash(kind, typeof data === 'string' ? data : bytesOf(data), lo, hi);
-        return wide ? (BigInt(r[1]) << 32n) | BigInt(r[0]) : r;
+        const halves = seedHalves(seed, seedBits);
+        return native.hash(kind, typeof data === 'string' ? data : bytesOf(data), halves[0], halves[1]);
     };
     Object.defineProperty(f, 'name', { value: name });
     return f;
 }
 
-const wyhash = hashFn(0, 'wyhash', true);
+const wyhash = hashFn(0, 'wyhash');
 const hash = function hash(data, seed) { return wyhash(data, seed); };
 hash.wyhash = wyhash;
-hash.xxHash32 = hashFn(1, 'xxHash32', false);
-hash.xxHash64 = hashFn(2, 'xxHash64', true);
-hash.xxHash3 = hashFn(3, 'xxHash3', true, 32);
-hash.murmur32v3 = hashFn(4, 'murmur32v3', false);
-hash.murmur32v2 = hashFn(5, 'murmur32v2', false);
-hash.murmur64v2 = hashFn(6, 'murmur64v2', true);
-hash.cityHash32 = hashFn(7, 'cityHash32', false);
-hash.cityHash64 = hashFn(8, 'cityHash64', true);
-hash.rapidhash = hashFn(9, 'rapidhash', true);
+hash.xxHash32 = hashFn(1, 'xxHash32');
+hash.xxHash64 = hashFn(2, 'xxHash64');
+hash.xxHash3 = hashFn(3, 'xxHash3', 32);
+hash.murmur32v3 = hashFn(4, 'murmur32v3');
+hash.murmur32v2 = hashFn(5, 'murmur32v2');
+hash.murmur64v2 = hashFn(6, 'murmur64v2');
+hash.cityHash32 = hashFn(7, 'cityHash32');
+hash.cityHash64 = hashFn(8, 'cityHash64');
+hash.rapidhash = hashFn(9, 'rapidhash');
 hash.crc32 = crc32;
 hash.adler32 = adler32;
 

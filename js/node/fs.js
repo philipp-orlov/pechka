@@ -180,12 +180,14 @@ function lstatSync(path, options) {
 }
 function fstatSync(fd, options) { return statsOf(options)(check(fsn.fstat(fd), 'fstat')); }
 function readFileSync(path, options) {
-    const opts = optionsOf(options, { encoding: null, flag: 'r' });
-    if (typeof path === 'number') return readFdAll(path, opts.encoding);
+    // Only the encoding matters here (the flag is always a read).
+    const encoding = options === undefined || options === null || typeof options === 'function' ? null
+        : typeof options === 'string' ? options : options.encoding === undefined ? null : options.encoding;
+    if (typeof path === 'number') return readFdAll(path, encoding);
     path = toPath(path);
-    if (wantsUtf8(opts.encoding)) return check(fsn.readFile(path, true), 'open', path);
+    if (wantsUtf8(encoding)) return check(fsn.readFile(path, true), 'open', path);
     const u8 = check(fsn.readFile(path, false), 'open', path);
-    return decodeData(toBufferResult(u8), opts.encoding);
+    return decodeData(toBufferResult(u8), encoding);
 }
 function readFdAll(fd, encoding) {
     const chunks = [];

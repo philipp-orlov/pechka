@@ -68,14 +68,17 @@ Buffer.alloc = function alloc(size, fill, encoding) {
 };
 // Small buffers share one 8 KiB slab, as in Node; the bytes are not cleared (they are zero when first made).
 let pool = null;
+let poolView = null;
 let poolOffset = 0;
+function newPool() {
+    pool = new ArrayBuffer(Buffer.poolSize);
+    poolView = new Uint8Array(pool);
+    poolOffset = 0;
+}
 Buffer.allocUnsafe = function allocUnsafe(size) {
     checkSize(size);
     if (size > 0 && size < Buffer.poolSize >>> 1) {
-        if (pool === null || poolOffset + size > pool.byteLength) {
-            pool = new ArrayBuffer(Buffer.poolSize);
-            poolOffset = 0;
-        }
+        if (pool === null || poolOffset + size > pool.byteLength) newPool();
         const b = new FastBuffer(pool, poolOffset, size);
         poolOffset += (size + 7) & ~7;
         return b;
@@ -85,7 +88,18 @@ Buffer.allocUnsafe = function allocUnsafe(size) {
 Buffer.allocUnsafeSlow = function allocUnsafeSlow(size) { checkSize(size); return new FastBuffer(size); };
 
 Buffer.from = function from(value, encodingOrOffset, length) {
-    if (typeof value === 'string') return fromBytes(encodeString(value, encodingOrThrow(encodingOrOffset)));
+    if (typeof value === 'string') {
+        // A short UTF-8 string is written straight into the slab, with room for three bytes a unit.
+        if (value.length > 0 && value.length * 3 < Buffer.poolSize >>> 1 && (encodingOrOffset === undefined || normalizeEncoding(encodingOrOffset) === 'utf8')) {
+            if (pool === null || poolOffset + value.length * 3 > pool.byteLength) newPool();
+            const n = text.writeUtf8(value, poolView, poolOffset);
+            const b = new FastBuffer(pool, poolOffset, n);
+            poolOffset += (n + 7) & ~7;
+            return b;
+        }
+        const bytes = encodeString(value, encodingOrThrow(encodingOrOffset));
+        return isPoolSize(bytes.length) ? pooledCopy(bytes) : fromBytes(bytes);
+    }
     if (typeof value === 'object' && value !== null) {
         if (value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') {
             const offset = encodingOrOffset === undefined ? 0 : +encodingOrOffset;
@@ -96,6 +110,7 @@ Buffer.from = function from(value, encodingOrOffset, length) {
         }
         if (ArrayBuffer.isView(value)) {
             if (value instanceof Uint8Array) {
+                if (isPoolSize(value.length)) return pooledCopy(value);
                 const b = new FastBuffer(value.length);
                 b.set(value);
                 return b;
@@ -115,9 +130,16 @@ Buffer.from = function from(value, encodingOrOffset, length) {
     }
     throw codes.ERR_INVALID_ARG_TYPE('first argument', 'string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object', value);
 };
+// Small copies go to the shared slab, as in Node: a view there costs a tenth of a buffer of its own.
+function isPoolSize(n) { return n > 0 && n < Buffer.poolSize >>> 1; }
+function pooledCopy(u8) {
+    const b = Buffer.allocUnsafe(u8.length);
+    b.set(u8);
+    return b;
+}
 function fromArrayLike(a) {
     const n = a.length >>> 0;
-    const b = new FastBuffer(n);
+    const b = isPoolSize(n) ? Buffer.allocUnsafe(n) : new FastBuffer(n);
     for (let i = 0; i < n; i++) b[i] = a[i] & 255;
     return b;
 }

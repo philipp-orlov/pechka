@@ -227,6 +227,13 @@ function onUncaught(e) {
         process.emit('uncaughtException', e, 'uncaughtException');
         return;
     }
+    if (native.worker.isWorker) {
+        // A worker's error goes to the parent's 'error' event, and the worker ends with 1.
+        internal.require('internal/worker_scope').reportToParent(e);
+        process.exitCode = 1;
+        process.exit(1);
+        return;
+    }
     reportError(e);
     // Bun's last line when an error ends the process.
     native.write(2, `\nBun v${process.versions.bun} (${process.platform === 'linux' ? 'Linux' : process.platform === 'darwin' ? 'macOS' : 'Windows'} ${process.arch})\n`);

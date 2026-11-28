@@ -109,7 +109,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         rt.afterCallback();
         return Value::undefined();
     });
-    def(ctx, native, "exit", [&rt](CallInfo& ci) -> Value { rt.exit(ci.arg(0).toInt()); }, 1);
+    def(ctx, native, "exit", [&rt](CallInfo& ci) -> Value {
+        rt.exit(ci.arg(0).toInt());
+        return Value::undefined();  // a worker's: the program stops at the next interrupt check
+    }, 1);
     def(ctx, native, "gc", [&ctx](CallInfo&) -> Value {
         ctx.collectGarbage();
         return Value::undefined();

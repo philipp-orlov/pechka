@@ -131,7 +131,8 @@ class WebSocket extends EventTarget {
                 : t === 'nodebuffer' ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
                 : t === 'uint8array' ? data : new Blob([data]);
         }
-        this.dispatchEvent(new MessageEvent('message', { data, origin: new URL(this._url).origin }));
+        if (this._origin === undefined) this._origin = new URL(this._url).origin;  // once, not for every message
+        this.dispatchEvent(new MessageEvent('message', { data, origin: this._origin }));
     }
     _onClose(code, reason) {
         this._readyState = CLOSED;

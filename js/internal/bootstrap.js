@@ -81,6 +81,7 @@ lazyGlobal('fetch', () => internalRequire('web/fetch').fetch);
 for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent', 'ErrorEvent'])
     lazyGlobal(name, () => internalRequire('web/websocket')[name]);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
+lazyGlobal('Worker', () => internalRequire('web/worker').Worker);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');
@@ -88,6 +89,8 @@ const loader = internalRequire('internal/loader');
 // ---- the hooks ----
 return {
     runMain() {
+        // A worker sets up its side (parentPort, self.onmessage) before its program runs.
+        if (native.worker.isWorker) internalRequire('internal/worker_scope');
         if (native.command === 'test') {
             internalRequire('internal/test_runner').run(native.argv.slice(1));
             return;

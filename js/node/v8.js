@@ -1,5 +1,5 @@
 // node:v8, the parts programs read without V8 itself: heap numbers (from the engine's), the startup snapshot hooks
-// (never building one), serialize and deserialize (structured clone as JSON-free bytes: not yet).
+// (never building one), serialize and deserialize (structured clones, in pechka's own format).
 'use strict';
 
 function heapStatistics() {
@@ -21,8 +21,9 @@ module.exports = {
     setFlagsFromString() {},
     isStringOneByteRepresentation: (s) => !/[^\x00-\xff]/.test(s),
     startupSnapshot: { isBuildingSnapshot: () => false, addSerializeCallback() {}, addDeserializeCallback() {}, setDeserializeMainFunction() {} },
-    serialize: unavailable('serialize'),
-    deserialize: unavailable('deserialize'),
+    // Structured clones as bytes, in pechka's own format (Bun writes JavaScriptCore's; neither reads V8's).
+    serialize: (value) => { const u8 = require('internal/serialize').serialize(value); return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); },
+    deserialize: (bytes) => require('internal/serialize').deserialize(bytes),
     getHeapSnapshot: unavailable('getHeapSnapshot'),
     writeHeapSnapshot: unavailable('writeHeapSnapshot'),
     takeCoverage() {},

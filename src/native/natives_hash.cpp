@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Bun.hash on libcore's libhash.
-//   hash(kind, data, seedLow, seedHigh) -> number (32-bit kinds) or [low, high] (64-bit kinds, made a BigInt in JS)
+//   hash(kind, data, seedLow, seedHigh) -> number (32-bit kinds) or bigint (64-bit kinds)
 //   kind: 0 wyhash, 1 xxHash32, 2 xxHash64, 3 xxHash3, 4 murmur32v3, 5 murmur32v2, 6 murmur64v2, 7 cityHash32,
 //         8 cityHash64, 9 rapidhash
 #include <string>
@@ -47,7 +47,7 @@ void installHashNatives(Runtime& rt, script::Value& native)
             case 9: v = hash::rapidhash(p, n, seed); break;
             default: ci.fail(script::ErrorCode::TypeError, "unknown hash");
         }
-        return ctx.array({Value(double(std::uint32_t(v))), Value(double(std::uint32_t(v >> 32)))});
+        return ctx.bigUint64(v);
     }, 4));
 }
 

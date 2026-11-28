@@ -1,0 +1,74 @@
+// The worker's own side, set up before its program runs: parentPort (node:worker_threads) and the Web globals
+// (self.onmessage, postMessage, addEventListener). A message from the parent goes to both. The worker stays alive
+// while one of them listens for messages.
+'use strict';
+
+const EventEmitter = require('node/events');
+const { serialize, deserialize } = require('internal/serialize');
+const nw = native.worker;
+
+let webListeners = 0;
+const keep = () => nw.keepAlive(parentPort.listenerCount('message') > 0 || webListeners > 0);
+
+class MessagePort extends EventEmitter {
+    constructor() {
+        super();
+        this.on('newListener', (name) => { if (name === 'message') process.nextTick(keep); });
+        this.on('removeListener', (name) => { if (name === 'message') keep(); });
+    }
+    postMessage(value) { nw.post(serialize(value)); }
+    close() { this.removeAllListeners('message'); keep(); }
+    ref() { keep(); }
+    unref() { nw.keepAlive(false); }
+    start() {}
+}
+const parentPort = new MessagePort();
+
+// The Web side: globalThis is the worker's scope, an EventTarget with onmessage.
+const { EventTarget } = require('web/events');
+const scope = new EventTarget();
+let onmessage = null;
+Object.defineProperty(globalThis, 'onmessage', {
+    configurable: true,
+    enumerable: true,
+    get() { return onmessage; },
+    set(fn) {
+        if ((typeof onmessage === 'function') !== (typeof fn === 'function')) webListeners += typeof fn === 'function' ? 1 : -1;
+        onmessage = typeof fn === 'function' ? fn : null;
+        keep();
+    },
+});
+for (const name of ['addEventListener', 'removeEventListener']) {
+    Object.defineProperty(globalThis, name, {
+        configurable: true,
+        writable: true,
+        value(type, listener, opts) {
+            if (type === 'message') webListeners += name === 'addEventListener' ? 1 : -1;
+            scope[name](type, listener, opts);
+            keep();
+        },
+    });
+}
+Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, writable: true, value: (e) => scope.dispatchEvent(e) });
+Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value) => nw.post(serialize(value)) });
+Object.defineProperty(globalThis, 'close', { configurable: true, writable: true, value: () => process.exit(0) });
+
+nw.onMessage((bytes) => {
+    const value = deserialize(bytes);
+    parentPort.emit('message', value);
+    if (onmessage || webListeners) {
+        const { MessageEvent } = require('web/websocket');
+        const event = new MessageEvent('message', { data: value });
+        if (onmessage) onmessage.call(globalThis, event);
+        scope.dispatchEvent(event);
+    }
+});
+
+/// An error nobody in the worker handled: to the parent's 'error', then the worker ends with 1.
+function reportToParent(e) {
+    let bytes;
+    try { bytes = serialize(e); } catch { bytes = serialize(new Error(String(e))); }
+    nw.error(bytes);
+}
+
+module.exports = { parentPort, workerData: nw.data === undefined ? undefined : deserialize(nw.data), reportToParent };

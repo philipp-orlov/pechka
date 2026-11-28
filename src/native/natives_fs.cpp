@@ -44,14 +44,25 @@ struct Out
     sys::fs::Stat stat;
 };
 
+/// From this size a file's bytes stay in the buffer they were read into; below it a copy into the engine's own memory is
+/// cheaper than a second allocation.
+constexpr std::size_t kAdoptBytes = 64 * 1024;
+
 Value toValue(script::Context& ctx, Out& o)
 {
     switch (o.kind) {
         case Out::None: return Value::undefined();
         case Out::Number: return Value(o.number);
-        case Out::Text: return ctx.str(o.text);
-        case Out::MaybeText: return o.text.empty() ? Value::undefined() : ctx.str(o.text);
+        case Out::Text: return utf8String(ctx, o.text);
+        case Out::MaybeText: return o.text.empty() ? Value::undefined() : utf8String(ctx, o.text);
         case Out::Bytes: {
+            if (o.text.size() >= kAdoptBytes) {
+                // A large file: the Uint8Array takes over the buffer it was read into, no copy.
+                auto* owned = new std::string(std::move(o.text));
+                const std::size_t size = owned->size();
+                Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* s) { delete static_cast<std::string*>(s); }, owned);
+                return ctx.newUint8Array(buffer, 0, size);
+            }
             Value u8 = ctx.newUint8Array(o.text.size());
             if (!o.text.empty())
                 std::memcpy(u8.bytes().data, o.text.data(), o.text.size());
@@ -163,18 +174,21 @@ void installFsNatives(Runtime& rt, Value& native)
     // writeFile(path, data, append, exclusive, mode, cb?)
     def(ctx, fs, "writeFile", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();
-        std::string data;
         const Value d = ci.arg(1);
-        if (d.isString()) {
-            data = d.toString();
-        } else {
-            const Value::Bytes b = d.bytes();
-            data.assign(reinterpret_cast<const char*>(b.data), b.size);
-        }
         const bool append = ci.arg(2).toBool(), exclusive = ci.arg(3).toBool();
         const unsigned mode = ci.arg(4).isUndefined() ? 0666u : unsigned(ci.arg(4).toInt());
-        return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
-            o.err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), mode, append, exclusive);
+        if (d.isString()) {
+            std::string data = d.toString();
+            return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
+                o.err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), mode, append, exclusive);
+            });
+        }
+        // Bytes are written from the view itself, as node does: the work's closure holds the view while it runs.
+        const Value::Bytes b = d.bytes();
+        const std::uint8_t* at = b.data;
+        const std::size_t size = b.size;
+        return run(rt, ci, 5, [path, at, size, keep = d, append, exclusive, mode](Out& o) {
+            o.err = sys::fs::writeFile(path.c_str(), at, size, mode, append, exclusive);
         });
     }, 6);
     // readdir(path, withTypes, cb?)
@@ -321,24 +335,29 @@ void installFsNatives(Runtime& rt, Value& native)
     // write(fd, stringOrView, offset, length, position, cb?) -> bytes written
     def(ctx, fs, "write", [&rt](CallInfo& ci) -> Value {
         const int fd = ci.arg(0).toInt();
-        std::string data;
         const Value d = ci.arg(1);
-        if (d.isString()) {
-            data = d.toString();
-        } else {
-            const Value::Bytes b = d.bytes();
-            const auto offset = std::size_t(ci.arg(2).toDouble());
-            std::size_t length = ci.arg(3).isUndefined() ? b.size : std::size_t(ci.arg(3).toDouble());
-            if (offset > b.size)
-                return Value(-EINVAL);
-            if (length > b.size - offset)
-                length = b.size - offset;
-            data.assign(reinterpret_cast<const char*>(b.data) + offset, length);
-        }
         const std::int64_t position = ci.arg(4).isNullish() ? -1 : std::int64_t(ci.arg(4).toDouble());
-        return run(rt, ci, 5, [fd, data = std::move(data), position](Out& o) {
+        if (d.isString()) {
+            std::string data = d.toString();
+            return run(rt, ci, 5, [fd, data = std::move(data), position](Out& o) {
+                std::size_t done = 0;
+                o.err = sys::fs::write(fd, data.data(), data.size(), position, done);
+                o.kind = Out::Number;
+                o.number = double(done);
+            });
+        }
+        const Value::Bytes b = d.bytes();
+        const auto offset = std::size_t(ci.arg(2).toDouble());
+        std::size_t length = ci.arg(3).isUndefined() ? b.size : std::size_t(ci.arg(3).toDouble());
+        if (offset > b.size)
+            return Value(-EINVAL);
+        if (length > b.size - offset)
+            length = b.size - offset;
+        // From the view itself, as `read` does: the closure holds it while the work runs.
+        const std::uint8_t* at = b.data + offset;
+        return run(rt, ci, 5, [fd, at, length, position, keep = d](Out& o) {
             std::size_t done = 0;
-            o.err = sys::fs::write(fd, data.data(), data.size(), position, done);
+            o.err = sys::fs::write(fd, at, length, position, done);
             o.kind = Out::Number;
             o.number = double(done);
         });

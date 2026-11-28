@@ -61,7 +61,12 @@ class BunFile extends Blob {
     async text() { const b = await this._read(); return native.text.decodeUtf8(b, 0, b.length, false, false); }
     async json() { return JSON.parse(await this.text()); }
     async bytes() { return this._read(); }
-    async arrayBuffer() { const b = await this._read(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
+    async arrayBuffer() {
+        const b = await this._read();
+        // A fresh read fills a buffer of its own: that buffer is the answer, no copy.
+        if (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength) return b.buffer;
+        return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    }
     slice(start = 0, end = Infinity, type) {
         if (typeof end === 'string') { type = end; end = Infinity; }
         const s = this._start + Math.max(0, start);

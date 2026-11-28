@@ -8,6 +8,7 @@
 // server. After every call into JavaScript, `afterCallback` runs the `process.nextTick` queue and the promise jobs.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -20,6 +21,8 @@
 
 namespace pechka {
 
+struct WorkerLink;
+
 class Runtime
 {
 public:
@@ -29,6 +32,10 @@ public:
         std::string evalSource;         ///< `-e`: run this instead of a file
         bool printResult = false;       ///< `-p`: print the value of `evalSource`
         std::string command;            ///< "test" for `pechka test`; empty to run a file
+        /// A worker's: its tie to the runtime that started it (natives_worker.cpp); null on the main thread.
+        std::shared_ptr<WorkerLink> worker;
+        int threadId = 0;
+        std::string workerData;  ///< the serialized `workerData`; a worker made from source has it in `evalSource`
     };
 
     explicit Runtime(Options options);
@@ -64,8 +71,16 @@ public:
     /// `setImmediate`'s queue has callbacks: run them on the next round of the loop.
     void scheduleImmediate(bool keepsAlive);
 
-    /// Flush what is buffered and leave the process with `code`.
-    [[noreturn]] void exit(int code);
+    /// Flush what is buffered and leave the process with `code`. In a worker: end the worker, not the process (the
+    /// program stops at the engine's next interrupt check, the loop at once).
+    void exit(int code);
+    bool isWorker() const noexcept { return options_.worker != nullptr; }
+    /// From any thread: stop the worker's program at the engine's next interrupt check (`Worker.terminate`).
+    void interrupt() noexcept { interrupted_.store(true); }
+    /// The worker ended by `exit` or `terminate`: no more JavaScript runs.
+    bool exiting() const noexcept { return exiting_; }
+    /// True once the worker is ending (by `exit`, or by `terminate`'s interrupt): JavaScript is not called again.
+    bool stoppedByInterrupt() noexcept;
 
     /// Run when the runtime ends, before the loop and the context go: natives let go of their watchers and values here.
     void atShutdown(std::function<void()> hook) { shutdown_.push_back(std::move(hook)); }
@@ -95,6 +110,9 @@ private:
     std::vector<script::Value> jobErrors_;
     script::Value flagsArray_;
     bool stopping_ = false;
+    bool exiting_ = false;
+    int exitCode_ = 0;
+    std::atomic<bool> interrupted_{false};
     std::vector<std::function<void()>> shutdown_;
 };
 
@@ -102,6 +120,9 @@ private:
 void installCoreNatives(Runtime& rt, script::Value& native);
 void installFsNatives(Runtime& rt, script::Value& native);
 void installTextNatives(Runtime& rt, script::Value& native);
+void installWorkerNatives(Runtime& rt, script::Value& native);
+/// Bytes as a string by the WHATWG UTF-8 decoder (each bad sequence one U+FFFD), as node and Bun read text files.
+script::Value utf8String(script::Context& ctx, std::string_view bytes);
 void installIoNatives(Runtime& rt, script::Value& native);
 void installServeNatives(Runtime& rt, script::Value& native);
 void installClientNatives(Runtime& rt, script::Value& native);

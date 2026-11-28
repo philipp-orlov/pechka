@@ -25,6 +25,19 @@ pechka -e 'console.log(1 + 1)'
 pechka -p '[1, 2].map((x) => x * 2)'
 ```
 
+## Size and speed against Bun
+
+Measured on Linux arm64 (2026-11-27), pechka Release build against Bun 1.3.0.
+
+| | pechka | Bun 1.3.0 |
+|---|---|---|
+| Executable | 8.3 MB (6.9 MB stripped) | 97.5 MB |
+| Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
+| `console.log("hi")`: time, peak memory | 15 ms, 15.4 MB | 13 ms, 31 MB |
+| `` $`cat < ${buf} \| wc -c` `` with 100 MB: time, peak memory | 66 ms, 124 MB | 80 ms, 140 MB |
+
+Bun's executable also holds its bundler, package manager and SQLite, which pechka does not have yet.
+
 ## What works (M1, in progress)
 
 - ES modules and CommonJS in one loader: `import`/`export` with live bindings, top-level `await`, `import()`,
@@ -38,10 +51,11 @@ pechka -p '[1, 2].map((x) => x * 2)'
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
   `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
-  `zlib` (deflate, gzip and zstd, not brotli), `assert`, `tty`, `diagnostics_channel`, `v8`, `async_hooks`
-  (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
+  `zlib` (deflate, gzip and zstd, not brotli), `assert`, `tty`, `diagnostics_channel`, `v8`, `worker_threads` (and the
+  Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
 - `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
-  `mock.module`, snapshots (`toMatchSnapshot`, files in Bun's format); its output is Bun's.
+  `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
+  as Bun writes it); its output is Bun's.
 - `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, `tls`, `websocket` with
   `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
   roots, gzip, deflate and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
@@ -54,5 +68,4 @@ pechka -p '[1, 2].map((x) => x * 2)'
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
   `Request`, `Response`.
 
-Not yet: brotli, unix sockets, workers, `toMatchInlineSnapshot`, the bundler, the package manager. Linux only (macOS
-and Windows later, see D12).
+Not yet: brotli, the bundler, the package manager. Linux only (macOS and Windows later, see D12).

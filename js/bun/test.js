@@ -270,6 +270,27 @@ function snapshotText(v) {
     return v !== null && typeof v === 'object' && !(v instanceof Date) && !(v instanceof RegExp) ? `\n${t}\n` : t;
 }
 
+/// A template's text as an inline snapshot holds it: without the first and last line when they are blank, and without
+/// the indentation all its lines share.
+function dedent(t) {
+    let lines = t.split('\n');
+    if (lines.length > 1 && lines[0].trim() === '') lines = lines.slice(1);
+    if (lines.length > 1 && lines[lines.length - 1].trim() === '') lines = lines.slice(0, -1);
+    let common = Infinity;
+    for (const l of lines) if (l.trim() !== '') common = Math.min(common, l.length - l.trimStart().length);
+    if (common === Infinity) common = 0;
+    return lines.map((l) => l.slice(common)).join('\n');
+}
+/// The test file's frame of a stack: { file, line, column } of the call (the column is the matcher's name).
+function callSite(stack) {
+    for (const l of String(stack).split('\n').slice(1)) {
+        if (l.includes('pechka:')) continue;
+        const m = /\(?([^()\s]+):(\d+):(\d+)\)?\s*$/.exec(l);
+        if (m) return { file: m[1], line: Number(m[2]), column: Number(m[3]) };
+    }
+    return null;
+}
+
 /// toEqual's message: values side by side when both are plain, a diff when either has structure.
 function equalMessage(head, expected, actual, negated) {
     if (negated) return `${head}\n\nExpected: not ${fmt(expected)}`;
@@ -466,9 +487,37 @@ function makeMatchers(actual, negated, promiseMode, customMessage) {
         if (message === undefined) fail('toThrowErrorMatchingSnapshot', `${head('toThrowErrorMatchingSnapshot', '')}\n\nReceived function did not throw`);
         snapshot('toThrowErrorMatchingSnapshot', message, hint);
     });
-    for (const name of ['toMatchInlineSnapshot', 'toThrowErrorMatchingInlineSnapshot']) {
-        def(name, () => { throw require('internal/errors').notImplemented(`expect().${name}`); });
-    }
+    // Inline snapshots: the text is the argument itself. A missing one (or any, with -u) is written into the test file
+    // when the file is done (the runner's `writeInline`), at the call the stack names.
+    const inline = (name, value, given) => {
+        const store = state.snapshots;
+        if (!store || !state.testName) throw new Error(`${name}() can only be used in a test`);
+        const text = snapshotText(value).replace(/^\n/, '').replace(/\n$/, '');
+        if (given !== undefined && typeof given !== 'string') throw new TypeError(`${name}() expects a string`);
+        const have = given === undefined ? undefined : dedent(given);
+        if (have === text && !store.update) { store.passed++; return; }
+        if (have === undefined || store.update) {
+            const site = callSite(new Error().stack);
+            if (!site) throw new Error(`${name}(): could not find the call in the test file`);
+            store.inline.push(Object.assign(site, { name, text }));
+            if (have === undefined) store.added++; else store.updated++;
+            return;
+        }
+        store.failed++;
+        try {
+            fail(name, `${head(name)}\n\nExpected: ${have}\nReceived: ${text}`);
+        } catch (e) {
+            e.withPlace = true;
+            throw e;
+        }
+    };
+    def('toMatchInlineSnapshot', (given) => inline('toMatchInlineSnapshot', actual, given));
+    def('toThrowErrorMatchingInlineSnapshot', (given) => {
+        let message;
+        try { actual(); } catch (e) { message = e && e.message !== undefined ? e.message : String(e); }
+        if (message === undefined) fail('toThrowErrorMatchingInlineSnapshot', `${head('toThrowErrorMatchingInlineSnapshot', '')}\n\nReceived function did not throw`);
+        inline('toThrowErrorMatchingInlineSnapshot', message, given);
+    });
     for (const [name, matcher] of Object.entries(customMatchers)) {
         def(name, (...args) => {
             const r = matcher.call({ isNot: negated, equals, utils: { printReceived: fmt, printExpected: fmt } }, actual, ...args);

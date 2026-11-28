@@ -1,0 +1,43 @@
+main true 0
+{ start: 1 }
+{
+  n: [ 0, -0, 1.5, -7, 1099511627776, NaN, Infinity ],
+  s: 'héllo 😀',
+  b: [ true, false ],
+  u: undefined,
+  nul: null,
+  big: [ 10n, -1180591620717411303424n ],
+  d: 1970-01-02T00:00:00.000Z,
+  re: /a+b/gi,
+  m: Map(2) { 1 => 'one', 'k' => { deep: [ 1 ] } },
+  set: Set(3) { 1, 'x', { s: 'shared' } },
+  arr: [ 1, <1 empty item>, 3, extra: 'prop' ],
+  views: [
+    Uint8Array(3) [ 3, 4, 5 ],
+    Float64Array(1) [ 0.5 ],
+    DataView {
+      [byteLength]: 2,
+      [byteOffset]: 4,
+      [buffer]: ArrayBuffer { [Uint8Contents]: <01 02 03 04 05 06 07 08>, [byteLength]: 8 }
+    }
+  ],
+  buf: ArrayBuffer { [Uint8Contents]: <01 02 03 04 05 06 07 08>, [byteLength]: 8 },
+  err: RangeError: bad range
+      at (a fixed stack) {
+    [cause]: 'why'
+  },
+  wrapped: [ [Number: 1], [String: 's'], [Boolean: true] ],
+  two: [ { s: 'shared' }, { s: 'shared' } ],
+  cyclic: <ref *1> { name: 'cyclic', self: [Circular *1] }
+}
+same shared true cycle true views share true
+error true bad range why
+exit 0 [ 'online' ]
+DataCloneError DOMException
+terminate 1
+error event TypeError thrown in worker exit 1
+process.exit 42
+[ 'inner says', true, true ]
+web echo [ 1, { two: 2 } ]
+web close
+exit 0

@@ -2,8 +2,17 @@
 // (internal/bun_inspect); a Console made with streams (node:console) formats as node's util.format.
 'use strict';
 
-const { inspect, formatWithOptions } = require('internal/inspect');
-const bunFormat = require('internal/bun_inspect');
+// The formatters load on first use: a program that logs only strings never compiles them.
+let nodeInspect, bunInspect;
+const inspect = (...a) => (nodeInspect || (nodeInspect = require('internal/inspect'))).inspect(...a);
+const formatWithOptions = (...a) => (nodeInspect || (nodeInspect = require('internal/inspect'))).formatWithOptions(...a);
+const bunFormat = () => bunInspect || (bunInspect = require('internal/bun_inspect'));
+
+/// Only strings, and no format directives in the first: the strings joined by spaces, as both formatters give.
+function plainStrings(args) {
+    for (let i = 0; i < args.length; i++) if (typeof args[i] !== 'string') return false;
+    return args.length < 2 || !args[0].includes('%');
+}
 
 function colorsFor(fd) {
     const env = process.env;
@@ -33,7 +42,10 @@ class Console {
         if (stream) stream.write(text);
         else native.write(toErr ? 2 : 1, text);
     }
-    _format(fd, args) { return this._out ? formatWithOptions({ colors: false }, ...args) : bunFormat.formatArgs(args); }
+    _format(fd, args) {
+        if (plainStrings(args)) return args.join(' ');
+        return this._out ? formatWithOptions({ colors: false }, ...args) : bunFormat().formatArgs(args);
+    }
     log(...args) { this._write(false, this._format(1, args)); }
     info(...args) { this._write(false, this._format(1, args)); }
     debug(...args) { this._write(false, this._format(1, args)); }
@@ -46,7 +58,7 @@ class Console {
         this._write(true, e.stack);
     }
     dir(value, options) {
-        this._write(false, this._out ? inspect(value, Object.assign({ colors: false }, options)) : bunFormat.inspect(value));
+        this._write(false, this._out ? inspect(value, Object.assign({ colors: false }, options)) : bunFormat().inspect(value));
     }
     dirxml(...args) { this.log(...args); }
     assert(condition, ...args) {

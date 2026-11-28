@@ -120,7 +120,8 @@ class EventTarget {
         const map = this[kListeners];
         const list = map && map.get(event.type);
         if (list) {
-            for (const record of list.slice()) {
+            // A copy, so that listeners added meanwhile wait for the next event; none needed for one listener.
+            for (const record of list.length === 1 ? list : list.slice()) {
                 if (record.removed) continue;
                 if (record.once) this.removeEventListener(event.type, record.listener, { capture: record.capture });
                 event._passive = record.passive;

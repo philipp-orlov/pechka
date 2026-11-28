@@ -52,6 +52,8 @@ Runtime::Runtime(Options options)
     pool_ = std::make_unique<sched::ThreadPool>(po);
     ctx_.setUnhandledRejectionHandler([this](const script::Value& reason) { rejections_.push_back(reason); });
     ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
+    if (isWorker())
+        ctx_.setInterruptHandler([this] { return interrupted_.load(std::memory_order_relaxed); });
     install();
 }
 
@@ -84,6 +86,7 @@ void Runtime::install()
     installPassNatives(*this, native);
     installNetNatives(*this, native);
     installHashNatives(*this, native);
+    installWorkerNatives(*this, native);
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {
@@ -111,21 +114,32 @@ int Runtime::run()
     try {
         hooks.get("runMain").call();
     } catch (const script::Exception& e) {
-        hooks.get("onUncaught").call({e.value()});
+        if (!stoppedByInterrupt())
+            hooks.get("onUncaught").call({e.value()});
     }
     afterCallback();
     for (;;) {
+        if (exiting_)
+            break;
         if (refs_ > 0 && !stopping_)
-            loop_->runWhile([this] { return refs_ > 0; });
+            loop_->runWhile([this] { return refs_ > 0 && !exiting_; });
+        if (stoppedByInterrupt())
+            break;
         // No work is left: `beforeExit` may make more.
         try {
             hooks.get("beforeExit").call();
         } catch (const script::Exception& e) {
-            hooks.get("onUncaught").call({e.value()});
+            if (!stoppedByInterrupt())
+                hooks.get("onUncaught").call({e.value()});
         }
         afterCallback();
         if (refs_ <= 0)
             break;
+    }
+    if (exiting_) {
+        std::fflush(stdout);
+        std::fflush(stderr);
+        return exitCode_;
     }
     const script::Value code = hooks.get("exit").call();
     std::fflush(stdout);
@@ -137,10 +151,13 @@ void Runtime::unref() noexcept { --refs_; }
 
 void Runtime::callback(const script::Value& fn, const std::vector<script::Value>& args)
 {
+    if (exiting_)
+        return;
     try {
         fn.call(args);
     } catch (const script::Exception& e) {
-        hooks.get("onUncaught").call({e.value()});
+        if (!stoppedByInterrupt())
+            hooks.get("onUncaught").call({e.value()});
     }
     afterCallback();
 }
@@ -149,6 +166,8 @@ void Runtime::afterCallback()
 {
     // Node's order: the nextTick queue, then the promise jobs, until both are empty.
     for (;;) {
+        if (stoppedByInterrupt())
+            return;
         if (flags[0]) {
             try {
                 hooks.get("runTicks").call();
@@ -274,8 +293,24 @@ void Runtime::runImmediates()
     callback(hooks.get("onImmediate"));
 }
 
+bool Runtime::stoppedByInterrupt() noexcept
+{
+    // `terminate` from the parent stops the program by the engine's interrupt: the worker ends with code 1.
+    if (!exiting_ && interrupted_.load()) {
+        exiting_ = true;
+        exitCode_ = 1;
+    }
+    return exiting_;
+}
+
 void Runtime::exit(int code)
 {
+    if (isWorker()) {
+        exiting_ = true;
+        exitCode_ = code;
+        interrupted_.store(true);
+        return;  // the loop ends after this round: runWhile asks `exiting_`
+    }
     std::fflush(stdout);
     std::fflush(stderr);
     ::_exit(code);

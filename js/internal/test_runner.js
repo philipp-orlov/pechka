@@ -285,7 +285,7 @@ class Run {
     loadSnapshots(file) {
         const snapFile = path.join(path.dirname(file), '__snapshots__', path.basename(file) + '.snap');
         const store = { file: snapFile, entries: new Map(), counts: new Map(), update: this.opts.update, changed: false,
-            added: 0, updated: 0, passed: 0, failed: 0 };
+            added: 0, updated: 0, passed: 0, failed: 0, inline: [] };
         let text = null;
         try { text = fs.readFileSync(snapFile, 'utf8'); } catch {}
         if (text !== null) {
@@ -301,12 +301,60 @@ class Run {
         this.snap.updated += store.updated;
         this.snap.passed += store.passed;
         this.snap.failed += store.failed;
+        if (store.inline.length) writeInline(store.inline);
         if (!store.changed) return;
         const esc = (t) => t.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
         let out2 = '// Bun Snapshot v1, https://bun.sh/docs/test/snapshots\n';
         for (const [k, v] of store.entries) out2 += `\nexports[\`${esc(k)}\`] = \`${esc(v)}\`;\n`;
         fs.mkdirSync(path.dirname(store.file), { recursive: true });
         fs.writeFileSync(store.file, out2);
+    }
+}
+
+/// Inline snapshots into their test files, as Bun writes them: a one-line text in place; a longer one from the next line,
+/// two spaces in from the call's line, the closing backtick at the call's indentation.
+function writeInline(sites) {
+    const esc = (t) => t.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+    const byFile = new Map();
+    for (const s of sites) {
+        if (!byFile.has(s.file)) byFile.set(s.file, []);
+        byFile.get(s.file).push(s);
+    }
+    for (const [file, list] of byFile) {
+        let src;
+        try { src = fs.readFileSync(file, 'utf8'); } catch { continue; }
+        const lineStarts = [0];
+        for (let i = 0; i < src.length; i++) if (src[i] === '\n') lineStarts.push(i + 1);
+        const edits = [];
+        for (const s of list) {
+            const start = lineStarts[s.line - 1];
+            if (start === undefined) continue;
+            const lineEnd = src.indexOf('\n', start) < 0 ? src.length : src.indexOf('\n', start);
+            let at = start + s.column - 1;
+            if (!src.startsWith(s.name, at)) at = src.indexOf(s.name, start);  // the column should name it; else its line
+            if (at < 0 || at > lineEnd) continue;
+            let open = at + s.name.length;
+            while (/\s/.test(src[open])) open++;
+            if (src[open] !== '(') continue;
+            let from = open + 1;
+            while (/\s/.test(src[from])) from++;
+            let to = from;
+            if (src[from] === '`') {
+                to = from + 1;
+                while (to < src.length && src[to] !== '`') to += src[to] === '\\' ? 2 : 1;
+                to++;
+            } else if (src[from] !== ')') {
+                continue;  // an argument that is no template: leave it
+            }
+            const indent = /^[ \t]*/.exec(src.slice(start, lineEnd))[0];
+            const body = s.text.includes('\n')
+                ? '`\n' + s.text.split('\n').map((l) => (l ? indent + '  ' + esc(l) : '')).join('\n') + '\n' + indent + '`'
+                : '`' + esc(s.text) + '`';
+            edits.push({ from, to, body });
+        }
+        edits.sort((a, b) => b.from - a.from);
+        for (const e of edits) src = src.slice(0, e.from) + e.body + src.slice(e.to);
+        fs.writeFileSync(file, src);
     }
 }
 
@@ -337,15 +385,16 @@ async function main(args) {
     if (c.todo) out(` ${dim(c.todo + ' todo')}`);
     out(` ${c.fail ? red(c.fail + ' fail') : dim(c.fail + ' fail')}`);
     const sn = run.snap;
-    if (sn.added || sn.updated || sn.failed) {
+    // As Bun 1.3.0 counts: a snapshot -u rewrote is "added", and the "+" shows only when nothing passed.
+    const added = sn.added + sn.updated;
+    if (added || sn.failed) {
         const parts = [];
         if (sn.passed) parts.push(`${sn.passed} passed`);
         if (sn.failed) parts.push(`${sn.failed} failed`);
-        if (sn.added) parts.push(`+${sn.added} added`);
-        if (sn.updated) parts.push(`${sn.updated} updated`);
+        if (added) parts.push(`${parts.length ? '' : '+'}${added} added`);
         out(`snapshots: ${parts.join(', ')}`);
     }
-    if (run.expects) out(` ${run.expects} expect() calls`);
+    if (run.expects) out(` ${!added && !sn.failed && sn.passed ? `${sn.passed} snapshots, ` : ''}${run.expects} expect() calls`);
     const total = c.pass + c.fail + c.skip + c.todo;
     out(`Ran ${total} test${total === 1 ? '' : 's'} across ${files.length} file${files.length === 1 ? '' : 's'}. ${dim(ms(now() - start))}`);
     if (run.bailed) out(`Bailed out after ${c.fail} failure${c.fail === 1 ? '' : 's'}`);

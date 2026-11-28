@@ -3,8 +3,10 @@
 
 // pechka: the command line. `pechka file [args]`, `pechka run file [args]`, `pechka -e code`, `pechka -p code`.
 #include <pthread.h>
+#include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -41,6 +43,14 @@ void* runJob(void* p)
     try {
         pechka::Runtime rt(job.options);
         job.code = rt.run();
+        // The loop is empty, so every write went out. Tearing the heap down object by object takes milliseconds the
+        // program does not need (as Bun, the process ends at once). PECHKA_FULL_EXIT=1 keeps the teardown, for leak
+        // checks.
+        const char* full = std::getenv("PECHKA_FULL_EXIT");
+        if (!full || std::strcmp(full, "1") != 0) {
+            std::fflush(nullptr);
+            ::_exit(job.code);
+        }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "pechka: %s\n", e.what());
         job.code = 1;

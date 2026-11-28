@@ -1,0 +1,363 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// Workers (match-bun.md T5-14): each runs a Runtime of its own (a context, a loop, a pool) on a thread of its own.
+// Messages cross as bytes (js/internal/serialize.js) through a mailbox in each direction.
+//   parent:  start(options, onEvent) -> [id, threadId]; send(id, bytes); terminate(id); ref(id, on)
+//            onEvent(kind, payload): 0 online, 1 message (Uint8Array), 2 error (Uint8Array), 3 exit (code),
+//            4 the worker could not start (a message)
+//   worker:  isWorker, threadId, data; post(bytes); error(bytes); onMessage(fn); keepAlive(on)
+#include <pthread.h>
+
+#include <atomic>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+
+#include "rt/runtime.hpp"
+
+namespace pechka {
+
+using script::CallInfo;
+using script::Value;
+
+namespace {
+
+/// The worker's side, owned by its thread: what a message from the parent is given to.
+struct ChildState
+{
+    Runtime* rt = nullptr;
+    Value onMessage;
+    bool kept = false;  ///< holds the worker's loop open (a 'message' listener is there)
+};
+
+}  // namespace
+
+/// What the parent and the worker share, each field under `m`. A loop gets one task to empty its mailbox however many
+/// messages come (a loop's task queue is bounded), and only while that loop runs.
+struct WorkerLink
+{
+    std::mutex m;
+    net::IoLoop* parentLoop = nullptr;                ///< null once the parent's runtime is gone
+    std::function<void(int, std::string)> onParent;  ///< runs on the parent's thread
+    std::shared_ptr<ChildState> child;                ///< while the worker's runtime runs
+    std::shared_ptr<ChildState> made;                 ///< made by the worker's natives, on its thread
+    std::deque<std::string> toChild;
+    bool childDrainPosted = false;
+    std::deque<std::pair<int, std::string>> toParent;
+    bool parentDrainPosted = false;
+    bool terminated = false;
+};
+
+namespace {
+
+std::atomic<int> g_nextThreadId{1};
+
+Value bytesOf(script::Context& ctx, const std::string& s)
+{
+    Value u8 = ctx.newUint8Array(s.size());
+    if (!s.empty())
+        std::memcpy(u8.bytes().data, s.data(), s.size());
+    return u8;
+}
+
+std::string stringOf(const Value& v)
+{
+    const Value::Bytes b = v.bytes();
+    return std::string(reinterpret_cast<const char*>(b.data), b.size);
+}
+
+void drainParent(const std::shared_ptr<WorkerLink>& link)
+{
+    std::deque<std::pair<int, std::string>> box;
+    std::function<void(int, std::string)> on;
+    {
+        std::lock_guard<std::mutex> g(link->m);
+        box.swap(link->toParent);
+        link->parentDrainPosted = false;
+        on = link->onParent;
+    }
+    for (auto& [kind, payload] : box)
+        if (on)
+            on(kind, std::move(payload));
+}
+
+void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, std::string payload)
+{
+    std::lock_guard<std::mutex> g(link->m);
+    if (!link->parentLoop)
+        return;
+    link->toParent.emplace_back(kind, std::move(payload));
+    if (link->parentDrainPosted)
+        return;
+    try {
+        link->parentLoop->post([link] { drainParent(link); });
+        link->parentDrainPosted = true;
+    } catch (...) {
+        // The parent's loop is stopping: nobody waits for this.
+    }
+}
+
+void drainChild(const std::shared_ptr<WorkerLink>& link, const std::shared_ptr<ChildState>& cs)
+{
+    std::deque<std::string> box;
+    {
+        std::lock_guard<std::mutex> g(link->m);
+        box.swap(link->toChild);
+        link->childDrainPosted = false;
+    }
+    for (std::string& bytes : box) {
+        if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
+            return;
+        cs->rt->callback(cs->onMessage, {bytesOf(cs->rt->context(), bytes)});
+    }
+}
+
+/// Under `link->m`: have the worker's loop empty its mailbox, unless a task to do so waits already. Before the worker
+/// runs, the mailbox waits for it.
+void wakeChild(const std::shared_ptr<WorkerLink>& link)
+{
+    if (link->childDrainPosted || !link->child || link->toChild.empty())
+        return;
+    auto cs = link->child;
+    try {
+        cs->rt->loop().post([link, cs] { drainChild(link, cs); });
+        link->childDrainPosted = true;
+    } catch (...) {
+    }
+}
+
+struct StartInfo
+{
+    Runtime::Options options;
+    std::shared_ptr<WorkerLink> link;
+};
+
+void* workerThread(void* p)
+{
+    std::unique_ptr<StartInfo> start(static_cast<StartInfo*>(p));
+    const std::shared_ptr<WorkerLink> link = start->link;
+    int code = 1;
+    std::string fatal;
+    try {
+        Runtime rt(std::move(start->options));
+        const std::shared_ptr<ChildState> cs = link->made;  // (only this thread has touched it)
+        // Cleared before the runtime goes, also when run throws: declared after it, so destroyed first.
+        struct Detach
+        {
+            std::shared_ptr<WorkerLink> link;
+            ~Detach()
+            {
+                std::lock_guard<std::mutex> g(link->m);
+                link->child.reset();
+            }
+        } detach{link};
+        bool terminated;
+        {
+            std::lock_guard<std::mutex> g(link->m);
+            link->child = cs;
+            wakeChild(link);  // what was sent before the worker ran: after its program's first turn
+            terminated = link->terminated;
+        }
+        if (!terminated) {
+            sendToParent(link, 0, std::string());
+            code = rt.run();
+        }
+    } catch (const std::exception& e) {
+        fatal = e.what();
+    }
+    if (!fatal.empty())
+        sendToParent(link, 4, fatal);
+    sendToParent(link, 3, std::to_string(code));
+    return nullptr;
+}
+
+/// The parent's side: its workers by id.
+struct ParentState
+{
+    Runtime* rt = nullptr;
+    struct Entry
+    {
+        std::shared_ptr<WorkerLink> link;
+        Value onEvent;
+        bool refd = true;
+    };
+    std::map<int, Entry> workers;
+    int nextId = 1;
+};
+
+}  // namespace
+
+void installWorkerNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    Value w = ctx.object();
+    native.set("worker", w);
+    auto ps = std::make_shared<ParentState>();
+    ps->rt = &rt;
+    rt.atShutdown([ps] {
+        for (auto& [id, e] : ps->workers) {
+            std::lock_guard<std::mutex> g(e.link->m);
+            e.link->parentLoop = nullptr;
+            e.link->onParent = nullptr;
+            e.onEvent = Value();
+        }
+        ps->workers.clear();
+        ps->rt = nullptr;
+    });
+
+    // ---- the parent's side ----
+    // start({ file, argv, data, eval }, onEvent) -> [id, threadId]
+    w.set("start", ctx.function("start", [&rt, &ctx, ps](CallInfo& ci) -> Value {
+        const Value o = ci.arg(0);
+        auto start = std::make_unique<StartInfo>();
+        start->options.argv.push_back(rt.options().argv.empty() ? std::string("pechka") : rt.options().argv[0]);
+        const Value file = o.get("file");
+        if (!file.isUndefined())
+            start->options.argv.push_back(file.toString());
+        const Value argv = o.get("argv");
+        if (!argv.isUndefined())
+            for (std::size_t i = 0, n = std::size_t(argv.get("length").toInt()); i < n; ++i)
+                start->options.argv.push_back(argv.get(std::to_string(i)).toString());
+        const Value eval = o.get("eval");
+        if (!eval.isUndefined())
+            start->options.evalSource = eval.toString();
+        const Value data = o.get("data");
+        if (!data.isUndefined())
+            start->options.workerData = stringOf(data);
+        const int threadId = g_nextThreadId.fetch_add(1);
+        start->options.threadId = threadId;
+        auto link = std::make_shared<WorkerLink>();
+        link->parentLoop = &rt.loop();
+        start->options.worker = link;
+        start->link = link;
+        const int id = ps->nextId++;
+        ps->workers[id] = ParentState::Entry{link, ci.arg(1), true};
+        // Events come on this thread (the parent's loop); the entry goes with the exit event.
+        std::weak_ptr<ParentState> weak = ps;
+        link->onParent = [weak, id](int kind, std::string payload) {
+            auto ps = weak.lock();
+            if (!ps || !ps->rt)
+                return;
+            auto it = ps->workers.find(id);
+            if (it == ps->workers.end())
+                return;
+            Runtime& prt = *ps->rt;
+            const Value onEvent = it->second.onEvent;
+            if (kind == 3) {
+                if (it->second.refd)
+                    prt.unref();
+                {
+                    std::lock_guard<std::mutex> g(it->second.link->m);
+                    it->second.link->onParent = nullptr;
+                    it->second.link->parentLoop = nullptr;
+                }
+                ps->workers.erase(it);
+            }
+            Value arg = kind == 1 || kind == 2 ? bytesOf(prt.context(), payload)
+                        : kind == 3            ? Value(std::stoi(payload))
+                        : kind == 4            ? prt.context().str(payload)
+                                               : Value::undefined();
+            prt.callback(onEvent, {Value(kind), arg});
+        };
+        rt.ref();
+        // A JavaScript program recurses deeply: the thread gets a large stack (reserved, not committed), as the main one.
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, std::size_t(256) << 20);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_t thread;
+        StartInfo* raw = start.release();
+        const int err = pthread_create(&thread, &attr, workerThread, raw);
+        pthread_attr_destroy(&attr);
+        if (err != 0) {
+            delete raw;
+            rt.unref();
+            ps->workers.erase(id);
+            ci.fail(script::ErrorCode::InvalidOperation, "could not start the worker's thread");
+        }
+        return ctx.array({Value(id), Value(threadId)});
+    }, 2));
+    w.set("send", ctx.function("send", [ps](CallInfo& ci) -> Value {
+        auto it = ps->workers.find(ci.arg(0).toInt());
+        if (it == ps->workers.end())
+            return Value(false);
+        const auto& link = it->second.link;
+        std::lock_guard<std::mutex> g(link->m);
+        link->toChild.push_back(stringOf(ci.arg(1)));
+        wakeChild(link);
+        return Value(true);
+    }, 2));
+    w.set("terminate", ctx.function("terminate", [ps](CallInfo& ci) -> Value {
+        auto it = ps->workers.find(ci.arg(0).toInt());
+        if (it == ps->workers.end())
+            return Value(false);
+        const auto& link = it->second.link;
+        std::lock_guard<std::mutex> g(link->m);
+        link->terminated = true;
+        if (auto cs = link->child) {
+            cs->rt->interrupt();  // stops a busy program
+            try {
+                cs->rt->loop().post([cs] {  // and ends an idle one
+                    if (cs->rt)
+                        cs->rt->exit(1);
+                });
+            } catch (...) {
+            }
+        }
+        return Value(true);
+    }, 1));
+    w.set("ref", ctx.function("ref", [ps](CallInfo& ci) -> Value {
+        auto it = ps->workers.find(ci.arg(0).toInt());
+        if (it == ps->workers.end())
+            return Value::undefined();
+        const bool on = ci.arg(1).toBool();
+        if (on != it->second.refd) {
+            on ? ps->rt->ref() : ps->rt->unref();
+            it->second.refd = on;
+        }
+        return Value::undefined();
+    }, 2));
+
+    // ---- the worker's side ----
+    w.set("isWorker", Value(rt.isWorker()));
+    w.set("threadId", Value(rt.options().threadId));
+    if (!rt.isWorker())
+        return;
+    if (!rt.options().workerData.empty())
+        w.set("data", bytesOf(ctx, rt.options().workerData));
+    const std::shared_ptr<WorkerLink> link = rt.options().worker;
+    auto cs = std::make_shared<ChildState>();
+    cs->rt = &rt;
+    link->made = cs;
+    rt.atShutdown([cs] {
+        cs->onMessage = Value();
+        cs->rt = nullptr;
+    });
+    w.set("post", ctx.function("post", [link](CallInfo& ci) -> Value {
+        sendToParent(link, 1, stringOf(ci.arg(0)));
+        return Value::undefined();
+    }, 1));
+    w.set("error", ctx.function("error", [link](CallInfo& ci) -> Value {
+        sendToParent(link, 2, stringOf(ci.arg(0)));
+        return Value::undefined();
+    }, 1));
+    w.set("onMessage", ctx.function("onMessage", [cs](CallInfo& ci) -> Value {
+        cs->onMessage = ci.arg(0);
+        return Value::undefined();
+    }, 1));
+    w.set("keepAlive", ctx.function("keepAlive", [&rt, cs](CallInfo& ci) -> Value {
+        const bool on = ci.arg(0).toBool();
+        if (on != cs->kept) {
+            on ? rt.ref() : rt.unref();
+            cs->kept = on;
+        }
+        return Value::undefined();
+    }, 1));
+}
+
+}  // namespace pechka
