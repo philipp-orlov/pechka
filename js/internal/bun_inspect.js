@@ -314,7 +314,15 @@ function formatArgs(args) {
     let out = '';
     let i = 0;
     const first = args[0];
-    const show = (v) => (typeof v === 'string' ? v : new Formatter().value(v, 0, 0, false));
+    // One formatter for the whole call, as Bun has: its line estimate runs on from one argument to the next.
+    const f = new Formatter();
+    const show = (v) => {
+        if (typeof v === 'string') {
+            f.est += v.length;
+            return v;
+        }
+        return f.value(v, 0, 0, false);
+    };
     if (typeof first === 'string' && args.length > 1 && first.includes('%')) {
         i = 1;
         let last = 0;
@@ -351,7 +359,10 @@ function formatArgs(args) {
         out = show(first);
         i = 1;
     }
-    for (; i < args.length; i++) out += ' ' + show(args[i]);
+    for (; i < args.length; i++) {
+        f.est += 1;
+        out += ' ' + show(args[i]);
+    }
     return out;
 }
 

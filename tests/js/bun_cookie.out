@@ -1,0 +1,18 @@
+name=value; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Strict name value / 60 true strict true null undefined false
+name=value; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Strict false {"name":"name","value":"value","path":"/","maxAge":60,"secure":true,"sameSite":"strict","httpOnly":true,"partitioned":false}
+a b /x example.com 2015-10-21T07:28:00.000Z true lax true
+x=y; Domain=d; Path=/; SameSite=Lax k=v%3Bal%20ue; Path=/; SameSite=Lax
+TypeError Invalid cookie name: contains invalid characters
+3 1 hello world true null [ "a", "b", "c" ] [
+  [ "a", "1" ], [ "b", "2" ], [ "c", "hello world" ]
+]
+4 {
+  d: "4",
+  e: "5",
+  b: "2",
+  c: "hello world",
+} [ "d=4; Path=/; SameSite=Lax", "e=5; Path=/; HttpOnly; SameSite=Lax",
+  "a=; Path=/; Expires=Fri, 1 Jan 1970 00:00:00 -0000; SameSite=Lax"
+]
+[] v
+exit 0

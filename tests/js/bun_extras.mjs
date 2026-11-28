@@ -1,0 +1,20 @@
+// Bun's smaller members: stream readers, ArrayBufferSink, concatArrayBuffers, deepMatch, indexOfLine, mmap, randomUUIDv5, dns.
+const mk = () => new Response('{"a":[1,2]}').body;
+console.log(await Bun.readableStreamToText(mk()), await Bun.readableStreamToJSON(mk()));
+const ab = await Bun.readableStreamToArrayBuffer(mk()); console.log(ab.constructor.name, ab.byteLength);
+const by = await Bun.readableStreamToBytes(mk()); console.log(by.constructor.name, by.length);
+const bl = await Bun.readableStreamToBlob(mk()); console.log(bl.constructor.name, bl.size, bl.type);
+console.log((await Bun.readableStreamToArray(mk())).map((c) => c.constructor.name));
+console.log((await Bun.readableStreamToArray(new ReadableStream({ start(c) { c.enqueue('x'); c.enqueue(2); c.close(); } }))));
+const cat = Bun.concatArrayBuffers([new Uint8Array([1, 2]), new Uint8Array([3]).buffer, new Uint16Array([4])]); console.log(cat.constructor.name, new Uint8Array(cat));
+console.log(Bun.concatArrayBuffers([new Uint8Array([1, 2, 3])], 2, true));
+const u = Bun.allocUnsafe(4); console.log(u.constructor.name, u.length);
+const sink = new Bun.ArrayBufferSink(); sink.start({ asUint8Array: true }); console.log(sink.write('ab'), sink.write(new Uint8Array([99]))); console.log(sink.end());
+const s2 = new Bun.ArrayBufferSink(); s2.write('xy'); const e2 = s2.end(); console.log(e2.constructor.name, e2.byteLength);
+const s3 = new Bun.ArrayBufferSink(); s3.start({ stream: true, asUint8Array: true }); s3.write('1'); console.log(s3.flush()); s3.write('23'); console.log(s3.flush(), s3.end());
+console.log(Bun.deepMatch({ a: 1 }, { a: 1, b: 2 }), Bun.deepMatch({ a: 1, b: 2 }, { a: 1 }), Bun.deepMatch([1], [1, 2]), Bun.deepMatch({ a: { b: 1 } }, { a: { b: 1, c: 2 } }));
+console.log(Bun.indexOfLine(Buffer.from('ab\ncd\n'), 0), Bun.indexOfLine(Buffer.from('ab\ncd\n'), 3), Bun.indexOfLine(Buffer.from('ab'), 0), Bun.indexOfLine(new Uint8Array([10]), 1));
+require('fs').writeFileSync('/tmp/mm.txt', 'mapped'); const mm = Bun.mmap('/tmp/mm.txt'); console.log(mm.constructor.name, new TextDecoder().decode(mm));
+console.log(Bun.randomUUIDv5('hello', 'dns'), Bun.randomUUIDv5('hello', '6ba7b811-9dad-11d1-80b4-00c04fd430c8'), Bun.randomUUIDv5('x', 'url', 'base64'), Bun.randomUUIDv5('x', 'url', 'buffer').length);
+console.log(typeof Bun.enableANSIColors, Bun.version_with_sha.startsWith(Bun.version), Bun.embeddedFiles, Bun.origin, Bun.fetch === fetch, typeof Bun.jest);
+console.log(Object.keys(Bun.dns).sort(), (await Bun.dns.lookup('localhost', { family: 4 })).map((a) => [a.address, a.family, typeof a.ttl]));

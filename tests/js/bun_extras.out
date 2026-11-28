@@ -1,0 +1,29 @@
+{"a":[1,2]} {
+  a: [ 1, 2 ],
+}
+ArrayBuffer 11
+Uint8Array 11
+Blob 11 
+[ "Uint8Array" ]
+[ "x", 2 ]
+ArrayBuffer Uint8Array(5) [ 1, 2, 3, 4, 0 ]
+Uint8Array(2) [ 1, 2 ]
+Uint8Array 4
+2 1
+Uint8Array(3) [ 97, 98, 99 ]
+ArrayBuffer 2
+Uint8Array(1) [ 49 ]
+Uint8Array(2) [ 50, 51 ] Uint8Array(0) []
+true false false true
+2 5 -1 -1
+Uint8Array mapped
+9342d47a-1bab-5709-9869-c840b2eac501 074171de-bc84-5ea4-b636-1135477620e1 TNYF56+iU2C1ucXp+1x29A== 16
+boolean false []  false function
+[
+  "ADDRCONFIG", "ALL", "V4MAPPED", "getCacheStats", "getServers", "lookup", "lookupService", "prefetch",
+  "resolve", "resolveAny", "resolveCaa", "resolveCname", "resolveMx", "resolveNaptr", "resolveNs",
+  "resolvePtr", "resolveSoa", "resolveSrv", "resolveTxt", "reverse", "setServers"
+] [
+  [ "127.0.0.1", 4, "number" ]
+]
+exit 0

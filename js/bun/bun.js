@@ -93,6 +93,8 @@ function zstd(compress, data, options) {
     return Buffer.from(r.buffer, r.byteOffset, r.byteLength);
 }
 
+const extras = () => require('bun/extras');
+
 const Bun = {
     version: '1.3.0',
     revision: 'pechka-0.1.0',
@@ -153,6 +155,29 @@ const Bun = {
     build: (options) => require('bun/build').build(options),
     udpSocket: (options) => require('bun/udp').udpSocket(options),
     listen: (options) => require('bun/tcp').listen(options),
+    get readableStreamToArray() { return extras().readableStreamToArray; },
+    get readableStreamToBytes() { return extras().readableStreamToBytes; },
+    get readableStreamToArrayBuffer() { return extras().readableStreamToArrayBuffer; },
+    get readableStreamToText() { return extras().readableStreamToText; },
+    get readableStreamToJSON() { return extras().readableStreamToJSON; },
+    get readableStreamToBlob() { return extras().readableStreamToBlob; },
+    get readableStreamToFormData() { return extras().readableStreamToFormData; },
+    get ArrayBufferSink() { return extras().ArrayBufferSink; },
+    get concatArrayBuffers() { return extras().concatArrayBuffers; },
+    get allocUnsafe() { return extras().allocUnsafe; },
+    get deepMatch() { return extras().deepMatch; },
+    get indexOfLine() { return extras().indexOfLine; },
+    get mmap() { return extras().mmap; },
+    get randomUUIDv5() { return extras().randomUUIDv5; },
+    get dns() { return require('bun/extras').dnsObject(); },
+    get Cookie() { return require('bun/cookie').Cookie; },
+    get CookieMap() { return require('bun/cookie').CookieMap; },
+    get enableANSIColors() { return Boolean(process.stdout.isTTY && !process.env.NO_COLOR); },
+    get version_with_sha() { return `v${Bun.version} (pechka)`; },
+    embeddedFiles: [],
+    origin: '',
+    fetch: function fetch(input, init) { return globalThis.fetch(input, init); },
+    jest: function jest() { return require('bun/test'); },
     connect: (options) => require('bun/tcp').connect(options),
     get Glob() { return require('bun/glob').Glob; },
     get TOML() { return require('bun/toml'); },
