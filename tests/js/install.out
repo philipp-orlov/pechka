@@ -6,6 +6,7 @@ install
 + needs-b2@1.0.0
 
 5 packages installed [t]
+missing 0
 1.1.0 1.2.0 2.0.0
 ../tool/cli.js
 {
@@ -52,6 +53,13 @@ exit 1 true false
 exit 0
 add
 
+installed many@1.0.0
+
+41 packages installed [t]
+missing 0
+exit 0
+add
+
 installed lib-a@2.0.0
 
 2 packages installed [t]
@@ -61,5 +69,5 @@ remove
 
 - needs-b2
 1 package removed [t]
-"lib-a": "tool":
+"leaf-0": "leaf-1": "leaf-10": "leaf-11": "leaf-12": "leaf-13": "leaf-14": "leaf-15": "leaf-16": "leaf-17": "leaf-18": "leaf-19": "leaf-2": "leaf-20": "leaf-21": "leaf-22": "leaf-23": "leaf-24": "leaf-25": "leaf-26": "leaf-27": "leaf-28": "leaf-29": "leaf-3": "leaf-30": "leaf-31": "leaf-32": "leaf-33": "leaf-34": "leaf-35": "leaf-36": "leaf-37": "leaf-38": "leaf-39": "leaf-4": "leaf-5": "leaf-6": "leaf-7": "leaf-8": "leaf-9": "lib-a": "many": "tool":
 exit 0

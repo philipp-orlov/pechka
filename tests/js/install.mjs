@@ -42,7 +42,10 @@ const packages = {
     'needs-b2': { '1.0.0': { deps: { 'lib-b': '^2.0.0' } } },
     'tool': { '1.0.0': { bin: { tool: 'cli.js' } } },
     'broken': { '1.0.0': { badIntegrity: true } },
+    // More packages than one batch of tarballs (32).
+    'many': { '1.0.0': { deps: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`leaf-${i}`, '^1.0.0'])) } },
 };
+for (let i = 0; i < 40; i++) packages[`leaf-${i}`] = { '1.0.0': {} };
 const tarballs = new Map();
 let port = 0;
 function packument(name) {
@@ -87,6 +90,17 @@ const version = (p) => JSON.parse(readFileSync(join(dir, p, 'package.json'), 'ut
 
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'lib-a': '^1.0.0', 'needs-b2': '1.0.0' }, devDependencies: { tool: '*' } }, null, 2));
 show(await run('install'));
+// Every package of the lockfile is on disk, at its version.
+function missing() {
+    const lock = readFileSync(join(dir, 'bun.lock'), 'utf8');
+    let bad = 0;
+    for (const m of lock.matchAll(/^    "([^"]+)": \["(@?[^@"]+)@([^"]+)"/gm)) {
+        const p = 'node_modules/' + m[1].replace(/\//g, '/node_modules/');
+        try { if (version(p) !== m[3]) bad++; } catch { bad++; }
+    }
+    return bad;
+}
+console.log('missing', missing());
 console.log(version('node_modules/lib-a'), version('node_modules/lib-b'), version('node_modules/needs-b2/node_modules/lib-b'));
 console.log(readlinkSync(join(dir, 'node_modules/.bin/tool')));
 console.log(readFileSync(join(dir, 'bun.lock'), 'utf8').replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry'));
@@ -103,7 +117,9 @@ const bad = await run('add', 'broken');
 console.log('exit', bad.code, bad.stderr.includes('Integrity check failed'), existsSync(join(dir, 'node_modules/broken')));
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'lib-a': '^1.0.0', 'needs-b2': '1.0.0' }, devDependencies: { tool: '*' } }, null, 2));
 
-// add and remove.
+// add and remove; a package with 40 dependencies.
+show(await run('add', 'many'));
+console.log('missing', missing());
 show(await run('add', 'lib-a@2'));
 console.log(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies['lib-a'], version('node_modules/lib-a'));
 show(await run('remove', 'needs-b2'));

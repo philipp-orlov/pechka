@@ -69,13 +69,14 @@ The bundler and the package manager, on the same machine (wall time and peak mem
 |---|---|---|
 | `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.1 MB out | 50 ms, **43 MB** | 10 ms, 60 MB |
 | `build`: TypeScript, Babel and chalk, 10.9 MB out | 380 ms, 277 MB | 210 ms, 219 MB |
-| `install`: 251 packages (express, react, eslint, webpack), empty cache | **1.07 s**, 226 MB | 1.10 s, 139 MB |
-| `install`: the same, from the cache, no lockfile | 130 ms, 116 MB | 70 ms, 33 MB |
-| `install`: lockfile, no node_modules, cache | 70 ms, 43 MB | 40 ms, 23 MB |
+| `install`: 251 packages (express, react, eslint, webpack), empty cache | 0.91 s, **130 MB** | 0.75 s, 160 MB |
+| `install`: the same, from the cache, no lockfile | 80 ms, 50 MB | 60 ms, 33 MB |
+| `install`: lockfile and cache, no node_modules | 40 ms, 27 MB | 40 ms, 23 MB |
+| `install`: nothing to do | 20 ms, 25 MB | 5 ms, 18 MB |
 
 The bundle of the large graph is bound by the parse of one 9 MB file (typescript.js) in the engine's parser; the
-other files are read and printed on all cores. The package manager keeps each registry manifest as JavaScript
-objects in UTF-16 strings (T0-28); Bun keeps them in a binary form.
+other files are read and printed on all cores. A cold install waits mostly on the chain of manifest requests. The
+package manager unpacks each package once into its cache and hard-links the files into node_modules, as Bun does.
 
 ## What works (M1, in progress)
 

@@ -78,7 +78,8 @@ class Registry {
     constructor(config) {
         this.config = config;
         this.packuments = new Map();  // name -> Promise<packument>
-        this.warming = new Map();     // name@version -> Promise of a tarball being put in the cache
+        this.ensuring = new Map();    // name@version -> Promise of its directory in the cache
+        this.unpacking = [];          // downloaded tarballs waiting to be unpacked together
         this.active = 0;
         this.waiting = [];
     }
@@ -140,24 +141,22 @@ class Registry {
             fs.renameSync(file + '.tmp', file);
         } catch {}
     }
-    /// Downloads a tarball into the cache while resolution goes on; the bytes are not kept.
-    warm(name, version, meta) {
+    /// The package's directory in the cache, unpacked: downloaded, checked and unpacked once (a lookup when it is
+    /// there). Packages are unpacked in batches, on many threads.
+    ensure(name, version, meta) {
         const key = name + '@' + version;
-        if (this.warming.has(key)) return;
-        const file = path.join(this.config.cache, `${name.replace('/', '+')}@${version}.tgz`);
-        if (fs.existsSync(file)) return;
-        this.warming.set(key, this.tarball(name, version, meta, true).then(() => {}, () => {}));
-    }
-    async tarball(name, version, meta, warming) {
-        const file = path.join(this.config.cache, `${name.replace('/', '+')}@${version}.tgz`);
-        if (!warming) {
-            const w = this.warming.get(name + '@' + version);
-            if (w) await w;
+        let p = this.ensuring.get(key);
+        if (!p) {
+            p = this.fetchAndUnpack(name, version, meta);
+            this.ensuring.set(key, p);
         }
-        try {
-            const bytes = fs.readFileSync(file);
-            if (checkIntegrity(bytes, meta.integrity)) return bytes;
-        } catch {}
+        return p;
+    }
+    /// The same, started while resolution goes on.
+    warm(name, version, meta) { this.ensure(name, version, meta).catch(() => {}); }
+    async fetchAndUnpack(name, version, meta) {
+        const dir = path.join(this.config.cache, `${name.replace('/', '+')}@${version}`);
+        if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
         const url = meta.tarball;
         const headers = {};
         const auth = authHeader(this.config, url);
@@ -169,14 +168,42 @@ class Registry {
         });
         if (!checkIntegrity(bytes, meta.integrity))
             throw new InstallError(`error: Integrity check failed for tarball: ${name}@${version}`);
+        await new Promise((resolve, reject) => {
+            this.unpacking.push({ bytes, dir, resolve, reject, name: key(name, version) });
+            if (this.unpacking.length === 1) setImmediate(() => this.flushUnpacking());
+        });
+        return dir;
+    }
+    flushUnpacking() {
+        const jobs = this.unpacking.splice(0);
+        const tmp = (j) => `${j.dir}.tmp-${process.pid}`;
+        for (const j of jobs) fs.rmSync(tmp(j), { recursive: true, force: true });
+        let results;
         try {
             fs.mkdirSync(this.config.cache, { recursive: true });
-            fs.writeFileSync(file + '.tmp', bytes);
-            fs.renameSync(file + '.tmp', file);
-        } catch {}
-        return bytes;
+            results = native.zip.extractTarballs(jobs.map((j) => [j.bytes, tmp(j)]));
+        } catch (e) {
+            for (const j of jobs) j.reject(e);
+            return;
+        }
+        jobs.forEach((j, i) => {
+            if (typeof results[i] === 'string') {
+                fs.rmSync(tmp(j), { recursive: true, force: true });
+                j.reject(new InstallError(`error: extracting ${j.name}: ${results[i]}`));
+                return;
+            }
+            try {
+                fs.renameSync(tmp(j), j.dir);
+            } catch {
+                fs.rmSync(tmp(j), { recursive: true, force: true });  // another install put it there first
+            }
+            j.resolve();
+        });
     }
 }
+
+const key = (name, version) => `${name}@${version}`;
+
 
 /// A packument as `native.slimManifest` gives it: a head line, then `version<TAB>json` per version. Only the lines are
 /// kept; a version is parsed when asked for, so a package of thousands of versions costs one string each.
@@ -737,8 +764,10 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         }
     }
 
-    // What is missing or of another version on disk.
-    const todo = nodes.filter((n) => installedVersion(n.dir(root)) !== n.meta.version);
+    // What is missing or of another version on disk; and what is inside a package that is made again.
+    const todoSet = new Set(nodes.filter((n) => installedVersion(n.dir(root)) !== n.meta.version));
+    for (const n of nodes) for (let p = n.parent; p && p.parent; p = p.parent) if (todoSet.has(p)) { todoSet.add(n); break; }
+    const todo = nodes.filter((n) => todoSet.has(n));
     let removed = 0;
     try {
         const before = fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0;
@@ -746,23 +775,13 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         removed = Math.max(0, before - (fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0));
     } catch {}
     if (todo.length) {
-        // Unpacked in batches as they arrive, so that not every tarball is in memory at once.
-        let batch = [];
-        const unpack = () => {
-            const jobs = batch;
-            batch = [];
-            if (!jobs.length) return;
-            for (const [, n] of jobs) fs.rmSync(n.dir(root), { recursive: true, force: true });
-            const results = native.zip.extractTarballs(jobs.map(([bytes, n]) => [bytes, n.dir(root)]));
-            results.forEach((r, i) => {
-                if (typeof r === 'string') throw new InstallError(`error: extracting ${jobs[i][1].meta.realName}@${jobs[i][1].meta.version}: ${r}`);
-            });
-        };
-        await Promise.all(todo.map(async (n) => {
-            batch.push([await registry.tarball(n.meta.realName, n.meta.version, n.meta), n]);
-            if (batch.length >= 32) unpack();
-        }));
-        unpack();
+        // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads.
+        const dirs = await Promise.all(todo.map((n) => registry.ensure(n.meta.realName, n.meta.version, n.meta)));
+        for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
+        const results = native.zip.linkTrees(todo.map((n, i) => [dirs[i], n.dir(root)]));
+        results.forEach((r, i) => {
+            if (typeof r === 'string') throw new InstallError(`error: installing ${todo[i].meta.realName}@${todo[i].meta.version}: ${r}`);
+        });
         err(`Resolved, downloaded and extracted [${todo.length}]\n`);
         linkBins(root, todo);
     }

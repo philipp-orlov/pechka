@@ -11,7 +11,10 @@
 //   brotli -> whether this build has brotli
 //   extractTarballs([[bytes, dir], ...]) -> [files written, or a message]: each a .tgz (or a .tar), unpacked into its dir
 //     without the first part of each path (npm's "package/"), on as many threads as there are cores
+//   linkTrees([[from, to], ...]) -> [files, or a message]: each directory tree made again at `to` of hard links to the
+//     files of `from` (a copy where a link cannot be made), on as many threads as there are cores
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -191,6 +194,78 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
     return {};
 }
 
+
+/// A copy of the file `from` at `to`, with its mode: when no hard link can be made (another file system).
+std::string copyFile(const std::string& from, const std::string& to, mode_t mode)
+{
+    const int in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+    if (in < 0)
+        return "cannot read " + from + ": " + std::strerror(errno);
+    const int out = ::open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
+    if (out < 0) {
+        ::close(in);
+        return "cannot write " + to + ": " + std::strerror(errno);
+    }
+    char buf[1 << 16];
+    for (ssize_t n; (n = ::read(in, buf, sizeof buf)) > 0;) {
+        for (ssize_t done = 0; done < n;) {
+            const ssize_t w = ::write(out, buf + done, std::size_t(n - done));
+            if (w < 0) {
+                ::close(in);
+                ::close(out);
+                return "cannot write " + to + ": " + std::strerror(errno);
+            }
+            done += w;
+        }
+    }
+    ::close(in);
+    ::close(out);
+    return {};
+}
+
+/// `to` made again as `from`: directories made, files hard-linked (or copied), symbolic links made again.
+std::string linkTree(const std::string& from, const std::string& to, std::size_t& files)
+{
+    ::mkdir(to.c_str(), 0755);
+    DIR* dir = ::opendir(from.c_str());
+    if (!dir)
+        return "cannot read " + from + ": " + std::strerror(errno);
+    std::string error;
+    while (dirent* e = ::readdir(dir)) {
+        const std::string name = e->d_name;
+        if (name == "." || name == "..")
+            continue;
+        const std::string src = from + "/" + name, dst = to + "/" + name;
+        struct stat st;
+        if (::lstat(src.c_str(), &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            error = linkTree(src, dst, files);
+        } else if (S_ISLNK(st.st_mode)) {
+            char target[4096];
+            const ssize_t n = ::readlink(src.c_str(), target, sizeof target - 1);
+            if (n > 0 && ::symlink(std::string(target, std::size_t(n)).c_str(), dst.c_str()) != 0 && errno != EEXIST)
+                error = "cannot link " + dst + ": " + std::strerror(errno);
+        } else if (S_ISREG(st.st_mode)) {
+            if (::link(src.c_str(), dst.c_str()) != 0) {
+                if (errno == EEXIST) {
+                    ::unlink(dst.c_str());
+                    if (::link(src.c_str(), dst.c_str()) == 0) {
+                        ++files;
+                        continue;
+                    }
+                }
+                error = copyFile(src, dst, st.st_mode & 0777);
+            }
+            ++files;
+        }
+        if (!error.empty())
+            break;
+    }
+    ::closedir(dir);
+    return error;
+}
+
 }  // namespace
 
 void installZipNatives(Runtime& rt, Value& native)
@@ -270,6 +345,42 @@ void installZipNatives(Runtime& rt, Value& native)
         auto work = [&] {
             for (std::size_t i = next++; i < jobs.size(); i = next++)
                 jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
+        };
+        const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+        std::vector<std::thread> pool;
+        for (std::size_t t = 1; t < threads; ++t)
+            pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool)
+            t.join();
+        Value out = ctx.array();
+        for (const Job& j : jobs)
+            out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+        return out;
+    }, 1);
+    def(ctx, n, "linkTrees", [&ctx](CallInfo& ci) -> Value {
+        struct Job
+        {
+            std::string from, to, error;
+            std::size_t files = 0;
+        };
+        const Value list = ci.arg(0);
+        std::vector<Job> jobs(list.length());
+        for (std::uint32_t i = 0; i < jobs.size(); ++i) {
+            const Value item = list.get(i);
+            jobs[i].from = item.get(std::uint32_t(0)).toString();
+            jobs[i].to = item.get(std::uint32_t(1)).toString();
+        }
+        std::atomic<std::size_t> next{0};
+        auto work = [&] {
+            for (std::size_t i = next++; i < jobs.size(); i = next++) {
+                // The parent directories first: a package nested under another is made after it, in another job.
+                std::set<std::string> made;
+                const std::size_t slash = jobs[i].to.rfind('/');
+                if (slash != std::string::npos && slash > 0)
+                    makeDirs(jobs[i].to.substr(0, slash), made);
+                jobs[i].error = linkTree(jobs[i].from, jobs[i].to, jobs[i].files);
+            }
         };
         const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> pool;
