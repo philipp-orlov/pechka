@@ -1,0 +1,28 @@
+text 200 true OK false hello /x true
+second read: Error
+headers 1 two text/plain;charset=utf-8 ["a=1"] x-a,x-b,set-cookie
+bytes 320000
+arrayBuffer 320000
+blob 320000 text/plain;charset=utf-8
+json {"ok":true,"n":[1,2,3]} application/json;charset=utf-8
+redirect 200 true true {"ok":true,"n":[1,2,3]}
+manual 302 /json 0
+empty 204 
+echo 201 Created sent body
+form 1 two
+reader 320000 true
+slow stream part0;part1;part2;part3;part4;
+slow text part0;part1;part2;part3;part4;
+clone 320000 320000 true
+rewrapped 202 320000
+locked false false
+a locked body is not read
+proxied 200 320000 1
+proxied slow part0;part1;part2;part3;part4;
+aborted before: AbortError
+aborted during: AbortError
+request signal false true function
+copied false hello /x
+written 320000 320000
+many 30 hello /p7 hello /p29
+exit 0

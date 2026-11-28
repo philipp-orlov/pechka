@@ -168,6 +168,8 @@ function serve(options) {
     }
     function respond(requestId, response, body) {
         let headers;
+        // A response that fetch made keeps its header lines until they are read: they are read here, to pass them on.
+        if (response._headers === null && response._rawHeaders) response.headers;
         if (response._headers === null) {
             // Headers nobody asked for: only the body's type (a string's is Bun's text/plain on the wire).
             headers = response._bodyType ? ['content-type', response._bodyType] : response._textBody ? ['content-type', 'text/plain;charset=utf-8'] : [];
