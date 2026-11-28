@@ -7,6 +7,7 @@
 #include <array>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -377,36 +378,60 @@ inline uint8x16_t hexNibbles(uint8x16_t c, uint8x16_t& bad)
 }
 #endif
 
-/// Hex digits `in` as bytes into `out`, in pairs up to the first that is not one; the count of bytes.
-std::size_t decodeHexUnits(std::u16string_view in, unsigned char* out)
+#if defined(__aarch64__)
+/// 32 hex digits at `p` as their 16 high and 16 low nibbles; false when a character is not a hex digit.
+inline bool hexBlock(const char16_t* p, uint8x16_t& hi, uint8x16_t& lo)
+{
+    const uint16x8x2_t a = vld2q_u16(reinterpret_cast<const std::uint16_t*>(p));
+    const uint16x8x2_t b = vld2q_u16(reinterpret_cast<const std::uint16_t*>(p) + 16);
+    const uint16x8_t wide = vorrq_u16(vorrq_u16(a.val[0], a.val[1]), vorrq_u16(b.val[0], b.val[1]));
+    uint8x16_t bad = vdupq_n_u8(0);
+    hi = hexNibbles(vcombine_u8(vmovn_u16(a.val[0]), vmovn_u16(b.val[0])), bad);
+    lo = hexNibbles(vcombine_u8(vmovn_u16(a.val[1]), vmovn_u16(b.val[1])), bad);
+    return vmaxvq_u16(wide) <= 0x7F && vmaxvq_u8(bad) == 0;
+}
+inline bool hexBlock(const char* p, uint8x16_t& hi, uint8x16_t& lo)
+{
+    const uint8x16x2_t a = vld2q_u8(reinterpret_cast<const std::uint8_t*>(p));
+    uint8x16_t bad = vdupq_n_u8(0);
+    hi = hexNibbles(a.val[0], bad);
+    lo = hexNibbles(a.val[1], bad);
+    return vmaxvq_u8(bad) == 0;
+}
+#endif
+
+/// The value of a hex digit, -1 for any other character.
+inline int hexDigit(unsigned c) noexcept
 {
     static const auto table = [] {
-        std::array<signed char, 128> t{};
+        std::array<signed char, 256> t{};
         t.fill(-1);
         for (int c = '0'; c <= '9'; ++c) t[c] = static_cast<signed char>(c - '0');
         for (int c = 'a'; c <= 'f'; ++c) t[c] = static_cast<signed char>(c - 'a' + 10);
         for (int c = 'A'; c <= 'F'; ++c) t[c] = static_cast<signed char>(c - 'A' + 10);
         return t;
     }();
-    auto digit = [](char16_t c) -> int { return c < 128 ? table[c] : -1; };
+    return c < 256 ? table[c] : -1;
+}
+
+/// Hex digits `in` (UTF-16 units, or a byte each) as bytes into `out`, in pairs up to the first that is not one; the
+/// count of bytes.
+template <class C>
+std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
+{
     const std::size_t pairs = in.size() / 2;
     std::size_t i = 0;
 #if defined(__aarch64__)
     // 32 characters to 16 bytes; a block with anything else goes to the loop below, which stops at it.
     for (; i + 16 <= pairs; i += 16) {
-        const uint16x8x2_t a = vld2q_u16(reinterpret_cast<const std::uint16_t*>(in.data()) + 2 * i);
-        const uint16x8x2_t b = vld2q_u16(reinterpret_cast<const std::uint16_t*>(in.data()) + 2 * i + 16);
-        const uint16x8_t wide = vorrq_u16(vorrq_u16(a.val[0], a.val[1]), vorrq_u16(b.val[0], b.val[1]));
-        uint8x16_t bad = vdupq_n_u8(0);
-        const uint8x16_t hi = hexNibbles(vcombine_u8(vmovn_u16(a.val[0]), vmovn_u16(b.val[0])), bad);
-        const uint8x16_t lo = hexNibbles(vcombine_u8(vmovn_u16(a.val[1]), vmovn_u16(b.val[1])), bad);
-        if (vmaxvq_u16(wide) > 0x7F || vmaxvq_u8(bad) != 0)
+        uint8x16_t hi, lo;
+        if (!hexBlock(in.data() + 2 * i, hi, lo))
             break;
         vst1q_u8(out + i, vorrq_u8(vshlq_n_u8(hi, 4), lo));
     }
 #endif
     for (; i < pairs; ++i) {
-        const int hi = digit(in[2 * i]), lo = digit(in[2 * i + 1]);
+        const int hi = hexDigit(std::make_unsigned_t<C>(in[2 * i])), lo = hexDigit(std::make_unsigned_t<C>(in[2 * i + 1]));
         if ((hi | lo) < 0)
             break;
         out[i] = static_cast<unsigned char>(hi * 16 + lo);
@@ -414,8 +439,8 @@ std::size_t decodeHexUnits(std::u16string_view in, unsigned char* out)
     return i;
 }
 
-/// `in` as lower case hex digits into `units`, two for each byte.
-void encodeHexUnits(std::string_view in, char16_t* units)
+/// `in` as lower case hex digits into `out`, two characters (a byte each) for each byte.
+void encodeHexBytes(std::string_view in, std::uint8_t* out)
 {
     static constexpr char kDigits[] = "0123456789abcdef";
     std::size_t i = 0;
@@ -423,73 +448,74 @@ void encodeHexUnits(std::string_view in, char16_t* units)
     const uint8x16_t digits = vld1q_u8(reinterpret_cast<const std::uint8_t*>(kDigits));
     for (; i + 16 <= in.size(); i += 16) {
         const uint8x16_t b = vld1q_u8(reinterpret_cast<const std::uint8_t*>(in.data()) + i);
-        const uint8x16_t hi = vqtbl1q_u8(digits, vshrq_n_u8(b, 4));
-        const uint8x16_t lo = vqtbl1q_u8(digits, vandq_u8(b, vdupq_n_u8(15)));
-        // A unit is the digit and a zero byte: the high digit's unit, then the low digit's.
-        uint16x8x2_t first, second;
-        first.val[0] = vmovl_u8(vget_low_u8(hi));
-        first.val[1] = vmovl_u8(vget_low_u8(lo));
-        second.val[0] = vmovl_u8(vget_high_u8(hi));
-        second.val[1] = vmovl_u8(vget_high_u8(lo));
-        vst2q_u16(reinterpret_cast<std::uint16_t*>(units) + 2 * i, first);
-        vst2q_u16(reinterpret_cast<std::uint16_t*>(units) + 2 * i + 16, second);
+        uint8x16x2_t pair;
+        pair.val[0] = vqtbl1q_u8(digits, vshrq_n_u8(b, 4));
+        pair.val[1] = vqtbl1q_u8(digits, vandq_u8(b, vdupq_n_u8(15)));
+        vst2q_u8(out + 2 * i, pair);
     }
 #endif
     for (; i < in.size(); ++i) {
         const unsigned char b = static_cast<unsigned char>(in[i]);
-        units[2 * i] = char16_t(kDigits[b >> 4]);
-        units[2 * i + 1] = char16_t(kDigits[b & 15]);
+        out[2 * i] = std::uint8_t(kDigits[b >> 4]);
+        out[2 * i + 1] = std::uint8_t(kDigits[b & 15]);
     }
 }
 
 #if defined(__aarch64__)
-/// Whole groups of 48 bytes as 64 base64 characters each; the count of bytes taken.
-std::size_t encodeBase64Blocks(const unsigned char* p, std::size_t size, const char* alphabet, char16_t* o)
+/// Whole groups of 48 bytes as 64 base64 characters (a byte each); the count of bytes taken.
+std::size_t encodeBase64Blocks(const unsigned char* p, std::size_t size, const char* alphabet, std::uint8_t* o)
 {
     const uint8x16x4_t table = vld1q_u8_x4(reinterpret_cast<const std::uint8_t*>(alphabet));
     const uint8x16_t six = vdupq_n_u8(63);
     std::size_t i = 0;
     for (; i + 48 <= size; i += 48, o += 64) {
         const uint8x16x3_t in = vld3q_u8(p + i);
-        const uint8x16_t c0 = vqtbl4q_u8(table, vshrq_n_u8(in.val[0], 2));
-        const uint8x16_t c1 = vqtbl4q_u8(table, vandq_u8(vorrq_u8(vshlq_n_u8(in.val[0], 4), vshrq_n_u8(in.val[1], 4)), six));
-        const uint8x16_t c2 = vqtbl4q_u8(table, vandq_u8(vorrq_u8(vshlq_n_u8(in.val[1], 2), vshrq_n_u8(in.val[2], 6)), six));
-        const uint8x16_t c3 = vqtbl4q_u8(table, vandq_u8(in.val[2], six));
-        uint16x8x4_t first, second;
-        first.val[0] = vmovl_u8(vget_low_u8(c0));
-        first.val[1] = vmovl_u8(vget_low_u8(c1));
-        first.val[2] = vmovl_u8(vget_low_u8(c2));
-        first.val[3] = vmovl_u8(vget_low_u8(c3));
-        second.val[0] = vmovl_u8(vget_high_u8(c0));
-        second.val[1] = vmovl_u8(vget_high_u8(c1));
-        second.val[2] = vmovl_u8(vget_high_u8(c2));
-        second.val[3] = vmovl_u8(vget_high_u8(c3));
-        vst4q_u16(reinterpret_cast<std::uint16_t*>(o), first);
-        vst4q_u16(reinterpret_cast<std::uint16_t*>(o) + 32, second);
+        uint8x16x4_t c;
+        c.val[0] = vqtbl4q_u8(table, vshrq_n_u8(in.val[0], 2));
+        c.val[1] = vqtbl4q_u8(table, vandq_u8(vorrq_u8(vshlq_n_u8(in.val[0], 4), vshrq_n_u8(in.val[1], 4)), six));
+        c.val[2] = vqtbl4q_u8(table, vandq_u8(vorrq_u8(vshlq_n_u8(in.val[1], 2), vshrq_n_u8(in.val[2], 6)), six));
+        c.val[3] = vqtbl4q_u8(table, vandq_u8(in.val[2], six));
+        vst4q_u8(o, c);
     }
     return i;
 }
 
+/// 64 characters at `p` as four vectors of every fourth one; false when a unit is above 127.
+inline bool base64Load(const char16_t* p, uint8x16_t c[4])
+{
+    const uint16x8x4_t a = vld4q_u16(reinterpret_cast<const std::uint16_t*>(p));
+    const uint16x8x4_t b = vld4q_u16(reinterpret_cast<const std::uint16_t*>(p) + 32);
+    uint16x8_t wide = vorrq_u16(vorrq_u16(a.val[0], a.val[1]), vorrq_u16(a.val[2], a.val[3]));
+    wide = vorrq_u16(wide, vorrq_u16(vorrq_u16(b.val[0], b.val[1]), vorrq_u16(b.val[2], b.val[3])));
+    for (int k = 0; k < 4; ++k)
+        c[k] = vcombine_u8(vmovn_u16(a.val[k]), vmovn_u16(b.val[k]));
+    return vmaxvq_u16(wide) <= 0x7F;
+}
+inline bool base64Load(const char* p, uint8x16_t c[4])
+{
+    const uint8x16x4_t a = vld4q_u8(reinterpret_cast<const std::uint8_t*>(p));
+    for (int k = 0; k < 4; ++k)
+        c[k] = a.val[k];
+    return vmaxvq_u8(vorrq_u8(vorrq_u8(c[0], c[1]), vorrq_u8(c[2], c[3]))) <= 0x7F;
+}
+
 /// Whole groups of 64 base64 digits (either alphabet) as 48 bytes each, up to the first group with any other
 /// character; the count of characters taken. `table` gives a digit's value, and a negative one for the others.
-std::size_t decodeBase64Blocks(const char16_t* in, std::size_t n, const signed char* table, unsigned char* out)
+template <class C>
+std::size_t decodeBase64Blocks(const C* in, std::size_t n, const signed char* table, unsigned char* out)
 {
     const uint8x16x4_t low = vld1q_u8_x4(reinterpret_cast<const std::uint8_t*>(table));
     const uint8x16x4_t high = vld1q_u8_x4(reinterpret_cast<const std::uint8_t*>(table) + 64);
     std::size_t i = 0;
     for (; i + 64 <= n; i += 64, out += 48) {
-        const uint16x8x4_t a = vld4q_u16(reinterpret_cast<const std::uint16_t*>(in) + i);
-        const uint16x8x4_t b = vld4q_u16(reinterpret_cast<const std::uint16_t*>(in) + i + 32);
-        uint16x8_t wide = vorrq_u16(vorrq_u16(a.val[0], a.val[1]), vorrq_u16(a.val[2], a.val[3]));
-        wide = vorrq_u16(wide, vorrq_u16(vorrq_u16(b.val[0], b.val[1]), vorrq_u16(b.val[2], b.val[3])));
-        if (vmaxvq_u16(wide) > 0x7F)
+        uint8x16_t c[4];
+        if (!base64Load(in + i, c))
             break;
         uint8x16_t v[4];
         uint8x16_t bad = vdupq_n_u8(0);
         for (int k = 0; k < 4; ++k) {
-            const uint8x16_t c = vcombine_u8(vmovn_u16(a.val[k]), vmovn_u16(b.val[k]));
             // An index past a table's 64 entries gives zero, so one of the two lookups is the answer.
-            v[k] = vorrq_u8(vqtbl4q_u8(low, c), vqtbl4q_u8(high, veorq_u8(c, vdupq_n_u8(0x40))));
+            v[k] = vorrq_u8(vqtbl4q_u8(low, c[k]), vqtbl4q_u8(high, veorq_u8(c[k], vdupq_n_u8(0x40))));
             bad = vorrq_u8(bad, v[k]);
         }
         if (vmaxvq_u8(bad) > 0x7F)
@@ -503,6 +529,111 @@ std::size_t decodeBase64Blocks(const char16_t* in, std::size_t n, const signed c
     return i;
 }
 #endif
+
+/// The value of each ASCII character as a base64 digit (both alphabets), -2 for '=', -1 for the characters skipped.
+const std::array<signed char, 128>& base64Table() noexcept
+{
+    static const auto table = [] {
+        std::array<signed char, 128> t{};
+        t.fill(-1);
+        for (int c = 'A'; c <= 'Z'; ++c) t[c] = static_cast<signed char>(c - 'A');
+        for (int c = 'a'; c <= 'z'; ++c) t[c] = static_cast<signed char>(c - 'a' + 26);
+        for (int c = '0'; c <= '9'; ++c) t[c] = static_cast<signed char>(c - '0' + 52);
+        t['+'] = t['-'] = 62;
+        t['/'] = t['_'] = 63;
+        t['='] = -2;
+        return t;
+    }();
+    return table;
+}
+
+/// base64 text `in` (UTF-16 units, or a byte each) as bytes into `out`, which has room for `in.size() / 4 * 3 + 3`:
+/// both alphabets, padding optional, white space and other characters skipped (Node's rule). The count of bytes.
+template <class C>
+std::size_t decodeBase64Text(std::basic_string_view<C> in, unsigned char* out)
+{
+    const std::array<signed char, 128>& table = base64Table();
+    auto sextet = [&table](C c) -> int {
+        const auto u = std::make_unsigned_t<C>(c);
+        return u < 128 ? table[u] : -1;
+    };
+    // One pass: 64 characters at a time while they are all digits, four at a time around anything else, then one.
+    const std::size_t n = in.size();
+    std::size_t o = 0, i = 0;
+    std::uint32_t acc = 0;
+    unsigned taken = 0;  // digits in `acc`
+#if defined(__aarch64__)
+    unsigned slow = 0;  // characters to take one group at a time before the blocks are tried again
+#endif
+    while (i < n) {
+#if defined(__aarch64__)
+        if (taken == 0 && i + 64 <= n && !slow) {
+            const std::size_t took = decodeBase64Blocks(in.data() + i, n - i, table.data(), out + o);
+            o += took / 4 * 3;
+            i += took;
+            slow = 64;  // what stopped the blocks is within the next 64 characters
+            continue;
+        }
+        if (slow)
+            --slow;
+#endif
+        if (taken == 0 && i + 4 <= n) {
+            const int a = sextet(in[i]), b = sextet(in[i + 1]), c = sextet(in[i + 2]), d = sextet(in[i + 3]);
+            if ((a | b | c | d) >= 0) {
+                const std::uint32_t v = (std::uint32_t(a) << 18) | (std::uint32_t(b) << 12) | (std::uint32_t(c) << 6) | std::uint32_t(d);
+                out[o] = static_cast<unsigned char>(v >> 16);
+                out[o + 1] = static_cast<unsigned char>(v >> 8);
+                out[o + 2] = static_cast<unsigned char>(v);
+                o += 3;
+                i += 4;
+                continue;
+            }
+        }
+        const int v = sextet(in[i++]);
+        if (v == -2)
+            break;  // '=': the end
+        if (v < 0)
+            continue;
+        acc = (acc << 6) | std::uint32_t(v);
+        if (++taken == 4) {
+            out[o++] = static_cast<unsigned char>(acc >> 16);
+            out[o++] = static_cast<unsigned char>(acc >> 8);
+            out[o++] = static_cast<unsigned char>(acc);
+            acc = 0;
+            taken = 0;
+        }
+    }
+    if (taken == 3) {
+        out[o++] = static_cast<unsigned char>(acc >> 10);
+        out[o++] = static_cast<unsigned char>(acc >> 2);
+    } else if (taken == 2) {
+        out[o++] = static_cast<unsigned char>(acc >> 4);
+    }
+    return o;
+}
+
+/// A string argument as bytes when it is kept so (`Value::latin1`), else as its UTF-16 units; a value that is no
+/// string as the units of its text, in `owned`.
+struct TextArg
+{
+    std::string_view bytes;       ///< `data()` null: use `units`
+    std::u16string_view units;
+    std::u16string owned;
+
+    explicit TextArg(const Value& arg)
+    {
+        if (!arg.isString()) {
+            const std::string utf8 = arg.toString();
+            owned.assign(utf8.begin(), utf8.end());
+            units = owned;
+            return;
+        }
+        bytes = arg.latin1();
+        if (!bytes.data())
+            units = arg.units();
+    }
+    std::size_t size() const noexcept { return bytes.data() ? bytes.size() : units.size(); }
+};
 
 }  // namespace
 
@@ -643,10 +774,14 @@ void installTextNatives(Runtime& rt, Value& native)
     def(ctx, text, "decodeLatin1", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
         const unsigned mask = ci.arg(3).toBool() ? 0x7F : 0xFF;
-        // Each byte is one character: written straight into the string.
-        return ctx.strFill(in.size(), [&](char16_t* units) {
+        // Each byte is one character: copied into a string that keeps a long text as bytes.
+        return ctx.strFill8(in.size(), [&](std::uint8_t* out) {
+            if (mask == 0xFF) {
+                std::memcpy(out, in.data(), in.size());
+                return;
+            }
             for (std::size_t i = 0; i < in.size(); ++i)
-                units[i] = char16_t(static_cast<unsigned char>(in[i]) & mask);
+                out[i] = std::uint8_t(static_cast<unsigned char>(in[i]) & mask);
         });
     }, 4);
     def(ctx, text, "encodeLatin1", [&ctx](CallInfo& ci) -> Value {
@@ -715,13 +850,13 @@ void installTextNatives(Runtime& rt, Value& native)
         const bool url = ci.arg(3).toBool();
         // base64url has no padding: a last group of one byte is 2 characters, of two bytes 3.
         const std::size_t length = url ? in.size() / 3 * 4 + (in.size() % 3 ? in.size() % 3 + 1 : 0) : base::base64Size(in.size());
-        // Encoded straight into the string's UTF-16 units: three bytes to four characters.
-        return ctx.strFill(length, [&](char16_t* units) {
+        // Encoded straight into the string, a byte for each character: three bytes to four characters.
+        return ctx.strFill8(length, [&](std::uint8_t* out) {
             const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
                                        : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             const auto* p = reinterpret_cast<const unsigned char*>(in.data());
             const std::size_t whole = in.size() / 3 * 3;
-            char16_t* o = units;
+            std::uint8_t* o = out;
             std::size_t i = 0;
 #if defined(__aarch64__)
             i = encodeBase64Blocks(p, whole, alphabet, o);
@@ -729,129 +864,51 @@ void installTextNatives(Runtime& rt, Value& native)
 #endif
             for (; i < whole; i += 3) {
                 const std::uint32_t v = (std::uint32_t(p[i]) << 16) | (std::uint32_t(p[i + 1]) << 8) | p[i + 2];
-                o[0] = char16_t(alphabet[v >> 18]);
-                o[1] = char16_t(alphabet[(v >> 12) & 63]);
-                o[2] = char16_t(alphabet[(v >> 6) & 63]);
-                o[3] = char16_t(alphabet[v & 63]);
+                o[0] = std::uint8_t(alphabet[v >> 18]);
+                o[1] = std::uint8_t(alphabet[(v >> 12) & 63]);
+                o[2] = std::uint8_t(alphabet[(v >> 6) & 63]);
+                o[3] = std::uint8_t(alphabet[v & 63]);
                 o += 4;
             }
             const std::size_t rest = in.size() - whole;
             if (rest) {
                 const std::uint32_t v = (std::uint32_t(p[whole]) << 16) | (rest == 2 ? std::uint32_t(p[whole + 1]) << 8 : 0);
-                *o++ = char16_t(alphabet[v >> 18]);
-                *o++ = char16_t(alphabet[(v >> 12) & 63]);
+                *o++ = std::uint8_t(alphabet[v >> 18]);
+                *o++ = std::uint8_t(alphabet[(v >> 12) & 63]);
                 if (rest == 2)
-                    *o++ = char16_t(alphabet[(v >> 6) & 63]);
+                    *o++ = std::uint8_t(alphabet[(v >> 6) & 63]);
                 if (!url) {
                     if (rest == 1)
-                        *o++ = u'=';
-                    *o++ = u'=';
+                        *o++ = '=';
+                    *o++ = '=';
                 }
             }
         });
     }, 4);
     // decodeBase64(string): both alphabets, padding optional, white space and other characters skipped (Node's rule).
     def(ctx, text, "decodeBase64", [&ctx](CallInfo& ci) -> Value {
-        // Read from the string's own characters; the bytes go straight into the result.
-        const Value arg = ci.arg(0);
-        std::u16string owned;
-        std::u16string_view in = arg.units();
-        if (!arg.isString()) {
-            const std::string utf8 = arg.toString();
-            owned.assign(utf8.begin(), utf8.end());
-            in = owned;
-        }
-        // A table of the 128 ASCII characters: the digit's value, -2 for '=', -1 for the characters skipped.
-        static const auto table = [] {
-            std::array<signed char, 128> t{};
-            t.fill(-1);
-            for (int c = 'A'; c <= 'Z'; ++c) t[c] = static_cast<signed char>(c - 'A');
-            for (int c = 'a'; c <= 'z'; ++c) t[c] = static_cast<signed char>(c - 'a' + 26);
-            for (int c = '0'; c <= '9'; ++c) t[c] = static_cast<signed char>(c - '0' + 52);
-            t['+'] = t['-'] = 62;
-            t['/'] = t['_'] = 63;
-            t['='] = -2;
-            return t;
-        }();
-        auto sextet = [](char16_t c) -> int { return c < 128 ? table[c] : -1; };
-        // One pass, into room for the clean case (a skipped character only leaves room unused): four characters at a
-        // time while they are all digits, one at a time around anything else.
-        const std::size_t n = in.size();
-        const std::size_t room = n / 4 * 3 + 3;
-        Value buffer = ctx.newArrayBuffer(room);
+        // Read from the string's own characters; the bytes go straight into the result, which has room for the clean
+        // case (a skipped character only leaves room unused).
+        const TextArg in(ci.arg(0));
+        Value buffer = ctx.newArrayBuffer(in.size() / 4 * 3 + 3);
         auto* out = reinterpret_cast<unsigned char*>(buffer.bytes().data);
-        std::size_t o = 0, i = 0;
-        std::uint32_t acc = 0;
-        unsigned taken = 0;  // digits in `acc`
-#if defined(__aarch64__)
-        unsigned slow = 0;  // characters to take one group at a time before the blocks are tried again
-#endif
-        while (i < n) {
-#if defined(__aarch64__)
-            if (taken == 0 && i + 64 <= n && !slow) {
-                const std::size_t took = decodeBase64Blocks(in.data() + i, n - i, table.data(), out + o);
-                o += took / 4 * 3;
-                i += took;
-                slow = 64;  // what stopped the blocks is within the next 64 characters
-                continue;
-            }
-            if (slow)
-                --slow;
-#endif
-            if (taken == 0 && i + 4 <= n) {
-                const int a = sextet(in[i]), b = sextet(in[i + 1]), c = sextet(in[i + 2]), d = sextet(in[i + 3]);
-                if ((a | b | c | d) >= 0) {
-                    const std::uint32_t v = (std::uint32_t(a) << 18) | (std::uint32_t(b) << 12) | (std::uint32_t(c) << 6) | std::uint32_t(d);
-                    out[o] = static_cast<unsigned char>(v >> 16);
-                    out[o + 1] = static_cast<unsigned char>(v >> 8);
-                    out[o + 2] = static_cast<unsigned char>(v);
-                    o += 3;
-                    i += 4;
-                    continue;
-                }
-            }
-            const int v = sextet(in[i++]);
-            if (v == -2)
-                break;  // '=': the end
-            if (v < 0)
-                continue;
-            acc = (acc << 6) | std::uint32_t(v);
-            if (++taken == 4) {
-                out[o++] = static_cast<unsigned char>(acc >> 16);
-                out[o++] = static_cast<unsigned char>(acc >> 8);
-                out[o++] = static_cast<unsigned char>(acc);
-                acc = 0;
-                taken = 0;
-            }
-        }
-        if (taken == 3) {
-            out[o++] = static_cast<unsigned char>(acc >> 10);
-            out[o++] = static_cast<unsigned char>(acc >> 2);
-        } else if (taken == 2) {
-            out[o++] = static_cast<unsigned char>(acc >> 4);
-        }
+        const std::size_t o = in.bytes.data() ? decodeBase64Text(in.bytes, out) : decodeBase64Text(in.units, out);
         return ctx.newUint8Array(buffer, 0, o);
     }, 1);
     def(ctx, text, "encodeHex", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
-        return ctx.strFill(in.size() * 2, [&](char16_t* units) { encodeHexUnits(in, units); });
+        return ctx.strFill8(in.size() * 2, [&](std::uint8_t* out) { encodeHexBytes(in, out); });
     }, 3);
     // decodeHex(string): pairs of hex digits up to the first that is not one (Node's rule).
     def(ctx, text, "decodeHex", [&ctx](CallInfo& ci) -> Value {
-        const Value arg = ci.arg(0);
-        std::u16string owned;
-        std::u16string_view in = arg.units();
-        if (!arg.isString()) {
-            const std::string utf8 = arg.toString();
-            owned.assign(utf8.begin(), utf8.end());
-            in = owned;
-        }
+        const TextArg in(ci.arg(0));
         // One pass into room for the clean case. Text that stops early (rare) is copied to its own size.
         const std::size_t room = in.size() / 2;
         Value u8 = ctx.newUint8Array(room);
         if (!room)
             return u8;
-        const std::size_t pairs = decodeHexUnits(in, reinterpret_cast<unsigned char*>(u8.bytes().data));
+        auto* out = reinterpret_cast<unsigned char*>(u8.bytes().data);
+        const std::size_t pairs = in.bytes.data() ? decodeHexText(in.bytes, out) : decodeHexText(in.units, out);
         if (pairs == room)
             return u8;
         return bytesValue(ctx, u8.bytes().data, pairs);
