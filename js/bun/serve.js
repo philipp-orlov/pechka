@@ -63,7 +63,10 @@ function serve(options) {
     const port = options.port !== undefined ? Number(options.port) : env.BUN_PORT !== undefined ? Number(env.BUN_PORT) :
         env.PORT !== undefined ? Number(env.PORT) : env.NODE_PORT !== undefined ? Number(env.NODE_PORT) : 3000;
     const hostname = options.hostname || '0.0.0.0';
-    if (options.unix) throw require('internal/errors').notImplemented('Bun.serve on a unix socket');
+    // A unix domain socket: its path is where libhttp listens (sys::resolveListenAddress takes a path).
+    const unixPath = options.unix ? require('node/path').resolve(String(options.unix)) : null;
+    // As Bun: a file left at the path (a socket from an earlier run) is replaced.
+    if (unixPath) { try { require('node/fs').unlinkSync(unixPath); } catch {} }
     const tls = tlsOptions(options.tls);
     const scheme = tls ? 'https' : 'http';
     let compiled = [];
@@ -82,6 +85,7 @@ function serve(options) {
             if (stopped) return Promise.resolve();
             stopped = true;
             nserve.stop(id);
+            if (unixPath) { try { require('node/fs').unlinkSync(unixPath); } catch {} }
             return Promise.resolve();
         },
         reload(newOptions) {
@@ -149,6 +153,8 @@ function serve(options) {
             try { body = await readAll(response.body); } catch (e) { body = text.encodeUtf8(String(e)); }
         }
         const headers = flatHeaders(response.headers);
+        // A string body has no content-type in its headers; Bun sends one.
+        if (response._textBody && !response.headers.has('content-type')) headers.push('content-type', 'text/plain;charset=utf-8');
         pending--;
         nserve.respond(requestId, response.status || 200, headers, body);
     }
@@ -193,7 +199,7 @@ function serve(options) {
             return;
         }
         if (typeof fetchHandler === 'function') answer(requestId, request, fetchHandler, null);
-        else send(requestId, new Response('Not Found', { status: 404 }));
+        else send(requestId, new Response(null, { status: 404 }));
     }
 
     // ---- WebSockets: server.upgrade in the fetch handler, then the `websocket` handlers ----
@@ -335,7 +341,7 @@ function serve(options) {
     } : undefined;
 
     const [id, boundPort] = nserve.listen({
-        hostname, port, reusePort: !!options.reusePort, maxRequestBodySize: options.maxRequestBodySize,
+        hostname: unixPath || hostname, port: unixPath ? 0 : port, reusePort: !!options.reusePort, maxRequestBodySize: options.maxRequestBodySize,
         idleTimeout: options.idleTimeout, tls,
         websocket: websocket ? { maxPayloadLength: websocket.maxPayloadLength, idleTimeout: websocket.idleTimeout } : undefined,
     }, onRequest, wsHooks);

@@ -1,5 +1,5 @@
-// util.inspect, util.format, and how an error nothing caught is shown. The output follows Bun's: strings in double
-// quotes, `Map(1) { "a" => 1 }`, `[class A]`, `Promise { <pending> }`.
+// util.inspect and util.format as node has them (Bun's are node's too), and how an error nothing caught is shown.
+// console.log and Bun.inspect use Bun's own formatter: internal/bun_inspect.js.
 'use strict';
 
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
@@ -27,7 +27,15 @@ const hasOwn = Object.prototype.hasOwnProperty;
 const toStr = Object.prototype.toString;
 const fnToString = Function.prototype.toString;
 
-function quote(s, q = '"') {
+/// As node: single quotes, unless the string holds one and no double quote (then double), or holds both and no
+/// backtick (then backticks).
+function nodeQuote(s) {
+    if (!s.includes("'")) return "'";
+    if (!s.includes('"')) return '"';
+    if (!s.includes('`') && !s.includes('${')) return '`';
+    return "'";
+}
+function quote(s, q = nodeQuote(s)) {
     let out = q;
     for (let i = 0; i < s.length; i++) {
         const c = s[i];
@@ -207,6 +215,7 @@ function formatRaw(ctx, value, depth) {
         };
         if (value.size === 0 && keys.length === 0) return `${braces[0]}}`;
     } else if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+        extrasType = 'array';
         const length = value.length;
         const name = ctorName || tag;
         braces = [`${name}(${length}) [`, ']'];
@@ -220,7 +229,7 @@ function formatRaw(ctx, value, depth) {
         for (let i = 0; i < shown; i++) hex += (i ? ' ' : '') + bytes[i].toString(16).padStart(2, '0');
         if (bytes.length > shown) hex += ` ... ${bytes.length - shown} more byte${bytes.length - shown > 1 ? 's' : ''}`;
         braces = [`${ctorName || 'ArrayBuffer'} {`, '}'];
-        entries.push(`[Uint8Contents]: <${hex}>`, `byteLength: ${formatNumber(ctx, value.byteLength)}`);
+        entries.push(`[Uint8Contents]: <${hex}>`, `[byteLength]: ${formatNumber(ctx, value.byteLength)}`);
     } else if (value instanceof DataView) {
         braces = ['DataView {', '}'];
         entries.push(`byteLength: ${formatNumber(ctx, value.byteLength)}`, `byteOffset: ${formatNumber(ctx, value.byteOffset)}`,
@@ -287,7 +296,7 @@ function formatRaw(ctx, value, depth) {
         if (output.length === 0) return base;
         braces[0] = `${base} {`;
     }
-    const r = reduceToSingleString(ctx, output, braces, depth);
+    const r = reduceToSingleString(ctx, output, braces, depth, undefined, extrasType, value);
     return r;
 }
 
@@ -355,10 +364,72 @@ function formatProperty(ctx, value, depth, key, type) {
 
 function visibleLength(s) { return s.replace(/\x1b\[\d+m/g, '').length; }
 
-function reduceToSingleString(ctx, output, braces, depth, base) {
+/// Node's groupArrayElements: more than six entries of an array go into aligned columns when they are short and of
+/// similar length.
+function groupArrayElements(ctx, output, value) {
+    let totalLength = 0;
+    let maxLength = 0;
+    let outputLength = output.length;
+    if (ctx.maxArrayLength < output.length) outputLength--;  // the "... more items" entry
+    const separatorSpace = 2;
+    const dataLen = new Array(outputLength);
+    for (let i = 0; i < outputLength; i++) {
+        const len = visibleLength(output[i]);
+        dataLen[i] = len;
+        totalLength += len + separatorSpace;
+        if (maxLength < len) maxLength = len;
+    }
+    const actualMax = maxLength + separatorSpace;
+    if (actualMax * 3 + ctx.indentationLvl < ctx.breakLength && (totalLength / actualMax > 5 || maxLength <= 6)) {
+        const averageBias = Math.sqrt(actualMax - totalLength / output.length);
+        const biasedMax = Math.max(actualMax - 3 - averageBias, 1);
+        const columns = Math.min(
+            Math.round(Math.sqrt(2.5 * biasedMax * outputLength) / biasedMax),
+            Math.floor((ctx.breakLength - ctx.indentationLvl) / actualMax),
+            ctx.compact * 4,
+            15);
+        if (columns <= 1) return output;
+        const tmp = [];
+        const maxLineLength = [];
+        for (let i = 0; i < columns; i++) {
+            let lineLength = 0;
+            for (let j = i; j < output.length; j += columns) if (dataLen[j] > lineLength) lineLength = dataLen[j];
+            maxLineLength.push(lineLength + separatorSpace);
+        }
+        let padStart = true;
+        if (value !== undefined) {
+            for (let i = 0; i < output.length; i++) {
+                if (typeof value[i] !== 'number' && typeof value[i] !== 'bigint') { padStart = false; break; }
+            }
+        }
+        for (let i = 0; i < outputLength; i += columns) {
+            const max = Math.min(i + columns, outputLength);
+            let str = '';
+            let j = i;
+            for (; j < max - 1; j++) {
+                const padding = maxLineLength[j - i] + output[j].length - dataLen[j];
+                str += padStart ? `${output[j]}, `.padStart(padding, ' ') : `${output[j]}, `.padEnd(padding, ' ');
+            }
+            if (padStart) {
+                const padding = maxLineLength[j - i] + output[j].length - dataLen[j] - separatorSpace;
+                str += output[j].padStart(padding, ' ');
+            } else {
+                str += output[j];
+            }
+            tmp.push(str);
+        }
+        if (ctx.maxArrayLength < output.length) tmp.push(output[outputLength]);
+        output = tmp;
+    }
+    return output;
+}
+
+function reduceToSingleString(ctx, output, braces, depth, base, extrasType, value) {
     // Node's rule: the innermost `compact` levels go on one line when they fit in `breakLength`.
     if (ctx.compact !== false && typeof ctx.compact === 'number' && ctx.compact >= 1) {
-        if (ctx.currentDepth - depth < ctx.compact) {
+        const entries = output.length;
+        if (extrasType === 'array' && entries > 6) output = groupArrayElements(ctx, output, value);
+        if (ctx.currentDepth - depth < ctx.compact && entries === output.length) {
             const start = output.length + ctx.indentationLvl + braces[0].length + (base ? base.length : 0) + 10;
             let total = output.length + start;
             let fits = total + output.length <= ctx.breakLength;
@@ -457,24 +528,52 @@ function format(...args) { return formatWithOptions(undefined, ...args); }
 // ---- an error nothing caught, as Bun shows it ----
 /// A stack without the frames of pechka's own modules.
 function userFrames(text) {
-    return text.split('\n').filter((l) => !l.includes('(pechka:internal/')).join('\n');
+    return text.split('\n').filter((l) => !/\(pechka:|at pechka:/.test(l)).join('\n');
+}
+
+/// An error nothing caught, as Bun 1.3.0 shows it: the source around where it was made with a caret, the message line
+/// ("error: " for a plain Error), its own properties one to a line (Bun's formatter) and a blank line, then the frames
+/// indented by six, a frame with no function name as its place alone.
+/// The source around where an error was made, as Bun shows it above the message: up to six lines ending with that one,
+/// numbered, and a caret under the column. '' when the place or the file is not known.
+function sourceExcerpt(frames) {
+    for (const f of frames) {
+        const m = /\(?((?:\/|[A-Za-z]:)[^()]*?):(\d+):(\d+)\)?$/.exec(f);
+        if (!m) continue;
+        let text;
+        try { text = require('node/fs').readFileSync(m[1], 'utf8'); } catch { return ''; }
+        const lines = text.split(/\r?\n/);
+        const line = Number(m[2]), col = Number(m[3]);
+        if (line < 1 || line > lines.length) return '';
+        const first = Math.max(1, line - 5);
+        const width = String(line).length;
+        let out = '';
+        for (let i = first; i <= line; i++) out += `${String(i).padStart(width)} | ${lines[i - 1]}\n`;
+        return out + ' '.repeat(width + 3 + col - 1) + '^\n';
+    }
+    return '';
 }
 
 function formatUncaught(e) {
-    if (isError(e)) {
-        let text = userFrames(formatError({ colors: false }, e));
-        const name = e.name || 'Error';
-        // Bun writes "error: message" for a plain Error, "Name: message" otherwise.
-        if (name === 'Error' && text.startsWith('Error: ')) text = 'error: ' + text.slice(7);
-        else if (name === 'Error' && text.startsWith('Error\n')) text = 'error' + text.slice(5);
-        const extra = ownKeys({ showHidden: false, sorted: false }, e).filter((k) => k !== 'stack' && k !== 'message');
-        if (extra.length) {
-            const ctx = Object.assign({}, defaultOptions, { seen: [e], circular: new Map(), indentationLvl: 2, currentDepth: 0 });
-            text += ' {\n' + extra.map((k) => '  ' + formatProperty(ctx, e, 0, k, 'object')).join(',\n') + '\n}';
-        }
-        return text;
-    }
-    return 'error: ' + (typeof e === 'string' ? e : inspect(e));
+    const bun = require('internal/bun_inspect');
+    if (!isError(e)) return `error: ${typeof e === 'string' ? e : bun.inspect(e)}\n${typeof e === 'string' ? e : bun.inspect(e)}`;
+    const lines = userFrames(formatError({ colors: false }, e)).split('\n');
+    let first = lines.findIndex((l) => /^\s+at /.test(l));
+    if (first < 0) first = lines.length;
+    let head = lines.slice(0, first).join('\n');
+    const name = e.name || 'Error';
+    if (name === 'Error' && head.startsWith('Error: ')) head = 'error: ' + head.slice(7);
+    else if (name === 'Error' && head === 'Error') head = 'error';
+    const frames = lines.slice(first).map((l) => {
+        const m = /^\s+at (.*?) \((.*)\)$/.exec(l);
+        if (m) return m[1] === '<anonymous>' || m[1] === '<program>' ? `      at ${m[2]}` : `      at ${m[1]} (${m[2]})`;
+        return '      ' + l.trim();
+    });
+    let out = head;
+    const extra = ownKeys({ showHidden: false, sorted: false }, e).filter((k) => k !== 'stack' && k !== 'message');
+    if (extra.length) out += '\n' + extra.map((k) => ` ${typeof k === 'symbol' ? `[${k.toString()}]` : k}: ${bun.inspect(e[k])}`).join('\n') + '\n';
+    if (frames.length) out += '\n' + frames.join('\n');
+    return sourceExcerpt(frames) + out;
 }
 
-module.exports = { inspect, format, formatWithOptions, formatError: formatUncaught, stylize, quote };
+module.exports = { inspect, format, formatWithOptions, formatError: formatUncaught, sourceExcerpt, stylize, quote };

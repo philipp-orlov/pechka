@@ -228,6 +228,8 @@ function onUncaught(e) {
         return;
     }
     reportError(e);
+    // Bun's last line when an error ends the process.
+    native.write(2, `\nBun v${process.versions.bun} (${process.platform === 'linux' ? 'Linux' : process.platform === 'darwin' ? 'macOS' : 'Windows'} ${process.arch})\n`);
     process.exitCode = 1;
     process.exit(1);
 }

@@ -171,7 +171,113 @@ function matchObject(actual, expected) {
     return Object.keys(expected).every((k) => k in actual && matchObject(actual[k], expected[k]));
 }
 
-const fmt = (v) => inspect(v, { depth: 5 });
+/// Values in messages as Bun's formatter shows them.
+const fmt = (v) => require('internal/bun_inspect').inspect(v);
+
+/// A value as Bun serializes it for toEqual's diff: keys in double quotes, one entry to a line, trailing commas.
+function serialize(v, indent = '', seen = []) {
+    if (v === null || typeof v !== 'object') return fmt(v);
+    if (seen.includes(v)) return '[Circular]';
+    if (v instanceof Date || v instanceof RegExp) return fmt(v);
+    const inner = indent + '  ';
+    const next = seen.concat([v]);
+    if (Array.isArray(v)) {
+        if (v.length === 0) return '[]';
+        return '[\n' + v.map((x) => inner + serialize(x, inner, next) + ',').join('\n') + '\n' + indent + ']';
+    }
+    const name = Object.getPrototypeOf(v) && Object.getPrototypeOf(v) !== Object.prototype && v.constructor && v.constructor.name ? v.constructor.name + ' ' : '';
+    const keys = Object.keys(v);
+    if (keys.length === 0) return name + '{}';
+    return name + '{\n' + keys.map((k) => `${inner}${JSON.stringify(k)}: ${serialize(v[k], inner, next)},`).join('\n') + '\n' + indent + '}';
+}
+
+/// A unified diff of the two serializations, one line of context around each change, as bun test prints it.
+function lineDiff(expected, received) {
+    const a = serialize(expected).split('\n'), b = serialize(received).split('\n');
+    // Longest common subsequence, then the edit script.
+    const n = a.length, m = b.length;
+    const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    const ops = [];  // [kind, text, aLine, bLine]
+    let i = 0, j = 0;
+    while (i < n || j < m) {
+        if (i < n && j < m && a[i] === b[j]) { ops.push([' ', a[i], i, j]); i++; j++; }
+        else if (j < m && (i === n || lcs[i][j + 1] > lcs[i + 1][j])) { ops.push(['+', b[j], i, j]); j++; }
+        else { ops.push(['-', a[i], i, j]); i++; }
+    }
+    const out = [];
+    let removed = 0, added = 0;
+    for (let k = 0; k < ops.length;) {
+        if (ops[k][0] === ' ') { k++; continue; }
+        let start = Math.max(0, k - 1);
+        let end = k;
+        while (end < ops.length) {
+            if (ops[end][0] !== ' ') { end++; continue; }
+            // Close the hunk unless another change comes within the context.
+            let next = end;
+            while (next < ops.length && ops[next][0] === ' ') next++;
+            if (next < ops.length && next - end <= 2) { end = next; continue; }
+            end = Math.min(end + 1, ops.length);
+            break;
+        }
+        const hunk = ops.slice(start, end);
+        const aCount = hunk.filter((o) => o[0] !== '+').length, bCount = hunk.filter((o) => o[0] !== '-').length;
+        // No header when the one hunk is the whole of both texts.
+        if (!(start === 0 && end === ops.length && out.length === 0)) out.push(`@@ -${hunk[0][2] + 1},${aCount} +${hunk[0][3] + 1},${bCount} @@`);
+        for (const [kind, text] of hunk) {
+            if (kind === '-') removed++;
+            if (kind === '+') added++;
+            out.push(`${kind === ' ' ? ' ' : kind} ${text}`);
+        }
+        k = end;
+    }
+    return `${out.join('\n')}\n\n- Expected  - ${removed}\n+ Received  + ${added}`;
+}
+/// A value as a snapshot holds it (Bun's form of Jest's pretty-format): quoted keys, trailing commas; an object or
+/// an array starts and ends on a line of its own.
+function snapshotValue(v, indent, seen) {
+    if (typeof v === 'string') return JSON.stringify(v).replace(/\\n/g, '\n');
+    if (typeof v === 'bigint') return `${v}n`;
+    if (typeof v === 'symbol') return v.toString();
+    if (typeof v === 'function') return v.name ? `[Function ${v.name}]` : '[Function]';
+    if (v === null || typeof v !== 'object') return Object.is(v, -0) ? '-0' : String(v);
+    if (seen.includes(v)) return '[Circular]';
+    if (v instanceof Date) return v.toISOString();
+    if (v instanceof RegExp) return String(v);
+    if (v instanceof Error) return `[${v.name}: ${v.message}]`;
+    const inner = indent + '  ';
+    const next = seen.concat([v]);
+    if (Array.isArray(v)) {
+        if (!v.length) return '[]';
+        return '[\n' + v.map((x) => `${inner}${snapshotValue(x, inner, next)},`).join('\n') + '\n' + indent + ']';
+    }
+    if (v instanceof Map) {
+        if (!v.size) return 'Map {}';
+        return 'Map {\n' + [...v].map(([k, x]) => `${inner}${snapshotValue(k, inner, next)} => ${snapshotValue(x, inner, next)},`).join('\n') + '\n' + indent + '}';
+    }
+    if (v instanceof Set) {
+        if (!v.size) return 'Set {}';
+        return 'Set {\n' + [...v].map((x) => `${inner}${snapshotValue(x, inner, next)},`).join('\n') + '\n' + indent + '}';
+    }
+    const proto = Object.getPrototypeOf(v);
+    const name = proto === null ? 'Object ' : proto !== Object.prototype && v.constructor && v.constructor.name ? v.constructor.name + ' ' : '';
+    const keys = Object.keys(v);
+    if (!keys.length) return `${name}{}`;
+    return `${name}{\n` + keys.map((k) => `${inner}${JSON.stringify(k)}: ${snapshotValue(v[k], inner, next)},`).join('\n') + '\n' + indent + '}';
+}
+function snapshotText(v) {
+    const t = snapshotValue(v, '', []);
+    return v !== null && typeof v === 'object' && !(v instanceof Date) && !(v instanceof RegExp) ? `\n${t}\n` : t;
+}
+
+/// toEqual's message: values side by side when both are plain, a diff when either has structure.
+function equalMessage(head, expected, actual, negated) {
+    if (negated) return `${head}\n\nExpected: not ${fmt(expected)}`;
+    if ((expected === null || typeof expected !== 'object') && (actual === null || typeof actual !== 'object')) {
+        return `${head}\n\nExpected: ${fmt(expected)}\nReceived: ${fmt(actual)}`;
+    }
+    return `${head}\n\n${lineDiff(expected, actual)}`;
+}
 
 function makeExpect() {
     function expect(actual, customMessage) {
@@ -227,13 +333,11 @@ function makeMatchers(actual, negated, promiseMode, customMessage) {
             return fn(...args);
         };
     };
-    def('toBe', (expected) => check('toBe', Object.is(actual, expected), () =>
-        `${head('toBe')}\n\nExpected: ${negated ? 'not ' : ''}${fmt(expected)}\nReceived: ${fmt(actual)}` +
-        (!negated && equals(actual, expected, true) ? '\n\nIf this test should pass, replace "toBe" with "toEqual" or "toStrictEqual"' : '')));
-    def('toEqual', (expected) => check('toEqual', equals(actual, expected, false), () =>
-        `${head('toEqual')}\n\nExpected: ${negated ? 'not ' : ''}${fmt(expected)}\nReceived: ${fmt(actual)}`));
-    def('toStrictEqual', (expected) => check('toStrictEqual', equals(actual, expected, true), () =>
-        `${head('toStrictEqual')}\n\nExpected: ${negated ? 'not ' : ''}${fmt(expected)}\nReceived: ${fmt(actual)}`));
+    def('toBe', (expected) => check('toBe', Object.is(actual, expected), () => negated
+        ? `${head('toBe')}\n\nExpected: not ${fmt(expected)}`
+        : `${head('toBe')}\n\nExpected: ${fmt(expected)}\nReceived: ${fmt(actual) === fmt(expected) && typeof actual === 'object' ? 'serializes to the same string' : fmt(actual)}`));
+    def('toEqual', (expected) => check('toEqual', equals(actual, expected, false), () => equalMessage(head('toEqual'), expected, actual, negated)));
+    def('toStrictEqual', (expected) => check('toStrictEqual', equals(actual, expected, true), () => equalMessage(head('toStrictEqual'), expected, actual, negated)));
     const simple = (name, pass, what) => def(name, () => check(name, pass(), () => `${head(name, '')}\n\nReceived: ${fmt(actual)}${what ? '\n' + what : ''}`));
     simple('toBeNull', () => actual === null);
     simple('toBeUndefined', () => actual === undefined);
@@ -283,7 +387,7 @@ function makeMatchers(actual, negated, promiseMode, customMessage) {
         check('toHaveProperty', pass, () => `${head('toHaveProperty', 'path' + (value.length ? ', value' : ''))}\n\nExpected path: ${fmt(path)}${value.length ? `\nExpected value: ${fmt(value[0])}` : ''}\nReceived: ${fmt(actual)}`);
     });
     def('toMatch', (re) => check('toMatch', typeof actual === 'string' && (re instanceof RegExp ? re.test(actual) : actual.includes(re)), () =>
-        `${head('toMatch')}\n\nExpected ${re instanceof RegExp ? 'pattern' : 'substring'}: ${negated ? 'not ' : ''}${re instanceof RegExp ? re : fmt(re)}\nReceived string: ${fmt(actual)}`));
+        `${head('toMatch')}\n\nExpected substring or pattern: ${negated ? 'not ' : ''}${re instanceof RegExp ? re : fmt(re)}\nReceived: ${fmt(actual)}`));
     def('toMatchObject', (obj) => check('toMatchObject', matchObject(actual, obj), () =>
         `${head('toMatchObject')}\n\nExpected: ${negated ? 'not ' : ''}${fmt(obj)}\nReceived: ${fmt(actual)}`));
     def('toEqualIgnoringWhitespace', (s) => check('toEqualIgnoringWhitespace', String(actual).replace(/\s/g, '') === String(s).replace(/\s/g, ''), () => `${head('toEqualIgnoringWhitespace')}\n\nReceived: ${fmt(actual)}`));
@@ -309,7 +413,7 @@ function makeMatchers(actual, negated, promiseMode, customMessage) {
             else if (typeof expected === 'function') { pass = error instanceof expected; what = `\n\nExpected constructor: ${expected.name}\nReceived constructor: ${error && error.constructor && error.constructor.name}`; }
             else if (expected && typeof expected === 'object') { pass = equals(message, expected.message); what = `\n\nExpected message: ${fmt(expected.message)}\nReceived message: ${fmt(message)}`; }
         }
-        check(name, pass, () => `${head(name)}${thrown ? what || `\n\nThrown: ${fmt(error)}` : '\n\nReceived function did not throw'}`);
+        check(name, pass, () => `${head(name, expected === undefined ? '' : 'expected')}${thrown ? what || `\n\nThrown: ${fmt(error)}` : '\n\nReceived function did not throw\nReceived value: undefined'}`);
     };
     def('toThrow', throwsImpl('toThrow'));
     def('toThrowError', throwsImpl('toThrowError'));
@@ -330,7 +434,39 @@ function makeMatchers(actual, negated, promiseMode, customMessage) {
     def('toHaveReturnedTimes', (n) => { const m = mockOf('toHaveReturnedTimes'); check('toHaveReturnedTimes', m.results.filter((r) => r.type === 'return').length === n, () => `${head('toHaveReturnedTimes')}`); });
     def('toHaveReturnedWith', (v) => { const m = mockOf('toHaveReturnedWith'); check('toHaveReturnedWith', m.results.some((r) => r.type === 'return' && equals(r.value, v)), () => `${head('toHaveReturnedWith')}\n\nExpected: ${fmt(v)}`); });
     def('toHaveLastReturnedWith', (v) => { const m = mockOf('toHaveLastReturnedWith'); const r = m.results[m.results.length - 1]; check('toHaveLastReturnedWith', !!r && r.type === 'return' && equals(r.value, v), () => `${head('toHaveLastReturnedWith')}\n\nExpected: ${fmt(v)}`); });
-    for (const name of ['toMatchSnapshot', 'toMatchInlineSnapshot', 'toThrowErrorMatchingSnapshot', 'toThrowErrorMatchingInlineSnapshot']) {
+    // Snapshots: the runner gives each file a store (`state.snapshots`), read from and written to
+    // __snapshots__/<file>.snap in Bun's format.
+    const snapshot = (name, value, hint) => {
+        const store = state.snapshots;
+        if (!store || !state.testName) throw new Error(`${name}() can only be used in a test`);
+        const base = hint === undefined ? state.testName : `${state.testName}: ${hint}`;
+        const count = (store.counts.get(base) || 0) + 1;
+        store.counts.set(base, count);
+        const key = `${base} ${count}`;
+        const text = snapshotText(value);
+        const have = store.entries.get(key);
+        if (have === undefined || store.update) {
+            if (have !== text) { store.entries.set(key, text); store.changed = true; }
+            if (have === undefined) store.added++; else if (have !== text) store.updated++; else store.passed++;
+            return;
+        }
+        if (have === text) { store.passed++; return; }
+        store.failed++;
+        try {
+            fail(name, `${head(name)}\n\nExpected: ${have.trim()}\nReceived: ${text.trim()}`);
+        } catch (e) {
+            e.withPlace = true;  // bun test shows where a snapshot failed
+            throw e;
+        }
+    };
+    def('toMatchSnapshot', (a, b) => snapshot('toMatchSnapshot', actual, typeof a === 'string' ? a : b));
+    def('toThrowErrorMatchingSnapshot', (hint) => {
+        let message;
+        try { actual(); } catch (e) { message = e && e.message !== undefined ? e.message : String(e); }
+        if (message === undefined) fail('toThrowErrorMatchingSnapshot', `${head('toThrowErrorMatchingSnapshot', '')}\n\nReceived function did not throw`);
+        snapshot('toThrowErrorMatchingSnapshot', message, hint);
+    });
+    for (const name of ['toMatchInlineSnapshot', 'toThrowErrorMatchingInlineSnapshot']) {
         def(name, () => { throw require('internal/errors').notImplemented(`expect().${name}`); });
     }
     for (const [name, matcher] of Object.entries(customMatchers)) {
@@ -405,7 +541,12 @@ function mock(impl) {
     allMocks.add(fn);
     return fn;
 }
-mock.module = () => { throw require('internal/errors').notImplemented('mock.module'); };
+/// mock.module(specifier, factory): later imports and requires of the module get what the factory returns; one loaded
+/// already changes in place. The specifier resolves from the test file running.
+mock.module = (specifier, factory) => {
+    const from = state.currentFile || require('node/path').join(process.cwd(), '[test]');
+    require('internal/loader').mockModule(specifier, factory, from);
+};
 mock.restore = () => { for (const m of allMocks) if (m._restore) m.mockRestore(); };
 mock.clearAllMocks = () => { for (const m of allMocks) m.mockClear(); };
 

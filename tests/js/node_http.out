@@ -1,4 +1,4 @@
-201 application/json yes {"method":"POST","body":"hello body","ua":false}
+201 application/json yes {"method":"POST","body":"hello body","ua":true}
 404 not found /missing?q=1
 error ECONNREFUSED
 closed

@@ -1,6 +1,6 @@
 // node:tls: TLS client sockets on libhttp's TLS client (natives_net.cpp startTls): tls.connect to a host, or over a
-// socket that spoke plain TCP first (STARTTLS, as pg and SMTP do). The system's roots; `ca` and client certificates
-// are not read yet. TLS servers: https.createServer and Bun.serve's tls; tls.createServer throws until then.
+// socket that spoke plain TCP first (STARTTLS, as pg and SMTP do); the system's roots, `ca` and client certificates
+// not read yet. tls.createServer: libhttp's TLS server on each accepted connection (PEM key and certificate).
 'use strict';
 
 const net = require('node/net');
@@ -74,6 +74,24 @@ class TLSSocket extends net.Socket {
     setServername(name) { this._servername = name; }
 }
 
+const pem = (v) => (v === undefined || v === null ? '' : Array.isArray(v) ? v.map(pem).join('\n') : typeof v === 'string' ? v : Buffer.from(v).toString('utf8'));
+/// tls.createServer: a net.Server whose connections speak TLS as its server ('secureConnection' gives each).
+class TLSServer extends net.Server {
+    constructor(options, listener) {
+        if (typeof options === 'function') { listener = options; options = {}; }
+        super(Object.assign({}, options));
+        options = options || {};
+        if (options.pfx) throw require('internal/errors').notImplemented('tls.createServer with pfx');
+        this._tlsOptions = { cert: pem(options.cert), key: pem(options.key), passphrase: options.passphrase === undefined ? '' : String(options.passphrase) };
+        if (listener) this.on('secureConnection', listener);
+    }
+    _makeSocket(socketId) {
+        const s = new TLSSocket(undefined, {});
+        net.Socket.prototype._attach.call(s, socketId);
+        return s;
+    }
+}
+
 function connect(...args) {
     let options = {}, cb;
     if (typeof args[args.length - 1] === 'function') cb = args.pop();
@@ -109,10 +127,10 @@ function checkServerIdentity(hostname, cert) {
 
 module.exports = {
     TLSSocket,
-    Server: class Server extends net.Server {},
+    Server: TLSServer,
     SecureContext: class SecureContext {},
     connect,
-    createServer() { throw require('internal/errors').notImplemented('tls.createServer'); },
+    createServer: (options, listener) => new TLSServer(options, listener),
     createSecureContext: (options) => ({ context: {}, options }),
     checkServerIdentity,
     getCiphers: () => ['tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256', 'tls_aes_128_gcm_sha256'],

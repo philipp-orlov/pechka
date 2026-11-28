@@ -1,6 +1,5 @@
-// Bun.CryptoHasher, Bun.SHA1 .. Bun.SHA512_256, Bun.MD4, Bun.MD5, Bun.sha, and the parts of Bun.hash whose values are
-// standard (crc32, adler32), on OpenSSL through node:crypto (match-bun.md T13-06). Bun.hash itself (wyhash) and its
-// other members need Bun's own outputs to check against: they throw until then.
+// Bun.CryptoHasher, Bun.SHA1 .. Bun.SHA512_256, Bun.MD4, Bun.MD5 and Bun.sha on OpenSSL through node:crypto; Bun.hash
+// and its members on libcore's libhash (the same values as Bun 1.3.0) (match-bun.md T13-06).
 'use strict';
 
 const crypto = require('node/crypto');
@@ -101,19 +100,42 @@ function adler32(data) {
     }
     return ((b << 16) | a) >>> 0;
 }
-function crc32(data, seed = 0) {
-    const bytes = typeof data === 'string' ? Buffer.from(data) : bytesOf(data);
-    return native.zip.crc32(bytes, seed >>> 0);
+// As Bun: crc32, adler32 and cityHash32 take no seed.
+const crc32 = (data) => native.zip.crc32(typeof data === 'string' ? Buffer.from(data) : bytesOf(data), 0);
+
+/// A seed as Bun 1.3.0 reads it, as two 32-bit halves: a BigInt's low 64 bits; a number only when it is an integer
+/// strictly between -2^51 and 2^51 (a negative one wraps), else 0; anything else 0. xxHash3 keeps the low 32 bits.
+function seedHalves(seed, bits) {
+    let big = 0n;
+    if (typeof seed === 'bigint') big = BigInt.asUintN(64, seed);
+    else if (typeof seed === 'number' && Number.isInteger(seed) && Math.abs(seed) < 2 ** 51) big = BigInt.asUintN(64, BigInt(seed));
+    if (bits === 32) big &= 0xffffffffn;
+    return [Number(big & 0xffffffffn), Number(big >> 32n)];
+}
+function hashFn(kind, name, wide, seedBits) {
+    const f = function (data, seed) {
+        const [lo, hi] = seedHalves(seed, seedBits);
+        const r = native.hash(kind, typeof data === 'string' ? data : bytesOf(data), lo, hi);
+        return wide ? (BigInt(r[1]) << 32n) | BigInt(r[0]) : r;
+    };
+    Object.defineProperty(f, 'name', { value: name });
+    return f;
 }
 
-function notYet(name) {
-    return () => { throw require('internal/errors').notImplemented(`Bun.hash${name ? '.' + name : ''} (its values are checked against Bun first)`); };
-}
-const hash = notYet('');
+const wyhash = hashFn(0, 'wyhash', true);
+const hash = function hash(data, seed) { return wyhash(data, seed); };
+hash.wyhash = wyhash;
+hash.xxHash32 = hashFn(1, 'xxHash32', false);
+hash.xxHash64 = hashFn(2, 'xxHash64', true);
+hash.xxHash3 = hashFn(3, 'xxHash3', true, 32);
+hash.murmur32v3 = hashFn(4, 'murmur32v3', false);
+hash.murmur32v2 = hashFn(5, 'murmur32v2', false);
+hash.murmur64v2 = hashFn(6, 'murmur64v2', true);
+hash.cityHash32 = hashFn(7, 'cityHash32', false);
+hash.cityHash64 = hashFn(8, 'cityHash64', true);
+hash.rapidhash = hashFn(9, 'rapidhash', true);
 hash.crc32 = crc32;
 hash.adler32 = adler32;
-for (const name of ['wyhash', 'cityHash32', 'cityHash64', 'xxHash32', 'xxHash64', 'xxHash3', 'murmur32v3', 'murmur32v2', 'murmur64v2', 'rapidhash'])
-    hash[name] = notYet(name);
 
 module.exports = {
     CryptoHasher,

@@ -1,0 +1,23 @@
+"hello a b'c\n"
+"X Y Z\n"
+0 "out\n" "err\n"
+{
+  a: [ 1, 2 ],
+}
+[ "l1", "l2", "" ]
+ShellError 1 Failed with exit code 1
+3
+"one\ntwo\nfour\n"
+"fallback\n"
+"written\nmore\n"
+"/tmp\n"
+"bar--end\n"
+"inline\n"
+"/tmp\n"
+"\"it's \\$HOME\""
+"$(rm -rf /) 2\n"
+"double v single $FOO\n"
+"piped in\n"
+x
+function true
+exit 0

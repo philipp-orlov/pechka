@@ -83,6 +83,7 @@ void Runtime::install()
     installZipNatives(*this, native);
     installPassNatives(*this, native);
     installNetNatives(*this, native);
+    installHashNatives(*this, native);
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {

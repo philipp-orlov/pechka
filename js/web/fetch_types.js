@@ -254,12 +254,11 @@ class Headers {
     has(name) { return this._map.has(String(name).toLowerCase()); }
     get count() { return this._map.size; }
     *entries() {
+        // Sorted by name, as Bun; its set-cookie lines come last.
         const keys = [...this._map.keys()].sort();
-        for (const k of keys) {
-            const values = this._map.get(k)[1];
-            if (k === 'set-cookie') for (const v of values) yield [k, v];
-            else yield [k, values.join(', ')];
-        }
+        for (const k of keys) if (k !== 'set-cookie') yield [k, this._map.get(k)[1].join(', ')];
+        const cookies = this._map.get('set-cookie');
+        if (cookies) for (const v of cookies[1]) yield ['set-cookie', v];
     }
     keys() { return (function* (h) { for (const [k] of h.entries()) yield k; })(this); }
     values() { return (function* (h) { for (const [, v] of h.entries()) yield v; })(this); }
@@ -285,7 +284,8 @@ const kBody = Symbol('body');
 /// ReadableStream (or null).
 function extractBody(init, keepalive) {
     if (init === null || init === undefined) return { source: null, type: null };
-    if (typeof init === 'string') return { source: enc(init), type: 'text/plain;charset=UTF-8' };
+    // A string gets no content-type in Bun's headers (Bun.serve sends text/plain;charset=utf-8 for it): `text`.
+    if (typeof init === 'string') return { source: enc(init), type: null, text: true };
     if (init instanceof URLSearchParamsClass()) return { source: enc(init.toString()), type: 'application/x-www-form-urlencoded;charset=UTF-8' };
     if (init instanceof ArrayBuffer) return { source: new Uint8Array(init.slice(0)), type: null };
     if (ArrayBuffer.isView(init)) return { source: new Uint8Array(init.buffer.slice(init.byteOffset, init.byteOffset + init.byteLength)), type: null };
@@ -302,7 +302,7 @@ function extractBody(init, keepalive) {
     if (typeof init === 'object' && (typeof init[Symbol.asyncIterator] === 'function')) {
         return { source: ReadableStream.from(init), type: null };
     }
-    return { source: enc(String(init)), type: 'text/plain;charset=UTF-8' };
+    return { source: enc(String(init)), type: null, text: true };
 }
 function URLSearchParamsClass() { return require('web/url').URLSearchParams; }
 
@@ -348,7 +348,7 @@ const bodyMixin = {
 async function consumeBody(obj) {
     const b = obj[kBody];
     if (!b || b.source === null) return new Uint8Array(0);
-    if (obj.bodyUsed) throw new TypeError('Body already used');
+    if (obj.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
     if (b.stream !== null && b.stream.locked) throw new TypeError('ReadableStream is locked');
     b.used = true;
     if (b.stream !== null) return readAll(b.stream);
@@ -427,6 +427,7 @@ class Request {
             if (body !== null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
             const extracted = extractBody(body, this._keepalive);
             this[kBody] = new BodyState(extracted.source);
+        this._textBody = !!extracted.text;
             if (extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
         }
     }
@@ -460,7 +461,7 @@ class Request {
     get destination() { return ''; }
     get duplex() { return 'half'; }
     clone() {
-        if (this.bodyUsed) throw new TypeError('Body already used');
+        if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
         const out = new Request(this, { body: null });
         out[kBody] = cloneBody(this);
         return out;
@@ -529,6 +530,7 @@ class Response {
             throw new TypeError(`Response with null body status cannot have body`);
         const extracted = extractBody(body);
         this[kBody] = new BodyState(extracted.source);
+        this._textBody = !!extracted.text;
         if (extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
     }
     static error() {
@@ -560,7 +562,7 @@ class Response {
     get statusText() { return this._statusText || ''; }
     get headers() { return this._headers; }
     clone() {
-        if (this.bodyUsed) throw new TypeError('Body already used');
+        if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
         const out = new Response(null, { status: this._status === 0 ? 200 : this._status, statusText: this._statusText, headers: this._headers });
         out._status = this._status;
         out._type = this._type;

@@ -32,7 +32,9 @@ function fetchData(url) {
     if (base64) meta = meta.slice(0, -7);
     const bytes = base64 ? native.text.decodeBase64(decodeURIComponent(body)) : require('web/url').percentDecode
         ? native.text.encodeUtf8(decodeURIComponent(body)) : native.text.encodeUtf8(body);
-    const r = new Response(bytes, { headers: { 'content-type': meta || 'text/plain;charset=US-ASCII' } });
+    // As Bun: no content-type without a media type; a type without a charset gets charset=utf-8.
+    const headers = meta ? { 'content-type': /;\s*charset=/i.test(meta) ? meta : `${meta};charset=utf-8` } : {};
+    const r = new Response(bytes, { headers });
     r._url = href;
     return r;
 }
@@ -42,7 +44,7 @@ async function fetchFile(url) {
     const bytes = await new Promise((resolve, reject) => {
         native.fs.readFile(path, false, (err, data) => (err ? reject(require('internal/errors').uvException(err, 'open', path)) : resolve(data)));
     });
-    const r = new Response(bytes, { headers: { 'content-type': require('bun/mime').mimeOf(path) } });
+    const r = new Response(bytes);  // Bun gives a file: response no content-type
     r._url = url.href;
     return r;
 }

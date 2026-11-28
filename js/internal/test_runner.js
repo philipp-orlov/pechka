@@ -13,14 +13,18 @@ const tty = !!(native.isatty && native.isatty(2)) && !process.env.NO_COLOR;
 const color = (code) => (s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 const green = color('32'), red = color('31'), dim = color('2'), yellow = color('33');
 const out = (s) => process.stderr.write(s + '\n');
+// As bun test: on a terminal every test gets a line; otherwise (CI, a pipe) only the failures, each file's name
+// before its first one.
+const quiet = !tty;
 
 function parseArgs(args) {
-    const o = { filters: [], namePattern: null, timeout: null, bail: 0, only: false, todo: false };
+    const o = { filters: [], namePattern: null, timeout: null, bail: 0, only: false, todo: false, update: false };
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         const [flag, inline] = a.startsWith('--') && a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, undefined];
         const value = () => (inline !== undefined ? inline : args[++i]);
         if (flag === '-t' || flag === '--test-name-pattern') o.namePattern = new RegExp(value());
+        else if (flag === '-u' || flag === '--update-snapshots') o.update = true;
         else if (flag === '--timeout') o.timeout = Number(value());
         else if (flag === '--bail') o.bail = inline !== undefined ? Number(inline) : 1;
         else if (flag === '--only') o.only = true;
@@ -85,10 +89,24 @@ function call(fn, timeout, what) {
     return withTimeout(p, timeout, what);
 }
 
+/// A failure as bun test shows it: "error: " and the matcher's message and a blank line; or a thrown error's message
+/// line and its frames, indented by six.
 function errorText(e) {
-    if (e instanceof bunTest.ExpectError) return e.message;
-    if (e instanceof Error) return (e.stack && e.stack.includes(e.message) ? e.stack : `${e.name}: ${e.message}`);
-    return 'error: ' + inspect(e);
+    if (e instanceof bunTest.ExpectError) {
+        if (!e.withPlace) return `error: ${e.message}\n`;
+        const frames = String(e.stack || '').split('\n').filter((l) => /^\s+at /.test(l) && !l.includes('(pechka:'))
+            .map((l) => '      ' + l.trim());
+        return require('internal/inspect').sourceExcerpt(frames) + `error: ${e.message}\n\n` + frames.join('\n');
+    }
+    if (e instanceof Error) {
+        const stack = typeof e.stack === 'string' && e.stack.includes(e.message) ? e.stack : `${e.name}: ${e.message}`;
+        const lines = stack.split('\n').filter((l) => !l.includes('(pechka:'));
+        let head = lines[0];
+        if ((e.name || 'Error') === 'Error' && head.startsWith('Error: ')) head = 'error: ' + head.slice(7);
+        const frames = lines.slice(1).filter((l) => /^\s+at /.test(l)).map((l) => '      ' + l.trim());
+        return require('internal/inspect').sourceExcerpt(frames) + [head, ...frames].join('\n');
+    }
+    return 'error: ' + require('internal/bun_inspect').inspect(e);
 }
 
 class Run {
@@ -97,6 +115,7 @@ class Run {
         this.counts = { pass: 0, fail: 0, skip: 0, todo: 0 };
         this.failures = [];
         this.expects = 0;
+        this.snap = { added: 0, updated: 0, passed: 0, failed: 0 };
         this.bailed = false;
     }
 
@@ -139,10 +158,10 @@ class Run {
         const mode = this.modeOf(t);
         const name = this.fullName(t);
         if (mode === 'filtered') return;
-        if (mode === 'skip') { this.counts.skip++; out(`${yellow('»')} ${dim(name)}`); return; }
+        if (mode === 'skip') { this.counts.skip++; if (!quiet) out(`${yellow('»')} ${dim(name)}`); return; }
         if (mode === 'todo') {
             if (this.opts.todo && typeof t.fn === 'function') { /* --todo runs them as tests that should fail */ } else {
-                this.counts.todo++; out(`${dim('✎')} ${dim(name)}`); return;
+                this.counts.todo++; if (!quiet) out(`${dim('✎')} ${dim(name)}`); return;
             }
         }
         const st = bunTest._state;
@@ -150,6 +169,8 @@ class Run {
         st.assertionsExpected = null;
         st.hasAssertions = false;
         st.finishedHooks = [];
+        // Snapshot names: the describe blocks and the test, joined by spaces.
+        st.testName = (() => { const parts = []; for (let n = t; n && n.parent; n = n.parent) parts.unshift(n.name); return parts.filter((x) => x !== '').join(' '); })();
         const start = now();
         let error = null;
         try {
@@ -174,19 +195,18 @@ class Run {
         const time = now() - start;
         const inverted = mode === 'failing' || mode === 'todo';
         if (inverted) {
-            if (error) { this.counts.pass++; out(`${green('✓')} ${name} ${dim(ms(time))}`); return; }
+            if (error) { this.counts.pass++; if (!quiet) out(`${green('✓')} ${name} ${dim(ms(time))}`); return; }
             error = new Error(mode === 'todo' ? 'this todo test passes: remove .todo' : 'this test is marked as failing but it passed. Remove `.failing` if it is meant to pass.');
         }
         if (!error) {
             this.counts.pass++;
-            out(`${green('✓')} ${name} ${dim(ms(time))}`);
+            if (!quiet) out(`${green('✓')} ${name} ${dim(ms(time))}`);
             return;
         }
         this.counts.fail++;
-        out('');
+        this.fileHeader();
         out(errorText(error));
-        out('');
-        out(`${red('✗')} ${name} ${dim(ms(time))}`);
+        out(quiet ? `(fail) ${name} ${dim(ms(time))}` : `${red('✗')} ${name} ${dim(ms(time))}`);
         this.failures.push({ file: this.file, name });
         if (this.opts.bail && this.counts.fail >= this.opts.bail) this.bailed = true;
     }
@@ -205,9 +225,9 @@ class Run {
             if (setupError) {
                 if (c.kind === 'test' && this.modeOf(c) !== 'skip' && this.modeOf(c) !== 'filtered') {
                     this.counts.fail++;
-                    out('');
+                    this.fileHeader();
                     out(errorText(setupError));
-                    out(`${red('✗')} ${this.fullName(c)}`);
+                    out(quiet ? `(fail) ${this.fullName(c)}` : `${red('✗')} ${this.fullName(c)}`);
                     this.failures.push({ file: this.file, name: this.fullName(c) });
                 }
                 continue;
@@ -227,24 +247,66 @@ class Run {
         }
     }
 
-    async runFile(file) {
-        this.file = path.relative(process.cwd(), file);
+    /// The file's name before its first line (quiet: before its first failure).
+    fileHeader() {
+        if (this.headerShown) return;
+        this.headerShown = true;
         out('');
         out(this.file + ':');
+    }
+
+    async runFile(file) {
+        this.file = path.relative(process.cwd(), file);
+        this.headerShown = false;
+        if (!quiet) this.fileHeader();
         bunTest._resetFile();
+        bunTest._state.currentFile = file;
         try {
             const r = require('internal/loader').loadFile(file);
             if (r && typeof r.then === 'function') await r;
         } catch (e) {
             this.counts.fail++;
+            this.fileHeader();
             out(errorText(e));
             out(`${red('✗')} (the file did not load)`);
             this.failures.push({ file: this.file, name: '(load)' });
             return;
         }
         this.onlyActive = bunTest._state.onlyUsed;
+        bunTest._state.snapshots = this.loadSnapshots(file);
         this.timeout = this.opts.timeout || bunTest._state.defaultTimeout;
         await this.runSuite(bunTest._state.root);
+        this.saveSnapshots(bunTest._state.snapshots);
+        bunTest._state.snapshots = null;
+        bunTest._state.testName = null;
+    }
+
+    /// __snapshots__/<file>.snap: a module of `exports[...] = \`...\`;` lines, read by running it.
+    loadSnapshots(file) {
+        const snapFile = path.join(path.dirname(file), '__snapshots__', path.basename(file) + '.snap');
+        const store = { file: snapFile, entries: new Map(), counts: new Map(), update: this.opts.update, changed: false,
+            added: 0, updated: 0, passed: 0, failed: 0 };
+        let text = null;
+        try { text = fs.readFileSync(snapFile, 'utf8'); } catch {}
+        if (text !== null) {
+            const exportsObj = {};
+            try { new Function('exports', text)(exportsObj); } catch (e) { out(`error: ${snapFile} could not be read: ${e.message}`); }
+            for (const k of Object.keys(exportsObj)) store.entries.set(k, exportsObj[k]);
+        }
+        return store;
+    }
+    saveSnapshots(store) {
+        if (!store) return;
+        this.snap.added += store.added;
+        this.snap.updated += store.updated;
+        this.snap.passed += store.passed;
+        this.snap.failed += store.failed;
+        if (!store.changed) return;
+        const esc = (t) => t.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+        let out2 = '// Bun Snapshot v1, https://bun.sh/docs/test/snapshots\n';
+        for (const [k, v] of store.entries) out2 += `\nexports[\`${esc(k)}\`] = \`${esc(v)}\`;\n`;
+        fs.mkdirSync(path.dirname(store.file), { recursive: true });
+        fs.writeFileSync(store.file, out2);
     }
 }
 
@@ -264,7 +326,7 @@ async function main(args) {
         await run.runFile(f);
     }
     out('');
-    if (run.failures.length > 1) {
+    if (!quiet && run.failures.length > 1) {
         out(`${run.failures.length} tests failed:`);
         for (const f of run.failures) out(`${red('✗')} ${f.name} ${dim('(' + f.file + ')')}`);
         out('');
@@ -274,6 +336,15 @@ async function main(args) {
     if (c.skip) out(` ${yellow(c.skip + ' skip')}`);
     if (c.todo) out(` ${dim(c.todo + ' todo')}`);
     out(` ${c.fail ? red(c.fail + ' fail') : dim(c.fail + ' fail')}`);
+    const sn = run.snap;
+    if (sn.added || sn.updated || sn.failed) {
+        const parts = [];
+        if (sn.passed) parts.push(`${sn.passed} passed`);
+        if (sn.failed) parts.push(`${sn.failed} failed`);
+        if (sn.added) parts.push(`+${sn.added} added`);
+        if (sn.updated) parts.push(`${sn.updated} updated`);
+        out(`snapshots: ${parts.join(', ')}`);
+    }
     if (run.expects) out(` ${run.expects} expect() calls`);
     const total = c.pass + c.fail + c.skip + c.todo;
     out(`Ran ${total} test${total === 1 ? '' : 's'} across ${files.length} file${files.length === 1 ? '' : 's'}. ${dim(ms(now() - start))}`);

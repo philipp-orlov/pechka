@@ -106,6 +106,7 @@ class WebSocket extends EventTarget {
         if (this._readyState === CLOSING || this._readyState === CLOSED) return;
         const connecting = this._readyState === CONNECTING;
         this._readyState = CLOSING;
+        this._closeStarted = true;
         nclient.wsClose(this._id, code === undefined ? 1000 : code, reason === undefined ? '' : String(reason));
         if (connecting) this._failed = 'WebSocket was closed before the connection was established';
     }
@@ -134,13 +135,16 @@ class WebSocket extends EventTarget {
     }
     _onClose(code, reason) {
         this._readyState = CLOSED;
-        this.dispatchEvent(new CloseEvent('close', { code, reason, wasClean: code !== 1006 }));
+        // As Bun: clean only when this side started the closing handshake.
+        this.dispatchEvent(new CloseEvent('close', { code, reason, wasClean: !!this._closeStarted && code !== 1006 }));
     }
     _onError(message) {
-        // The connection failed: an error, then a close with 1006.
+        // The connection failed: an error, then a close (Bun's words and codes).
         this._readyState = CLOSED;
-        this.dispatchEvent(new ErrorEvent('error', { message: this._failed || message }));
-        this.dispatchEvent(new CloseEvent('close', { code: 1006, reason: '', wasClean: false }));
+        const handshake = /^Expected 101 status code/.test(message);
+        const reason = this._failed ? this._failed : handshake ? 'Expected 101 status code' : 'Failed to connect';
+        this.dispatchEvent(new ErrorEvent('error', { message: `WebSocket connection to '${this._url}' failed: ${reason}` }));
+        this.dispatchEvent(new CloseEvent('close', { code: handshake ? 1002 : 1006, reason, wasClean: false }));
     }
 }
 for (const [name, value] of Object.entries({ CONNECTING, OPEN, CLOSING, CLOSED })) {

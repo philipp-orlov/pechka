@@ -42,7 +42,40 @@ function builtinId(specifier) {
     return null;
 }
 
+// ---- mock.module (bun:test): a module replaced by what a factory gives ----
+const mocks = new Map();  // id (a path or a builtin's name) -> the mock's module record
+
+/// A record whose exports are `value`; ES importers see `value.default` as the default when it has one.
+function mockRecord(id, value) {
+    const m = new Module(id, null);
+    m.kind = 'cjs';
+    m.exports = value;
+    m.state = kEvaluated;
+    m.loaded = true;
+    m.mock = true;
+    return m;
+}
+
+function mockModule(specifier, factory, fromFile) {
+    if (typeof factory !== 'function') throw new TypeError('mock.module(specifier, factory): factory must be a function');
+    let id;
+    try { id = resolve(String(specifier), fromFile, true); } catch { id = path.resolve(path.dirname(fromFile), String(specifier)); }
+    const value = factory();
+    if (value && typeof value.then === 'function') throw new TypeError('mock.module: the factory must return the module, not a promise');
+    const loaded = registry.get(id) || builtinCache.get(id);
+    if (loaded && !loaded.mock) {
+        // Loaded already: its exports and namespace change in place, so that earlier imports see the mock.
+        if (loaded.exports && typeof loaded.exports === 'object') Object.assign(loaded.exports, value);
+        if (loaded.ns) {
+            for (const k of Object.keys(value)) Object.defineProperty(loaded.ns, k, { get: () => value[k], enumerable: true, configurable: true });
+        }
+    }
+    mocks.set(id, mockRecord(id, value));
+}
+
 function loadBuiltin(id) {
+    const mocked = mocks.get(id);
+    if (mocked) return mocked;
     let m = builtinCache.get(id);
     if (m) return m;
     const internalId = id.startsWith('node:') ? nodeBuiltins[id.slice(5)] : bunBuiltins[id];
@@ -377,9 +410,11 @@ function compileInto(m, source, filename) {
         m.jsonSource = source;
         return;
     }
-    if ((ext === '.jsx' || ext === '.tsx') && !source.includes('@jsx')) {
-        // The engine reads the JSX settings from pragmas; those of the nearest tsconfig.json go in front, on line 1.
-        const pragma = jsxPragmaFor(path.dirname(filename));
+    if (ext === '.jsx' || ext === '.tsx') {
+        // The engine reads the JSX settings from pragmas; those of the nearest tsconfig.json go in front, on line 1,
+        // and, as Bun outside production, the development form (jsxDEV from jsx-dev-runtime).
+        let pragma = source.includes('@jsx') ? '' : jsxPragmaFor(path.dirname(filename));
+        if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
         if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
     }
     const compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
@@ -441,6 +476,8 @@ function jsxPragmaFor(dir) {
 
 /// The record for `filename`, compiled and (ES) linked; made on first use.
 function load(filename, parent) {
+    const mocked = mocks.get(filename);
+    if (mocked) return mocked;
     let m = registry.get(filename);
     if (m) return m;
     m = new Module(filename, parent);
@@ -504,10 +541,11 @@ class ModuleHost {
         Object.defineProperty(this, 'meta', { value: meta });
         return meta;
     }
-    // The CommonJS names an ES module may use, as in Bun (the engine reads them from here: libscript T0-23).
+    // The CommonJS names an ES module may use, as in Bun (the engine reads them from here: libscript T0-23): require,
+    // __filename and __dirname; module and exports are undefined in an ES module there.
     get require() { return this.meta.require; }
-    get module() { return this.m; }
-    get exports() { return this.m.exports; }
+    get module() { return undefined; }
+    get exports() { return undefined; }
     get __filename() { return this.m.filename; }
     get __dirname() { return this.m.path; }
 }
@@ -581,7 +619,7 @@ function namespaceOf(m) {
     if (m.state !== kEvaluated && m.state !== kEvaluating) evaluate(m);
     const ns = emptyNamespace();
     const ex = m.exports;
-    const interop = ex && ex.__esModule && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
+    const interop = ex && (ex.__esModule || m.mock) && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
     Object.defineProperty(ns, 'default', { get: () => (interop ? m.exports.default : m.exports), enumerable: true });
     if (ex !== null && (typeof ex === 'object' || typeof ex === 'function')) {
         for (const k of Object.keys(ex)) {
@@ -761,4 +799,4 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, loadFile, builtinModules, makeRequire, loadBuiltin, builtinId };
+module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId };

@@ -1,7 +1,8 @@
 // The Bun global (match-bun.md T13-01): metadata, small utilities, and file I/O that grows with T13-02.
 'use strict';
 
-const { inspect } = require('internal/inspect');
+/// Bun.inspect: Bun's own formatter (console.log's), not node's util.inspect.
+function inspect(value) { return require('internal/bun_inspect').inspect(value); }
 const path = require('node/path');
 
 function sleep(ms) {
@@ -9,16 +10,18 @@ function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
 }
 
+/// A file that may be run: native.fs.access gives a negative errno when it may not, nothing when it may.
+const executable = (p) => native.fs.kind(p) === 1 && !(native.fs.access(p, 1) < 0);
 function which(command, options = {}) {
     const PATH = options.PATH || process.env.PATH || '';
     if (command.includes('/')) {
         const p = path.resolve(options.cwd || process.cwd(), command);
-        return native.fs.kind(p) === 1 && native.fs.access(p, 1) === 0 ? p : null;
+        return executable(p) ? p : null;
     }
     for (const dir of PATH.split(':')) {
         if (!dir) continue;
         const p = path.resolve(options.cwd || process.cwd(), dir, command);
-        if (native.fs.kind(p) === 1 && native.fs.access(p, 1) === 0) return p;
+        if (executable(p)) return p;
     }
     return null;
 }
@@ -70,6 +73,26 @@ peek.status = (p) => {
     return ['pending', 'fulfilled', 'rejected'][s[0]];
 };
 
+function plainBytes(b) { return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); }
+/// Bun.zstdCompressSync and zstdDecompressSync: a Buffer; Bun's error on bad data.
+function zstd(compress, data, options) {
+    const bytes = typeof data === 'string' ? Buffer.from(data) : data instanceof ArrayBuffer ? new Uint8Array(data)
+        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (compress) {
+        const level = options && options.level !== undefined ? options.level : -1;
+        if (level !== -1 && !(level >= 1 && level <= 22)) throw new RangeError('Compression level must be between 1 and 22');
+        const r = native.zip.deflate(4, bytes, level);
+        return Buffer.from(r.buffer, r.byteOffset, r.byteLength);
+    }
+    const r = native.zip.inflate(4, bytes);
+    if (Array.isArray(r)) {
+        const e = new Error('Decompression failed: InvalidZstdData');
+        e.code = 'ERR_ZSTD';
+        throw e;
+    }
+    return Buffer.from(r.buffer, r.byteOffset, r.byteLength);
+}
+
 const Bun = {
     version: '1.3.0',
     revision: 'pechka-0.1.0',
@@ -116,10 +139,16 @@ const Bun = {
     get sha() { return require('bun/hash').sha; },
     get hash() { return require('bun/hash').hash; },
     get password() { return require('bun/password').password; },
-    gzipSync: (data, options) => require('node/zlib').gzipSync(data, options),
-    gunzipSync: (data, options) => require('node/zlib').gunzipSync(data, options),
-    deflateSync: (data, options) => require('node/zlib').deflateRawSync(data, options),
-    inflateSync: (data, options) => require('node/zlib').inflateRawSync(data, options),
+    get $() { return require('bun/shell').$; },
+    // Bun gives these as Uint8Array, not Buffer.
+    gzipSync: (data, options) => plainBytes(require('node/zlib').gzipSync(data, options)),
+    gunzipSync: (data, options) => plainBytes(require('node/zlib').gunzipSync(data, options)),
+    deflateSync: (data, options) => plainBytes(require('node/zlib').deflateRawSync(data, options)),
+    inflateSync: (data, options) => plainBytes(require('node/zlib').inflateRawSync(data, options)),
+    zstdCompressSync: (data, options) => zstd(true, data, options),
+    zstdDecompressSync: (data) => zstd(false, data),
+    zstdCompress: (data, options) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(true, data, options)); } catch (e) { reject(e); } })),
+    zstdDecompress: (data) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(false, data)); } catch (e) { reject(e); } })),
     serve: (options) => require('bun/serve').serve(options),
     spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
     spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),

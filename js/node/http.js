@@ -277,7 +277,7 @@ class Server extends EventEmitter {
                 const raw = [];
                 for (const line of lines.slice(1)) {
                     const colon = line.indexOf(':');
-                    if (colon > 0) raw.push(line.slice(0, colon), line.slice(colon + 1).trim());
+                    if (colon > 0) raw.push(line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim());
                 }
                 req.rawHeaders = raw;
                 req.headers = headersObject(raw);
@@ -302,6 +302,8 @@ class Server extends EventEmitter {
         const req = new IncomingMessage(socket);
         req.method = method;
         req.url = target;
+        // Bun gives the names in lower case (node keeps them as sent).
+        for (let i = 0; i < headers.length; i += 2) headers[i] = headers[i].toLowerCase();
         req.rawHeaders = headers;
         req.headers = headersObject(headers);
         if (body !== null) req.push(Buffer.from(body.buffer, body.byteOffset, body.byteLength));
@@ -413,11 +415,14 @@ class ClientRequest extends OutgoingMessage {
         if (this.headersSent) return;
         this.headersSent = true;
         const body = this._chunks.length ? this._body() : null;
+        const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
+        const outgoing = outgoingHeaders(this._flatHeaders(), hostHeader(this.host, this.port, this._tls ? 443 : 80), null,
+            body === null ? (this.method === 'GET' || this.method === 'HEAD' ? null : 0) : body.length);
         const res = new IncomingMessage(this.socket);
         let done = false;
         this._id = nclient.request(
             { method: this.method, host: this.host, port: this.port, tls: this._tls, insecure: this._insecure, target: this.path,
-              headers: this._flatHeaders(), body, timeout: this._timeout },
+              headers: outgoing[0], keepAlive: outgoing[1], body, timeout: this._timeout },
             (status, reason, flat) => {
                 res.statusCode = status;
                 res.statusMessage = reason;

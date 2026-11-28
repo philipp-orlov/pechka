@@ -52,7 +52,7 @@ console.log(closeLine);
 console.log(serverLog.sort().join('\n'));
 console.log((await fetch(`http://127.0.0.1:${server.port}/x`)).status);
 const denied = new WebSocket(`${base}/deny`);
-await new Promise((r) => { denied.onerror = (e) => { console.log('deny:', e.message); }; denied.onclose = (e) => { console.log('deny close', e.code); r(); }; });
+await new Promise((r) => { denied.onerror = (e) => { console.log('deny:', e.message.replace(/:\d+\//, ':PORT/')); }; denied.onclose = (e) => { console.log('deny close', e.code); r(); }; });
 const nowhere = new WebSocket('ws://127.0.0.1:1/');
 await new Promise((r) => { nowhere.onclose = (e) => { console.log('refused close', e.code, nowhere.readyState); r(); }; });
 try { a.send('x'); console.log('send after close: ignored'); } catch (e) { console.log(e.name); }

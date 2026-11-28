@@ -5,7 +5,8 @@
 // pool), TcpListener for servers, TcpConnection for the bytes. Every callback runs on the loop thread. A socket or
 // server holds the loop open until it closes or is unref'd.
 //   connect(host, port, timeoutMs, done(error, message)) -> socketId     error 0 on success
-//   listen(host, port, onConnection(socketId)) -> [serverId, port], or [-errno] when it cannot listen
+//   listen(host, port, onConnection(socketId), tls?) -> [serverId, port], or [-errno] when it cannot listen; with tls
+//     { cert, key, passphrase } as PEM text each connection is a TLS server's (tls.createServer), or [-1, message]
 //   read(socketId, onData)    onData(Uint8Array) for bytes, onData(null) at the end, onData(-errno) on an error
 //   pause(socketId), resume(socketId)
 //   write(socketId, data, done(error)), shutdown(socketId, done(error)) after the writes before it
@@ -57,6 +58,8 @@ struct Sock
 {
     std::shared_ptr<net::TcpConnection> conn;
     std::shared_ptr<http::internal::TlsStream> tls;  ///< after startTls: the bytes go through it
+    bool verifies = false;  ///< a TLS client that checks the certificate: a failed read may be its refusal
+    bool shutdownSent = false;  ///< this side ended its writing (TLS: close_notify, and the connection goes)
     std::unique_ptr<net::TcpConnect> connecting;
     Value onData;
     bool reading = false, paused = false, readPending = false;
@@ -70,6 +73,7 @@ struct Server
     std::unique_ptr<net::TcpListener> listener;
     Value onConnection;
     bool refHeld = false;
+    http::internal::TlsContext tls;  ///< set: each accepted connection speaks TLS as its server
 };
 
 struct NetState
@@ -130,8 +134,15 @@ struct NetState
             std::shared_ptr<Sock> sock = found->second;
             sock->readPending = false;
             script::Context& ctx = rt.context();
+            if (!r.ok && sock->tls && sock->shutdownSent) {
+                // TLS has no half-close: after this side's close_notify the connection ends, and a read that fails
+                // then is the end of the stream, not an error.
+                sock->reading = false;
+                rt.callback(sock->onData, {Value::null()});
+                return;
+            }
             if (!r.ok) {
-                if (sock->tls) {
+                if (sock->tls && sock->verifies) {
                     const std::string why = sock->tls->verifyError();
                     if (!why.empty()) {
                         rt.callback(sock->onData, {ctx.str("certificate verify failed: " + why)});
@@ -168,6 +179,7 @@ struct NetState
         Write& w = s.writes.front();
         if (w.shutdown) {
             int err = 0;
+            s.shutdownSent = true;
             if (s.tls) {
                 s.tls->close();  // close_notify: TLS has no half-close
             } else if (::shutdown(s.conn->nativeHandle(), SHUT_WR) != 0) {
@@ -283,6 +295,15 @@ void installNetNatives(Runtime& rt, Value& native)
         };
         sockaddr_storage address;
         socklen_t length = 0;
+        // A path: a unix domain socket.
+        if (!host.empty() && host[0] == '/') {
+            if (!net::unixAddress(host, address, length)) {
+                st->rt.loop().post([st, done] { st->rt.callback(done, {Value(ENAMETOOLONG), st->rt.context().str("the socket path is too long")}); });
+                return Value(id);
+            }
+            start(address, length);
+            return Value(id);
+        }
         if (net::numericAddress(host, port, address, length)) {
             start(address, length);
             return Value(id);
@@ -305,6 +326,15 @@ void installNetNatives(Runtime& rt, Value& native)
 
     def(ctx, n, "listen", [st](CallInfo& ci) -> Value {
         auto server = std::make_unique<Server>();
+        const Value tls = ci.arg(3);
+        if (tls.isObject()) {
+            try {
+                server->tls = http::internal::makeTlsContextFromPem(tls.get("cert").toString(), tls.get("key").toString(),
+                                                                    tls.get("passphrase").isString() ? tls.get("passphrase").toString() : std::string());
+            } catch (const std::exception& e) {
+                return st->rt.context().array({Value(-1), st->rt.context().str(e.what())});
+            }
+        }
         try {
             server->listener = std::make_unique<net::TcpListener>(st->rt.loop(), ci.arg(0).toString(),
                                                                   std::uint16_t(ci.arg(1).toInt()), false);
@@ -321,6 +351,10 @@ void installNetNatives(Runtime& rt, Value& native)
                 return;
             }
             const double socketId = st->adopt(fd);
+            if (it->second->tls) {
+                Sock& sock = *st->sockets[socketId];
+                sock.tls = std::make_shared<http::internal::TlsStream>(sock.conn, it->second->tls);
+            }
             st->rt.callback(it->second->onConnection, {Value(socketId)});
         });
         const int port = raw->listener->localPort();
@@ -454,6 +488,7 @@ void installNetNatives(Runtime& rt, Value& native)
             if (name.empty())
                 name = "localhost";
             s.tls = std::make_shared<http::internal::TlsStream>(s.conn, context, name);
+            s.verifies = !insecure;
         } catch (const std::exception& e) {
             return st->rt.context().str(e.what());
         }

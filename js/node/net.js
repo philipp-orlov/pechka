@@ -114,7 +114,21 @@ class Socket extends Duplex {
     }
     connect(...args) {
         const [options, cb] = normalizeConnectArgs(args);
-        if (options.path) throw require('internal/errors').notImplemented('net.Socket.connect to a unix socket');
+        if (options.path) {
+            // A unix domain socket.
+            const p = require('node/path').resolve(String(options.path));
+            if (cb) this.once('connect', cb);
+            this.connecting = true;
+            this._connectId = nnet.connect(p, 0, options.timeout, (err) => {
+                if (this.destroyed) return;
+                this.connecting = false;
+                if (err) { this.destroy(errnoError(err, 'connect', p)); return; }
+                this._attach(this._connectId);
+                this.emit('connect');
+                this.emit('ready');
+            });
+            return this;
+        }
         const port = Number(options.port);
         if (!(port >= 0 && port < 65536) || options.port === undefined || options.port === null || options.port === '') {
             const e = new RangeError(`Port should be >= 0 and < 65536. Received ${options.port}.`);
@@ -176,16 +190,36 @@ class Server extends EventEmitter {
         this.maxConnections = undefined;
     }
     listen(...args) {
-        let port = 0, host, cb;
+        let port = 0, host, cb, socketPath;
         for (const a of args) {
             if (typeof a === 'function') cb = a;
             else if (typeof a === 'number' || (typeof a === 'string' && /^\d+$/.test(a))) { if (port === 0) port = Number(a); }
+            else if (typeof a === 'string' && args.indexOf(a) === 0) socketPath = a;  // listen(path): a unix domain socket
             else if (typeof a === 'string') { if (host === undefined) host = a; }
-            else if (a && typeof a === 'object') { if (a.port !== undefined) port = Number(a.port); if (a.host) host = a.host; if (a.path) throw require('internal/errors').notImplemented('net.Server.listen on a unix socket'); }
+            else if (a && typeof a === 'object') { if (a.port !== undefined) port = Number(a.port); if (a.host) host = a.host; if (a.path) socketPath = a.path; }
+        }
+        if (socketPath !== undefined) {
+            if (cb) this.once('listening', cb);
+            const p = require('node/path').resolve(String(socketPath));
+            const r = nnet.listen(p, 0, (socketId) => this._onConnection(socketId), this._tlsOptions);
+            if (r[0] < 0) {
+                const e = errnoError(-r[0] === 1 ? 98 : -r[0], 'listen', p);  // a path already there: EADDRINUSE
+                process.nextTick(() => this.emit('error', e));
+                return this;
+            }
+            this._id = r[0];
+            this._path = p;
+            this.listening = true;
+            process.nextTick(() => this.emit('listening'));
+            return this;
         }
         if (cb) this.once('listening', cb);
         const hostname = host === undefined || host === '::' ? '0.0.0.0' : host === 'localhost' ? '127.0.0.1' : host;
-        const r = nnet.listen(hostname, port, (socketId) => this._onConnection(socketId));
+        const r = nnet.listen(hostname, port, (socketId) => this._onConnection(socketId), this._tlsOptions);
+        if (r[0] === -1 && r.length > 1) {
+            process.nextTick(() => this.emit('error', Object.assign(new Error(r[1]), { code: 'ERR_OSSL_PEM' })));
+            return this;
+        }
         if (r[0] < 0) {
             const e = errnoError(-r[0], 'listen', host || '::', port);
             process.nextTick(() => this.emit('error', e));
@@ -200,19 +234,25 @@ class Server extends EventEmitter {
     }
     _onConnection(socketId) {
         if (this.maxConnections !== undefined && this._connections.size >= this.maxConnections) { nnet.close(socketId); return; }
-        const socket = new Socket({ _socketId: socketId, allowHalfOpen: !!this._options.allowHalfOpen });
+        const socket = this._makeSocket(socketId);
         socket.server = this;
         this._connections.add(socket);
         socket.once('close', () => { this._connections.delete(socket); this._maybeClosed(); });
         if (this._options.noDelay) socket.setNoDelay(true);
-        this.emit('connection', socket);
+        this.emit(this._tlsOptions ? 'secureConnection' : 'connection', socket);
+    }
+    _makeSocket(socketId) {
+        return new Socket({ _socketId: socketId, allowHalfOpen: !!this._options.allowHalfOpen });
     }
     address() {
         if (!this.listening) return null;
+        if (this._path) return this._path;
         const family = this._host.includes(':') ? 'IPv6' : 'IPv4';
         return { address: this._host, family, port: this._port };
     }
     close(cb) {
+        // A unix socket's file goes with its server, as in node.
+        if (this._path && this.listening) { try { require('node/fs').unlinkSync(this._path); } catch {} }
         if (cb) this.once('close', cb);
         if (this._id !== null) { nnet.closeServer(this._id); this._id = null; }
         if (!this.listening) {

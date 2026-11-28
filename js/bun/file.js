@@ -76,7 +76,9 @@ class BunFile extends Blob {
     async stat() { return require('node/fs_promises').stat(this._path); }
     async delete() { if (this._path !== null) await call(fsn.unlink, [this._path], 'unlink', this._path); }
     unlink() { return this.delete(); }
-    stream(chunkSize = 64 * 1024) {
+    stream() {
+        // Bun reads in its own chunk size whatever the argument says.
+        const chunkSize = 64 * 1024;
         const path = this._path;
         let fd = this._fd;
         const ownFd = fd === null;

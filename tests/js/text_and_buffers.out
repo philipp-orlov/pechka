@@ -1,21 +1,29 @@
 13 68c3a96c6c6f2077c3b6726c64 aMOpbGxvIHfDtnJsZA== <Buffer 68 c3> 26819
 hi hi 3
 abc -1
-7 false aba { type: "Buffer", data: [ 0, 1 ] }
+7 false aba {
+  type: "Buffer",
+  data: [ 0, 1 ],
+}
 1.5 4 deadbeef0000f83f
 Uint8Array(3) [ 226, 130, 172 ] ü✓ �a a
-{ read: 2, written: 4 } Uint8Array(4) [ 97, 226, 130, 172 ]
+{
+  read: 2,
+  written: 4,
+} Uint8Array(4) [ 97, 226, 130, 172 ]
 aGk= hi
 InvalidCharacterError
 https://user:pw@example.com/b/c?x=1&y=2#frag example.com /b/c 2 https://example.com
 ?x=1&y=2&z=a+b http://h/a/d false /tmp/x%20y
-a=1&b=x%26y [ [ "a", "1" ], [ "a", "2" ], [ "b", " " ] ]
+a=1&b=x%26y [
+  [ "a", "1" ], [ "a", "2" ], [ "b", " " ]
+]
 /a/c/d /x/z ../../d {
   root: "/",
   dir: "/home/u",
   base: "f.tar.gz",
   ext: ".gz",
-  name: "f.tar"
+  name: "f.tar",
 }
 .c y /a a/c/
 exit 0

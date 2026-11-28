@@ -1,6 +1,9 @@
 B 1 1
 2 2
-{ named: "N/true", other: 2 } N/true 42 esm_imports.mjs function
+{
+  named: "N/true",
+  other: 2,
+} N/true 42 esm_imports.mjs function
 true true
 true 7
 exit 0

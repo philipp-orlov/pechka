@@ -1,11 +1,11 @@
 #!/bin/sh
-# Run every tests/js/*.js with pechka and compare its output with the .out file next to it.
+# Run every tests/js/*.js (and .cjs, .mjs, .ts, .jsx, .tsx) with pechka and compare its output with the .out file next to it.
 # usage: tests/run_js_tests.sh path/to/pechka
 PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
 fail=0
 n=0
-for t in *.js *.mjs *.ts *.jsx *.tsx; do
+for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     [ -f "$t" ] || continue
     expected="${t%.*}.out"
     [ -f "$expected" ] || continue

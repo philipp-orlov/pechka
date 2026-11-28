@@ -8,6 +8,36 @@ const nclient = native.client;
 
 const kRedirects = new Set([301, 302, 303, 307, 308]);
 
+/// The request's headers as Bun 1.3.0 sends them: the caller's, names in lower case, then the defaults it left out
+/// (connection, user-agent, accept, host, and accept-encoding for fetch), then content-length. Also whether the
+/// connection is kept.
+function outgoingHeaders(user, host, encoding, bodyLength) {
+    const out = [];
+    const have = new Set();
+    let length = null, chunked = false, keep = true;
+    for (let i = 0; i < user.length; i += 2) {
+        const k = String(user[i]).toLowerCase();
+        const v = String(user[i + 1]);
+        if (k === 'content-length') { length = v; continue; }
+        if (k === 'transfer-encoding') chunked = true;
+        if (k === 'connection' && /\bclose\b/i.test(v)) keep = false;
+        have.add(k);
+        out.push(k, v);
+    }
+    if (!have.has('connection')) out.push('connection', 'keep-alive');
+    if (!have.has('user-agent')) out.push('user-agent', 'Bun/1.3.0');
+    if (!have.has('accept')) out.push('accept', '*/*');
+    if (!have.has('host')) out.push('host', host);
+    if (encoding !== null && !have.has('accept-encoding')) out.push('accept-encoding', encoding);
+    if (length !== null) out.push('content-length', length);
+    else if (bodyLength !== null && !chunked) out.push('content-length', String(bodyLength));
+    return [out, keep];
+}
+function hostHeader(hostname, port, defaultPort) {
+    const h = hostname.includes(':') && !hostname.startsWith('[') ? `[${hostname}]` : hostname;
+    return port && port !== defaultPort ? `${h}:${port}` : h;
+}
+
 function fetchError(code, message, url) {
     // Bun's wording and codes.
     const names = { 111: 'ConnectionRefused', 110: 'ETIMEDOUT', 104: 'ECONNRESET', 113: 'FailedToOpenSocket', 71: 'BadResponse' };
@@ -44,21 +74,15 @@ async function fetchHttp(request, url, redirects = 0) {
     const signal = request.signal;
     const extra = request._extra || {};
     const body = await bodyBytes(request);
-    const headers = [];
-    let hasUA = false, hasAccept = false, hasEncoding = false;
-    for (const [k, v] of request.headers) {
-        headers.push(k, v);
-        if (k === 'user-agent') hasUA = true;
-        else if (k === 'accept') hasAccept = true;
-        else if (k === 'accept-encoding') hasEncoding = true;
-    }
-    if (!hasUA) headers.push('User-Agent', `Bun/1.3.0`);
-    if (!hasAccept) headers.push('Accept', '*/*');
+    const user = [];
+    for (const [k, v] of request.headers) user.push(k, v);
     const decompress = extra.decompress !== false;
-    if (!hasEncoding) headers.push('Accept-Encoding', decompress ? 'gzip, deflate' : 'identity');
     let host = url.hostname;
     if (host.startsWith('[')) host = host.slice(1, -1);
     const port = url.port ? Number(url.port) : tls ? 443 : 80;
+    // Bun offers br too; its decoder is not here yet (match-bun.md T2-01).
+    const [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, zstd' : 'identity',
+        body === null ? null : body.length);
     // `tls: { rejectUnauthorized: false }` (Bun), or NODE_TLS_REJECT_UNAUTHORIZED=0: no certificate check.
     const insecure = tls && ((extra.tls && extra.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
     let inflater = null;  // a gzip or deflate body: inflated as it comes
@@ -68,13 +92,13 @@ async function fetchHttp(request, url, redirects = 0) {
         let response = null;
         const id = nclient.request(
             { method: request.method, host, port, tls, insecure, target: url.pathname + url.search, headers, body, timeout: extra.timeout,
-              keepAlive: request.keepalive !== false },
+              keepAlive },
             (status, reason, flat) => {
                 const h = new Headers();
                 for (let i = 0; i < flat.length; i += 2) h.append(flat[i], flat[i + 1]);
                 const encoding = decompress && (h.get('content-encoding') || '').trim().toLowerCase();
-                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate')
-                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : 1);
+                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd')
+                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : 1);
                 const stream = request.method === 'HEAD' || status === 204 || status === 304 ? null : new ReadableStream({
                     type: 'bytes',
                     start(c) { controller = c; },
@@ -166,5 +190,5 @@ async function fetchHttp(request, url, redirects = 0) {
     }
 }
 
-module.exports = { fetchHttp };
+module.exports = { fetchHttp, outgoingHeaders, hostHeader };
 void readAll;

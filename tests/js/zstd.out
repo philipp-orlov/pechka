@@ -1,0 +1,11 @@
+Buffer 21 28b52ffd20116500003068656c6c6f200100314a11
+Buffer hello hello hello
+true 12 abc
+18
+err Decompression failed: InvalidZstdData ERR_ZSTD
+function function
+via zlib
+Uint8Array Uint8Array Uint8Array
+37 true
+fetch zstd zstd true
+exit 0

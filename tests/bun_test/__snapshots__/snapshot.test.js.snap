@@ -1,0 +1,39 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`obj 1`] = `
+{
+  "a": 1,
+  "b": [
+    1,
+    "two",
+    {
+      "c": null,
+    },
+  ],
+  "d": undefined,
+  "e": 1970-01-01T00:00:00.000Z,
+  "f": 1n,
+}
+`;
+
+exports[`str 1`] = `"hello"`;
+
+exports[`str: named 1`] = `42`;
+
+exports[`group inner 1`] = `
+[
+  [],
+  {},
+  "q\`$x",
+]
+`;
+
+exports[`class 1`] = `
+Foo {
+  "x": 1,
+}
+`;
+
+exports[`class 2`] = `[Function]`;
+
+exports[`throws 1`] = `"the message"`;

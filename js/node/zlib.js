@@ -1,5 +1,6 @@
 // node:zlib (match-bun.md T5-12) on libcore's libzip: deflate, inflate, gzip, gunzip, raw and unzip, as sync calls,
-// callbacks, promises (util.promisify) and Transform streams; crc32; constants. Brotli and zstd: not yet.
+// callbacks, promises (util.promisify) and Transform streams; crc32; constants. Zstandard (zstdCompress and the
+// rest) when libzip has it. Brotli: not yet.
 'use strict';
 
 const nz = native.zip;
@@ -21,7 +22,14 @@ const kinds = {
     Gzip: { deflate: true, format: 1 }, Gunzip: { deflate: false, format: 1 },
     DeflateRaw: { deflate: true, format: 2 }, InflateRaw: { deflate: false, format: 2 },
     Unzip: { deflate: false, format: 3 },
+    ZstdCompress: { deflate: true, format: 4 }, ZstdDecompress: { deflate: false, format: 4 },
 };
+const kZstdLevel = 100;  // ZSTD_c_compressionLevel
+/// The level an options object asks for: `level`, or for zstd its params[ZSTD_c_compressionLevel]; -1 the default.
+function levelOf(k, opts) {
+    if (k.format === 4) return opts.params && opts.params[kZstdLevel] !== undefined ? opts.params[kZstdLevel] : -1;
+    return opts.level === undefined ? -1 : opts.level;
+}
 
 function input(buffer) {
     if (typeof buffer === 'string') return Buffer.from(buffer);
@@ -43,7 +51,7 @@ function syncFor(kind) {
     return function (buffer, opts = {}) {
         const data = input(buffer);
         if (k.deflate) {
-            return toBuffer(nz.deflate(k.format, data, opts.level === undefined ? -1 : opts.level, opts.windowBits, opts.memLevel, opts.strategy));
+            return toBuffer(nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy));
         }
         const r = nz.inflate(k.format, data, opts.maxOutputLength);
         if (Array.isArray(r)) throw zlibError(r);
@@ -65,7 +73,7 @@ class ZlibBase extends Transform {
         super(Object.assign({}, opts, { readableObjectMode: false, writableObjectMode: false }));
         const k = kinds[kind];
         this._kind = kind;
-        this._handle = nz.stream(k.deflate, k.format, opts.level === undefined ? -1 : opts.level, opts.windowBits, opts.memLevel,
+        this._handle = nz.stream(k.deflate, k.format, levelOf(k, opts), opts.windowBits, opts.memLevel,
             opts.strategy, opts.maxOutputLength, opts.dictionary === undefined ? null : input(opts.dictionary));
         this._finishFlush = opts.finishFlush === undefined ? 4 : opts.finishFlush;
         this.bytesWritten = 0;
@@ -104,6 +112,7 @@ class ZlibBase extends Transform {
     close(cb) { this._closed = true; if (cb) this.once('close', cb); this.destroy(); }
 }
 
+const { promisify } = require('node/util');
 const zlib = { constants, codes: { Z_OK: 0, Z_STREAM_END: 1, Z_NEED_DICT: 2, Z_ERRNO: -1, Z_STREAM_ERROR: -2, Z_DATA_ERROR: -3 } };
 for (const kind of Object.keys(kinds)) {
     const C = class extends ZlibBase { constructor(opts) { super(kind, opts); } };
@@ -118,10 +127,23 @@ for (const kind of Object.keys(kinds)) {
 Object.assign(zlib, constants);
 zlib.crc32 = (data, value = 0) => nz.crc32(typeof data === 'string' ? data : input(data), value);
 function noBrotli() { throw require('internal/errors').notImplemented('brotli in node:zlib'); }
-for (const n of ['brotliCompress', 'brotliCompressSync', 'brotliDecompress', 'brotliDecompressSync', 'createBrotliCompress', 'createBrotliDecompress',
-    'zstdCompress', 'zstdCompressSync', 'zstdDecompress', 'zstdDecompressSync', 'createZstdCompress', 'createZstdDecompress']) zlib[n] = noBrotli;
+for (const n of ['brotliCompress', 'brotliCompressSync', 'brotliDecompress', 'brotliDecompressSync', 'createBrotliCompress', 'createBrotliDecompress'])
+    zlib[n] = noBrotli;
+Object.assign(constants, {
+    ZSTD_e_continue: 0, ZSTD_e_flush: 1, ZSTD_e_end: 2, ZSTD_fast: 1, ZSTD_dfast: 2, ZSTD_greedy: 3, ZSTD_lazy: 4,
+    ZSTD_lazy2: 5, ZSTD_btlazy2: 6, ZSTD_btopt: 7, ZSTD_btultra: 8, ZSTD_btultra2: 9, ZSTD_c_compressionLevel: 100,
+    ZSTD_c_windowLog: 101, ZSTD_c_hashLog: 102, ZSTD_c_chainLog: 103, ZSTD_c_searchLog: 104, ZSTD_c_minMatch: 105,
+    ZSTD_c_targetLength: 106, ZSTD_c_strategy: 107, ZSTD_c_enableLongDistanceMatching: 160, ZSTD_c_checksumFlag: 201,
+    ZSTD_c_contentSizeFlag: 200, ZSTD_c_dictIDFlag: 202, ZSTD_c_nbWorkers: 400, ZSTD_d_windowLogMax: 100,
+    ZSTD_CLEVEL_DEFAULT: 3,
+});
+for (const name of ['zstdCompress', 'zstdDecompress']) {
+    const fn = zlib[name];
+    Object.defineProperty(fn, promisify.custom, {
+        value: (buffer, opts) => new Promise((resolve, reject) => fn(buffer, opts || {}, (e, r) => (e ? reject(e) : resolve(r)))),
+    });
+}
 
-const { promisify } = require('node/util');
 for (const name of ['deflate', 'inflate', 'gzip', 'gunzip', 'deflateRaw', 'inflateRaw', 'unzip']) {
     const fn = zlib[name];
     Object.defineProperty(fn, promisify.custom, {

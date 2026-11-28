@@ -78,13 +78,36 @@ function fdStream(fd) {
     }, { highWaterMark: 64 * 1024 });
 }
 
+/// Feeds `bytes` to a child's stdin a piece at a time, each when the one before has gone out: a large input is never
+/// copied whole into the write queue.
+function feedPieces(w, bytes) {
+    const piece = 64 * 1024;
+    let at = 0;
+    let inWrite = false, again = false;
+    const next = () => {
+        // A write that went out at once calls back before io.write returns: loop here instead of nesting.
+        if (inWrite) { again = true; return; }
+        do {
+            again = false;
+            if (w._closed) return;
+            if (at >= bytes.length) { w.end(); return; }
+            const from = at;
+            at = Math.min(at + piece, bytes.length);
+            inWrite = true;
+            io.write(w._fd, bytes.subarray(from, at), next);
+            inWrite = false;
+        } while (again);
+    };
+    next();
+}
+
 class Writer {
     constructor(fd) { this._fd = fd; this._closed = false; this._pending = 0; }
     write(chunk) {
         if (this._closed) throw new TypeError('stdin is closed');
         const bytes = typeof chunk === 'string' ? native.text.encodeUtf8(chunk) : chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         this._pending++;
-        io.write(this._fd, bytes.slice(), () => { this._pending--; });
+        io.write(this._fd, bytes, () => { this._pending--; });  // the native write copies at once
         return bytes.length;
     }
     flush() { return 0; }
@@ -155,7 +178,7 @@ function spawn(cmd, options) {
     if (feed !== undefined && proc.stdin) {
         const w = proc.stdin;
         proc.stdin = undefined;
-        require('bun/file').bytesOfData(feed).then((bytes) => { w.write(bytes); w.end(); }, () => w.end());
+        require('bun/file').bytesOfData(feed).then((bytes) => feedPieces(w, bytes), () => w.end());
     }
     if (options.signal) {
         const onAbort = () => proc.kill(options.killSignal);

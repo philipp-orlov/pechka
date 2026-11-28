@@ -1,0 +1,4 @@
+server: encrypted true
+client got: echo over tls
+closed
+exit 0

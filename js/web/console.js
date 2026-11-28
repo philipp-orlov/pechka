@@ -1,7 +1,9 @@
-// console: writes go to stdout and stderr at once (as in Bun), formatted by internal/inspect.
+// console: writes go to stdout and stderr at once (as in Bun). The global console formats as Bun does
+// (internal/bun_inspect); a Console made with streams (node:console) formats as node's util.format.
 'use strict';
 
 const { inspect, formatWithOptions } = require('internal/inspect');
+const bunFormat = require('internal/bun_inspect');
 
 function colorsFor(fd) {
     const env = process.env;
@@ -31,7 +33,7 @@ class Console {
         if (stream) stream.write(text);
         else native.write(toErr ? 2 : 1, text);
     }
-    _format(fd, args) { return formatWithOptions({ colors: this._out ? false : colorsFor(fd) }, ...args); }
+    _format(fd, args) { return this._out ? formatWithOptions({ colors: false }, ...args) : bunFormat.formatArgs(args); }
     log(...args) { this._write(false, this._format(1, args)); }
     info(...args) { this._write(false, this._format(1, args)); }
     debug(...args) { this._write(false, this._format(1, args)); }
@@ -43,7 +45,9 @@ class Console {
         Error.captureStackTrace(e, this.trace);
         this._write(true, e.stack);
     }
-    dir(value, options) { this._write(false, inspect(value, Object.assign({ colors: colorsFor(1) }, options))); }
+    dir(value, options) {
+        this._write(false, this._out ? inspect(value, Object.assign({ colors: false }, options)) : bunFormat.inspect(value));
+    }
     dirxml(...args) { this.log(...args); }
     assert(condition, ...args) {
         if (!condition) {

@@ -10,6 +10,7 @@
 //   close(fd)               stop watching and close.
 //   spawn(options, onExit)  {pid, stdin, stdout, stderr} or -errno; onExit(exitCode, signal) once.
 //   spawnSync(options)      {status, signal, stdout, stderr, timedOut, overflow} or -errno.
+#include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -361,6 +362,17 @@ void installIoNatives(Runtime& rt, Value& native)
         io->close(ci.arg(0).toInt());
         return Value::undefined();
     }, 1);
+    // An OS pipe for joining two children (Bun.$ pipelines): [read end, write end], both close-on-exec (a child gets
+    // its end through dup2), or a negative errno.
+    def(ctx, n, "pipe", [&ctx](CallInfo&) -> Value {
+        int fds[2];
+        if (::pipe2(fds, O_CLOEXEC) != 0)
+            return Value(-errno);
+        Value out = ctx.array();
+        out.push(Value(fds[0]));
+        out.push(Value(fds[1]));
+        return out;
+    }, 0);
 
     def(ctx, n, "spawn", [&rt, &ctx, exits](CallInfo& ci) -> Value {
         const sys::SpawnOptions o = spawnOptions(ci.arg(0));
