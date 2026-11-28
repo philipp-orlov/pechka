@@ -9,12 +9,24 @@
 //   streamWrite(s, data, flush) -> Uint8Array, or [code, message] on an error; flush 0 none, 2 sync, 3 full, 4 finish
 //   crc32(data, initial) -> number
 //   brotli -> whether this build has brotli
+//   extractTarballs([[bytes, dir], ...]) -> [files written, or a message]: each a .tgz (or a .tar), unpacked into its dir
+//     without the first part of each path (npm's "package/"), on as many threads as there are cores
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "rt/runtime.hpp"
+#include "tar/tar.hpp"
 #include "zip/zip.hpp"
 
 namespace pechka {
@@ -85,6 +97,100 @@ void paramsOf(const Value& v, zip::Options& o)
 const int kStreamKey = 0;
 void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
 
+
+/// `name` without its first `strip` parts; empty when nothing is left or when it would leave the directory.
+std::string safeRelative(std::string_view name, int strip)
+{
+    std::string out;
+    int part = 0;
+    std::size_t at = 0;
+    while (at <= name.size()) {
+        std::size_t slash = name.find('/', at);
+        if (slash == std::string_view::npos)
+            slash = name.size();
+        const std::string_view piece = name.substr(at, slash - at);
+        at = slash + 1;
+        if (piece.empty() || piece == ".")
+            continue;
+        if (part++ < strip)
+            continue;
+        if (piece == ".." || piece.find('\\') != std::string_view::npos)
+            return {};
+        if (!out.empty())
+            out += '/';
+        out.append(piece);
+    }
+    return out;
+}
+
+void makeDirs(const std::string& dir, std::set<std::string>& made)
+{
+    if (dir.empty() || made.count(dir))
+        return;
+    const std::size_t slash = dir.rfind('/');
+    if (slash != std::string::npos && slash > 0)
+        makeDirs(dir.substr(0, slash), made);
+    ::mkdir(dir.c_str(), 0755);
+    made.insert(dir);
+}
+
+/// Unpacks `bytes` (gzip or plain tar) into `dir`. Files get the archive's mode, readable by all, as npm does.
+std::string extractTarball(std::string_view bytes, const std::string& dir, std::size_t& files)
+{
+    std::string inflated;
+    std::string_view tarBytes = bytes;
+    if (bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0x1f && static_cast<unsigned char>(bytes[1]) == 0x8b) {
+        const char* message = "";
+        if (zip::inflate(zip::Format::Gzip, bytes, inflated, {}, &message) != zip::Status::Ok)
+            return std::string("bad gzip data: ") + message;
+        tarBytes = inflated;
+    }
+    std::set<std::string> made;
+    makeDirs(dir, made);
+    try {
+        tar::MemoryReader reader(base::Slice(tarBytes.data(), tarBytes.size()));
+        tar::Entry e;
+        while (reader.next(e)) {
+            const std::string rel = safeRelative(e.name, 1);
+            if (rel.empty())
+                continue;
+            const std::string path = dir + "/" + rel;
+            if (e.type == '5') {
+                makeDirs(path, made);
+                continue;
+            }
+            if (!e.regular())
+                continue;  // links and devices: npm does not install them either
+            const std::size_t slash = path.rfind('/');
+            makeDirs(path.substr(0, slash), made);
+            const base::Slice data = reader.payload(e);
+            const mode_t mode = (e.mode | 0644) & 0777;
+            const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
+            if (fd < 0)
+                return "cannot write " + path + ": " + std::strerror(errno);
+            const char* p = reinterpret_cast<const char*>(data.data());
+            std::size_t left = data.size();
+            while (left > 0) {
+                const ssize_t n = ::write(fd, p, left);
+                if (n < 0) {
+                    if (errno == EINTR)
+                        continue;
+                    ::close(fd);
+                    return "cannot write " + path + ": " + std::strerror(errno);
+                }
+                p += n;
+                left -= std::size_t(n);
+            }
+            ::fchmod(fd, mode);
+            ::close(fd);
+            ++files;
+        }
+    } catch (const std::exception& ex) {
+        return ex.what();
+    }
+    return {};
+}
+
 }  // namespace
 
 void installZipNatives(Runtime& rt, Value& native)
@@ -143,6 +249,40 @@ void installZipNatives(Runtime& rt, Value& native)
         return bytes(ctx, out);
     }, 3);
     n.set("brotli", Value(zip::brotliAvailable()));
+    def(ctx, n, "extractTarballs", [&ctx](CallInfo& ci) -> Value {
+        struct Job
+        {
+            std::string_view bytes;
+            std::string dir, error;
+            std::size_t files = 0;
+        };
+        const Value list = ci.arg(0);
+        std::vector<Job> jobs(list.length());
+        std::vector<Value> keep;  // the byte arrays stay alive while the threads read them
+        for (std::uint32_t i = 0; i < jobs.size(); ++i) {
+            const Value item = list.get(i);
+            keep.push_back(item.get(std::uint32_t(0)));
+            const Value::Bytes b = keep.back().bytes();
+            jobs[i].bytes = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+            jobs[i].dir = item.get(std::uint32_t(1)).toString();
+        }
+        std::atomic<std::size_t> next{0};
+        auto work = [&] {
+            for (std::size_t i = next++; i < jobs.size(); i = next++)
+                jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
+        };
+        const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+        std::vector<std::thread> pool;
+        for (std::size_t t = 1; t < threads; ++t)
+            pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool)
+            t.join();
+        Value out = ctx.array();
+        for (const Job& j : jobs)
+            out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+        return out;
+    }, 1);
     def(ctx, n, "crc32", [](CallInfo& ci) -> Value {
         std::string scratch;
         const std::string_view data = viewOf(ci.arg(0), scratch);

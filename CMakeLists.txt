@@ -77,7 +77,7 @@ add_library(pechka_rt STATIC
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::pass core::hash core::net core::sched core::sys core::base Threads::Threads)
+target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::pass core::hash core::net core::sched core::sys core::base Threads::Threads)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)

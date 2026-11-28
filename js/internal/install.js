@@ -1,0 +1,789 @@
+// The package manager (match-bun.md T14-20 to T14-23): `pechka install`, `add`, `remove`.
+//
+// Reads package.json and bun.lock, resolves the dependencies against the npm registry (packuments, semver), lays out
+// node_modules as Bun does (each package as high as it can go without a conflict, nested under the one that needs it
+// when it cannot), downloads and checks the tarballs (sha512 integrity), unpacks them on many threads, links their
+// `bin` files, and writes bun.lock in Bun's text format, so either tool reads it. Lifecycle scripts run for the root
+// package and for `trustedDependencies` only, as in Bun. Not done yet: workspaces, git and tarball-URL dependencies,
+// `overrides`, peer conflicts, `update`, `outdated`.
+'use strict';
+
+const path = require('node/path');
+const fs = require('node/fs');
+const os = require('node/os');
+const semver = require('internal/semver');
+
+const kVersionLine = () => `v${process.versions.pechka}`;
+const kConcurrency = 64;
+const kUnsupported = /^(file|link|workspace|git|github|https?):|^[^@/]+\/[^/]+$/;
+
+function out(text) { native.write(1, text); }
+function err(text) { native.write(2, text); }
+
+class InstallError extends Error {}
+
+// ---- configuration: registries and tokens, from .npmrc files and the environment ----
+function readNpmrc(file, into) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { return; }
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line[0] === '#' || line[0] === ';') continue;
+        const eq = line.indexOf('=');
+        if (eq < 0) continue;
+        const key = line.slice(0, eq).trim();
+        const value = line.slice(eq + 1).trim().replace(/\$\{([^}]+)\}/g, (_, n) => process.env[n] || '');
+        into[key] = value.replace(/^"(.*)"$/, '$1');
+    }
+}
+
+function loadConfig(root) {
+    const npmrc = {};
+    readNpmrc(path.join(os.homedir(), '.npmrc'), npmrc);
+    readNpmrc(path.join(root, '.npmrc'), npmrc);
+    const registry = (process.env.NPM_CONFIG_REGISTRY || process.env.npm_config_registry || npmrc.registry || 'https://registry.npmjs.org/')
+        .replace(/\/?$/, '/');
+    const scopes = {};
+    for (const k of Object.keys(npmrc)) {
+        const m = /^(@[^:]+):registry$/.exec(k);
+        if (m) scopes[m[1]] = npmrc[k].replace(/\/?$/, '/');
+    }
+    const cache = process.env.PECHKA_INSTALL_CACHE_DIR || process.env.BUN_INSTALL_CACHE_DIR || path.join(os.homedir(), '.pechka', 'install', 'cache');
+    return { registry, scopes, npmrc, cache };
+}
+
+function registryFor(config, name) {
+    if (name[0] === '@') {
+        const scope = name.slice(0, name.indexOf('/'));
+        if (config.scopes[scope]) return config.scopes[scope];
+    }
+    return config.registry;
+}
+
+function authHeader(config, url) {
+    const u = new URL(url);
+    const host = '//' + u.host + u.pathname;
+    let best = null;
+    for (const k of Object.keys(config.npmrc)) {
+        const m = /^(\/\/.+?):(_authToken|_auth)$/.exec(k);
+        if (!m || !host.startsWith(m[1].replace(/\/?$/, '/').replace(/\/$/, '')) || (best && best[0].length > m[1].length)) continue;
+        best = [m[1], m[2], config.npmrc[k]];
+    }
+    if (!best) return null;
+    return best[1] === '_authToken' ? `Bearer ${best[2]}` : `Basic ${best[2]}`;
+}
+
+// ---- the registry ----
+class Registry {
+    constructor(config) {
+        this.config = config;
+        this.packuments = new Map();  // name -> Promise<packument>
+        this.active = 0;
+        this.waiting = [];
+    }
+    async limited(fn) {
+        if (this.active >= kConcurrency) await new Promise((resolve) => this.waiting.push(resolve));
+        this.active++;
+        try { return await fn(); } finally {
+            this.active--;
+            const next = this.waiting.shift();
+            if (next) next();
+        }
+    }
+    packument(name) {
+        let p = this.packuments.get(name);
+        if (!p) {
+            p = this.limited(() => this.fetchPackument(name));
+            this.packuments.set(name, p);
+        }
+        return p;
+    }
+    /// A manifest from the disk cache when it is younger than five minutes (as the registry's max-age says), else
+    /// from the registry, asking with the cached ETag so that an unchanged one costs no body.
+    async fetchPackument(name) {
+        const file = path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.json');
+        let cached = null;
+        try {
+            cached = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (Date.now() - cached.fetched < 300000) return cached.packument;
+        } catch { cached = null; }
+        const url = registryFor(this.config, name) + name.replace('/', '%2f');
+        const headers = { accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8' };
+        const auth = authHeader(this.config, url);
+        if (auth) headers.authorization = auth;
+        if (cached && cached.etag) headers['if-none-match'] = cached.etag;
+        let res;
+        try { res = await fetch(url, { headers }); } catch (e) {
+            if (cached) return cached.packument;
+            throw new InstallError(`error: ${e.message} downloading package manifest ${name}`);
+        }
+        if (res.status === 304 && cached) {
+            cached.fetched = Date.now();
+            this.save(file, cached);
+            return cached.packument;
+        }
+        if (res.status === 404) throw new InstallError(`error: package "${name}" not found ${new URL(url).host}/${name} 404`);
+        if (!res.ok) throw new InstallError(`error: GET ${url} - ${res.status}`);
+        const packument = slim(await res.json());
+        this.save(file, { fetched: Date.now(), etag: res.headers.get('etag'), packument });
+        return packument;
+    }
+    save(file, value) {
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file + '.tmp', JSON.stringify(value));
+            fs.renameSync(file + '.tmp', file);
+        } catch {}
+    }
+    async tarball(name, version, meta) {
+        const file = path.join(this.config.cache, `${name.replace('/', '+')}@${version}.tgz`);
+        try {
+            const bytes = fs.readFileSync(file);
+            if (checkIntegrity(bytes, meta.integrity)) return bytes;
+        } catch {}
+        const url = meta.tarball;
+        const headers = {};
+        const auth = authHeader(this.config, url);
+        if (auth) headers.authorization = auth;
+        const bytes = await this.limited(async () => {
+            const res = await fetch(url, { headers });
+            if (!res.ok) throw new InstallError(`error: GET ${url} - ${res.status}`);
+            return new Uint8Array(await res.arrayBuffer());
+        });
+        if (!checkIntegrity(bytes, meta.integrity))
+            throw new InstallError(`error: Integrity check failed for tarball: ${name}@${version}`);
+        try {
+            fs.mkdirSync(this.config.cache, { recursive: true });
+            fs.writeFileSync(file + '.tmp', bytes);
+            fs.renameSync(file + '.tmp', file);
+        } catch {}
+        return bytes;
+    }
+}
+
+/// Only what resolving and installing read of a packument: large ones (thousands of versions) cost much less memory.
+function slim(packument) {
+    const versions = {};
+    const src = packument.versions || {};
+    for (const v of Object.keys(src)) {
+        const x = src[v];
+        const keep = { dist: { tarball: x.dist && x.dist.tarball, integrity: x.dist && x.dist.integrity } };
+        for (const f of ['dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'bin', 'os', 'cpu'])
+            if (x[f] !== undefined) keep[f] = x[f];
+        if (x.hasInstallScript) keep.hasInstallScript = true;
+        versions[v] = keep;
+    }
+    return { name: packument.name, 'dist-tags': packument['dist-tags'] || {}, versions };
+}
+
+function checkIntegrity(bytes, integrity) {
+    if (!integrity) return true;
+    for (const part of integrity.split(/\s+/)) {
+        const dash = part.indexOf('-');
+        const algo = part.slice(0, dash), want = part.slice(dash + 1);
+        if (algo !== 'sha512' && algo !== 'sha1' && algo !== 'sha256') continue;
+        return require('node/crypto').createHash(algo).update(bytes).digest('base64') === want;
+    }
+    return true;
+}
+
+/// The version a range picks from a packument: a dist-tag, or the highest that satisfies (`latest` first when it does).
+function pick(packument, range) {
+    const tags = packument['dist-tags'] || {};
+    if (tags[range]) return tags[range];
+    const versions = Object.keys(packument.versions || {});
+    if (tags.latest && semver.satisfies(tags.latest, range)) return tags.latest;
+    return semver.maxSatisfying(versions, range);
+}
+
+/// What a lockfile and the layout keep of one version.
+function metaOf(packument, version) {
+    const v = packument.versions[version];
+    const deps = {};
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) if (v[field] && Object.keys(v[field]).length) deps[field] = v[field];
+    if (deps.peerDependencies) {
+        // A peer that is also a dependency is the dependency (as Bun writes it).
+        const peers = {};
+        for (const k of Object.keys(deps.peerDependencies)) if (!(deps.dependencies && k in deps.dependencies)) peers[k] = deps.peerDependencies[k];
+        if (Object.keys(peers).length) deps.peerDependencies = peers; else delete deps.peerDependencies;
+    }
+    if (v.peerDependenciesMeta && deps.peerDependencies) {
+        const optional = Object.keys(v.peerDependenciesMeta).filter((k) => v.peerDependenciesMeta[k].optional && k in deps.peerDependencies);
+        if (optional.length) deps.optionalPeers = optional.sort();
+    }
+    if (v.bin) deps.bin = typeof v.bin === 'string' ? { [packument.name.replace(/^@[^/]+\//, '')]: v.bin } : v.bin;
+    if (v.os) deps.os = v.os;
+    if (v.cpu) deps.cpu = v.cpu;
+    return { version, info: deps, integrity: v.dist.integrity || (v.dist.shasum ? '' : ''), tarball: v.dist.tarball,
+        hasInstallScript: Boolean(v.hasInstallScript), latest: (packument['dist-tags'] || {}).latest };
+}
+
+/// `npm:name@range` aliases: [real name, range].
+function aliasOf(name, range) {
+    if (typeof range === 'string' && range.startsWith('npm:')) {
+        const spec = range.slice(4);
+        const at = spec.lastIndexOf('@');
+        return at > 0 ? [spec.slice(0, at), spec.slice(at + 1)] : [spec, 'latest'];
+    }
+    return [name, range];
+}
+
+function platformOk(info) {
+    const ok = (list, value) => {
+        if (!list || !list.length) return true;
+        const neg = list.filter((x) => x[0] === '!').map((x) => x.slice(1));
+        if (neg.includes(value)) return false;
+        const pos = list.filter((x) => x[0] !== '!');
+        return !pos.length || pos.includes(value);
+    };
+    return ok(info.os, process.platform) && ok(info.cpu, process.arch);
+}
+
+// ---- the layout: a tree of node_modules directories ----
+class Node {
+    constructor(name, parent, meta) {
+        this.name = name;             // the directory name (an alias's own name)
+        this.parent = parent;
+        this.meta = meta;             // { version, info, integrity, tarball, realName }
+        this.children = new Map();
+    }
+    /// The lockfile key: the names from the top, joined by "/".
+    get key() {
+        const names = [];
+        for (let n = this; n.parent; n = n.parent) names.unshift(n.name);
+        return names.join('/');
+    }
+    dir(root) {
+        const parts = [];
+        for (let n = this; n.parent; n = n.parent) parts.unshift(n.name);
+        let d = root;
+        for (const p of parts) d = path.join(d, 'node_modules', p);
+        return d;
+    }
+    /// The package `name` resolves to from here, as Node's lookup walks up.
+    visible(name) {
+        for (let n = this; n; n = n.parent) {
+            const c = n.children.get(name);
+            if (c) return c;
+        }
+        return null;
+    }
+}
+
+function dependenciesOf(pkg, isRoot, production) {
+    const out = [];
+    const add = (field, kind) => {
+        const deps = pkg[field];
+        if (!deps) return;
+        for (const name of Object.keys(deps)) if (!out.some((d) => d.name === name)) out.push({ name, range: String(deps[name]), kind });
+    };
+    add('dependencies', 'prod');
+    add('optionalDependencies', 'optional');
+    if (isRoot && !production) add('devDependencies', 'dev');
+    if (!isRoot) {
+        const optionalPeers = new Set(pkg.optionalPeers || []);
+        const peers = pkg.peerDependencies || {};
+        for (const name of Object.keys(peers)) if (!optionalPeers.has(name) && !out.some((d) => d.name === name)) out.push({ name, range: String(peers[name]), kind: 'peer' });
+    }
+    // By name, as Bun walks them: which version of a package gets the top level depends on it.
+    return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/// Resolves `root`'s dependencies breadth first and places each package (see the file's comment).
+async function resolveTree(rootPkg, registry, production) {
+    // Manifests are asked for as soon as a version is known to need them, before the layout gets to their level:
+    // the requests overlap instead of waiting for one level at a time.
+    const asked = new Set();
+    const prefetch = (name, range) => {
+        const [real, r] = aliasOf(name, range);
+        if (kUnsupported.test(r) || asked.has(real + '@' + r)) return;
+        asked.add(real + '@' + r);
+        registry.packument(real).then((pk) => {
+            const version = pick(pk, r);
+            if (!version) return;
+            const v = pk.versions[version];
+            const optional = v.peerDependenciesMeta || {};
+            for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
+                for (const n of Object.keys(v[field] || {})) if (!(field === 'peerDependencies' && optional[n] && optional[n].optional)) prefetch(n, v[field][n]);
+        }, () => {});
+    };
+    for (const d of dependenciesOf(rootPkg, true, production)) prefetch(d.name, d.range);
+    const root = new Node('', null, null);
+    let level = [{ node: root, deps: dependenciesOf(rootPkg, true, production) }];
+    while (level.length) {
+        // The packuments this level needs, fetched together.
+        const wanted = [];
+        for (const { node, deps } of level) {
+            for (const d of deps) {
+                const [real, range] = aliasOf(d.name, d.range);
+                if (!kUnsupported.test(range) && !(node.visible(d.name) && semver.satisfies(node.visible(d.name).meta.version, range)))
+                    wanted.push(real);
+            }
+        }
+        const packuments = new Map();
+        await Promise.all([...new Set(wanted)].map(async (name) => {
+            try { packuments.set(name, await registry.packument(name)); } catch (e) { packuments.set(name, e); }
+        }));
+        const next = [];
+        for (const { node, deps } of level) {
+            const placed = [];
+            for (const d of deps) {
+                const [real, range] = aliasOf(d.name, d.range);
+                if (kUnsupported.test(range))
+                    throw new InstallError(`error: ${d.name}@${range}: dependencies of this kind are not supported yet`);
+                const seen = node.visible(d.name);
+                if (seen && seen.meta.realName === real && semver.satisfies(seen.meta.version, range)) continue;
+                const packument = packuments.get(real);
+                if (packument instanceof Error) {
+                    if (d.kind === 'optional') continue;
+                    throw packument;
+                }
+                const version = pick(packument, range);
+                if (!version) {
+                    if (d.kind === 'optional') continue;
+                    throw new InstallError(`error: No version matching "${range}" found for specifier "${real}" (but package exists)`);
+                }
+                const meta = metaOf(packument, version);
+                meta.realName = real;
+                if (!platformOk(meta.info)) continue;
+                // As high as it goes: the top, when the top has no package of that name; else under the one that needs it.
+                const top = root.children.get(d.name);
+                const home = !top ? root : node;
+                if (home.children.has(d.name)) continue;  // two ranges of one package wanted here: the first stays
+                const child = new Node(d.name, home, meta);
+                home.children.set(d.name, child);
+                placed.push(child);
+            }
+            for (const child of placed) next.push({ node: child, deps: dependenciesOf(child.meta.info, false, production) });
+        }
+        level = next;
+    }
+    return root;
+}
+
+function allNodes(root) {
+    const list = [];
+    const walk = (n) => {
+        for (const c of [...n.children.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            list.push(c);
+            walk(c);
+        }
+    };
+    walk(root);
+    return list;
+}
+
+// ---- bun.lock ----
+function parseJsonc(text) {
+    let out = '';
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '"') {
+            const start = i;
+            for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+            out += text.slice(start, i + 1);
+        } else if (c === '/' && text[i + 1] === '/') {
+            while (i < text.length && text[i] !== '\n') i++;
+        } else if (c === '/' && text[i + 1] === '*') {
+            const end = text.indexOf('*/', i + 2);
+            i = end < 0 ? text.length : end + 1;
+        } else {
+            out += c;
+        }
+    }
+    return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+const kFieldOrder = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'optionalPeers'];
+
+function lockText(rootPkg, root) {
+    const j = (v) => JSON.stringify(v);
+    const object = (o, indent) => {
+        const keys = Object.keys(o);
+        if (!keys.length) return '{}';
+        return '{\n' + keys.map((k) => `${indent}  ${j(k)}: ${j(o[k])},\n`).join('') + `${indent}}`;
+    };
+    let s = '{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n';
+    if (rootPkg.name) s += `      "name": ${j(rootPkg.name)},\n`;
+    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+        if (rootPkg[field] && Object.keys(rootPkg[field]).length) s += `      ${j(field)}: ${object(sortKeys(rootPkg[field]), '      ')},\n`;
+    }
+    s += '    },\n  },\n';
+    if (rootPkg.trustedDependencies && rootPkg.trustedDependencies.length) s += `  "trustedDependencies": [\n${rootPkg.trustedDependencies.map((t) => `    ${j(t)},\n`).join('')}  ],\n`;
+    s += '  "packages": {\n';
+    // As Bun orders them: the top level first, then each deeper level, by name within one.
+    const depth = (n) => { let d = 0; for (let x = n; x.parent; x = x.parent) d++; return d; };
+    const nodes = allNodes(root).sort((a, b) => depth(a) - depth(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    nodes.forEach((n, i) => {
+        const info = n.meta.info;
+        const parts = [];
+        for (const f of kFieldOrder) if (info[f] && (Array.isArray(info[f]) ? info[f].length : Object.keys(info[f]).length)) parts.push(`${j(f)}: ${inline(f === 'optionalPeers' ? info[f] : sortKeys(info[f]))}`);
+        if (info.bin) parts.push(`"bin": ${inline(info.bin)}`);
+        if (info.os) parts.push(`"os": ${j(info.os.length === 1 ? info.os[0] : info.os)}`);
+        if (info.cpu) parts.push(`"cpu": ${j(info.cpu.length === 1 ? info.cpu[0] : info.cpu)}`);
+        const infoText = parts.length ? `{ ${parts.join(', ')} }` : '{}';
+        // The tarball's URL when it is not where npm's registry keeps it (as Bun writes it); else "".
+        const npmUrl = `https://registry.npmjs.org/${n.meta.realName}/-/${n.meta.realName.replace(/^@[^/]+\//, '')}-${n.meta.version}.tgz`;
+        const resolved = n.meta.tarball && n.meta.tarball !== npmUrl ? n.meta.tarball : '';
+        s += `    ${j(n.key)}: [${j(`${n.meta.realName}@${n.meta.version}`)}, ${j(resolved)}, ${infoText}, ${j(n.meta.integrity || '')}],\n`;
+        if (i + 1 < nodes.length) s += '\n';
+    });
+    s += '  }\n}\n';
+    return s;
+}
+
+function sortKeys(o) {
+    const out = {};
+    for (const k of Object.keys(o).sort()) out[k] = o[k];
+    return out;
+}
+function inline(v) {
+    if (Array.isArray(v)) return `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
+    const keys = Object.keys(v);
+    return keys.length ? `{ ${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(v[k])}`).join(', ')} }` : '{}';
+}
+
+/// The tree a lockfile describes, when it still fits package.json; null otherwise.
+function treeFromLock(lock, rootPkg, production, config) {
+    const ws = lock.workspaces && lock.workspaces[''];
+    if (!ws || lock.lockfileVersion !== 1) return null;
+    for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+        const a = rootPkg[field] || {}, b = ws[field] || {};
+        const ka = Object.keys(a), kb = Object.keys(b);
+        if (ka.length !== kb.length || ka.some((k) => a[k] !== b[k])) return null;
+    }
+    const root = new Node('', null, null);
+    const keys = Object.keys(lock.packages || {}).sort((x, y) => x.split('/').length - y.split('/').length || (x < y ? -1 : 1));
+    const byKey = new Map([['', root]]);
+    for (const key of keys) {
+        const [spec, resolved, info, integrity] = lock.packages[key];
+        const at = spec.lastIndexOf('@');
+        const realName = spec.slice(0, at), version = spec.slice(at + 1);
+        // The key is names joined by "/"; a scoped name has a "/" of its own.
+        const names = [];
+        const parts = key.split('/');
+        for (let i = 0; i < parts.length; i++) names.push(parts[i][0] === '@' ? parts[i] + '/' + parts[++i] : parts[i]);
+        const name = names.pop();
+        const parent = byKey.get(names.reduce((acc, n) => (acc ? acc + '/' + n : n), ''));
+        if (!parent) return null;
+        const meta = { version, info: info || {}, integrity, realName, tarball: resolved || tarballUrl(config, realName, version) };
+        const node = new Node(name, parent, meta);
+        parent.children.set(name, node);
+        byKey.set(key, node);
+    }
+    if (production) {
+        // Only what the production dependencies reach.
+        const keep = new Set();
+        const visit = (node, deps) => {
+            for (const d of deps) {
+                const c = node.visible(d.name);
+                if (c && !keep.has(c)) {
+                    keep.add(c);
+                    visit(c, dependenciesOf(c.meta.info, false, true));
+                }
+            }
+        };
+        visit(root, dependenciesOf(rootPkg, true, true));
+        const prune = (n) => {
+            for (const [k, c] of n.children) if (!keep.has(c)) n.children.delete(k); else prune(c);
+        };
+        prune(root);
+    }
+    return root;
+}
+
+function tarballUrl(config, name, version) {
+    const base = name.replace(/^@[^/]+\//, '');
+    return `${registryFor(config, name)}${name}/-/${base}-${version}.tgz`;
+}
+
+// ---- installing ----
+function installedVersion(dir) {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version; } catch { return null; }
+}
+
+function linkBins(root, nodes) {
+    for (const n of nodes) {
+        const bin = n.meta.info.bin;
+        if (!bin) continue;
+        const pkgDir = n.dir(root);
+        const binDir = path.join(path.dirname(pkgDir), '.bin');
+        for (const name of Object.keys(bin)) {
+            const target = path.join(pkgDir, bin[name]);
+            const link = path.join(binDir, name);
+            try {
+                fs.mkdirSync(binDir, { recursive: true });
+                try { fs.unlinkSync(link); } catch {}
+                fs.symlinkSync(path.relative(binDir, target), link);
+                fs.chmodSync(target, 0o755);
+            } catch {}
+        }
+    }
+}
+
+function runScript(dir, pkg, name, root) {
+    const script = pkg.scripts && pkg.scripts[name];
+    if (!script) return;
+    const env = Object.assign({}, process.env, {
+        PATH: `${path.join(dir, 'node_modules/.bin')}:${path.join(root, 'node_modules/.bin')}:${process.env.PATH || ''}`,
+        npm_lifecycle_event: name, npm_package_name: pkg.name || '', npm_package_version: pkg.version || '',
+    });
+    const r = require('node/child_process').spawnSync('sh', ['-c', script], { cwd: dir, env, stdio: 'inherit' });
+    if (r.status !== 0) throw new InstallError(`error: ${name} script from "${pkg.name || 'root'}" exited with ${r.status}`);
+}
+
+function removeStale(root, tree) {
+    // Packages in node_modules that the tree no longer has.
+    const walk = (dir, node) => {
+        let names;
+        try { names = fs.readdirSync(dir); } catch { return; }
+        for (const entry of names) {
+            if (entry === '.bin' || entry === '.cache' || entry.startsWith('.')) continue;
+            const full = path.join(dir, entry);
+            if (entry[0] === '@') {
+                let inner;
+                try { inner = fs.readdirSync(full); } catch { continue; }
+                for (const e of inner) check(path.join(full, e), entry + '/' + e, node);
+                continue;
+            }
+            check(full, entry, node);
+        }
+    };
+    const check = (full, name, node) => {
+        const child = node.children.get(name);
+        if (!child) {
+            fs.rmSync(full, { recursive: true, force: true });
+            return;
+        }
+        walk(path.join(full, 'node_modules'), child);
+    };
+    walk(path.join(root, 'node_modules'), tree);
+}
+
+// ---- the commands ----
+function readPackageJson(root) {
+    const file = path.join(root, 'package.json');
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch {
+        throw new InstallError('error: package.json not found');
+    }
+    try { return { pkg: JSON.parse(text), text }; } catch (e) {
+        throw new InstallError(`error: package.json: ${e.message}`);
+    }
+}
+
+function writePackageJson(root, pkg, text) {
+    const indent = /\n(\s+)"/.exec(text);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg, null, indent ? indent[1] : 2) + '\n');
+}
+
+function parseArgs(args) {
+    const o = { production: false, frozen: false, dev: false, optional: false, exact: false, packages: [], force: false, ignoreScripts: false };
+    for (const a of args) {
+        switch (a) {
+            case '--production': case '-p': o.production = true; break;
+            case '--frozen-lockfile': o.frozen = true; break;
+            case '-d': case '-D': case '--dev': case '--development': o.dev = true; break;
+            case '--optional': o.optional = true; break;
+            case '--exact': case '-E': o.exact = true; break;
+            case '--force': case '-f': o.force = true; break;
+            case '--ignore-scripts': o.ignoreScripts = true; break;
+            case '--save': case '--no-save': case '--no-progress': case '--silent': case '--verbose': break;
+            default:
+                if (a.startsWith('-')) throw new InstallError(`error: unknown option ${a}`);
+                o.packages.push(a);
+        }
+    }
+    return o;
+}
+
+function splitSpec(spec) {
+    const at = spec.indexOf('@', spec[0] === '@' ? 1 : 0);
+    return at < 0 ? [spec, null] : [spec.slice(0, at), spec.slice(at + 1)];
+}
+
+async function run(command, args) {
+    const started = native.now();
+    const root = process.cwd();
+    const opts = parseArgs(args);
+    out(`pechka ${command} ${kVersionLine()}\n`);
+    const config = loadConfig(root);
+    const registry = new Registry(config);
+    const { pkg, text } = readPackageJson(root);
+    const addedNames = [];
+
+    if (command === 'remove') {
+        if (!opts.packages.length) throw new InstallError('error: no packages given to remove');
+        const removed = [];
+        for (const name of opts.packages) {
+            let found = false;
+            for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+                if (pkg[field] && pkg[field][name] !== undefined) {
+                    delete pkg[field][name];
+                    found = true;
+                }
+            }
+            if (found) removed.push(name);
+        }
+        if (!removed.length) {
+            out(`\nerror: No packages were removed\n`);
+            return 1;
+        }
+        writePackageJson(root, pkg, text);
+        const before = native.now();
+        await installFrom(root, pkg, registry, config, opts, true);
+        out(`\n${removed.map((r) => `- ${r}`).join('\n')}\n${removed.length} package${removed.length === 1 ? '' : 's'} removed [${(native.now() - before).toFixed(2)}ms]\n`);
+        return 0;
+    }
+
+    if (command === 'add') {
+        if (!opts.packages.length) throw new InstallError('error: no package specified to add');
+        const field = opts.dev ? 'devDependencies' : opts.optional ? 'optionalDependencies' : 'dependencies';
+        for (const spec of opts.packages) {
+            const [name, range] = splitSpec(spec);
+            const packument = await registry.packument(name);
+            const version = pick(packument, range || 'latest');
+            if (!version) throw new InstallError(`error: No version matching "${range}" found for specifier "${name}" (but package exists)`);
+            for (const f of ['dependencies', 'devDependencies', 'optionalDependencies']) if (f !== field && pkg[f]) delete pkg[f][name];
+            pkg[field] = pkg[field] || {};
+            const keep = range && !(packument['dist-tags'] || {})[range] ? range : opts.exact ? version : `^${version}`;
+            pkg[field][name] = keep;
+            pkg[field] = sortKeys(pkg[field]);
+            addedNames.push([name, version]);
+        }
+        writePackageJson(root, pkg, text);
+    }
+
+    const result = await installFrom(root, pkg, registry, config, opts, command === 'add');
+    const ms = (native.now() - started).toFixed(2);
+    if (command === 'add') {
+        out('\n' + addedNames.map(([n, v]) => `installed ${n}@${v}\n`).join(''));
+        out(`\n${result.installed} package${result.installed === 1 ? '' : 's'} installed [${ms}ms]\n`);
+        return 0;
+    }
+    if (!result.installed && !result.removed) {
+        out(`\nChecked ${result.total} install${result.total === 1 ? '' : 's'} across ${result.total + 1} packages (no changes) [${ms}ms]\n`);
+        return 0;
+    }
+    out('\n');
+    for (const line of result.direct) out(line + '\n');
+    out(`\n${result.installed} package${result.installed === 1 ? '' : 's'} installed [${ms}ms]\n`);
+    if (result.blocked) out(`\nBlocked ${result.blocked} postinstall${result.blocked === 1 ? '' : 's'}. Run \`bun pm untrusted\` for details.\n`);
+    return 0;
+}
+
+async function installFrom(root, pkg, registry, config, opts, changing) {
+    const lockFile = path.join(root, 'bun.lock');
+    let lock = null;
+    try { lock = parseJsonc(fs.readFileSync(lockFile, 'utf8')); } catch {}
+    let tree = lock && !opts.force ? treeFromLock(lock, pkg, opts.production, config) : null;
+    const lockBefore = lock ? fs.readFileSync(lockFile, 'utf8') : null;
+    if (!tree) {
+        if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
+        err('Resolving dependencies\n');
+        tree = await resolveTree(pkg, registry, opts.production);
+    }
+    registry.packuments.clear();  // what resolution needed; the rest of the work does not
+    const nodes = allNodes(tree);
+    // The lockfile keeps every dependency, dev ones too, even for --production.
+    const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false) : opts.production ? null : tree;
+    if (lockTree) {
+        const text = lockText(pkg, lockTree);
+        if (text !== lockBefore) {
+            if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
+            fs.writeFileSync(lockFile, text);
+            err('Saved lockfile\n');
+        }
+    }
+
+    // What is missing or of another version on disk.
+    const todo = nodes.filter((n) => installedVersion(n.dir(root)) !== n.meta.version);
+    let removed = 0;
+    try {
+        const before = fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0;
+        removeStale(root, tree);
+        removed = Math.max(0, before - (fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0));
+    } catch {}
+    if (todo.length) {
+        // Unpacked in batches as they arrive, so that not every tarball is in memory at once.
+        let batch = [];
+        const unpack = () => {
+            const jobs = batch;
+            batch = [];
+            if (!jobs.length) return;
+            for (const [, n] of jobs) fs.rmSync(n.dir(root), { recursive: true, force: true });
+            const results = native.zip.extractTarballs(jobs.map(([bytes, n]) => [bytes, n.dir(root)]));
+            results.forEach((r, i) => {
+                if (typeof r === 'string') throw new InstallError(`error: extracting ${jobs[i][1].meta.realName}@${jobs[i][1].meta.version}: ${r}`);
+            });
+        };
+        await Promise.all(todo.map(async (n) => {
+            batch.push([await registry.tarball(n.meta.realName, n.meta.version, n.meta), n]);
+            if (batch.length >= 32) unpack();
+        }));
+        unpack();
+        err(`Resolved, downloaded and extracted [${todo.length}]\n`);
+        linkBins(root, todo);
+    }
+    // Lifecycle scripts: those of trusted dependencies that have them, then the root's.
+    let blocked = 0;
+    if (!opts.ignoreScripts) {
+        const trusted = new Set(pkg.trustedDependencies || []);
+        for (const n of todo) {
+            if (!n.meta.hasInstallScript && !hasScripts(n.dir(root))) continue;
+            if (!trusted.has(n.meta.realName)) {
+                blocked++;
+                continue;
+            }
+            const dpkg = JSON.parse(fs.readFileSync(path.join(n.dir(root), 'package.json'), 'utf8'));
+            for (const s of ['preinstall', 'install', 'postinstall']) runScript(n.dir(root), dpkg, s, root);
+        }
+        if (todo.length || changing) for (const s of ['preinstall', 'install', 'postinstall', 'prepare']) runScript(root, pkg, s, root);
+    }
+    // The direct dependencies, as Bun lists them: dev ones first.
+    const direct = [];
+    const order = [...dependenciesOf(pkg, true, opts.production)].sort((a, b) => (a.kind === 'dev' ? 0 : 1) - (b.kind === 'dev' ? 0 : 1));
+    for (const d of order) {
+        const n = tree.children.get(d.name);
+        if (!n || !todo.includes(n)) continue;
+        const latest = n.meta.latest && semver.compare(n.meta.latest, n.meta.version) > 0 ? ` (v${n.meta.latest} available)` : '';
+        direct.push(`+ ${d.name}@${n.meta.version}${latest}`);
+    }
+    return { installed: todo.length, total: nodes.length, direct, blocked, removed };
+}
+
+function hasScripts(dir) {
+    try {
+        const s = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts || {};
+        return Boolean(s.preinstall || s.install || s.postinstall);
+    } catch { return false; }
+}
+
+function countPackages(dir) {
+    let n = 0;
+    let names;
+    try { names = fs.readdirSync(dir); } catch { return 0; }
+    for (const e of names) {
+        if (e.startsWith('.')) continue;
+        if (e[0] === '@') {
+            try { n += fs.readdirSync(path.join(dir, e)).length; } catch {}
+        } else {
+            n++;
+        }
+    }
+    return n;
+}
+
+async function cli(command, args) {
+    try {
+        return await run(command, args);
+    } catch (e) {
+        if (e instanceof InstallError) {
+            err(e.message + '\n');
+            return 1;
+        }
+        throw e;
+    }
+}
+
+module.exports = { cli, parseJsonc, lockText, resolveTree };

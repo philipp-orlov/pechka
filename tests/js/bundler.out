@@ -1,0 +1,22 @@
+true 1 0 entry-point ./index.js text/javascript;charset=utf-8
+hello world 7 b.txt cjs cjs! 2 abab a+default lazy
+out ok the default
+true /out/index.js true
+hello world 7 b.txt cjs cjs! 2 abab a+default lazy
+true function
+AggregateError Bundle failed 1 ResolveMessage Could not resolve: "./nope"
+false 1 error ModuleNotFound resolving "<dir>/src/missing.js" (entry point)
+0 Bundled 7 modules in Nms
+
+  index.js  N KB  (entry point)
+
+
+hello world 7 b.txt cjs cjs! 2 abab a+default lazy
+1 true
+false false
+8 1
+b,default import-statement:x,import-statement:z,dynamic-import:dyn
+dynamic-import:dyn,import-statement:x,require-call:r
+const z = "s";
+
+exit 0

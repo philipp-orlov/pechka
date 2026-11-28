@@ -253,13 +253,14 @@ function conditionsFor(esm) { return esm ? kImportConditions : kRequireCondition
 const kImportConditions = new Set(['bun', 'import', 'node', 'module', 'default']);
 const kRequireConditions = new Set(['bun', 'require', 'node', 'module', 'default']);
 
-/// specifier -> builtin id, or an absolute file path.
-function resolve(specifier, fromFile, esm) {
+/// specifier -> builtin id, or an absolute file path. `conds`: other conditions than the runtime's (the bundler's for a
+/// browser).
+function resolve(specifier, fromFile, esm, conds) {
     if (typeof specifier !== 'string') throw new TypeError('The module specifier must be a string');
     const b = builtinId(specifier);
     if (b) return b;
     const fromDir = fromFile ? path.dirname(fromFile) : process.cwd();
-    const conditions = conditionsFor(esm);
+    const conditions = conds || conditionsFor(esm);
     if (specifier.startsWith('file://')) specifier = decodeURIComponent(new URL(specifier).pathname);
     if (specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..' || specifier.startsWith('/')) {
         const p = path.resolve(fromDir, specifier);
@@ -276,7 +277,7 @@ function resolve(specifier, fromFile, esm) {
                     const f = resolvePath(path.resolve(scope[0], target), conditions);
                     if (f) return f;
                 } else {
-                    return resolve(target, scope[0] + '/package.json', esm);
+                    return resolve(target, scope[0] + '/package.json', esm, conds);
                 }
             }
         }
@@ -799,4 +800,4 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId };
+module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor };

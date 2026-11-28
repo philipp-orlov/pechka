@@ -95,6 +95,17 @@ return {
             internalRequire('internal/test_runner').run(native.argv.slice(1));
             return;
         }
+        if (native.command === 'build') {
+            const code = internalRequire('bun/build').cli(native.argv.slice(1));
+            if (code) process.exitCode = code;
+            return;
+        }
+        if (native.command === 'install' || native.command === 'add' || native.command === 'remove') {
+            internalRequire('internal/install').cli(native.command, native.argv.slice(1)).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.evalSource !== undefined) {
             const value = loader.runEval(native.evalSource);
             if (native.printResult) {

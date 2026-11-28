@@ -23,6 +23,9 @@ pechka file.js [args...]      # also .mjs, .cjs, .ts, .mts
 pechka run file.ts
 pechka -e 'console.log(1 + 1)'
 pechka -p '[1, 2].map((x) => x * 2)'
+pechka test                     # *.test.ts and the others, with bun:test
+pechka build src/index.ts --outdir out [--minify] [--target bun|node|browser] [--format esm|cjs|iife]
+pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>
 ```
 
 ## Size and speed against Bun
@@ -58,7 +61,21 @@ pechka uses less memory than Bun in every benchmark but buffers. Where Bun is fa
    compression benchmark this is 60 ms of the 83 ms difference. One-shot gzip and gunzip use libdeflate: gzip of 32 MB
    takes 50 ms, Bun 42 ms.
 
-Bun's executable also holds its bundler, package manager and SQLite, which pechka does not have yet.
+Bun's executable also holds SQLite and the dev server, which pechka does not have yet.
+
+The bundler and the package manager, on the same machine (wall time and peak memory, best of three):
+
+| Task | pechka | Bun 1.3.0 |
+|---|---|---|
+| `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.1 MB out | 50 ms, **43 MB** | 10 ms, 60 MB |
+| `build`: TypeScript, Babel and chalk, 10.9 MB out | 380 ms, 277 MB | 210 ms, 219 MB |
+| `install`: 251 packages (express, react, eslint, webpack), empty cache | **1.07 s**, 226 MB | 1.10 s, 139 MB |
+| `install`: the same, from the cache, no lockfile | 130 ms, 116 MB | 70 ms, 33 MB |
+| `install`: lockfile, no node_modules, cache | 70 ms, 43 MB | 40 ms, 23 MB |
+
+The bundle of the large graph is bound by the parse of one 9 MB file (typescript.js) in the engine's parser; the
+other files are read and printed on all cores. The package manager keeps each registry manifest as JavaScript
+objects in UTF-16 strings (T0-28); Bun keeps them in a binary form.
 
 ## What works (M1, in progress)
 
@@ -80,9 +97,20 @@ Bun's executable also holds its bundler, package manager and SQLite, which pechk
   as Bun writes it); its output is Bun's.
 - `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, `tls`, `websocket` with
   `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
-  roots, gzip, deflate and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
+  roots, gzip, deflate, brotli and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
   `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
-  `Bun.sleep`, `Bun.which` and other members.
+  `Bun.sleep`, `Bun.which`, `Bun.semver` and other members.
+- `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
+  bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
+  `external`, assets copied with a hash in the name; Bun's command line output and `BuildArtifact`s. Each file is
+  printed by the engine (`script::transpile`) as the one function it runs, on all cores. `Bun.Transpiler`
+  (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
+  source maps, `define`, plugins, CSS and HTML entries.
+- `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
+  semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
+  (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
+  `bin` links, lifecycle scripts for the root and `trustedDependencies`. Not yet: workspaces, git and tarball-URL
+  dependencies, `overrides`, `update`, `outdated`.
 - `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
   line with a caret, as Bun.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
@@ -90,4 +118,4 @@ Bun's executable also holds its bundler, package manager and SQLite, which pechk
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
   `Request`, `Response`.
 
-Not yet: the bundler, the package manager. Linux only (macOS and Windows later, see D12).
+Linux only (macOS and Windows later, see D12).

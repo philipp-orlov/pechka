@@ -24,6 +24,8 @@ void usage(std::FILE* out)
                  "usage: pechka [options] <file> [args...]\n"
                  "       pechka run <file> [args...]\n"
                  "       pechka test [filters...]  run *.test.{js,ts} files with bun:test\n"
+                 "       pechka build <entry...>   bundle the entry points (--outdir, --outfile, --minify, --target, --format)\n"
+                 "       pechka install            install the dependencies of package.json (also: add <pkg>, remove <pkg>)\n"
                  "       pechka -e <code>     run the code\n"
                  "       pechka -p <code>     run the code and print its value\n\n"
                  "  -v, --version   print the version\n"
@@ -88,9 +90,18 @@ int main(int argc, char** argv)
         }
         if (std::strcmp(a, "run") == 0 && i == 1)
             continue;
-        if (std::strcmp(a, "test") == 0 && i == 1) {
-            // pechka test [filters...] [--flags]: the runner (js/internal/test_runner.js) reads the rest.
-            job.options.command = "test";
+        static const char* const kCommands[][2] = {
+            {"test", "test"}, {"build", "build"}, {"install", "install"}, {"i", "install"}, {"add", "add"}, {"a", "add"},
+            {"remove", "remove"}, {"rm", "remove"},
+        };
+        const char* command = nullptr;
+        for (const auto& c : kCommands)
+            if (i == 1 && std::strcmp(a, c[0]) == 0)
+                command = c[1];
+        if (command) {
+            // pechka test [filters...]: the runner (js/internal/test_runner.js) reads the rest; build: the bundler
+            // (js/bun/build.js); install, add, remove: the package manager (js/internal/install.js).
+            job.options.command = command;
             for (++i; i < argc; ++i)
                 job.options.argv.push_back(argv[i]);
             break;

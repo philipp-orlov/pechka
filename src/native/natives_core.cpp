@@ -9,14 +9,19 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "rt/runtime.hpp"
+#include "script/transpile.hpp"
 #include "sys/fs.hpp"
 
 extern char** environ;
@@ -60,6 +65,45 @@ std::uint64_t residentBytes()
     std::uint64_t pages = 0, resident = 0;
     in >> pages >> resident;
     return resident * std::uint64_t(::sysconf(_SC_PAGESIZE));
+}
+
+/// What `Context::compileModule` and `script::transpile` say of a module, as the loader reads it.
+Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
+{
+    Value out = ctx.object();
+    Value requests = ctx.array();
+    for (const script::ModuleInfo::Request& r : info.requests) {
+        Value o = ctx.object();
+        o.set("specifier", ctx.str(r.specifier));
+        o.set("type", ctx.str(r.type));
+        requests.push(o);
+    }
+    out.set("requests", requests);
+    Value imports = ctx.array();
+    for (const script::ModuleInfo::Import& i : info.imports) {
+        Value o = ctx.object();
+        o.set("request", Value(i.request));
+        o.set("name", ctx.str(i.name));
+        imports.push(o);
+    }
+    out.set("imports", imports);
+    Value exports = ctx.array();
+    for (const script::ModuleInfo::Export& e : info.exports) {
+        Value o = ctx.object();
+        o.set("name", ctx.str(e.name));
+        o.set("request", e.request == script::ModuleInfo::kLocal ? Value(-1) : Value(e.request));
+        o.set("importName", ctx.str(e.importName));
+        o.set("fixed", Value(e.fixed));
+        exports.push(o);
+    }
+    out.set("exports", exports);
+    Value stars = ctx.array();
+    for (std::uint32_t s : info.starExports)
+        stars.push(Value(s));
+    out.set("stars", stars);
+    out.set("isModule", Value(info.isModule));
+    out.set("isAsync", Value(info.isAsync));
+    return out;
 }
 
 }  // namespace
@@ -254,42 +298,120 @@ void installCoreNatives(Runtime& rt, Value& native)
         script::ModuleInfo info;
         const script::Assembly a = ctx.compileModule(source, name, info, params,
                                                      ci.arg(2).toBool() ? script::Language::TypeScript : script::Language::JavaScript);
-        Value out = ctx.object();
+        Value out = moduleInfoObject(ctx, info);
         out.set("fn", ctx.run(a));
-        Value requests = ctx.array();
-        for (const script::ModuleInfo::Request& r : info.requests) {
-            Value o = ctx.object();
-            o.set("specifier", ctx.str(r.specifier));
-            o.set("type", ctx.str(r.type));
-            requests.push(o);
-        }
-        out.set("requests", requests);
-        Value imports = ctx.array();
-        for (const script::ModuleInfo::Import& i : info.imports) {
-            Value o = ctx.object();
-            o.set("request", Value(i.request));
-            o.set("name", ctx.str(i.name));
-            imports.push(o);
-        }
-        out.set("imports", imports);
-        Value exports = ctx.array();
-        for (const script::ModuleInfo::Export& e : info.exports) {
-            Value o = ctx.object();
-            o.set("name", ctx.str(e.name));
-            o.set("request", e.request == script::ModuleInfo::kLocal ? Value(-1) : Value(e.request));
-            o.set("importName", ctx.str(e.importName));
-            o.set("fixed", Value(e.fixed));
-            exports.push(o);
-        }
-        out.set("exports", exports);
-        Value stars = ctx.array();
-        for (std::uint32_t s : info.starExports)
-            stars.push(Value(s));
-        out.set("stars", stars);
-        out.set("isModule", Value(info.isModule));
-        out.set("isAsync", Value(info.isAsync));
         return out;
     }, 4);
+    // transpile(source, name, typescript, functionForm, minify, scriptParams) -> moduleInfo + {code, requires,
+    // dynamicImports}: the source printed as plain JavaScript (script/transpile.hpp).
+    def(ctx, native, "transpile", [&ctx](CallInfo& ci) -> Value {
+        script::TranspileOptions o;
+        o.typescript = ci.arg(2).toBool();
+        o.form = ci.arg(3).toBool() ? script::TranspileOptions::Form::Function : script::TranspileOptions::Form::Module;
+        o.minify = ci.arg(4).toBool();
+        const Value list = ci.arg(5);
+        if (!list.isNullish())
+            for (std::uint32_t i = 0, n = list.length(); i < n; ++i)
+                o.scriptParams.push_back(list.get(i).toString());
+        const script::TranspileResult r = script::transpile(ci.arg(0).toString(), ci.arg(1).toString(), o);
+        Value out = moduleInfoObject(ctx, r.info);
+        out.set("code", ctx.str(r.code));
+        Value requires = ctx.array();
+        for (const std::string& s : r.requires)
+            requires.push(ctx.str(s));
+        out.set("requires", requires);
+        Value dynamic = ctx.array();
+        for (const std::string& s : r.dynamicImports)
+            dynamic.push(ctx.str(s));
+        out.set("dynamicImports", dynamic);
+        return out;
+    }, 6);
+    // transpileFiles(items, minify, scriptParams) -> [result or {error}]: items are [path, typescript, prefix]; each file
+    // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
+    def(ctx, native, "transpileFiles", [&ctx](CallInfo& ci) -> Value {
+        struct Item
+        {
+            std::string path, prefix;
+            bool typescript = false;
+            script::TranspileResult result;
+            std::string error;
+        };
+        const Value list = ci.arg(0);
+        std::vector<Item> items(list.length());
+        for (std::uint32_t i = 0; i < items.size(); ++i) {
+            const Value it = list.get(i);
+            items[i].path = it.get(std::uint32_t(0)).toString();
+            items[i].typescript = it.get(std::uint32_t(1)).toBool();
+            if (it.get(std::uint32_t(2)).isString())
+                items[i].prefix = it.get(std::uint32_t(2)).toString();
+        }
+        script::TranspileOptions base;
+        base.form = script::TranspileOptions::Form::Function;
+        base.minify = ci.arg(1).toBool();
+        const Value params = ci.arg(2);
+        if (!params.isNullish())
+            for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
+                base.scriptParams.push_back(params.get(i).toString());
+        std::atomic<std::size_t> next{0};
+        auto work = [&] {
+            for (std::size_t i = next++; i < items.size(); i = next++) {
+                Item& item = items[i];
+                std::string source = item.prefix;
+                std::FILE* f = std::fopen(item.path.c_str(), "rb");
+                if (!f) {
+                    item.error = "cannot read " + item.path;
+                    continue;
+                }
+                char buf[1 << 16];
+                for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
+                    source.append(buf, n);
+                std::fclose(f);
+                if (!item.prefix.empty() && source.compare(item.prefix.size(), 2, "#!") == 0) {
+                    // A #! line stays first: the prefix goes after it.
+                    const std::size_t eol = source.find('\n', item.prefix.size());
+                    const std::size_t end = eol == std::string::npos ? source.size() : eol;
+                    source = source.substr(item.prefix.size(), end - item.prefix.size()) + item.prefix + source.substr(end);
+                }
+                script::TranspileOptions o = base;
+                o.typescript = item.typescript;
+                try {
+                    item.result = script::transpile(source, item.path, o);
+                } catch (const std::exception& e) {
+                    item.error = e.what();
+                }
+            }
+        };
+        const std::size_t threads = std::min<std::size_t>(items.size(), std::max(1u, std::thread::hardware_concurrency()));
+        std::vector<std::thread> pool;
+        for (std::size_t t = 1; t < threads; ++t)
+            pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool)
+            t.join();
+        Value out = ctx.array();
+        for (Item& item : items) {
+            if (!item.error.empty()) {
+                Value e = ctx.object();
+                e.set("error", ctx.str(item.error));
+                out.push(e);
+                continue;
+            }
+            const script::TranspileResult& r = item.result;
+            Value o = moduleInfoObject(ctx, r.info);
+            o.set("code", ctx.str(r.code));
+            Value requires = ctx.array();
+            for (const std::string& s : r.requires)
+                requires.push(ctx.str(s));
+            o.set("requires", requires);
+            Value dynamic = ctx.array();
+            for (const std::string& s : r.dynamicImports)
+                dynamic.push(ctx.str(s));
+            o.set("dynamicImports", dynamic);
+            out.push(o);
+            item.result = script::TranspileResult();
+        }
+        return out;
+    }, 3);
     // evalScript(source, name): a classic script in the global scope (`-e`, `vm.runInThisContext`).
     def(ctx, native, "evalScript", [&ctx](CallInfo& ci) -> Value {
         return ctx.eval(ci.arg(0).toString(), ci.arg(1).isUndefined() ? "[eval]" : ci.arg(1).toString());

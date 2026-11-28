@@ -150,6 +150,12 @@ const Bun = {
     zstdCompress: (data, options) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(true, data, options)); } catch (e) { reject(e); } })),
     zstdDecompress: (data) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(false, data)); } catch (e) { reject(e); } })),
     serve: (options) => require('bun/serve').serve(options),
+    build: (options) => require('bun/build').build(options),
+    get Transpiler() { return require('bun/build').Transpiler; },
+    semver: {
+        satisfies: (version, range) => require('internal/semver').satisfies(String(version), String(range)),
+        order: (a, b) => require('internal/semver').compare(String(a), String(b)),
+    },
     spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
     spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),
     shrink() {},

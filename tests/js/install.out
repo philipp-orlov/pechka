@@ -1,0 +1,65 @@
+exit 0
+install
+
++ tool@1.0.0
++ lib-a@1.1.0 (v2.0.0 available)
++ needs-b2@1.0.0
+
+5 packages installed [t]
+1.1.0 1.2.0 2.0.0
+../tool/cli.js
+{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "app",
+      "dependencies": {
+        "lib-a": "^1.0.0",
+        "needs-b2": "1.0.0",
+      },
+      "devDependencies": {
+        "tool": "*",
+      },
+    },
+  },
+  "packages": {
+    "lib-a": ["lib-a@1.1.0", "http://registry/lib-a/-/lib-a-1.1.0.tgz", { "dependencies": { "lib-b": "^1.0.0" } }, "sha512-…"],
+
+    "lib-b": ["lib-b@1.2.0", "http://registry/lib-b/-/lib-b-1.2.0.tgz", {}, "sha512-…"],
+
+    "needs-b2": ["needs-b2@1.0.0", "http://registry/needs-b2/-/needs-b2-1.0.0.tgz", { "dependencies": { "lib-b": "^2.0.0" } }, "sha512-…"],
+
+    "tool": ["tool@1.0.0", "http://registry/tool/-/tool-1.0.0.tgz", { "bin": { "tool": "cli.js" } }, "sha512-…"],
+
+    "needs-b2/lib-b": ["lib-b@2.0.0", "http://registry/lib-b/-/lib-b-2.0.0.tgz", {}, "sha512-…"],
+  }
+}
+
+exit 0
+install
+
+Checked 5 installs across 6 packages (no changes) [t]
+exit 0
+install
+
++ tool@1.0.0
++ lib-a@1.1.0
++ needs-b2@1.0.0
+
+5 packages installed [t]
+requests while frozen with a cache: 0 true
+exit 1 true false
+exit 0
+add
+
+installed lib-a@2.0.0
+
+2 packages installed [t]
+2 2.0.0
+exit 0
+remove
+
+- needs-b2
+1 package removed [t]
+"lib-a": "tool":
+exit 0

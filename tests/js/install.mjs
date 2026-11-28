@@ -1,0 +1,113 @@
+// The package manager against a registry of its own (Bun.serve): resolution and layout (a conflict nests), bun.lock,
+// a bin link, the cache, a frozen lockfile, an integrity failure, add and remove.
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readlinkSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+
+// A .tgz of `files` under package/, as npm packs them.
+function tgz(files) {
+    const blocks = [];
+    const enc = new TextEncoder();
+    for (const [name, text, mode] of files) {
+        const data = enc.encode(text);
+        const h = new Uint8Array(512);
+        const put = (s, at, len) => h.set(enc.encode(s).subarray(0, len), at);
+        put('package/' + name, 0, 100);
+        put((mode || 0o644).toString(8).padStart(7, '0'), 100, 8);
+        put('0000000', 108, 8);
+        put('0000000', 116, 8);
+        put(data.length.toString(8).padStart(11, '0'), 124, 12);
+        put('00000000000', 136, 12);
+        put('        ', 148, 8);
+        h[156] = 0x30;
+        put('ustar\u000000', 257, 8);
+        let sum = 0;
+        for (const b of h) sum += b;
+        put(sum.toString(8).padStart(6, '0') + '\u0000 ', 148, 8);
+        blocks.push(h, data, new Uint8Array((512 - (data.length % 512)) % 512));
+    }
+    blocks.push(new Uint8Array(1024));
+    const total = blocks.reduce((n, b) => n + b.length, 0);
+    const tar = new Uint8Array(total);
+    let at = 0;
+    for (const b of blocks) { tar.set(b, at); at += b.length; }
+    return Bun.gzipSync(tar);
+}
+
+const packages = {
+    'lib-a': { '1.0.0': { deps: { 'lib-b': '^1.0.0' } }, '1.1.0': { deps: { 'lib-b': '^1.0.0' } }, '2.0.0': {} },
+    'lib-b': { '1.0.0': {}, '1.2.0': {}, '2.0.0': {} },
+    'needs-b2': { '1.0.0': { deps: { 'lib-b': '^2.0.0' } } },
+    'tool': { '1.0.0': { bin: { tool: 'cli.js' } } },
+    'broken': { '1.0.0': { badIntegrity: true } },
+};
+const tarballs = new Map();
+let port = 0;
+function packument(name) {
+    const versions = {};
+    for (const [v, spec] of Object.entries(packages[name])) {
+        const files = [['package.json', JSON.stringify({ name, version: v, dependencies: spec.deps, bin: spec.bin })], ['index.js', `module.exports = '${name}@${v}';`]];
+        if (spec.bin) files.push(['cli.js', `#!/usr/bin/env node\nconsole.log('tool ran');\n`]);
+        const bytes = tgz(files);
+        tarballs.set(`${name}-${v}.tgz`, bytes);
+        const integrity = 'sha512-' + createHash('sha512').update(spec.badIntegrity ? 'other' : bytes).digest('base64');
+        versions[v] = { name, version: v, dependencies: spec.deps, bin: spec.bin, dist: { tarball: `http://127.0.0.1:${port}/${name}/-/${name}-${v}.tgz`, integrity } };
+    }
+    const all = Object.keys(versions);
+    return { name, 'dist-tags': { latest: all[all.length - 1] }, versions };
+}
+let requests = 0;
+const server = Bun.serve({
+    port: 0,
+    fetch(req) {
+        requests++;
+        const url = new URL(req.url);
+        const parts = url.pathname.slice(1).split('/');
+        if (parts.length === 1 && packages[parts[0]]) return Response.json(packument(parts[0]));
+        if (parts[1] === '-' && tarballs.has(parts[2])) return new Response(tarballs.get(parts[2]));
+        return new Response('not found', { status: 404 });
+    },
+});
+port = server.port;
+
+const dir = mkdtempSync(join(tmpdir(), 'install-'));
+const cache = join(dir, '.cache');
+const env = { ...process.env, NPM_CONFIG_REGISTRY: `http://127.0.0.1:${port}/`, BUN_INSTALL_CACHE_DIR: cache, PECHKA_INSTALL_CACHE_DIR: cache };
+// The tool's own name and times are not compared.
+const clean = (s) => s.replace(/^(bun|pechka) (\w+) v[^\n]*\n/, '$2\n').replace(/\[[\d.]+ms\]/g, '[t]');
+async function run(...args) {
+    const p = Bun.spawn([process.execPath, ...args], { cwd: dir, env, stdout: 'pipe', stderr: 'pipe' });
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, stdout: clean(stdout), stderr };
+}
+const show = (r) => console.log(`exit ${r.code}\n${r.stdout.trimEnd()}`);
+const version = (p) => JSON.parse(readFileSync(join(dir, p, 'package.json'), 'utf8')).version;
+
+writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'lib-a': '^1.0.0', 'needs-b2': '1.0.0' }, devDependencies: { tool: '*' } }, null, 2));
+show(await run('install'));
+console.log(version('node_modules/lib-a'), version('node_modules/lib-b'), version('node_modules/needs-b2/node_modules/lib-b'));
+console.log(readlinkSync(join(dir, 'node_modules/.bin/tool')));
+console.log(readFileSync(join(dir, 'bun.lock'), 'utf8').replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry'));
+
+// Again: nothing to do; then from the lockfile, frozen, with node_modules gone.
+show(await run('install'));
+rmSync(join(dir, 'node_modules'), { recursive: true });
+const before = requests;
+show(await run('install', '--frozen-lockfile'));
+console.log('requests while frozen with a cache:', requests - before, existsSync(join(dir, 'node_modules/lib-b/index.js')));
+
+// A package whose integrity does not match fails, and nothing is half written.
+const bad = await run('add', 'broken');
+console.log('exit', bad.code, bad.stderr.includes('Integrity check failed'), existsSync(join(dir, 'node_modules/broken')));
+writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'lib-a': '^1.0.0', 'needs-b2': '1.0.0' }, devDependencies: { tool: '*' } }, null, 2));
+
+// add and remove.
+show(await run('add', 'lib-a@2'));
+console.log(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies['lib-a'], version('node_modules/lib-a'));
+show(await run('remove', 'needs-b2'));
+console.log(readFileSync(join(dir, 'bun.lock'), 'utf8').match(/^    "[^"]+":/gm).map((k) => k.trim()).join(' '));
+
+server.stop(true);
+rmSync(dir, { recursive: true, force: true });
