@@ -21,12 +21,26 @@ void installHashNatives(Runtime& rt, script::Value& native)
         std::string scratch;
         const void* p;
         std::size_t n;
-        if (ci.arg(1).isString()) {
-            scratch = ci.arg(1).toString();
-            p = scratch.data();
-            n = scratch.size();
+        char small[192];
+        const Value data = ci.arg(1);
+        if (data.isString()) {
+            // A short key of ASCII text (most keys) is narrowed on the stack.
+            const std::u16string_view units = data.units();
+            bool ascii = units.size() <= sizeof small;
+            for (std::size_t i = 0; ascii && i < units.size(); ++i) {
+                small[i] = char(units[i]);
+                ascii = units[i] < 0x80;
+            }
+            if (ascii) {
+                p = small;
+                n = units.size();
+            } else {
+                scratch = data.toString();
+                p = scratch.data();
+                n = scratch.size();
+            }
         } else {
-            const Value::Bytes b = ci.arg(1).bytes();
+            const Value::Bytes b = data.bytes();
             p = b.data;
             n = b.size;
         }

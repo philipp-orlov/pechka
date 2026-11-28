@@ -78,7 +78,7 @@ class TextDecoder {
                 this._pending = bytes.slice(n - 1);
                 n--;
             }
-            out = text.decodeUtf16le(bytes, 0, n);
+            out = text.decodeUtf16le(bytes, 0, n, true);
             if (!stream && bytes.length % 2) out += '�';
         } else {
             out = decodeWindows1252(bytes);
