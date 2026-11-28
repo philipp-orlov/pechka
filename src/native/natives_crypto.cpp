@@ -19,8 +19,10 @@
 #include <openssl/rand.h>
 
 #include <cstring>
+#include <memory>
 #include <string>
 
+#include "hash/md5.hpp"
 #include "rt/runtime.hpp"
 
 namespace pechka {
@@ -38,6 +40,7 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 
 struct Digest
 {
+    std::unique_ptr<hash::Md5> md5;  ///< MD5 is libhash's, faster than OpenSSL 3.0's; then `md` and `mac` are null
     EVP_MD_CTX* md = nullptr;
     EVP_MAC_CTX* mac = nullptr;
     ~Digest()
@@ -121,6 +124,10 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!md)
             return Value::null();
         auto* d = new Digest();
+        if (EVP_MD_is_a(md, "MD5")) {
+            d->md5 = std::make_unique<hash::Md5>();
+            return ctx.native(digestKey(), d, freeDigest);
+        }
         d->md = EVP_MD_CTX_new();
         if (!d->md || EVP_DigestInit_ex(d->md, md, nullptr) != 1) {
             delete d;
@@ -152,6 +159,10 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!d)
             ci.fail(script::ErrorCode::TypeError, "not a hash");
         const Bytes data(ci.arg(1));
+        if (d->md5) {
+            d->md5->update(data.data, data.size);
+            return Value(true);
+        }
         const int ok = d->md ? EVP_DigestUpdate(d->md, data.data, data.size) : EVP_MAC_update(d->mac, data.data, data.size);
         return Value(ok == 1);
     }, 2);
@@ -160,6 +171,11 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!d)
             ci.fail(script::ErrorCode::TypeError, "not a hash");
         unsigned char out[EVP_MAX_MD_SIZE];
+        if (d->md5) {
+            hash::Md5 last = *d->md5;  // as EVP_DigestFinal_ex on OpenSSL's: the caller refuses a second digest
+            last.finish(out);
+            return bytesValue(ctx, out, hash::Md5::kDigestBytes);
+        }
         if (d->md) {
             unsigned int len = 0;
             const EVP_MD* md = EVP_MD_CTX_get0_md(d->md);
@@ -179,9 +195,13 @@ void installCryptoNatives(Runtime& rt, Value& native)
     }, 2);
     def(ctx, n, "hashCopy", [&ctx](CallInfo& ci) -> Value {
         auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
-        if (!d || !d->md)
+        if (!d || (!d->md && !d->md5))
             ci.fail(script::ErrorCode::TypeError, "not a hash");
         auto* c = new Digest();
+        if (d->md5) {
+            c->md5 = std::make_unique<hash::Md5>(*d->md5);
+            return ctx.native(digestKey(), c, freeDigest);
+        }
         c->md = EVP_MD_CTX_new();
         EVP_MD_CTX_copy_ex(c->md, d->md);
         return ctx.native(digestKey(), c, freeDigest);
