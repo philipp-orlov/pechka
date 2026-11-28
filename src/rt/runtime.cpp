@@ -87,6 +87,7 @@ void Runtime::install()
     installNetNatives(*this, native);
     installDnsNatives(*this, native);
     installUdpNatives(*this, native);
+    installSqliteNatives(*this, native);
     installHashNatives(*this, native);
     installWorkerNatives(*this, native);
 

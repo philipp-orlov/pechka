@@ -1,0 +1,102 @@
+{
+  changes: 1,
+  lastInsertRowid: 1,
+}
+{
+  changes: 1,
+  lastInsertRowid: 2,
+}
+[
+  {
+    id: 1,
+    name: "ada",
+    age: 36,
+    score: 9.5,
+    data: Uint8Array(2) [ 1, 2 ],
+  }, {
+    id: 2,
+    name: "bob",
+    age: null,
+    score: 1,
+    data: null,
+  }
+]
+{
+  name: "ada",
+} {
+  name: "bob",
+} null
+[
+  [ 1, "ada" ], [ 2, "bob" ]
+]
+{
+  n: 2,
+} true
+[ "n" ] 1 SELECT 1 AS x
+2 {
+  n: 4,
+}
+rolled back boom {
+  n: 4,
+}
+false string
+iter {
+  id: 1,
+}
+iter {
+  id: 2,
+}
+hi ada
+SQLiteError SQLITE_CONSTRAINT_NOTNULL NOT NULL constraint failed: users.name
+SQLiteError near "SELEC": syntax error
+{
+  two: 2,
+  s: "xy",
+  r: 1.5,
+  n: null,
+  b: Uint8Array(2) [ 1, 2 ],
+}
+{
+  v: 9007199254740993n,
+}
+{
+  changes: 3,
+  lastInsertRowid: 5,
+}
+{
+  c: 3,
+  r: 5,
+}
+closed
+SQLITE_CONSTRAINT_PRIMARYKEY UNIQUE constraint failed: t.k
+[
+  {
+    k: "b",
+    v: 2,
+    note: "second",
+  }, {
+    k: "a",
+    v: 1,
+    note: "first",
+  }
+]
+[
+  [ "a", 1, 1 ], [ "b", 1, 2 ]
+]
+{
+  n: 2,
+}
+SQLiteError SQLITE_READONLY
+SQLiteError SQLITE_CANTOPEN
+[
+  {
+    a: 1,
+    b: "s",
+    t: "integer",
+  }, {
+    a: 2.5,
+    b: null,
+    t: "real",
+  }
+]
+exit 0

@@ -51,6 +51,18 @@ if(NOT TARGET http)
     add_subdirectory("${PECHKA_HTTP_DIR}" libhttp)
 endif()
 
+# bun:sqlite on libsql (match-bun.md T13-05, Q2: libsql files, not SQLite's). Only the engine: no remote, reports,
+# tools or tests.
+set(PECHKA_SQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libsql" CACHE PATH "Source directory of libsql")
+if(NOT TARGET sql AND EXISTS "${PECHKA_SQL_DIR}/CMakeLists.txt")
+    set(SQL_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
+    foreach(opt SQL_WITH_REMOTE SQL_WITH_REPORTS SQL_WITH_BUFS SQL_WITH_TLS SQL_BUILD_TESTS SQL_BUILD_EXAMPLES SQL_BUILD_TOOLS
+                SQL_BUILD_BENCHMARKS SQL_BUILD_CONFORMANCE SQL_BUILD_C_API SQL_BUILD_PYTHON)
+        set(${opt} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    add_subdirectory("${PECHKA_SQL_DIR}" libsql)
+endif()
+
 # --- the JavaScript side, embedded -------------------------------------------------------------------------
 file(GLOB_RECURSE PECHKA_JS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js")
 set(PECHKA_EMBED_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_sources.cpp")
@@ -75,11 +87,12 @@ add_library(pechka_rt STATIC
     src/native/natives_net.cpp
     src/native/natives_dns.cpp
     src/native/natives_udp.cpp
+    src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads resolv)
+target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads resolv sql)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)

@@ -35,7 +35,7 @@ benchmarks: best wall time of three runs and its peak resident memory.
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
-| Executable | 9.2 MB (7.8 MB stripped; brotli and libdeflate built in) | 97.5 MB |
+| Executable | 11.9 MB (10.1 MB stripped; brotli, libdeflate and the libsql engine built in) | 97.5 MB |
 | Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
 
 | Benchmark | pechka: time, memory | Bun: time, memory |
@@ -61,7 +61,7 @@ pechka uses less memory than Bun in every benchmark but buffers. Where Bun is fa
    compression benchmark this is 60 ms of the 83 ms difference. One-shot gzip and gunzip use libdeflate: gzip of 32 MB
    takes 50 ms, Bun 42 ms.
 
-Bun's executable also holds SQLite and the dev server, which pechka does not have yet.
+Bun's executable also holds its dev server and its S3, Postgres and Redis clients, which pechka does not have yet.
 
 The bundler and the package manager, on the same machine (wall time and peak memory, best of three):
 
@@ -73,10 +73,15 @@ The bundler and the package manager, on the same machine (wall time and peak mem
 | `install`: the same, from the cache, no lockfile | 80 ms, 50 MB | 60 ms, 33 MB |
 | `install`: lockfile and cache, no node_modules | 40 ms, 27 MB | 40 ms, 23 MB |
 | `install`: nothing to do | 20 ms, 25 MB | 5 ms, 18 MB |
+| `bun:sqlite`: 100,000 inserts in a transaction | 71 ms | 50 ms |
+| `bun:sqlite`: select the 100,000 rows; whole run peak memory | 27 ms; **53 MB** | 25 ms; 90 MB |
+| `bun:sqlite`: 50,000 point queries; a GROUP BY over 100 groups | 46 ms; **7 ms** | 19 ms; 14 ms |
 
 The bundle of the large graph is bound by the parse of one 9 MB file (typescript.js) in the engine's parser; the
 other files are read and printed on all cores. A cold install waits mostly on the chain of manifest requests. The
 package manager unpacks each package once into its cache and hard-links the files into node_modules, as Bun does.
+`bun:sqlite` runs on libsql (its own file format, SQLite's SQL), which opens a read snapshot for every statement:
+that is most of a point query's cost.
 
 ## What works (M1, in progress)
 
@@ -91,7 +96,8 @@ package manager unpacks each package once into its cache and hard-links the file
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
   `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
-  `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `worker_threads` (and the
+  `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
+  `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
   Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
 - `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
   `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
@@ -100,7 +106,10 @@ package manager unpacks each package once into its cache and hard-links the file
   `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
   roots, gzip, deflate, brotli and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
   `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
-  `Bun.sleep`, `Bun.which`, `Bun.semver` and other members.
+  `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML`, `Bun.YAML`, `Bun.Cookie`, `Bun.CookieMap`,
+  `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
+- `bun:sqlite` (`Database`, `Statement`, transactions, `SQLiteError`) on libsql: the same output as Bun for the
+  common API; libsql files, not SQLite's. `.toml`, `.yaml` and `.yml` files import as modules.
 - `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
   bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
   `external`, `define` (`process.env.NODE_ENV` is "development" unless `--production`, as in Bun), assets copied with a
