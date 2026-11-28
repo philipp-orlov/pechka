@@ -595,6 +595,7 @@ class Response {
         this._statusText = init.statusText !== undefined ? String(init.statusText) : '';
         // Without init.headers the Headers object is made when first asked for (most responses never are, on a server).
         this._headers = init.headers === undefined ? null : new Headers(init.headers);
+        this._rawHeaders = null;  // the header lines of a response from the network, until `headers` is read
         this._type = 'default';
         this._url = '';
         this._redirected = false;
