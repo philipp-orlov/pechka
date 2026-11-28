@@ -66,8 +66,9 @@ workers is level. Where Bun is faster:
 
 ### Memory that does not grow
 
-1. Large buffers that are freed go back to the OS. After 6 GB of gzip and zstd outputs of 1 to 30 MB made and
-   freed, pechka's resident size is 26 MB (Bun 1.3.0: 544 MB). `tests/soak/soak_large_buffers.mjs` checks it.
+1. Large buffers that are freed go back to the OS. `tests/soak/soak_large_buffers.mjs` makes and frees 7 GB of gzip
+   and zstd outputs of 1 to 30 MB and reads of a 20 MB file. After it pechka's resident size is 26 MB, 4.5 MB more
+   than before; Bun 1.3.0's is 380 MB, 189 MB more than before.
 2. `tests/soak/soak_serve.mjs` runs `Bun.serve`, fetch, a WebSocket and a worker in rounds. Over 600 rounds (3.6
    million requests, 900,000 WebSocket messages, 900,000 worker messages) the engine's heap stays at 1.8 MB, the C++
    allocator's bytes in use at 6.9 to 7.0 MB, and the resident size without compiled code at 35.4 to 35.5 MB. The
