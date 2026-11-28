@@ -64,20 +64,34 @@ function startsComplex(arr) {
     return false;
 }
 
+// Line breaks follow Bun's formatter (ConsoleObject.zig): one estimate of the line's length runs through the whole
+// print; each value adds what Bun adds for it, and a list breaks before an element once the estimate passes 80.
 class Formatter {
-    constructor() { this.seen = []; }
+    constructor() {
+        this.seen = [];
+        this.est = 0;    // Bun's estimated_line_length
+        this.level = 0;  // Bun's indent (two spaces each)
+    }
+    resetLine() { this.est = this.level * 2; }
+    goodTime() {
+        if (this.est > 80) {
+            this.resetLine();
+            return true;
+        }
+        return false;
+    }
 
     value(v, depth, indent, top) {
         switch (typeof v) {
-            case 'string': return top ? v : quoteString(v);
-            case 'number': return Object.is(v, -0) ? '-0' : String(v);
-            case 'bigint': return `${v}n`;
-            case 'boolean': return String(v);
-            case 'undefined': return 'undefined';
-            case 'symbol': return v.toString();
+            case 'string': this.est += v.length; return top ? v : quoteString(v);
+            case 'number': { const t = Object.is(v, -0) ? '-0' : String(v); this.est += t.length; return t; }
+            case 'bigint': { const t = String(v); this.est += t.length; return t + 'n'; }
+            case 'boolean': this.est += v ? 4 : 5; return String(v);
+            case 'undefined': this.est += 9; return 'undefined';
+            case 'symbol': { const t = v.toString(); this.est += t.length; return t; }
             case 'function': return functionText(v);
         }
-        if (v === null) return 'null';
+        if (v === null) { this.est += 4; return 'null'; }
         if (this.seen.includes(v)) return '[Circular]';
         if (typeof URL === 'function' && v instanceof URL) {
             // Bun shows a URL's fields, then its two methods.
@@ -119,7 +133,12 @@ class Formatter {
             if (Object.prototype.toString.call(v) === '[object Arguments]') return this.array(Array.prototype.slice.call(v), '', depth, indent);
             if (ArrayBuffer.isView(v) && !(v instanceof DataView)) return this.array(v, `${v.constructor.name}(${v.length}) `, depth, indent);
             if (v instanceof ArrayBuffer) return this.array(new Uint8Array(v), `ArrayBuffer(${v.byteLength}) `, depth, indent);
-            if (depth > kObjectDepth) return '[Object ...]';
+            if (depth > kObjectDepth) {
+                // Bun's object case asks goodTimeForANewLine before it sees the depth (which starts the estimate again
+                // when it is over 80); the placeholder itself counts nothing.
+                this.goodTime();
+                return '[Object ...]';
+            }
             if (v instanceof Map) {
                 const name = v.size ? `Map(${v.size})` : 'Map';
                 return this.entries(name, [...v].map(([k, x]) => [this.value(k, depth + 1, indent + 2, false), x]), depth, indent);
@@ -146,10 +165,13 @@ class Formatter {
         if (list.length === 0) return `${head}{}`;
         const pad = ' '.repeat(indent + 2);
         let out = `${head}{\n`;
+        this.level++;
         for (const [key, x] of list) {
+            this.resetLine();
             const text = this.value(x, depth + 1, indent + 2, false);
             out += pad + (key === null ? text : `${key}: ${text}`) + ',\n';
         }
+        this.level--;
         return out + ' '.repeat(indent) + '}';
     }
 
@@ -168,72 +190,118 @@ class Formatter {
         for (const k of keys) {
             const d = Object.getOwnPropertyDescriptor(v, k);
             if (d && (d.get || d.set)) {
-                list.push([formatKey(k), { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' }]);
+                list.push([k, { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' }]);
                 continue;
             }
-            list.push([formatKey(k), v[k]]);
+            list.push([k, v[k]]);
         }
-        if (list.length === 0) return name ? `${name} {}` : '{}';
+        if (list.length === 0) {
+            this.goodTime();  // as for every object in Bun, before it finds there is nothing to write; `{}` counts nothing
+            return name ? `${name} {}` : '{}';
+        }
         const pad = ' '.repeat(indent + 2);
         let out = `${name ? name + ' ' : ''}{\n`;
-        for (const [key, x] of list) {
+        // As Bun's first property: the estimate restarts at the indent, plus one.
+        this.est = this.level * 2 + 1;
+        this.level++;
+        list.forEach(([k, x], i) => {
+            if (i > 0) {
+                this.est += 1;  // the comma
+                this.resetLine();
+            }
+            const key = formatKey(k);
+            this.est += typeof k === 'symbol' ? key.length + 1 : key === k ? k.length + 1 : k.length + 2;
             const text = x && typeof x === 'object' && x.__accessor ? x.__accessor : this.value(x, depth + 1, indent + 2, false);
             out += `${pad}${key}: ${text},\n`;
-        }
+        });
+        this.level--;
+        this.est += 2;  // the last comma and the brace (Bun does not start the line again here)
         return out + ' '.repeat(indent) + '}';
     }
 
     array(arr, prefix, depth, indent) {
         const length = arr.length;
-        if (length === 0) return `${prefix}[]`;
-        const items = [];
-        const widths = [];  // as Bun counts them: a string without its quotes
+        if (length === 0) {
+            this.est += 2;
+            return `${prefix}[]`;
+        }
+        if (prefix) return this.typedArray(arr, prefix, depth, indent);
+        // As Bun's .Array case: more than 10 elements, or a first one that is not a primitive, opens over lines.
+        let multi = length > 10;
+        this.level++;
+        this.est += 2;
+        const pad = ' '.repeat(indent + 2);
+        let out;
+        const isArray = Array.isArray(arr);
+        multi = multi || (isArray && startsComplex(arr)) || this.goodTime();
+        if (multi) {
+            this.resetLine();
+            out = `[\n${pad}`;
+            this.est += 1;
+        } else {
+            out = '[ ';
+            this.est += 2;
+        }
         const shown = Math.min(length, kMaxArray);
+        let first = true;
+        const sep = () => {
+            if (first) {
+                first = false;
+                return;
+            }
+            out += ',';
+            this.est += 1;
+            if (this.goodTime()) {
+                multi = true;
+                out += '\n' + pad;
+            } else {
+                out += ' ';
+                this.est += 1;
+            }
+        };
         for (let i = 0; i < shown;) {
-            if (!Array.isArray(arr) || i in arr) {
-                const t = this.value(arr[i], depth + 1, indent + 2, false);
-                items.push(t);
-                // Bun counts the width of what it writes as text: a string without its quotes, a function not at all.
-                widths.push(typeof arr[i] === 'string' ? arr[i].length : typeof arr[i] === 'function' ? 0 : t.length);
+            if (!isArray || i in arr) {
+                sep();
+                out += this.value(arr[i], depth + 1, indent + 2, false);
                 i++;
                 continue;
             }
             let n = 0;
             while (i < shown && !(i in arr)) { n++; i++; }
-            const t = n === 1 ? 'empty item' : `${n} x empty items`;
-            items.push(t);
-            widths.push(t.length);
+            sep();
+            if (n > 1) this.est += String(n).length;
+            out += n === 1 ? 'empty item' : `${n} x empty items`;
         }
-        const more = length > kMaxArray ? `... ${length - kMaxArray} more items` : null;
-        const multi = (Array.isArray(arr) && startsComplex(arr)) || more !== null;
-        if (!multi) {
-            const line = `${prefix}[ ${items.join(', ')} ]`;
-            // A typed array or an ArrayBuffer stays on one line however long.
-            if (prefix || indent + line.length <= 80 || items.some((t) => t.includes('\n'))) return line;
+        if (length > kMaxArray) {
+            out += `,\n${pad}... ${length - kMaxArray} more items`;
+            this.est = 0;
+            multi = true;
         }
-        // Over lines: a line ends once it passes the width (as Bun counts it: from 2 * depth - 1 on the first line,
-        // 2 * depth - 2 after, each item its length and 2).
+        this.level--;
+        // Bun's code also asks goodTimeForANewLine here: its output keeps a long single line's " ]" on the line, but the
+        // estimate starts again (so the next elements of the array around do not break at once).
+        if (!multi && this.est > 80) this.resetLine();
+        if (multi) {
+            this.resetLine();
+            out += '\n' + ' '.repeat(indent) + ']';
+            this.resetLine();
+            this.est += 1;
+        } else {
+            out += ' ]';
+            this.est += 2;
+        }
+        return out;
+    }
+
+    /// A typed array or an ArrayBuffer: as before, one line unless too long, then lines of the width.
+    typedArray(arr, prefix, depth, indent) {
+        const items = [];
+        const shown = Math.min(arr.length, kMaxArray);
+        for (let i = 0; i < shown; i++) items.push(typeof arr[i] === 'bigint' ? `${arr[i]}n` : Object.is(arr[i], -0) ? '-0' : String(arr[i]));
+        const more = arr.length > kMaxArray ? `... ${arr.length - kMaxArray} more items` : null;
+        if (!more) return `${prefix}[ ${items.join(', ')} ]`;
         const pad = ' '.repeat(indent + 2);
-        let out = `${prefix}[\n${pad}`;
-        const level = indent / 2;
-        let est = 2 * level - 1;
-        for (let k = 0; k < items.length; k++) {
-            const t = items[k];
-            if (k > 0) {
-                out += ',';
-                if (est > 77) {
-                    out += '\n' + pad;
-                    est = 2 * level - 2;
-                } else {
-                    out += ' ';
-                }
-            }
-            out += t;
-            const nl = t.lastIndexOf('\n');
-            est = nl < 0 ? est + widths[k] + 2 : t.length - nl + 1;
-        }
-        if (more) out += `,\n${pad}${more}`;
-        return out + '\n' + ' '.repeat(indent) + ']';
+        return `${prefix}[\n${pad}${items.join(', ')},\n${pad}${more}\n${' '.repeat(indent)}]`;
     }
 }
 

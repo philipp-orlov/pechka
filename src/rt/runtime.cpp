@@ -86,6 +86,7 @@ void Runtime::install()
     installPassNatives(*this, native);
     installNetNatives(*this, native);
     installDnsNatives(*this, native);
+    installUdpNatives(*this, native);
     installHashNatives(*this, native);
     installWorkerNatives(*this, native);
 

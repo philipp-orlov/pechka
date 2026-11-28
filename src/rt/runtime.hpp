@@ -131,6 +131,7 @@ void installZipNatives(Runtime& rt, script::Value& native);
 void installPassNatives(Runtime& rt, script::Value& native);
 void installNetNatives(Runtime& rt, script::Value& native);
 void installDnsNatives(Runtime& rt, script::Value& native);
+void installUdpNatives(Runtime& rt, script::Value& native);
 void installHashNatives(Runtime& rt, script::Value& native);
 
 }  // namespace pechka

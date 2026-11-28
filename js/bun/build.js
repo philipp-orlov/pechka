@@ -256,6 +256,16 @@ function bundleOne(entry, o, assets) {
             m.code = `function (exports, require, module) {\n  module.exports = ${jsonCode(fs.readFileSync(file, 'utf8'), file, o.minify)};\n}`;
             return index;
         }
+        if (ext === '.toml' || ext === '.yaml' || ext === '.yml') {
+            // Parsed now: the bundle holds the value as JSON.
+            let value;
+            try { value = require(ext === '.toml' ? 'bun/toml' : 'bun/yaml').parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+                errors.push(new BuildMessage(`${file}: ${e.message}`, 'error', { file }));
+                return index;
+            }
+            m.code = `function (exports, require, module) {\n  module.exports = ${jsonCode(JSON.stringify(value === undefined ? null : value), file, o.minify)};\n}`;
+            return index;
+        }
         if (kText.has(ext)) {
             m.code = `function (exports, require, module) {\n  module.exports = ${JSON.stringify(fs.readFileSync(file, 'utf8'))};\n}`;
             return index;

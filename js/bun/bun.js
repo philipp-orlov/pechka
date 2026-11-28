@@ -151,6 +151,12 @@ const Bun = {
     zstdDecompress: (data) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(false, data)); } catch (e) { reject(e); } })),
     serve: (options) => require('bun/serve').serve(options),
     build: (options) => require('bun/build').build(options),
+    udpSocket: (options) => require('bun/udp').udpSocket(options),
+    listen: (options) => require('bun/tcp').listen(options),
+    connect: (options) => require('bun/tcp').connect(options),
+    get Glob() { return require('bun/glob').Glob; },
+    get TOML() { return require('bun/toml'); },
+    get YAML() { return require('bun/yaml'); },
     get Transpiler() { return require('bun/build').Transpiler; },
     semver: {
         satisfies: (version, range) => require('internal/semver').satisfies(String(version), String(range)),

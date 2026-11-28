@@ -74,6 +74,7 @@ add_library(pechka_rt STATIC
     src/native/natives_pass.cpp
     src/native/natives_net.cpp
     src/native/natives_dns.cpp
+    src/native/natives_udp.cpp
     src/native/natives_hash.cpp
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP})

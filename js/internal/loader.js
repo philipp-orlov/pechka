@@ -406,9 +406,11 @@ function readSource(filename) {
 /// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs.
 function compileInto(m, source, filename) {
     const ext = path.extname(filename);
-    if (ext === '.json') {
+    if (ext === '.json' || ext === '.toml' || ext === '.yaml' || ext === '.yml') {
+        // Data files, as Bun imports them: the parsed value is the default export (and module.exports).
         m.kind = 'json';
         m.jsonSource = source;
+        m.dataFormat = ext;
         return;
     }
     if (ext === '.jsx' || ext === '.tsx') {
@@ -613,6 +615,10 @@ function namespaceOf(m) {
         if (m.state !== kEvaluated) evaluate(m);
         m.ns = emptyNamespace();
         Object.defineProperty(m.ns, 'default', { value: m.exports, enumerable: true });
+        // A data file's top-level keys are named exports too, as Bun gives them.
+        const ex = m.exports;
+        if (ex !== null && typeof ex === 'object' && !Array.isArray(ex))
+            for (const k of Object.keys(ex)) if (k !== 'default') Object.defineProperty(m.ns, k, { value: ex[k], enumerable: true });
         return m.ns;
     }
     // CommonJS and builtins: `default` is module.exports (its `default` for a Babel-made `__esModule`), and each own key
@@ -648,7 +654,12 @@ function evaluate(m) {
     m.state = kEvaluating;
     try {
         if (m.kind === 'json') {
-            try { m.exports = JSON.parse(m.jsonSource); } catch (e) { throw new SyntaxError(`${m.filename}: ${e.message}`); }
+            const format = m.dataFormat || '.json';
+            if (format === '.json') {
+                try { m.exports = JSON.parse(m.jsonSource); } catch (e) { throw new SyntaxError(`${m.filename}: ${e.message}`); }
+            } else {
+                m.exports = require(format === '.toml' ? 'bun/toml' : 'bun/yaml').parse(m.jsonSource);
+            }
             m.jsonSource = undefined;
             finish(m);
             return undefined;

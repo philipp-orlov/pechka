@@ -1,0 +1,177 @@
+{
+  name: "t",
+  db: {
+    port: 5432,
+  },
+} {
+  port: 5432,
+} {
+  list: [ "a", "b" ],
+  flag: true,
+}
+ynyyyynyyynynyyyyyyyyynnyynyyy
+[ "a.ts", "node_modules/m/i.ts", "src/deep/y.ts", "src/x.ts" ]
+[ ".git/c.ts", ".hid.ts", "a.ts", "node_modules/m/i.ts", "src/deep/y.ts", "src/x.ts" ]
+[ "src/deep", "src/x.ts" ]
+[ "<root>/a.ts" ]
+[ "src/deep/y.ts", "src/deep/z.js", "src/x.ts" ]
+555 nan inf
+{
+  title: "TOML é \"x\"",
+  lit: "C:\\path",
+  multi: "\nline1\n  line2   joined",
+  mlit: "\nraw \\n",
+  int: 1000,
+  hex: 255,
+  oct: 15,
+  bin: 5,
+  neg: -3,
+  flt: 6.02e+23,
+  pinf: "inf",
+  nan: "nan",
+  yes: true,
+  arr: [ 1, 2, [ 3, "a" ] ],
+  inl: {
+    x: 1,
+    y: {
+      z: "deep",
+    },
+  },
+  "quoted key": 1,
+  a: {
+    b: {
+      c: 2,
+    },
+  },
+  server: {
+    host: "h",
+    tls: {
+      on: false,
+    },
+  },
+  items: [
+    {
+      name: "one",
+    }, {
+      name: "two",
+      sub: [
+        [Object ...]
+      ],
+    }
+  ],
+}
+BuildMessage Unexpected end of file
+BuildMessage Cannot redefine key 'a'
+ok? [x]
+[x]
+BuildMessage Unterminated basic string
+[ "parse", "stringify" ]
+{
+  name: "pechka",
+  version: 1.2,
+  count: 42,
+  hex: 31,
+  oct: 15,
+  neg: -3,
+  float: 1500,
+  inf: Infinity,
+  nan: NaN,
+  true: true,
+  false: false,
+  also: true,
+  nothing: null,
+  tilde: null,
+  empty: null,
+  quoted: "a \"b\" \n c",
+  single: "it's",
+  date: "2001-12-14",
+  list: [ "one", {
+      two: 2,
+      three: 3,
+    }, [ "a", "b", [Object ...] ] ],
+  nested: {
+    deep: {
+      deeper: "value",
+    },
+  },
+  flow: {
+    x: 1,
+    y: [ 1, 2 ],
+  },
+  literal: "line one\nline two\n",
+  folded: "folded text\npara\n",
+  keep: "kept\n\n",
+  strip: "stripped",
+  anchor: {
+    k: "v",
+  },
+  alias: {
+    k: "v",
+  },
+  merge: {
+    k: "v",
+    own: 1,
+  },
+  "multi word key": "value with spaces",
+  "quoted key": 1,
+}
+[
+  {
+    a: 1,
+  }, {
+    b: 2,
+  }
+]
+[ 1, 2 ] plain 123 null
+SyntaxError YAML Parse error: Unexpected token
+SyntaxError YAML Parse error: Unexpected token
+SyntaxError YAML Parse error: Unexpected token
+SyntaxError YAML Parse error: Unexpected EOF
+a: 1
+b: 
+  - 1
+  - two
+  - c: true
+s: "needs: quoting"
+"n": null
+e: ""
+ml: "x\ny"
+"{a: 1,b: {c: [1,{d: 2,e: []}],f: {}}}"
+"[1,[2,3],{a: 1},x]"
+"plain"
+"\"yes\""
+"\"1.5\""
+"\"\""
+"\" lead\""
+"\"a#b\""
+"\"a #b\""
+"\"- x\""
+"\"k: v\""
+"\"null\""
+"\"~\""
+"\"true\""
+"42"
+"-0"
+"1.5"
+".inf"
+".nan"
+"null"
+undefined
+"true"
+"{\"1\": 8,\"y\": 1,\"n\": 2,\"yes\": 3,\"on\": 4,\"Off\": 5,\"\": 6,a b: 7,x:y: 9}"
+"a: 1"
+"[1,2]"
+"a: \n\t- 1"
+"\"multi\\nline\\n\""
+"\"tab\\there\""
+"\"quote\\\"in\""
+"\"apos'in\""
+"é ünïcode"
+"\"\\x01\""
+"{date: {},re: {}}"
+"{a: &a {x: 1},b: *a}"
+"a: 1\nb: \n  c: \n    - 1\n    - d: 2\n      e: \n        []\n  f: \n    {}\ng: \n  - - 1\n    - 2\n  - []\nh: x"
+"- 1\n- - 2\n  - 3\n- a: 1\n  b: 2\n- x\n- []"
+"s: \"multi\\nline\"\nt: é\nu: \"a: b\""
+"a: \n   b: \n      c: 1"
+exit 0

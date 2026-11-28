@@ -1,0 +1,10 @@
+number IPv4 127.0.0.1 false
+1
+[
+  [ "a", "127.0.0.1", true ], [ "client ack:a" ], [ "client ack:hello" ], [ "hello",
+    "127.0.0.1", true
+  ]
+]
+true true
+true
+exit 0
