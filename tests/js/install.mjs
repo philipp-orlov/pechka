@@ -1,6 +1,6 @@
 // The package manager against a registry of its own (Bun.serve): resolution and layout (a conflict nests), bun.lock,
 // a bin link, the cache, a frozen lockfile, an integrity failure, add and remove.
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -124,6 +124,26 @@ show(await run('add', 'lib-a@2'));
 console.log(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies['lib-a'], version('node_modules/lib-a'));
 show(await run('remove', 'needs-b2'));
 console.log(readFileSync(join(dir, 'bun.lock'), 'utf8').match(/^    "[^"]+":/gm).map((k) => k.trim()).join(' '));
+
+// Workspaces: links to their directories, a `workspace:` range, a conflict nested under one; the lockfile as Bun's.
+const mono = join(dir, 'mono');
+const put = (rel, value) => {
+    mkdirSync(join(mono, rel, '..'), { recursive: true });
+    writeFileSync(join(mono, rel), typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+};
+put('package.json', { name: 'mono', private: true, workspaces: ['packages/*', 'apps/*'], devDependencies: { 'lib-a': '^1.0.0' } });
+put('packages/core/package.json', { name: '@mono/core', version: '1.0.0', main: 'index.js', dependencies: { 'lib-b': '^1.0.0' } });
+put('packages/core/index.js', "module.exports = 'core with ' + require('lib-b');");
+put('apps/web/package.json', { name: 'web', version: '0.1.0', dependencies: { '@mono/core': 'workspace:*', 'lib-b': '^2.0.0' } });
+put('apps/web/index.js', "console.log(require('@mono/core'), '/', require('lib-b'));");
+const wsRun = (...args) => {
+    const r = spawnSync(process.execPath, args, { cwd: mono, env, encoding: 'utf8' });
+    return { code: r.status, stdout: clean(r.stdout) };
+};
+console.log(wsRun('install').code);
+console.log(readFileSync(join(mono, 'bun.lock'), 'utf8').replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry'));
+console.log(spawnSync(process.execPath, [join(mono, 'apps/web/index.js')], { encoding: 'utf8' }).stdout.trim());
+console.log(wsRun('install').stdout.trim().split('\n').pop().replace(/\d+ installs across \d+ packages/, 'N installs'));
 
 server.stop(true);
 rmSync(dir, { recursive: true, force: true });

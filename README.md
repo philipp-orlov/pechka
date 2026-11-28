@@ -110,8 +110,9 @@ package manager unpacks each package once into its cache and hard-links the file
 - `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
   semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
   (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
-  `bin` links, lifecycle scripts for the root and `trustedDependencies`. Not yet: workspaces, git and tarball-URL
-  dependencies, `overrides`, `update`, `outdated`.
+  `bin` links, lifecycle scripts for the root and `trustedDependencies`, workspaces (`workspace:` ranges, links to their
+  directories, Bun's hoisted layout). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and
+  tarball-URL dependencies, `overrides`, `update`, `outdated`.
 - `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
   line with a caret, as Bun.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,

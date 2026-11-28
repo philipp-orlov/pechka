@@ -70,4 +70,45 @@ remove
 - needs-b2
 1 package removed [t]
 "leaf-0": "leaf-1": "leaf-10": "leaf-11": "leaf-12": "leaf-13": "leaf-14": "leaf-15": "leaf-16": "leaf-17": "leaf-18": "leaf-19": "leaf-2": "leaf-20": "leaf-21": "leaf-22": "leaf-23": "leaf-24": "leaf-25": "leaf-26": "leaf-27": "leaf-28": "leaf-29": "leaf-3": "leaf-30": "leaf-31": "leaf-32": "leaf-33": "leaf-34": "leaf-35": "leaf-36": "leaf-37": "leaf-38": "leaf-39": "leaf-4": "leaf-5": "leaf-6": "leaf-7": "leaf-8": "leaf-9": "lib-a": "many": "tool":
+0
+{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "mono",
+      "devDependencies": {
+        "lib-a": "^1.0.0",
+      },
+    },
+    "apps/web": {
+      "name": "web",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mono/core": "workspace:*",
+        "lib-b": "^2.0.0",
+      },
+    },
+    "packages/core": {
+      "name": "@mono/core",
+      "version": "1.0.0",
+      "dependencies": {
+        "lib-b": "^1.0.0",
+      },
+    },
+  },
+  "packages": {
+    "@mono/core": ["@mono/core@workspace:packages/core"],
+
+    "lib-a": ["lib-a@1.1.0", "http://registry/lib-a/-/lib-a-1.1.0.tgz", { "dependencies": { "lib-b": "^1.0.0" } }, "sha512-…"],
+
+    "lib-b": ["lib-b@1.2.0", "http://registry/lib-b/-/lib-b-1.2.0.tgz", {}, "sha512-…"],
+
+    "web": ["web@workspace:apps/web"],
+
+    "web/lib-b": ["lib-b@2.0.0", "http://registry/lib-b/-/lib-b-2.0.0.tgz", {}, "sha512-…"],
+  }
+}
+
+core with lib-b@1.2.0 / lib-b@2.0.0
+Checked N installs (no changes) [t]
 exit 0
