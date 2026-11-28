@@ -194,4 +194,18 @@ const Bun = {
 };
 inspect.custom = Symbol.for('nodejs.util.inspect.custom');
 
+// A member that loads its module on the first read becomes a data property then, as it is in Bun: a later read
+// (`Bun.hash(key)` in a loop) is a property read, with no call. The members below give a new value at each read.
+const kLive = new Set(['env', 'argv', 'main', 'cwd', 'enableANSIColors', 'version_with_sha']);
+for (const [name, d] of Object.entries(Object.getOwnPropertyDescriptors(Bun))) {
+    if (!d.get || d.set || kLive.has(name)) continue;
+    const keep = (value) => Object.defineProperty(Bun, name, { value, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(Bun, name, {
+        get() { const value = d.get.call(Bun); keep(value); return value; },
+        set: keep,
+        enumerable: true,
+        configurable: true,
+    });
+}
+
 module.exports = { Bun };

@@ -135,4 +135,8 @@ void installUdpNatives(Runtime& rt, script::Value& native);
 void installSqliteNatives(Runtime& rt, script::Value& native);
 void installHashNatives(Runtime& rt, script::Value& native);
 
+/// The text of a string value as UTF-8 that a peer accepts (a WebSocket text frame): a surrogate with no partner
+/// becomes U+FFFD, as in Bun. `Value::toString` writes such a unit as three bytes that are not UTF-8.
+std::string wellFormedUtf8(const script::Value& text);
+
 }  // namespace pechka

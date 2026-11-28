@@ -189,7 +189,7 @@ void installClientNatives(Runtime& rt, Value& native)
         const Value data = ci.arg(1);
         const std::uint64_t key = std::uint64_t(id < 0 ? -id : id);
         if (data.isString())
-            return Value(client->webSocketSend(key, data.toString(), false));
+            return Value(client->webSocketSend(key, wellFormedUtf8(data), false));
         const Value::Bytes b = data.bytes();
         return Value(client->webSocketSend(key, std::string_view(reinterpret_cast<const char*>(b.data), b.size), true));
     }, 2);

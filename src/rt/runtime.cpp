@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Philipp Orlov
 // SPDX-License-Identifier: Apache-2.0
 
+#include "base/utf16.hpp"
 #include "rt/runtime.hpp"
 
 #include <unistd.h>
@@ -343,6 +344,26 @@ void Runtime::exit(int code)
     std::fflush(stdout);
     std::fflush(stderr);
     ::_exit(code);
+}
+
+std::string wellFormedUtf8(const script::Value& text)
+{
+    const std::u16string_view units = text.units();
+    std::size_t i = 0;
+    while (i < units.size() && (units[i] & 0xF800) != 0xD800)
+        ++i;
+    if (i == units.size())
+        return text.toString();  // no surrogates at all: the common case
+    std::u16string fixed(units);
+    for (; i < fixed.size(); ++i) {
+        if ((fixed[i] & 0xFC00) == 0xD800 && i + 1 < fixed.size() && (fixed[i + 1] & 0xFC00) == 0xDC00)
+            ++i;  // a pair
+        else if ((fixed[i] & 0xF800) == 0xD800)
+            fixed[i] = u'\uFFFD';
+    }
+    std::string out;
+    base::appendUtf8FromUtf16(fixed, out);
+    return out;
 }
 
 }  // namespace pechka

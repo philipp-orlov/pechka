@@ -116,10 +116,12 @@ class EventTarget {
         event._currentTarget = this;
         event._dispatching = true;
         const map = this[kListeners];
-        const list = map && map.get(event.type);
+        const list = map && map.get(event._type);
         if (list) {
             // A copy, so that listeners added meanwhile wait for the next event; none needed for one listener.
-            for (const record of list.length === 1 ? list : list.slice()) {
+            const count = list.length, records = count === 1 ? list : list.slice();
+            for (let i = 0; i < count; i++) {
+                const record = records[i];
                 if (record.removed) continue;
                 if (record.once) this.removeEventListener(event.type, record.listener, { capture: record.capture });
                 event._passive = record.passive;
@@ -136,7 +138,7 @@ class EventTarget {
         }
         event._dispatching = false;
         event._currentTarget = null;
-        return !event.defaultPrevented;
+        return !(event._cancelable && event._canceled);
     }
     _getListeners(type) {
         const list = this[kListeners] && this[kListeners].get(type);

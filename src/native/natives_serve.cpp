@@ -19,6 +19,7 @@
 //   rawEnd(rawId) closes once written, rawDestroy(rawId), rawPause(rawId, on). node:http's 'upgrade' event.
 //   stop(id)    close the listener and the connections
 //   ref(id, on) hold the loop open while listening (the default), or not
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -142,6 +143,18 @@ void installServeNatives(Runtime& rt, Value& native)
             config.maxBodyBytes = std::size_t(o.get("maxRequestBodySize").toDouble());
         if (o.get("idleTimeout").isNumber())
             config.keepAliveTimeoutSeconds = o.get("idleTimeout").toInt();
+        // What may wait for a slow peer. libhttp closes a connection that would pass the limit; Bun does that only with
+        // closeOnBackpressureLimit (at backpressureLimit, 16 MiB), and without it keeps every message. Here the limit
+        // without it is 256 MiB, so that memory stays bounded. Never less than one message of the largest size.
+        {
+            const Value ws = o.get("websocket");
+            std::size_t queued = std::size_t(256) << 20;
+            if (ws.isObject() && ws.get("closeOnBackpressureLimit").toBool())
+                queued = ws.get("backpressureLimit").isNumber() ? std::size_t(ws.get("backpressureLimit").toDouble()) : std::size_t(16) << 20;
+            config.maxWebSocketQueuedBytes = std::max(queued, (std::size_t(16) << 20) + 1024);
+            config.maxWebSocketQueuedFrames = std::size_t(1) << 20;  // the bytes are the limit, as in Bun
+            config.validateOutgoingWebSocketText = false;  // text comes from the engine's strings: always UTF-8
+        }
         const Value tls = o.get("tls");
         if (tls.isObject()) {
             // HTTPS only, on the port asked for.
@@ -201,6 +214,7 @@ void installServeNatives(Runtime& rt, Value& native)
         if (served->wsHooks.isObject()) {
             http::WebSocketRouteOptions options;
             options.idleTimeoutSeconds = o.get("websocket").get("idleTimeout").isNumber() ? o.get("websocket").get("idleTimeout").toInt() : 120;
+            options.maxMessageBytes = std::size_t(16) << 20;  // Bun's default (libhttp's is 1 MiB, and 16 MiB its most)
             if (o.get("websocket").get("maxPayloadLength").isNumber())
                 options.maxMessageBytes = std::size_t(o.get("websocket").get("maxPayloadLength").toDouble());
             // The fetch handler decides, at once (server.upgrade), on the loop thread this runs on.
@@ -376,7 +390,7 @@ void installServeNatives(Runtime& rt, Value& native)
             return Value(0);
         const Value data = ci.arg(1);
         if (data.isString()) {
-            const std::string text = data.toString();
+            const std::string text = wellFormedUtf8(data);
             it->second->send(text, ci.arg(2).toBool());
             return Value(double(text.size()));
         }
