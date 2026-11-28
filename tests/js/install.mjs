@@ -145,5 +145,26 @@ console.log(readFileSync(join(mono, 'bun.lock'), 'utf8').replace(/sha512-[A-Za-z
 console.log(spawnSync(process.execPath, [join(mono, 'apps/web/index.js')], { encoding: 'utf8' }).stdout.trim());
 console.log(wsRun('install').stdout.trim().split('\n').pop().replace(/\d+ installs across \d+ packages/, 'N installs'));
 
+// overrides: a range replaced below the root, written in the lockfile.
+const ov = join(dir, 'ov');
+mkdirSync(ov);
+writeFileSync(join(ov, 'package.json'), JSON.stringify({ name: 'ov', dependencies: { 'lib-a': '^1.0.0' }, overrides: { 'lib-b': '2.0.0' } }, null, 2));
+console.log(spawnSync(process.execPath, ['install'], { cwd: ov, env, encoding: 'utf8' }).status);
+const ovLock = readFileSync(join(ov, 'bun.lock'), 'utf8');
+console.log(ovLock.slice(ovLock.indexOf('"overrides"'), ovLock.indexOf('"packages"')).trim());
+console.log(JSON.parse(readFileSync(join(ov, 'node_modules/lib-b/package.json'), 'utf8')).version);
+
+// A file: dependency: the directory copied, its own dependencies installed.
+const fl = join(dir, 'fl');
+mkdirSync(join(fl, 'local'), { recursive: true });
+mkdirSync(join(fl, 'app'), { recursive: true });
+writeFileSync(join(fl, 'local/package.json'), JSON.stringify({ name: 'local', version: '1.0.0', main: 'index.js', dependencies: { 'lib-b': '^1.0.0' } }));
+writeFileSync(join(fl, 'local/index.js'), "module.exports = 'local and ' + require('lib-b');");
+writeFileSync(join(fl, 'app/package.json'), JSON.stringify({ name: 'app', dependencies: { local: 'file:../local' } }, null, 2));
+console.log(spawnSync(process.execPath, ['install'], { cwd: join(fl, 'app'), env, encoding: 'utf8' }).status);
+const flLock = readFileSync(join(fl, 'app/bun.lock'), 'utf8');
+console.log(flLock.slice(flLock.indexOf('"packages"')).replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry').trim());
+console.log(JSON.parse(readFileSync(join(fl, 'app/node_modules/local/package.json'), 'utf8')).version);
+
 server.stop(true);
 rmSync(dir, { recursive: true, force: true });

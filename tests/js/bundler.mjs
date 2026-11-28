@@ -74,6 +74,15 @@ console.log(spawnSync(process.execPath, ['cli-out/index.js'], { cwd: dir, encodi
 const bad = spawnSync(process.execPath, ['build', 'src/bad.js', '--outdir', 'x'], { cwd: dir, encoding: 'utf8' });
 console.log(bad.status, bad.stderr.includes('Could not resolve: "./nope"'));
 
+// Defines: process.env.NODE_ENV is "development" unless given; a global name replaced, a local one not.
+file('src/env.js', `const out = [process.env.NODE_ENV, FLAG, BUILD.id]; function f(FLAG) { return FLAG; } console.log(out.join(' '), f('local'));`);
+const r5 = await Bun.build({ entrypoints: [join(dir, 'src/env.js')], define: { FLAG: '"on"', 'BUILD.id': '42' } });
+writeFileSync(join(dir, 'env.mjs'), await r5.outputs[0].text());
+await import(join(dir, 'env.mjs'));
+const r6 = await Bun.build({ entrypoints: [join(dir, 'src/env.js')], define: { FLAG: '1', 'BUILD.id': '2', 'process.env.NODE_ENV': '"production"' } });
+writeFileSync(join(dir, 'env2.mjs'), await r6.outputs[0].text());
+await import(join(dir, 'env2.mjs'));
+
 // Bun.Transpiler: ES module text that runs; scan and scanImports.
 const t = new Bun.Transpiler({ loader: 'ts' });
 const js = t.transformSync('import type { T } from "y"; export const n: number = 2 ** 3; enum E { A, B } export const e = E.B;');

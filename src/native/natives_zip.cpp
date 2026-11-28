@@ -11,8 +11,9 @@
 //   brotli -> whether this build has brotli
 //   extractTarballs([[bytes, dir], ...]) -> [files written, or a message]: each a .tgz (or a .tar), unpacked into its dir
 //     without the first part of each path (npm's "package/"), on as many threads as there are cores
-//   linkTrees([[from, to], ...]) -> [files, or a message]: each directory tree made again at `to` of hard links to the
-//     files of `from` (a copy where a link cannot be made), on as many threads as there are cores
+//   linkTrees([[from, to, copy], ...]) -> [files, or a message]: each directory tree made again at `to` of hard links to
+//     the files of `from` (copies when `copy`, or where a link cannot be made; node_modules and .git are left out of a
+//     copy), on as many threads as there are cores
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
 #include <dirent.h>
 #include <fcntl.h>
@@ -224,7 +225,7 @@ std::string copyFile(const std::string& from, const std::string& to, mode_t mode
 }
 
 /// `to` made again as `from`: directories made, files hard-linked (or copied), symbolic links made again.
-std::string linkTree(const std::string& from, const std::string& to, std::size_t& files)
+std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
 {
     ::mkdir(to.c_str(), 0755);
     DIR* dir = ::opendir(from.c_str());
@@ -235,19 +236,23 @@ std::string linkTree(const std::string& from, const std::string& to, std::size_t
         const std::string name = e->d_name;
         if (name == "." || name == "..")
             continue;
+        if (copy && (name == "node_modules" || name == ".git"))
+            continue;
         const std::string src = from + "/" + name, dst = to + "/" + name;
         struct stat st;
         if (::lstat(src.c_str(), &st) != 0)
             continue;
         if (S_ISDIR(st.st_mode)) {
-            error = linkTree(src, dst, files);
+            error = linkTree(src, dst, files, copy);
         } else if (S_ISLNK(st.st_mode)) {
             char target[4096];
             const ssize_t n = ::readlink(src.c_str(), target, sizeof target - 1);
             if (n > 0 && ::symlink(std::string(target, std::size_t(n)).c_str(), dst.c_str()) != 0 && errno != EEXIST)
                 error = "cannot link " + dst + ": " + std::strerror(errno);
         } else if (S_ISREG(st.st_mode)) {
-            if (::link(src.c_str(), dst.c_str()) != 0) {
+            if (copy) {
+                error = copyFile(src, dst, st.st_mode & 0777);
+            } else if (::link(src.c_str(), dst.c_str()) != 0) {
                 if (errno == EEXIST) {
                     ::unlink(dst.c_str());
                     if (::link(src.c_str(), dst.c_str()) == 0) {
@@ -363,6 +368,7 @@ void installZipNatives(Runtime& rt, Value& native)
         {
             std::string from, to, error;
             std::size_t files = 0;
+            bool copy = false;
         };
         const Value list = ci.arg(0);
         std::vector<Job> jobs(list.length());
@@ -370,6 +376,7 @@ void installZipNatives(Runtime& rt, Value& native)
             const Value item = list.get(i);
             jobs[i].from = item.get(std::uint32_t(0)).toString();
             jobs[i].to = item.get(std::uint32_t(1)).toString();
+            jobs[i].copy = item.get(std::uint32_t(2)).toBool();
         }
         std::atomic<std::size_t> next{0};
         auto work = [&] {
@@ -379,7 +386,7 @@ void installZipNatives(Runtime& rt, Value& native)
                 const std::size_t slash = jobs[i].to.rfind('/');
                 if (slash != std::string::npos && slash > 0)
                     makeDirs(jobs[i].to.substr(0, slash), made);
-                jobs[i].error = linkTree(jobs[i].from, jobs[i].to, jobs[i].files);
+                jobs[i].error = linkTree(jobs[i].from, jobs[i].to, jobs[i].files, jobs[i].copy);
             }
         };
         const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));

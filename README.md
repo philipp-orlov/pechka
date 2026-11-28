@@ -103,16 +103,18 @@ package manager unpacks each package once into its cache and hard-links the file
   `Bun.sleep`, `Bun.which`, `Bun.semver` and other members.
 - `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
   bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
-  `external`, assets copied with a hash in the name; Bun's command line output and `BuildArtifact`s. Each file is
+  `external`, `define` (`process.env.NODE_ENV` is "development" unless `--production`, as in Bun), assets copied with a
+  hash in the name; Bun's command line output and `BuildArtifact`s. Each file is
   printed by the engine (`script::transpile`) as the one function it runs, on all cores. `Bun.Transpiler`
   (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
-  source maps, `define`, plugins, CSS and HTML entries.
+  source maps, plugins, CSS and HTML entries.
 - `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
   semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
   (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
   `bin` links, lifecycle scripts for the root and `trustedDependencies`, workspaces (`workspace:` ranges, links to their
-  directories, Bun's hoisted layout). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and
-  tarball-URL dependencies, `overrides`, `update`, `outdated`.
+  directories, Bun's hoisted layout), `overrides` and `resolutions`, `file:` directories (copied) and `link:` paths
+  (linked). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and tarball-URL dependencies,
+  `update`, `outdated`.
 - `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
   line with a caret, as Bun.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,

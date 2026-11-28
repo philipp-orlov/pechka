@@ -16,6 +16,7 @@ const semver = require('internal/semver');
 const kVersionLine = () => `v${process.versions.pechka}`;
 const kConcurrency = 64;
 const kUnsupported = /^(file|link|workspace|git|github|https?):|^[^@/]+\/[^/]+$/;
+const kLocal = /^(file|link):/;
 
 function out(text) { native.write(1, text); }
 function err(text) { native.write(2, text); }
@@ -391,6 +392,19 @@ function findWorkspaces(root, rootPkg) {
     return [...found.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
+/// `overrides` (npm) and `resolutions` (yarn) of the root package.json, as one map of name -> range. A nested npm
+/// override uses its "." entry; a yarn key like "**/x" or "a/x" names the last package.
+function overridesOf(pkg) {
+    const out = {};
+    const add = (name, value) => {
+        if (typeof value === 'object' && value !== null) value = value['.'];
+        if (typeof value === 'string') out[name] = value;
+    };
+    for (const [k, v] of Object.entries(pkg.resolutions || {})) add(k.replace(/^.*\/(?=(@[^/]+\/)?[^/@]+$)/, ''), v);
+    for (const [k, v] of Object.entries(pkg.overrides || {})) add(k, v);
+    return sortKeys(out);
+}
+
 /// A workspace's own node: a link at the top of node_modules to its directory.
 function workspaceNode(ws, root) {
     const info = {};
@@ -404,7 +418,27 @@ function workspaceMeets(seen, range) {
     return Boolean(seen && seen.meta.workspace && (range.startsWith('workspace:') || semver.satisfies(seen.meta.version, range)));
 }
 
-async function resolveTree(rootPkg, registry, production, workspaces) {
+/// A `file:` (a directory, copied) or `link:` (a symbolic link) dependency of the package at `fromDir`.
+function localNode(name, range, parent, fromDir) {
+    const kind = range.startsWith('link:') ? 'link' : 'file';
+    const rel = range.slice(kind.length + 1);
+    const dir = path.resolve(fromDir, rel);
+    let pkg;
+    try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch {
+        throw new InstallError(`error: ${name}@${range}: no package.json in ${dir}`);
+    }
+    const info = {};
+    if (kind === 'file') {
+        for (const f of ['dependencies', 'optionalDependencies', 'peerDependencies']) if (pkg[f] && Object.keys(pkg[f]).length) info[f] = pkg[f];
+        if (pkg.bin) info.bin = typeof pkg.bin === 'string' ? { [name.replace(/^@[^/]+\//, '')]: pkg.bin } : pkg.bin;
+    }
+    return new Node(name, parent, { local: kind, spec: rel, dir, version: pkg.version || '0.0.0', info, realName: name });
+}
+
+async function resolveTree(rootPkg, registry, production, workspaces, rootDir) {
+    const overrides = overridesOf(rootPkg);
+    // Below the root and the workspaces, an override's range replaces the one asked for.
+    const rangeFor = (node, d) => (node.parent && !node.meta.workspace && overrides[d.name] !== undefined ? overrides[d.name] : d.range);
     // Manifests are asked for as soon as a version is known to need them, before the layout gets to their level:
     // the requests overlap instead of waiting for one level at a time.
     const asked = new Set();
@@ -419,7 +453,7 @@ async function resolveTree(rootPkg, registry, production, workspaces) {
             if (v.dist && v.dist.tarball) registry.warm(real, version, { tarball: v.dist.tarball, integrity: v.dist.integrity });
             const optional = v.peerDependenciesMeta || {};
             for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
-                for (const n of Object.keys(v[field] || {})) if (!(field === 'peerDependencies' && optional[n] && optional[n].optional)) prefetch(n, v[field][n]);
+                for (const n of Object.keys(v[field] || {})) if (!(field === 'peerDependencies' && optional[n] && optional[n].optional)) prefetch(n, overrides[n] !== undefined ? overrides[n] : v[field][n]);
         }, () => {});
     };
     workspaces = workspaces || [];
@@ -439,7 +473,7 @@ async function resolveTree(rootPkg, registry, production, workspaces) {
         const wanted = [];
         for (const { node, deps } of level) {
             for (const d of deps) {
-                const [real, range] = aliasOf(d.name, d.range);
+                const [real, range] = aliasOf(d.name, rangeFor(node, d));
                 const seen = node.visible(d.name);
                 if (workspaceMeets(seen, range) || range.startsWith('workspace:')) continue;
                 if (!kUnsupported.test(range) && !(seen && semver.satisfies(seen.meta.version, range)))
@@ -454,11 +488,22 @@ async function resolveTree(rootPkg, registry, production, workspaces) {
         for (const { node, deps } of level) {
             const placed = [];
             for (const d of deps) {
-                const [real, range] = aliasOf(d.name, d.range);
+                const [real, range] = aliasOf(d.name, rangeFor(node, d));
                 const seen = node.visible(d.name);
                 if (workspaceMeets(seen, range)) continue;
                 if (range.startsWith('workspace:'))
                     throw new InstallError(`error: Workspace dependency "${d.name}" not found`);
+                if (kLocal.test(range)) {
+                    if (seen && seen.meta.local && seen.meta.spec === range.slice(range.indexOf(':') + 1)) continue;
+                    // Only the root's and the workspaces' own: as Bun, a path is read from their directory.
+                    const fromDir = node.meta && node.meta.workspace ? node.meta.dir : node.meta && node.meta.local ? node.meta.dir : rootDir || process.cwd();
+                    const home = !root.children.get(d.name) ? root : node;
+                    if (home.children.has(d.name)) continue;
+                    const child = localNode(d.name, range, home, fromDir);
+                    home.children.set(d.name, child);
+                    placed.push(child);
+                    continue;
+                }
                 if (kUnsupported.test(range))
                     throw new InstallError(`error: ${d.name}@${range}: dependencies of this kind are not supported yet`);
                 if (seen && seen.meta.realName === real && semver.satisfies(seen.meta.version, range)) continue;
@@ -548,6 +593,8 @@ function lockText(rootPkg, root, workspaces) {
     }
     s += '  },\n';
     if (rootPkg.trustedDependencies && rootPkg.trustedDependencies.length) s += `  "trustedDependencies": [\n${rootPkg.trustedDependencies.map((t) => `    ${j(t)},\n`).join('')}  ],\n`;
+    const overrides = overridesOf(rootPkg);
+    if (Object.keys(overrides).length) s += `  "overrides": ${object(overrides, '  ')},\n`;
     s += '  "packages": {\n';
     // As Bun orders them: the top level first, then each deeper level, by name within one.
     const depth = (n) => { let d = 0; for (let x = n; x.parent; x = x.parent) d++; return d; };
@@ -559,6 +606,14 @@ function lockText(rootPkg, root, workspaces) {
             return;
         }
         const info = n.meta.info;
+        if (n.meta.local) {
+            const parts = [];
+            for (const f of kFieldOrder) if (info[f] && Object.keys(info[f]).length) parts.push(`${j(f)}: ${inline(sortKeys(info[f]))}`);
+            if (info.bin) parts.push(`"bin": ${inline(info.bin)}`);
+            s += `    ${j(n.key)}: [${j(`${n.meta.realName}@${n.meta.local}:${n.meta.spec}`)}, ${parts.length ? `{ ${parts.join(', ')} }` : '{}'}],\n`;
+            if (i + 1 < nodes.length) s += '\n';
+            return;
+        }
         const parts = [];
         for (const f of kFieldOrder) if (info[f] && (Array.isArray(info[f]) ? info[f].length : Object.keys(info[f]).length)) parts.push(`${j(f)}: ${inline(f === 'optionalPeers' ? info[f] : sortKeys(info[f]))}`);
         if (info.bin) parts.push(`"bin": ${inline(info.bin)}`);
@@ -587,7 +642,7 @@ function inline(v) {
 }
 
 /// The tree a lockfile describes, when it still fits package.json; null otherwise.
-function treeFromLock(lock, rootPkg, production, config, workspaces) {
+function treeFromLock(lock, rootPkg, production, config, workspaces, rootDir) {
     const ws = lock.workspaces && lock.workspaces[''];
     if (!ws || lock.lockfileVersion !== 1) return null;
     const sameDeps = (pkg, entry) => ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].every((field) => {
@@ -596,6 +651,7 @@ function treeFromLock(lock, rootPkg, production, config, workspaces) {
         return ka.length === kb.length && !ka.some((k) => a[k] !== b[k]);
     });
     if (!sameDeps(rootPkg, ws)) return null;
+    if (JSON.stringify(overridesOf(rootPkg)) !== JSON.stringify(lock.overrides || {})) return null;
     workspaces = workspaces || [];
     if (Object.keys(lock.workspaces).length !== workspaces.length + 1) return null;
     const byPath = new Map();
@@ -611,6 +667,19 @@ function treeFromLock(lock, rootPkg, production, config, workspaces) {
         const [spec, resolved, info, integrity] = lock.packages[key];
         const at = spec.lastIndexOf('@');
         const realName = spec.slice(0, at), version = spec.slice(at + 1);
+        if (version.startsWith('file:') || version.startsWith('link:')) {
+            const names = [];
+            const parts = key.split('/');
+            for (let i = 0; i < parts.length; i++) names.push(parts[i][0] === '@' ? parts[i] + '/' + parts[++i] : parts[i]);
+            const name = names.pop();
+            const parent = byKey.get(names.reduce((acc, n) => (acc ? acc + '/' + n : n), ''));
+            if (!parent) return null;
+            let node;
+            try { node = localNode(name, version, parent, rootDir || process.cwd()); } catch { return null; }
+            parent.children.set(name, node);
+            byKey.set(key, node);
+            continue;
+        }
         if (version.startsWith('workspace:')) {
             const w = byPath.get(version.slice(10));
             if (!w) return null;
@@ -839,17 +908,17 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     let lock = null;
     try { lock = parseJsonc(fs.readFileSync(lockFile, 'utf8')); } catch {}
     const workspaces = findWorkspaces(root, pkg);
-    let tree = lock && !opts.force ? treeFromLock(lock, pkg, opts.production, config, workspaces) : null;
+    let tree = lock && !opts.force ? treeFromLock(lock, pkg, opts.production, config, workspaces, root) : null;
     const lockBefore = lock ? fs.readFileSync(lockFile, 'utf8') : null;
     if (!tree) {
         if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
         err('Resolving dependencies\n');
-        tree = await resolveTree(pkg, registry, opts.production, workspaces);
+        tree = await resolveTree(pkg, registry, opts.production, workspaces, root);
     }
     registry.packuments.clear();  // what resolution needed; the rest of the work does not
     const nodes = allNodes(tree);
     // The lockfile keeps every dependency, dev ones too, even for --production.
-    const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces) : opts.production ? null : tree;
+    const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces, root) : opts.production ? null : tree;
     if (lockTree) {
         const text = lockText(pkg, lockTree, workspaces);
         if (text !== lockBefore) {
@@ -861,7 +930,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
 
     // What is missing or of another version on disk; and what is inside a package that is made again.
     // A workspace is a link at the top of node_modules to its directory; it is made, never unpacked.
-    const workspaceNodes = nodes.filter((n) => n.meta.workspace);
+    const workspaceNodes = nodes.filter((n) => n.meta.workspace || n.meta.local === 'link');
     for (const n of workspaceNodes) {
         const at = n.dir(root);
         const target = path.relative(path.dirname(at), n.meta.dir);
@@ -872,7 +941,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         fs.mkdirSync(path.dirname(at), { recursive: true });
         fs.symlinkSync(target, at);
     }
-    const todoSet = new Set(nodes.filter((n) => !n.meta.workspace && installedVersion(n.dir(root)) !== n.meta.version));
+    const todoSet = new Set(nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link' && installedVersion(n.dir(root)) !== n.meta.version));
     for (const n of nodes) for (let p = n.parent; p && p.parent; p = p.parent) if (todoSet.has(p)) { todoSet.add(n); break; }
     const todo = nodes.filter((n) => todoSet.has(n));
     let removed = 0;
@@ -883,9 +952,10 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     } catch {}
     if (todo.length) {
         // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads.
-        const dirs = await Promise.all(todo.map((n) => registry.ensure(n.meta.realName, n.meta.version, n.meta)));
+        const dirs = await Promise.all(todo.map((n) => (n.meta.local ? n.meta.dir : registry.ensure(n.meta.realName, n.meta.version, n.meta))));
         for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
-        const results = native.zip.linkTrees(todo.map((n, i) => [dirs[i], n.dir(root)]));
+        // A `file:` directory is copied, as Bun does; the cache's files are linked.
+        const results = native.zip.linkTrees(todo.map((n, i) => [dirs[i], n.dir(root), Boolean(n.meta.local)]));
         results.forEach((r, i) => {
             if (typeof r === 'string') throw new InstallError(`error: installing ${todo[i].meta.realName}@${todo[i].meta.version}: ${r}`);
         });

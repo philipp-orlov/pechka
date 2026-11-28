@@ -13,6 +13,8 @@ false 1 error ModuleNotFound resolving "<dir>/src/missing.js" (entry point)
 
 hello world 7 b.txt cjs cjs! 2 abab a+default lazy
 1 true
+development on 42 local
+production 1 2 local
 false false
 8 1
 b,default import-statement:x,import-statement:z,dynamic-import:dyn

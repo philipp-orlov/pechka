@@ -373,7 +373,8 @@ void installCoreNatives(Runtime& rt, Value& native)
         return ctx.str(out);
     }, 1);
 
-    // transpileFiles(items, minify, scriptParams) -> [result or {error}]: items are [path, typescript, prefix]; each file
+    // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
+    // defines a flat [name, text, ...]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
     def(ctx, native, "transpileFiles", [&ctx](CallInfo& ci) -> Value {
         struct Item
@@ -399,6 +400,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         if (!params.isNullish())
             for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
                 base.scriptParams.push_back(params.get(i).toString());
+        const Value defines = ci.arg(3);  // [name, text, ...]
+        if (!defines.isNullish())
+            for (std::uint32_t i = 0, n = defines.length(); i + 1 < n; i += 2)
+                base.defines.emplace_back(defines.get(i).toString(), defines.get(i + 1).toString());
         std::atomic<std::size_t> next{0};
         auto work = [&] {
             for (std::size_t i = next++; i < items.size(); i = next++) {
@@ -458,7 +463,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             item.result = script::TranspileResult();
         }
         return out;
-    }, 3);
+    }, 4);
     // evalScript(source, name): a classic script in the global scope (`-e`, `vm.runInThisContext`).
     def(ctx, native, "evalScript", [&ctx](CallInfo& ci) -> Value {
         return ctx.eval(ci.arg(0).toString(), ci.arg(1).isUndefined() ? "[eval]" : ci.arg(1).toString());

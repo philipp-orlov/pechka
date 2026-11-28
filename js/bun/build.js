@@ -4,8 +4,9 @@
 // engine itself runs a module: an ES module takes a host object and the namespace object of each import, and reads an
 // imported name as a property of it, so bindings stay live; a CommonJS module takes exports, require, module,
 // __filename and __dirname. The bundle holds these functions and a small runtime that links and runs them in the
-// order of ES modules (the same rules as js/internal/loader.js). Not done yet: scope hoisting and tree shaking, code
-// splitting, source maps, `define`, plugins, CSS and HTML entries.
+// order of ES modules (the same rules as js/internal/loader.js). `define` replaces global reads (`process.env.NODE_ENV`
+// is "development" by default, as in Bun). Not done yet: scope hoisting and tree shaking, code splitting, source maps,
+// plugins, CSS and HTML entries.
 'use strict';
 
 const path = require('node/path');
@@ -286,7 +287,7 @@ function bundleOne(entry, o, assets) {
     /// The pending files, printed at once; their dependencies make the next round.
     function flush() {
         const batch = pending.splice(0);
-        const results = native.transpileFiles(batch.map((m) => m.pending), o.minify, kScriptParams);
+        const results = native.transpileFiles(batch.map((m) => m.pending), o.minify, kScriptParams, o.defines);
         for (let k = 0; k < batch.length; k++) {
             const m = batch[k], t = results[k];
             m.pending = null;
@@ -415,7 +416,18 @@ function normalizeOptions(options) {
         publicPath: o.publicPath || '',
         loader: o.loader || {},
         throw: o.throw !== false,
+        defines: definesOf(o.define),
     };
+}
+
+/// The defines as the printer takes them, [name, text, ...]: `process.env.NODE_ENV` is "development" unless given or
+/// NODE_ENV is production (as Bun).
+function definesOf(define) {
+    const out = [];
+    const given = define && typeof define === 'object' ? define : {};
+    for (const k of Object.keys(given)) out.push(k, String(given[k]));
+    if (!('process.env.NODE_ENV' in given)) out.push('process.env.NODE_ENV', JSON.stringify(process.env.NODE_ENV === 'production' ? 'production' : 'development'));
+    return out;
 }
 
 function commonDir(files) {
@@ -526,6 +538,12 @@ function cli(args) {
             case '--entry-naming': opts.naming = next(); break;
             case '--loader': { const [ext, l] = next().split(':'); opts.loader[ext.startsWith('.') ? ext : '.' + ext] = l; break; }
             case '--production': process.env.NODE_ENV = 'production'; opts.minify = true; break;
+            case '--define': {
+                const d = next();
+                const eq = d.indexOf('=');
+                if (eq > 0) (opts.define || (opts.define = {}))[d.slice(0, eq)] = d.slice(eq + 1);
+                break;
+            }
             default:
                 if (a.startsWith('-')) {
                     native.write(2, `error: unknown option ${a}\n`);
