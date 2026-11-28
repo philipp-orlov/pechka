@@ -1,5 +1,5 @@
 true
-hello https: gzip, deflate, zstd
+hello https: gzip, deflate, br, zstd
 untrusted: DEPTH_ZERO_SELF_SIGNED_CERT
 gzip gzip true
 deflate true

@@ -32,7 +32,7 @@ benchmarks: best wall time of three runs and its peak resident memory.
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
-| Executable | 8.3 MB (6.9 MB stripped) | 97.5 MB |
+| Executable | 9.2 MB (7.8 MB stripped; brotli and libdeflate built in) | 97.5 MB |
 | Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
 
 | Benchmark | pechka: time, memory | Bun: time, memory |
@@ -45,7 +45,7 @@ benchmarks: best wall time of three runs and its peak resident memory.
 | websocket (50,000 round trips) | 294 ms, **20 MB** | 256 ms, 45 MB |
 | workers (8 workers, 160,000 messages) | 821 ms, **99 MB** | 629 ms, 199 MB |
 | hashing (64 MB, 200,000 short keys) | 217 ms, **82 MB** | 176 ms, 145 MB |
-| compression (gzip and zstd of 32 MB) | 283 ms, **188 MB** | 131 ms, 230 MB |
+| compression (gzip and zstd of 32 MB) | 212 ms, **188 MB** | 129 ms, 230 MB |
 | buffers (base64, hex, UTF-8 of 32 MB) | 271 ms, 399 MB | 154 ms, 317 MB |
 | `Bun.serve` fetch handler, 32 connections | 155,000 requests/s, **22 MB** | 185,000 requests/s, 46 MB |
 
@@ -54,7 +54,9 @@ pechka uses less memory than Bun in every benchmark but buffers. Where Bun is fa
 1. The engine keeps strings in UTF-16; JavaScriptCore keeps ASCII text in one byte a character, so text codecs write
    half as much (libscript card T0-28; also the buffers memory).
 2. The engine compiles pechka's built-in modules at each start (T0-27).
-3. Bun has a faster build of zlib; pechka uses the system's zlib 1.3 (gzip of 32 MB: 103 ms, Bun 42 ms).
+3. `String.prototype.repeat` makes a flat string; JavaScriptCore makes a rope and flattens it later (T0-30). In the
+   compression benchmark this is 60 ms of the 83 ms difference. One-shot gzip and gunzip use libdeflate: gzip of 32 MB
+   takes 50 ms, Bun 42 ms.
 
 Bun's executable also holds its bundler, package manager and SQLite, which pechka does not have yet.
 
@@ -71,7 +73,7 @@ Bun's executable also holds its bundler, package manager and SQLite, which pechk
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
   `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
-  `zlib` (deflate, gzip and zstd, not brotli), `assert`, `tty`, `diagnostics_channel`, `v8`, `worker_threads` (and the
+  `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `worker_threads` (and the
   Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
 - `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
   `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
@@ -88,4 +90,4 @@ Bun's executable also holds its bundler, package manager and SQLite, which pechk
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
   `Request`, `Response`.
 
-Not yet: brotli, the bundler, the package manager. Linux only (macOS and Windows later, see D12).
+Not yet: the bundler, the package manager. Linux only (macOS and Windows later, see D12).

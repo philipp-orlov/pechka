@@ -1,6 +1,6 @@
 // node:zlib (match-bun.md T5-12) on libcore's libzip: deflate, inflate, gzip, gunzip, raw and unzip, as sync calls,
 // callbacks, promises (util.promisify) and Transform streams; crc32; constants. Zstandard (zstdCompress and the
-// rest) when libzip has it. Brotli: not yet.
+// rest) and Brotli (brotliCompress and the rest) when libzip has them.
 'use strict';
 
 const nz = native.zip;
@@ -23,10 +23,12 @@ const kinds = {
     DeflateRaw: { deflate: true, format: 2 }, InflateRaw: { deflate: false, format: 2 },
     Unzip: { deflate: false, format: 3 },
     ZstdCompress: { deflate: true, format: 4 }, ZstdDecompress: { deflate: false, format: 4 },
+    BrotliCompress: { deflate: true, format: 5 }, BrotliDecompress: { deflate: false, format: 5 },
 };
 const kZstdLevel = 100;  // ZSTD_c_compressionLevel
 /// The level an options object asks for: `level`, or for zstd its params[ZSTD_c_compressionLevel]; -1 the default.
 function levelOf(k, opts) {
+    if (k.format === 5) return -1;  // brotli: the quality comes in `params`
     if (k.format === 4) return opts.params && opts.params[kZstdLevel] !== undefined ? opts.params[kZstdLevel] : -1;
     return opts.level === undefined ? -1 : opts.level;
 }
@@ -37,9 +39,26 @@ function input(buffer) {
     if (ArrayBuffer.isView(buffer)) return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('buffer', 'string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer', buffer);
 }
-function zlibError(r) {
+/// Brotli's `params` object as the flat [key, value, ...] the native takes; null for the others.
+function paramsOf(k, opts) {
+    if (k.format !== 5 || !opts.params) return null;
+    const flat = [];
+    for (const key of Object.keys(opts.params)) {
+        const v = opts.params[key];
+        flat.push(Number(key), typeof v === 'boolean' ? Number(v) : v);
+    }
+    return flat;
+}
+function zlibError(r, k, max) {
+    if (k && k.format === 5 && r[0] === -1 && r[1] !== 'unexpected end of file') {
+        // As node: the decoder's error name in the code, its number in errno.
+        const e = new Error('Decompression failed');
+        e.errno = constants['BROTLI_DECODER' + r[1]];
+        e.code = 'ERR_BROTLI_DECODER' + r[1];
+        return e;
+    }
     const tooLarge = r[0] === -2;
-    const e = tooLarge ? new RangeError('Cannot create a Buffer larger than the maxOutputLength') : new Error(r[1] || 'invalid data');
+    const e = tooLarge ? new RangeError(`Cannot create a Buffer larger than ${max} bytes`) : new Error(r[1] || 'invalid data');
     e.code = tooLarge ? 'ERR_BUFFER_TOO_LARGE' : r[1] === 'unexpected end of file' ? 'Z_BUF_ERROR' : 'Z_DATA_ERROR';
     e.errno = tooLarge ? undefined : r[1] === 'unexpected end of file' ? -5 : -3;
     return e;
@@ -51,10 +70,10 @@ function syncFor(kind) {
     return function (buffer, opts = {}) {
         const data = input(buffer);
         if (k.deflate) {
-            return toBuffer(nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy));
+            return toBuffer(nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts)));
         }
-        const r = nz.inflate(k.format, data, opts.maxOutputLength);
-        if (Array.isArray(r)) throw zlibError(r);
+        const r = nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts));
+        if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength);
         return toBuffer(r);
     };
 }
@@ -73,15 +92,20 @@ class ZlibBase extends Transform {
         super(Object.assign({}, opts, { readableObjectMode: false, writableObjectMode: false }));
         const k = kinds[kind];
         this._kind = kind;
+        this._k = k;
         this._handle = nz.stream(k.deflate, k.format, levelOf(k, opts), opts.windowBits, opts.memLevel,
-            opts.strategy, opts.maxOutputLength, opts.dictionary === undefined ? null : input(opts.dictionary));
-        this._finishFlush = opts.finishFlush === undefined ? 4 : opts.finishFlush;
+            opts.strategy, opts.maxOutputLength, opts.dictionary === undefined ? null : input(opts.dictionary), paramsOf(k, opts));
+        // Brotli's flush kinds are BROTLI_OPERATION_*: process 0, flush 1, finish 2.
+        this._brotli = k.format === 5;
+        this._maxOutput = opts.maxOutputLength;
+        this._finishFlush = opts.finishFlush === undefined ? 4 : this._flushOf(opts.finishFlush);
         this.bytesWritten = 0;
         this._closed = false;
     }
+    _flushOf(kind) { return this._brotli ? [0, 2, 4, 2][kind] : kind; }
     _run(chunk, flush) {
         const r = nz.streamWrite(this._handle, chunk, flush);
-        if (Array.isArray(r)) throw zlibError(r);
+        if (Array.isArray(r)) throw zlibError(r, this._k, this._maxOutput);
         return r;
     }
     _transform(chunk, encoding, cb) {
@@ -101,9 +125,10 @@ class ZlibBase extends Transform {
         cb();
     }
     flush(kind, cb) {
-        if (typeof kind === 'function') { cb = kind; kind = 3; }
+        if (typeof kind === 'function') { cb = kind; kind = undefined; }
+        if (kind === undefined) kind = this._brotli ? 1 : 3;
         let out;
-        try { out = this._run(null, kind === undefined ? 3 : kind); } catch (e) { this.destroy(e); return; }
+        try { out = this._run(null, this._flushOf(kind)); } catch (e) { this.destroy(e); return; }
         if (out.length) this.push(toBuffer(out));
         if (cb) process.nextTick(cb);
     }
@@ -126,9 +151,32 @@ for (const kind of Object.keys(kinds)) {
 }
 Object.assign(zlib, constants);
 zlib.crc32 = (data, value = 0) => nz.crc32(typeof data === 'string' ? data : input(data), value);
-function noBrotli() { throw require('internal/errors').notImplemented('brotli in node:zlib'); }
-for (const n of ['brotliCompress', 'brotliCompressSync', 'brotliDecompress', 'brotliDecompressSync', 'createBrotliCompress', 'createBrotliDecompress'])
-    zlib[n] = noBrotli;
+Object.assign(constants, {
+    BROTLI_DECODE: 8, BROTLI_ENCODE: 9, ZSTD_COMPRESS: 10, ZSTD_DECOMPRESS: 11, BROTLI_OPERATION_PROCESS: 0,
+    BROTLI_OPERATION_FLUSH: 1, BROTLI_OPERATION_FINISH: 2, BROTLI_OPERATION_EMIT_METADATA: 3, BROTLI_PARAM_MODE: 0,
+    BROTLI_MODE_GENERIC: 0, BROTLI_MODE_TEXT: 1, BROTLI_MODE_FONT: 2, BROTLI_DEFAULT_MODE: 0, BROTLI_PARAM_QUALITY: 1,
+    BROTLI_MIN_QUALITY: 0, BROTLI_MAX_QUALITY: 11, BROTLI_DEFAULT_QUALITY: 11, BROTLI_PARAM_LGWIN: 2,
+    BROTLI_MIN_WINDOW_BITS: 10, BROTLI_MAX_WINDOW_BITS: 24, BROTLI_LARGE_MAX_WINDOW_BITS: 30, BROTLI_DEFAULT_WINDOW: 22,
+    BROTLI_PARAM_LGBLOCK: 3, BROTLI_MIN_INPUT_BLOCK_BITS: 16, BROTLI_MAX_INPUT_BLOCK_BITS: 24,
+    BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING: 4, BROTLI_PARAM_SIZE_HINT: 5, BROTLI_PARAM_LARGE_WINDOW: 6,
+    BROTLI_PARAM_NPOSTFIX: 7, BROTLI_PARAM_NDIRECT: 8, BROTLI_DECODER_RESULT_ERROR: 0, BROTLI_DECODER_RESULT_SUCCESS: 1,
+    BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT: 2, BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT: 3,
+    BROTLI_DECODER_PARAM_DISABLE_RING_BUFFER_REALLOCATION: 0, BROTLI_DECODER_PARAM_LARGE_WINDOW: 1,
+    BROTLI_DECODER_NO_ERROR: 0, BROTLI_DECODER_SUCCESS: 1, BROTLI_DECODER_NEEDS_MORE_INPUT: 2,
+    BROTLI_DECODER_NEEDS_MORE_OUTPUT: 3, BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_NIBBLE: -1,
+    BROTLI_DECODER_ERROR_FORMAT_RESERVED: -2, BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_META_NIBBLE: -3,
+    BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET: -4, BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME: -5,
+    BROTLI_DECODER_ERROR_FORMAT_CL_SPACE: -6, BROTLI_DECODER_ERROR_FORMAT_HUFFMAN_SPACE: -7,
+    BROTLI_DECODER_ERROR_FORMAT_CONTEXT_MAP_REPEAT: -8, BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_1: -9,
+    BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_2: -10, BROTLI_DECODER_ERROR_FORMAT_TRANSFORM: -11,
+    BROTLI_DECODER_ERROR_FORMAT_DICTIONARY: -12, BROTLI_DECODER_ERROR_FORMAT_WINDOW_BITS: -13,
+    BROTLI_DECODER_ERROR_FORMAT_PADDING_1: -14, BROTLI_DECODER_ERROR_FORMAT_PADDING_2: -15,
+    BROTLI_DECODER_ERROR_FORMAT_DISTANCE: -16, BROTLI_DECODER_ERROR_DICTIONARY_NOT_SET: -19,
+    BROTLI_DECODER_ERROR_INVALID_ARGUMENTS: -20, BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MODES: -21,
+    BROTLI_DECODER_ERROR_ALLOC_TREE_GROUPS: -22, BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MAP: -25,
+    BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_1: -26, BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_2: -27,
+    BROTLI_DECODER_ERROR_ALLOC_BLOCK_TYPE_TREES: -30, BROTLI_DECODER_ERROR_UNREACHABLE: -31,
+});
 Object.assign(constants, {
     ZSTD_e_continue: 0, ZSTD_e_flush: 1, ZSTD_e_end: 2, ZSTD_fast: 1, ZSTD_dfast: 2, ZSTD_greedy: 3, ZSTD_lazy: 4,
     ZSTD_lazy2: 5, ZSTD_btlazy2: 6, ZSTD_btopt: 7, ZSTD_btultra: 8, ZSTD_btultra2: 9, ZSTD_c_compressionLevel: 100,
@@ -137,7 +185,7 @@ Object.assign(constants, {
     ZSTD_c_contentSizeFlag: 200, ZSTD_c_dictIDFlag: 202, ZSTD_c_nbWorkers: 400, ZSTD_d_windowLogMax: 100,
     ZSTD_CLEVEL_DEFAULT: 3,
 });
-for (const name of ['zstdCompress', 'zstdDecompress']) {
+for (const name of ['zstdCompress', 'zstdDecompress', 'brotliCompress', 'brotliDecompress']) {
     const fn = zlib[name];
     Object.defineProperty(fn, promisify.custom, {
         value: (buffer, opts) => new Promise((resolve, reject) => fn(buffer, opts || {}, (e, r) => (e ? reject(e) : resolve(r)))),

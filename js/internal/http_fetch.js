@@ -81,7 +81,7 @@ async function fetchHttp(request, url, redirects = 0) {
     if (host.startsWith('[')) host = host.slice(1, -1);
     const port = url.port ? Number(url.port) : tls ? 443 : 80;
     // Bun offers br too; its decoder is not here yet (match-bun.md T2-01).
-    const [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, zstd' : 'identity',
+    const [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, br, zstd' : 'identity',
         body === null ? null : body.length);
     // `tls: { rejectUnauthorized: false }` (Bun), or NODE_TLS_REJECT_UNAUTHORIZED=0: no certificate check.
     const insecure = tls && ((extra.tls && extra.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
@@ -97,8 +97,8 @@ async function fetchHttp(request, url, redirects = 0) {
                 const h = new Headers();
                 for (let i = 0; i < flat.length; i += 2) h.append(flat[i], flat[i + 1]);
                 const encoding = decompress && (h.get('content-encoding') || '').trim().toLowerCase();
-                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd')
-                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : 1);
+                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd' || encoding === 'br')
+                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1);
                 const stream = request.method === 'HEAD' || status === 204 || status === 304 ? null : new ReadableStream({
                     type: 'bytes',
                     start(c) { controller = c; },
