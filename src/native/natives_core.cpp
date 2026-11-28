@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "rt/runtime.hpp"
+#include "json/json.hpp"
 #include "script/transpile.hpp"
 #include "sys/fs.hpp"
 
@@ -326,6 +327,52 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("dynamicImports", dynamic);
         return out;
     }, 6);
+    // slimManifest(bytes) -> text | null: an npm packument (JSON) as one line of {"name", "dist-tags"} and then one line
+    // per version, `version<TAB>{json}`, with only what installing reads; null when it is not JSON. The package manager
+    // keeps that text and parses a version's line when it is chosen: a large packument costs no objects.
+    def(ctx, native, "slimManifest", [&ctx](CallInfo& ci) -> Value {
+        const Value::Bytes b = ci.arg(0).bytes();
+        json::Json doc;
+        std::string error;
+        if (!json::Json::parse(std::string_view(reinterpret_cast<const char*>(b.data), b.size), doc, error) ||
+            doc.type() != json::Json::Type::Object)
+            return Value::null();
+        json::Json head = json::Json::object();
+        if (const json::Json* name = doc.find("name"))
+            head["name"] = *name;
+        if (const json::Json* tags = doc.find("dist-tags"))
+            head["dist-tags"] = *tags;
+        std::string out = head.dump();
+        out += '\n';
+        static const char* const kFields[] = {"dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
+                                              "bin", "os", "cpu"};
+        if (const json::Json* versions = doc.find("versions"); versions && versions->type() == json::Json::Type::Object) {
+            for (const auto& [version, record] : versions->asObject()) {
+                if (record.type() != json::Json::Type::Object || version.find_first_of("\t\n") != std::string::npos)
+                    continue;
+                json::Json slim = json::Json::object();
+                json::Json dist = json::Json::object();
+                if (const json::Json* d = record.find("dist")) {
+                    if (const json::Json* t = d->find("tarball"))
+                        dist["tarball"] = *t;
+                    if (const json::Json* i = d->find("integrity"))
+                        dist["integrity"] = *i;
+                }
+                slim["dist"] = std::move(dist);
+                for (const char* f : kFields)
+                    if (const json::Json* v = record.find(f))
+                        slim[f] = *v;
+                if (const json::Json* h = record.find("hasInstallScript"); h && h->type() == json::Json::Type::Bool && h->asBool())
+                    slim["hasInstallScript"] = true;
+                out += version;
+                out += '\t';
+                slim.dump(out);
+                out += '\n';
+            }
+        }
+        return ctx.str(out);
+    }, 1);
+
     // transpileFiles(items, minify, scriptParams) -> [result or {error}]: items are [path, typescript, prefix]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
     def(ctx, native, "transpileFiles", [&ctx](CallInfo& ci) -> Value {

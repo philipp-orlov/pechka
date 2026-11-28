@@ -78,6 +78,7 @@ class Registry {
     constructor(config) {
         this.config = config;
         this.packuments = new Map();  // name -> Promise<packument>
+        this.warming = new Map();     // name@version -> Promise of a tarball being put in the cache
         this.active = 0;
         this.waiting = [];
     }
@@ -101,11 +102,11 @@ class Registry {
     /// A manifest from the disk cache when it is younger than five minutes (as the registry's max-age says), else
     /// from the registry, asking with the cached ETag so that an unchanged one costs no body.
     async fetchPackument(name) {
-        const file = path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.json');
+        const file = path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.txt');
         let cached = null;
         try {
-            cached = JSON.parse(fs.readFileSync(file, 'utf8'));
-            if (Date.now() - cached.fetched < 300000) return cached.packument;
+            cached = new Manifest(fs.readFileSync(file, 'utf8'));
+            if (Date.now() - cached.fetched < 300000) return cached;
         } catch { cached = null; }
         const url = registryFor(this.config, name) + name.replace('/', '%2f');
         const headers = { accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8' };
@@ -114,29 +115,45 @@ class Registry {
         if (cached && cached.etag) headers['if-none-match'] = cached.etag;
         let res;
         try { res = await fetch(url, { headers }); } catch (e) {
-            if (cached) return cached.packument;
+            if (cached) return cached;
             throw new InstallError(`error: ${e.message} downloading package manifest ${name}`);
         }
         if (res.status === 304 && cached) {
             cached.fetched = Date.now();
-            this.save(file, cached);
-            return cached.packument;
+            this.save(file, cached.text());
+            return cached;
         }
         if (res.status === 404) throw new InstallError(`error: package "${name}" not found ${new URL(url).host}/${name} 404`);
         if (!res.ok) throw new InstallError(`error: GET ${url} - ${res.status}`);
-        const packument = slim(await res.json());
-        this.save(file, { fetched: Date.now(), etag: res.headers.get('etag'), packument });
-        return packument;
+        const text = native.slimManifest(new Uint8Array(await res.arrayBuffer()));
+        if (text === null) throw new InstallError(`error: the manifest of ${name} is not JSON`);
+        const manifest = new Manifest(text);
+        manifest.fetched = Date.now();
+        manifest.etag = res.headers.get('etag');
+        this.save(file, manifest.text());
+        return manifest;
     }
-    save(file, value) {
+    save(file, text) {
         try {
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file + '.tmp', JSON.stringify(value));
+            fs.writeFileSync(file + '.tmp', text);
             fs.renameSync(file + '.tmp', file);
         } catch {}
     }
-    async tarball(name, version, meta) {
+    /// Downloads a tarball into the cache while resolution goes on; the bytes are not kept.
+    warm(name, version, meta) {
+        const key = name + '@' + version;
+        if (this.warming.has(key)) return;
         const file = path.join(this.config.cache, `${name.replace('/', '+')}@${version}.tgz`);
+        if (fs.existsSync(file)) return;
+        this.warming.set(key, this.tarball(name, version, meta, true).then(() => {}, () => {}));
+    }
+    async tarball(name, version, meta, warming) {
+        const file = path.join(this.config.cache, `${name.replace('/', '+')}@${version}.tgz`);
+        if (!warming) {
+            const w = this.warming.get(name + '@' + version);
+            if (w) await w;
+        }
         try {
             const bytes = fs.readFileSync(file);
             if (checkIntegrity(bytes, meta.integrity)) return bytes;
@@ -161,19 +178,43 @@ class Registry {
     }
 }
 
-/// Only what resolving and installing read of a packument: large ones (thousands of versions) cost much less memory.
-function slim(packument) {
-    const versions = {};
-    const src = packument.versions || {};
-    for (const v of Object.keys(src)) {
-        const x = src[v];
-        const keep = { dist: { tarball: x.dist && x.dist.tarball, integrity: x.dist && x.dist.integrity } };
-        for (const f of ['dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta', 'bin', 'os', 'cpu'])
-            if (x[f] !== undefined) keep[f] = x[f];
-        if (x.hasInstallScript) keep.hasInstallScript = true;
-        versions[v] = keep;
+/// A packument as `native.slimManifest` gives it: a head line, then `version<TAB>json` per version. Only the lines are
+/// kept; a version is parsed when asked for, so a package of thousands of versions costs one string each.
+class Manifest {
+    constructor(text) {
+        const nl = text.indexOf('\n');
+        const head = JSON.parse(text.slice(0, nl));
+        this.name = head.name;
+        this.tags = head['dist-tags'] || {};
+        this.fetched = head.fetched || 0;
+        this.etag = head.etag || null;
+        this.lines = new Map();
+        this.parsed = new Map();
+        for (let at = nl + 1; at < text.length;) {
+            let end = text.indexOf('\n', at);
+            if (end < 0) end = text.length;
+            const tab = text.indexOf('\t', at);
+            if (tab > at && tab < end) this.lines.set(text.slice(at, tab), text.slice(tab + 1, end));
+            at = end + 1;
+        }
     }
-    return { name: packument.name, 'dist-tags': packument['dist-tags'] || {}, versions };
+    get versions() { return [...this.lines.keys()]; }
+    get(version) {
+        let v = this.parsed.get(version);
+        if (!v) {
+            const line = this.lines.get(version);
+            if (line === undefined) return undefined;
+            v = JSON.parse(line);
+            this.parsed.set(version, v);
+        }
+        return v;
+    }
+    /// The text again, with when it was fetched and its ETag in the head line.
+    text() {
+        let out = JSON.stringify({ name: this.name, 'dist-tags': this.tags, fetched: this.fetched, etag: this.etag }) + '\n';
+        for (const [v, line] of this.lines) out += v + '\t' + line + '\n';
+        return out;
+    }
 }
 
 function checkIntegrity(bytes, integrity) {
@@ -188,17 +229,16 @@ function checkIntegrity(bytes, integrity) {
 }
 
 /// The version a range picks from a packument: a dist-tag, or the highest that satisfies (`latest` first when it does).
-function pick(packument, range) {
-    const tags = packument['dist-tags'] || {};
+function pick(manifest, range) {
+    const tags = manifest.tags;
     if (tags[range]) return tags[range];
-    const versions = Object.keys(packument.versions || {});
-    if (tags.latest && semver.satisfies(tags.latest, range)) return tags.latest;
-    return semver.maxSatisfying(versions, range);
+    if (tags.latest && manifest.lines.has(tags.latest) && semver.satisfies(tags.latest, range)) return tags.latest;
+    return semver.maxSatisfying(manifest.versions, range);
 }
 
 /// What a lockfile and the layout keep of one version.
 function metaOf(packument, version) {
-    const v = packument.versions[version];
+    const v = packument.get(version);
     const deps = {};
     for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) if (v[field] && Object.keys(v[field]).length) deps[field] = v[field];
     if (deps.peerDependencies) {
@@ -215,7 +255,7 @@ function metaOf(packument, version) {
     if (v.os) deps.os = v.os;
     if (v.cpu) deps.cpu = v.cpu;
     return { version, info: deps, integrity: v.dist.integrity || (v.dist.shasum ? '' : ''), tarball: v.dist.tarball,
-        hasInstallScript: Boolean(v.hasInstallScript), latest: (packument['dist-tags'] || {}).latest };
+        hasInstallScript: Boolean(v.hasInstallScript), latest: packument.tags.latest };
 }
 
 /// `npm:name@range` aliases: [real name, range].
@@ -301,7 +341,8 @@ async function resolveTree(rootPkg, registry, production) {
         registry.packument(real).then((pk) => {
             const version = pick(pk, r);
             if (!version) return;
-            const v = pk.versions[version];
+            const v = pk.get(version);
+            if (v.dist && v.dist.tarball) registry.warm(real, version, { tarball: v.dist.tarball, integrity: v.dist.integrity });
             const optional = v.peerDependenciesMeta || {};
             for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
                 for (const n of Object.keys(v[field] || {})) if (!(field === 'peerDependencies' && optional[n] && optional[n].optional)) prefetch(n, v[field][n]);
@@ -646,7 +687,7 @@ async function run(command, args) {
             if (!version) throw new InstallError(`error: No version matching "${range}" found for specifier "${name}" (but package exists)`);
             for (const f of ['dependencies', 'devDependencies', 'optionalDependencies']) if (f !== field && pkg[f]) delete pkg[f][name];
             pkg[field] = pkg[field] || {};
-            const keep = range && !(packument['dist-tags'] || {})[range] ? range : opts.exact ? version : `^${version}`;
+            const keep = range && !packument.tags[range] ? range : opts.exact ? version : `^${version}`;
             pkg[field][name] = keep;
             pkg[field] = sortKeys(pkg[field]);
             addedNames.push([name, version]);
