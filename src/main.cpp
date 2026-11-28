@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // pechka: the command line. `pechka file [args]`, `pechka run file [args]`, `pechka -e code`, `pechka -p code`.
+#if defined(__linux__)
+#include <malloc.h>  // mallopt with glibc
+#endif
 #include <pthread.h>
 #include <unistd.h>
 
@@ -60,10 +63,24 @@ void* runJob(void* p)
     return nullptr;
 }
 
+/// The C++ side's allocator (the libraries' buffers and tables) with fixed limits. glibc raises its limit for a block
+/// of its own mapping each time a large block is freed, up to 32 MiB; from then on large temporary buffers come from
+/// a thread's heap, whose freed pages stay resident (95 MiB after decoding large buffers, with 3 MiB in use). With a
+/// fixed limit every block of 2 MiB or more has a mapping of its own, which goes back to the OS when the block is
+/// freed. A smaller limit costs speed: a block read into and freed 1,000 times is mapped 1,000 times.
+void fixAllocatorLimits()
+{
+#if defined(__GLIBC__)
+    ::mallopt(M_MMAP_THRESHOLD, 2 * 1024 * 1024);
+    ::mallopt(M_TRIM_THRESHOLD, 4 * 1024 * 1024);
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
+    fixAllocatorLimits();
     Job job;
     job.options.argv.push_back(argv[0]);
     int i = 1;

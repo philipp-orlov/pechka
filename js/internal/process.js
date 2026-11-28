@@ -81,7 +81,8 @@ const kHrBase = 1e12;
 process.hrtime.bigint = function bigint() { return BigInt(Math.floor(native.now() * 1e6 + kHrBase)); };
 process.memoryUsage = function memoryUsage() {
     const m = native.memoryUsage();
-    return { rss: m.rss, heapTotal: m.heapTotal, heapUsed: m.heapUsed, external: 0, arrayBuffers: 0 };
+    // `external`: the bytes in use in the C++ side's allocator.
+    return { rss: m.rss, heapTotal: m.heapTotal, heapUsed: m.heapUsed, external: m.mallocUsed, arrayBuffers: 0 };
 };
 process.memoryUsage.rss = function rss() { return native.memoryUsage().rss; };
 process.cpuUsage = function cpuUsage(prev) {

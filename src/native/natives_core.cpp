@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The natives of the process: output, timers, the environment, module compilation, and a look inside values.
+#if defined(__linux__)
+#include <malloc.h>  // mallinfo2 with glibc
+#endif
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
@@ -248,6 +251,15 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("heapTotal", Value(double(s.reservedBytes)));
         out.set("heapUsed", Value(double(s.heapBytes)));
         out.set("liveObjects", Value(double(s.liveObjects)));
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+        // The general allocator (the C++ side: the libraries' buffers and tables): bytes in use, and bytes it holds free.
+        const struct mallinfo2 mi = ::mallinfo2();
+        out.set("mallocUsed", Value(double(mi.uordblks) + double(mi.hblkhd)));
+        out.set("mallocFree", Value(double(mi.fordblks)));
+#else
+        out.set("mallocUsed", Value(0.0));
+        out.set("mallocFree", Value(0.0));
+#endif
         return out;
     });
     def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
