@@ -30,52 +30,80 @@ pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>
 
 ## Size and speed against Bun
 
-Measured on Linux arm64 (2026-11-27), pechka Release build against Bun 1.3.0. `bench/vs_bun/run.sh` runs the
-benchmarks: best wall time of three runs and its peak resident memory.
+Measured on Linux arm64 (2026-11-28), pechka Release build against Bun 1.3.0. `bench/vs_bun/run.sh` runs the
+benchmarks: best wall time of five runs and its peak resident memory. `bench/vs_bun/startup.py` times the start.
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
-| Executable | 11.9 MB (10.1 MB stripped; brotli, libdeflate and the libsql engine built in) | 97.5 MB |
+| Executable | 13.2 MB (11.3 MB stripped; brotli, libdeflate, the libsql engine and the images of its own modules built in) | 97.5 MB |
 | Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
 
 | Benchmark | pechka: time, memory | Bun: time, memory |
 |---|---|---|
-| startup (`console.log("hi")`) | 9 ms, 14 MB | 7 ms, 30 MB |
-| file_io (64 MB file, 2,000 small files) | **124 ms**, **149 MB** | 193 ms, 172 MB |
-| spawn (400 processes) | **146 ms**, **21 MB** | 169 ms, 65 MB |
-| shell (`Bun.$`, 100 commands, a 100 MB pipe) | 162 ms, **125 MB** | 156 ms, 142 MB |
-| fetch_loop (`Bun.serve` and 6,000 fetches) | 227 ms, **31 MB** | 195 ms, 58 MB |
-| websocket (50,000 round trips) | 294 ms, **20 MB** | 256 ms, 45 MB |
-| workers (8 workers, 160,000 messages) | 821 ms, **99 MB** | 629 ms, 199 MB |
-| hashing (64 MB, 200,000 short keys) | 217 ms, **82 MB** | 176 ms, 145 MB |
-| compression (gzip and zstd of 32 MB) | 212 ms, **188 MB** | 129 ms, 230 MB |
-| buffers (base64, hex, UTF-8 of 32 MB) | 271 ms, 399 MB | 154 ms, 317 MB |
-| `Bun.serve` fetch handler, 32 connections | 155,000 requests/s, **22 MB** | 185,000 requests/s, 46 MB |
+| startup (`console.log("hi")`, best of 40) | **3.5 ms**, **14 MB** | 4.9 ms, 29 MB |
+| startup (`Bun.serve` and one fetch, best of 40) | **5.3 ms** | 10.0 ms |
+| file_io (64 MB file, 2,000 small files) | **73 ms**, **149 MB** | 192 ms, 172 MB |
+| spawn (400 processes) | **142 ms**, **20 MB** | 188 ms, 61 MB |
+| shell (`Bun.$`, 100 commands, a 100 MB pipe) | **128 ms**, **124 MB** | 140 ms, 142 MB |
+| fetch_loop (`Bun.serve` and 6,000 fetches) | **125 ms**, **24 MB** | 150 ms, 58 MB |
+| websocket (50,000 round trips) | 282 ms, **20 MB** | 255 ms, 45 MB |
+| workers (8 workers, 160,000 messages; 8 runs) | 617 to 697 ms, **86 MB** | 619 to 698 ms, 122 MB |
+| hashing (64 MB, 200,000 short keys) | 192 ms, **84 MB** | 177 ms, 144 MB |
+| compression (gzip and zstd of 32 MB) | **106 ms**, **152 MB** | 138 ms, 231 MB |
+| buffers (base64, hex, UTF-8 of 32 MB) | **81 ms**, **261 MB** | 155 ms, 317 MB |
+| `Bun.serve` fetch handler, 32 connections | 167,000 requests/s, **21 MB** | 207,000 to 239,000 requests/s, 44 MB |
 
-pechka uses less memory than Bun in every benchmark but buffers. Where Bun is faster, the cause is one of these:
+pechka uses less memory than Bun in every benchmark. It is faster in seven of the ten of `run.sh` and in the start;
+workers is level. Where Bun is faster:
 
-1. The engine keeps strings in UTF-16; JavaScriptCore keeps ASCII text in one byte a character, so text codecs write
-   half as much (libscript card T0-28; also the buffers memory).
-2. The engine compiles pechka's built-in modules at each start (T0-27).
-3. `String.prototype.repeat` makes a flat string; JavaScriptCore makes a rope and flattens it later (T0-30). In the
-   compression benchmark this is 60 ms of the 83 ms difference. One-shot gzip and gunzip use libdeflate: gzip of 32 MB
-   takes 50 ms, Bun 42 ms.
+1. websocket and `Bun.serve` under load: both runtimes make the same system calls (one `send` and one `recv` for each
+   message or request), which are more than half of the time (54% for websocket, 68% for the server under load). The
+   rest is the work for each event in JavaScript and in the engine, where JavaScriptCore is faster.
+2. hashing: OpenSSL 3.0's MD5 on arm64 gives 615 MB/s, Bun's 770 MB/s (match-bun.md T2-09b). The 200,000 short keys
+   are bound by the engine's BigInt arithmetic.
+3. Ten fetches at a time take 16 us each, Bun's 8 us: Bun's HTTP client has a thread of its own (T2-03c). One at a
+   time pechka takes 20 us, Bun 22 us.
+
+### Memory that does not grow
+
+1. Large buffers that are freed go back to the OS. After 6 GB of gzip and zstd outputs of 1 to 30 MB made and
+   freed, pechka's resident size is 25 MB (Bun 1.3.0: 544 MB). `tests/soak/soak_large_buffers.mjs` checks it.
+2. `tests/soak/soak_serve.mjs` runs `Bun.serve`, fetch, a WebSocket and a worker in rounds. Over 600 rounds (3.6
+   million requests, 900,000 WebSocket messages, 900,000 worker messages) the engine's heap stays at 1.8 MB, the C++
+   allocator's bytes in use at 6.9 to 7.0 MB, and the resident size without compiled code at 35.4 to 35.5 MB. The compiled code
+   grows from 7.0 MB to 8.0 MB in the first 300 rounds and is flat after: the engine compiles a few functions late
+   (match-bun.md T0-34). With it the resident size goes from 49.4 MB to 51.5 MB and stays there.
+3. The causes (2026-11-28): the C++ allocator has fixed limits, so a block of 2 MiB or more always has a mapping of
+   its own (`src/main.cpp`); the engine's pool gives the pages of a freed block back after 250 ms; base64, hex and
+   latin1 text take one byte a character.
+
+### What made the difference (2026-11-28)
+
+1. Large buffers are filled through huge pages (2 MiB), not pages of 4 KiB: the engine's pool, file reads and
+   decompression ask for them. 128 MiB of first writes take 3.3 ms, not 28 ms.
+2. pechka's own modules start from images of their compiled code, made when pechka is built (libscript
+   `Context::loadImage`, T0-27): no parse and no compile at the start.
+3. base64 and hex are encoded and decoded 48 and 16 bytes at a time (NEON), into and from strings of one byte a
+   character (T0-28).
+4. A fetch response makes its stream and its Headers object only when the program reads them.
+5. Worker messages reuse one writer, one reader and one receive buffer.
 
 Bun's executable also holds its dev server and its S3, Postgres and Redis clients, which pechka does not have yet.
 
-The bundler and the package manager, on the same machine (wall time and peak memory, best of three):
+The bundler and the package manager, on the same machine (wall time and peak memory, best of three). The first
+`build` row and the `bun:sqlite` rows are of 2026-11-28 (best of five); the others are of 2026-11-27:
 
 | Task | pechka | Bun 1.3.0 |
 |---|---|---|
-| `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.1 MB out | 50 ms, **43 MB** | 10 ms, 60 MB |
+| `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.0 MB out | 43 ms, **41 MB** | 13 ms, 57 MB |
 | `build`: TypeScript, Babel and chalk, 10.9 MB out | 380 ms, 277 MB | 210 ms, 219 MB |
 | `install`: 251 packages (express, react, eslint, webpack), empty cache | 0.91 s, **130 MB** | 0.75 s, 160 MB |
 | `install`: the same, from the cache, no lockfile | 80 ms, 50 MB | 60 ms, 33 MB |
 | `install`: lockfile and cache, no node_modules | 40 ms, 27 MB | 40 ms, 23 MB |
 | `install`: nothing to do | 20 ms, 25 MB | 5 ms, 18 MB |
-| `bun:sqlite`: 100,000 inserts in a transaction | 71 ms | 50 ms |
-| `bun:sqlite`: select the 100,000 rows; whole run peak memory | 27 ms; **53 MB** | 25 ms; 90 MB |
-| `bun:sqlite`: 50,000 point queries; a GROUP BY over 100 groups | 46 ms; **7 ms** | 19 ms; 14 ms |
+| `bun:sqlite`: 100,000 inserts in a transaction | 70 ms | 39 ms |
+| `bun:sqlite`: select the 100,000 rows; whole run peak memory | 26 ms; **53 MB** | 25 ms; 88 MB |
+| `bun:sqlite`: 50,000 point queries; a GROUP BY over 100 groups | 47 ms; **7 ms** | 19 ms; 14 ms |
 
 The bundle of the large graph is bound by the parse of one 9 MB file (typescript.js) in the engine's parser; the
 other files are read and printed on all cores. A cold install waits mostly on the chain of manifest requests. The

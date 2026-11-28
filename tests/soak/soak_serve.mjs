@@ -1,8 +1,10 @@
 // The memory soak of the server paths (match-bun.md T15-03, short form): Bun.serve with text, JSON and binary
 // routes, fetch (one at a time and ten at a time, bodies of many sizes), a WebSocket echo and a worker round trip, in
-// rounds. After the warm-up rounds the engine's heap, the C++ allocator's bytes in use and the resident size must not
-// grow.
+// rounds. After the warm-up (the first quarter of the rounds) the engine's heap and the resident size without the
+// compiled code must not grow. The compiled code is shown apart: the engine compiles what becomes hot for some
+// minutes, and its pages are mapped twice (to write and to run), so the resident size counts them twice.
 // usage: pechka tests/soak/soak_serve.mjs [rounds] [requests per round]
+import fs from 'node:fs';
 import { Worker } from 'node:worker_threads';
 
 const rounds = Number(process.argv[2] || 30), perRound = Number(process.argv[3] || 6000);
@@ -57,22 +59,36 @@ async function round(i) {
 }
 
 const mb = (n) => (n / 1048576).toFixed(1).padStart(7);
+/// The resident bytes of the engine's compiled code (one of its two mappings), 0 where /proc has no smaps.
+function codeBytes() {
+    let text;
+    try { text = fs.readFileSync('/proc/self/smaps', 'utf8'); } catch { return 0; }
+    let inCode = false, kb = 0;
+    for (const line of text.split('\n')) {
+        if (/^[0-9a-f]+-[0-9a-f]+ /.test(line)) inCode = / r-x. .*script-vm-code/.test(line);
+        else if (inCode && line.startsWith('Rss:')) kb += Number(/(\d+)/.exec(line)[1]);
+    }
+    return kb * 1024;
+}
+const warmUp = Math.max(Math.min(5, rounds - 1), rounds >> 2);
 let mark = null, last = null, worst = 0;
 for (let i = 1; i <= rounds; i++) {
     await round(i);
     Bun.gc(true);
     await new Promise((r) => setTimeout(r, 300));  // idle large blocks give their pages back
     const m = process.memoryUsage();
-    console.log(`round ${String(i).padStart(3)}  rss ${mb(m.rss)} MB  heap ${mb(m.heapUsed)} MB  c++ in use ${mb(m.external)} MB`);
-    if (i === Math.min(5, rounds - 1)) mark = m;
-    if (mark && i > 5) worst = Math.max(worst, m.rss);
+    m.code = codeBytes();
+    m.data = m.rss - 2 * m.code;
+    console.log(`round ${String(i).padStart(3)}  rss ${mb(m.rss)} MB  without code ${mb(m.data)} MB  heap ${mb(m.heapUsed)} MB  c++ in use ${mb(m.external)} MB  code ${mb(m.code)} MB`);
+    if (i === warmUp) mark = m;
+    if (mark && i > warmUp) worst = Math.max(worst, m.data);
     last = m;
 }
 ws.close();
 await worker.terminate();
 server.stop(true);
 const growth = (a, b) => ((b / a - 1) * 100).toFixed(1) + '%';
-console.log(`after the warm-up: rss ${growth(mark.rss, last.rss)} (highest ${growth(mark.rss, worst || last.rss)}), heap ${growth(mark.heapUsed, last.heapUsed)}, c++ in use ${growth(mark.external || 1, last.external || 1)}`);
-const ok = last.rss <= mark.rss * 1.02 && last.heapUsed <= mark.heapUsed * 1.02;
-console.log(ok ? 'PASS' : 'FAIL: memory grew more than 2 percent after the warm-up');
+console.log(`after the warm-up of ${warmUp} rounds: rss ${growth(mark.rss, last.rss)}, without code ${growth(mark.data, last.data)} (highest ${growth(mark.data, worst || last.data)}), heap ${growth(mark.heapUsed, last.heapUsed)}, c++ in use ${growth(mark.external || 1, last.external || 1)}, code ${mb(last.code - mark.code).trim()} MB more`);
+const ok = last.data <= mark.data * 1.02 && last.heapUsed <= mark.heapUsed * 1.02;
+console.log(ok ? 'PASS' : 'FAIL: memory other than compiled code grew more than 2 percent after the warm-up');
 process.exit(ok ? 0 : 1);
