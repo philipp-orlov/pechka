@@ -48,6 +48,7 @@ struct Served
     std::unique_ptr<http::Server> server;
     Value onRequest;
     Value wsHooks;  ///< { upgrade, open, message, close }, or undefined
+    Value wsMessage;  ///< wsHooks.message: one call for each message, so it is not looked up by name
     Value rawHooks;  ///< { open, data, end, close }, or undefined
     bool rawOn = false;  ///< upgrade requests become raw connections (node:http has 'upgrade' listeners)
     bool refHeld = false;
@@ -121,6 +122,7 @@ void installServeNatives(Runtime& rt, Value& native)
             s->server->detach();
             s->onRequest = Value();
             s->wsHooks = Value();
+            s->wsMessage = Value();
             s->rawHooks = Value();
         }
         serve->servers.clear();
@@ -159,6 +161,8 @@ void installServeNatives(Runtime& rt, Value& native)
         }
         served->onRequest = ci.arg(1);
         served->wsHooks = ci.arg(2);
+        if (served->wsHooks.isObject())
+            served->wsMessage = served->wsHooks.get("message");
         served->rawOn = o.get("upgradeListeners").toBool();
         const int id = serve->nextServer++;
         Serve* s = serve.get();
@@ -256,9 +260,9 @@ void installServeNatives(Runtime& rt, Value& native)
                         if (!message.empty())
                             std::memcpy(payload.bytes().data, message.data(), message.size());
                     } else {
-                        payload = cx.str(std::string(message));
+                        payload = cx.str(message);
                     }
-                    s->rt.callback(served->second->wsHooks.get("message"), {Value(socketId), payload, Value(binary)});
+                    s->rt.callback(served->second->wsMessage, {Value(socketId), payload, Value(binary)});
                 });
                 http::WebSocketConnection* raw = c.get();
                 c->onClose([s, id, socketId, raw] {

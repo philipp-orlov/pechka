@@ -46,21 +46,23 @@ benchmarks: best wall time of five runs and its peak resident memory. `bench/vs_
 | spawn (400 processes) | **142 ms**, **20 MB** | 188 ms, 61 MB |
 | shell (`Bun.$`, 100 commands, a 100 MB pipe) | **128 ms**, **124 MB** | 140 ms, 142 MB |
 | fetch_loop (`Bun.serve` and 6,000 fetches) | **125 ms**, **24 MB** | 150 ms, 58 MB |
-| websocket (50,000 round trips) | 282 ms, **20 MB** | 255 ms, 45 MB |
+| websocket (50,000 round trips) | 250 ms, **20 MB** | 247 ms, 45 MB |
 | workers (8 workers, 160,000 messages; 8 runs) | 617 to 697 ms, **86 MB** | 619 to 698 ms, 122 MB |
-| hashing (64 MB, 200,000 short keys) | 192 ms, **84 MB** | 177 ms, 144 MB |
+| hashing (64 MB, 200,000 short keys) | 187 ms, **84 MB** | 174 ms, 144 MB |
 | compression (gzip and zstd of 32 MB) | **106 ms**, **152 MB** | 138 ms, 231 MB |
 | buffers (base64, hex, UTF-8 of 32 MB) | **81 ms**, **261 MB** | 155 ms, 317 MB |
 | `Bun.serve` fetch handler, 32 connections | 167,000 requests/s, **21 MB** | 207,000 to 239,000 requests/s, 44 MB |
 
 pechka uses less memory than Bun in every benchmark. It is faster in seven of the ten of `run.sh` and in the start;
-workers is level. Where Bun is faster:
+workers and websocket are level (websocket within 2%). Where Bun is faster:
 
-1. websocket and `Bun.serve` under load: both runtimes make the same system calls (one `send` and one `recv` for each
-   message or request), which are more than half of the time (54% for websocket, 68% for the server under load). The
-   rest is the work for each event in JavaScript and in the engine, where JavaScriptCore is faster.
-2. hashing: OpenSSL 3.0's MD5 on arm64 gives 615 MB/s, Bun's 770 MB/s (match-bun.md T2-09b). The 200,000 short keys
-   are bound by the engine's BigInt arithmetic.
+1. `Bun.serve` under load: both runtimes make the same system calls (one `send` and one `recv` for each request),
+   which are 68% of the time. The rest is the work for each request in JavaScript and in the engine, where
+   JavaScriptCore is faster. websocket is the same case: for a round trip the kernel takes 12,300 cycles in pechka and
+   14,500 in Bun, the user side 6,400 and 4,100. libhttp's part of the user side is about 5%.
+2. hashing: the system's OpenSSL 3.0 MD5 on arm64 gives 647 MB/s, Bun's 770 MB/s (match-bun.md T2-09b), which is
+   21 ms of 64 MB. The 200,000 short keys take 9 ms more than Bun's: the engine makes `'key' + i` in 50 to 110 ns
+   (Bun 26 ns, T0-36) and a BigInt `^` in 58 ns (Bun 9 ns, T0-37).
 3. Ten fetches at a time take 16 us each, Bun's 8 us: Bun's HTTP client has a thread of its own (T2-03c). One at a
    time pechka takes 20 us, Bun 22 us.
 

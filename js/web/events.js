@@ -28,8 +28,6 @@ for (const [n, c] of Object.entries(kNames)) {
     Object.defineProperty(DOMException.prototype, key, { value: c, enumerable: true });
 }
 
-const kStop = Symbol('stop'), kStopNow = Symbol('stopNow'), kCanceled = Symbol('canceled'), kDispatching = Symbol('dispatching');
-
 class Event {
     constructor(type, init = {}) {
         if (arguments.length === 0) throw new TypeError('The "type" argument must be specified');
@@ -40,10 +38,10 @@ class Event {
         this._target = null;
         this._currentTarget = null;
         this._timeStamp = native.now();
-        this[kCanceled] = false;
-        this[kStop] = false;
-        this[kStopNow] = false;
-        this[kDispatching] = false;
+        this._canceled = false;
+        this._stop = false;
+        this._stopNow = false;
+        this._dispatching = false;
         this._passive = false;
         this._isTrusted = false;
     }
@@ -54,17 +52,17 @@ class Event {
     get bubbles() { return this._bubbles; }
     get cancelable() { return this._cancelable; }
     get composed() { return this._composed; }
-    get defaultPrevented() { return this._cancelable && this[kCanceled]; }
+    get defaultPrevented() { return this._cancelable && this._canceled; }
     get returnValue() { return !this.defaultPrevented; }
     get timeStamp() { return this._timeStamp; }
     get isTrusted() { return this._isTrusted; }
-    get eventPhase() { return this[kDispatching] ? 2 : 0; }
-    get cancelBubble() { return this[kStop]; }
-    set cancelBubble(v) { if (v) this[kStop] = true; }
-    composedPath() { return this[kDispatching] ? [this._currentTarget] : []; }
-    preventDefault() { if (this._cancelable && !this._passive) this[kCanceled] = true; }
-    stopPropagation() { this[kStop] = true; }
-    stopImmediatePropagation() { this[kStop] = true; this[kStopNow] = true; }
+    get eventPhase() { return this._dispatching ? 2 : 0; }
+    get cancelBubble() { return this._stop; }
+    set cancelBubble(v) { if (v) this._stop = true; }
+    composedPath() { return this._dispatching ? [this._currentTarget] : []; }
+    preventDefault() { if (this._cancelable && !this._passive) this._canceled = true; }
+    stopPropagation() { this._stop = true; }
+    stopImmediatePropagation() { this._stop = true; this._stopNow = true; }
     get [Symbol.toStringTag]() { return 'Event'; }
 }
 Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
@@ -113,10 +111,10 @@ class EventTarget {
     }
     dispatchEvent(event) {
         if (!(event instanceof Event)) throw new TypeError('The "event" argument must be an instance of Event');
-        if (event[kDispatching]) throw new DOMException('The event is already being dispatched', 'InvalidStateError');
+        if (event._dispatching) throw new DOMException('The event is already being dispatched', 'InvalidStateError');
         event._target = this;
         event._currentTarget = this;
-        event[kDispatching] = true;
+        event._dispatching = true;
         const map = this[kListeners];
         const list = map && map.get(event.type);
         if (list) {
@@ -133,10 +131,10 @@ class EventTarget {
                     reportListenerError(e);
                 }
                 event._passive = false;
-                if (event[kStopNow]) break;
+                if (event._stopNow) break;
             }
         }
-        event[kDispatching] = false;
+        event._dispatching = false;
         event._currentTarget = null;
         return !event.defaultPrevented;
     }

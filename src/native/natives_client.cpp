@@ -154,7 +154,7 @@ void installClientNatives(Runtime& rt, Value& native)
                 if (!data.empty())
                     std::memcpy(payload.bytes().data, data.data(), data.size());
             } else {
-                payload = c.str(std::string(data));
+                payload = c.str(data);
             }
             rtp->callback((*fns)[1], {payload});
         };

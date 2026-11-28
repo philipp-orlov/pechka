@@ -351,7 +351,15 @@ function serve(options) {
                 data = ws.binaryType === 'arraybuffer' ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
                     : ws.binaryType === 'uint8array' ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
             }
-            hook('message', ws, data);
+            // As hook('message', ws, data), without the rest arguments: this runs for every message.
+            const f = websocket.message;
+            if (typeof f !== 'function') return;
+            try {
+                const r = f.call(websocket, ws, data);
+                if (r && typeof r.then === 'function') r.then(undefined, (e) => console.error(e));
+            } catch (e) {
+                console.error(e);
+            }
         },
         close(socketId, code, reason) {
             const ws = sockets.get(socketId);

@@ -117,7 +117,7 @@ function seedHalves(seed, bits) {
 function hashFn(kind, name, seedBits) {
     const f = function (data, seed) {
         const halves = seedHalves(seed, seedBits);
-        return native.hash(kind, typeof data === 'string' ? data : bytesOf(data), halves[0], halves[1]);
+        return native.hash(kind, typeof data === 'string' || ArrayBuffer.isView(data) ? data : bytesOf(data), halves[0], halves[1]);  // the native reads a view in place
     };
     Object.defineProperty(f, 'name', { value: name });
     return f;
