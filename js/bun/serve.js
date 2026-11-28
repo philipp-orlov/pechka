@@ -115,19 +115,30 @@ function serve(options) {
         [Symbol.dispose]() { server.stop(true); },
     };
 
-    async function answer(requestId, request, handler, params) {
+    // A handler that returns a Response at once is answered at once, without a promise; one that returns a promise
+    // is answered when it settles.
+    function answer(requestId, request, handler, params) {
         let response;
         try {
             if (params) request.params = params;
-            response = await handler(request, server);
-            if (response === undefined && websocket) return send(requestId, new Response(null, { status: 200 }));
-            if (!(response instanceof Response)) {
-                throw new TypeError(`Expected a Response object, but received '${response === null ? 'null' : typeof response}'`);
-            }
+            response = handler(request, server);
         } catch (e) {
-            response = await failure(e);
+            failure(e).then((r) => send(requestId, r));
+            return;
         }
-        await send(requestId, response);
+        if (response instanceof Response) {
+            send(requestId, response);
+            return;
+        }
+        Promise.resolve(response).then((r) => settled(requestId, r), (e) => failure(e).then((x) => send(requestId, x)));
+    }
+    function settled(requestId, response) {
+        if (response === undefined && websocket) return send(requestId, new Response(null, { status: 200 }));
+        if (!(response instanceof Response)) {
+            const e = new TypeError(`Expected a Response object, but received '${response === null ? 'null' : typeof response}'`);
+            return failure(e).then((r) => send(requestId, r));
+        }
+        return send(requestId, response);
     }
 
     async function failure(e) {
@@ -147,16 +158,26 @@ function serve(options) {
         return new Response('Something went wrong!', { status: 500 });
     }
 
-    async function send(requestId, response) {
-        let body = bodyBytesNow(response);
+    function send(requestId, response) {
+        const body = bodyBytesNow(response);
         if (body === undefined) {
-            try { body = await readAll(response.body); } catch (e) { body = text.encodeUtf8(String(e)); }
+            // A stream or a file: its bytes first.
+            return readAll(response.body).then((b) => respond(requestId, response, b), (e) => respond(requestId, response, text.encodeUtf8(String(e))));
         }
-        const headers = flatHeaders(response.headers);
-        // A string body has no content-type in its headers; Bun sends one.
-        if (response._textBody && !response.headers.has('content-type')) headers.push('content-type', 'text/plain;charset=utf-8');
+        respond(requestId, response, body);
+    }
+    function respond(requestId, response, body) {
+        let headers;
+        if (response._headers === null) {
+            // Headers nobody asked for: only the body's type (a string's is Bun's text/plain on the wire).
+            headers = response._bodyType ? ['content-type', response._bodyType] : response._textBody ? ['content-type', 'text/plain;charset=utf-8'] : [];
+        } else {
+            headers = flatHeaders(response._headers);
+            // A string body has no content-type in its headers; Bun sends one.
+            if (response._textBody && !response._headers.has('content-type')) headers.push('content-type', 'text/plain;charset=utf-8');
+        }
         pending--;
-        nserve.respond(requestId, response.status || 200, headers, body);
+        nserve.respond(requestId, response._status || 200, headers, body);
     }
 
     function makeRequest(method, target, headers, body, address) {
@@ -181,7 +202,7 @@ function serve(options) {
         }
         stashed = null;
         const request = makeRequest(method, target, headers, body, address);
-        const path = target.split('?')[0];
+        const path = compiled.length ? target.split('?')[0] : '';
         for (const r of compiled) {
             const m = r.regexp.exec(path);
             if (!m) continue;

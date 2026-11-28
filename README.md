@@ -27,14 +27,34 @@ pechka -p '[1, 2].map((x) => x * 2)'
 
 ## Size and speed against Bun
 
-Measured on Linux arm64 (2026-11-27), pechka Release build against Bun 1.3.0.
+Measured on Linux arm64 (2026-11-27), pechka Release build against Bun 1.3.0. `bench/vs_bun/run.sh` runs the
+benchmarks: best wall time of three runs and its peak resident memory.
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
 | Executable | 8.3 MB (6.9 MB stripped) | 97.5 MB |
 | Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
-| `console.log("hi")`: time, peak memory | 15 ms, 15.4 MB | 13 ms, 31 MB |
-| `` $`cat < ${buf} \| wc -c` `` with 100 MB: time, peak memory | 66 ms, 124 MB | 80 ms, 140 MB |
+
+| Benchmark | pechka: time, memory | Bun: time, memory |
+|---|---|---|
+| startup (`console.log("hi")`) | 9 ms, 14 MB | 7 ms, 30 MB |
+| file_io (64 MB file, 2,000 small files) | **124 ms**, **149 MB** | 193 ms, 172 MB |
+| spawn (400 processes) | **146 ms**, **21 MB** | 169 ms, 65 MB |
+| shell (`Bun.$`, 100 commands, a 100 MB pipe) | 162 ms, **125 MB** | 156 ms, 142 MB |
+| fetch_loop (`Bun.serve` and 6,000 fetches) | 227 ms, **31 MB** | 195 ms, 58 MB |
+| websocket (50,000 round trips) | 294 ms, **20 MB** | 256 ms, 45 MB |
+| workers (8 workers, 160,000 messages) | 821 ms, **99 MB** | 629 ms, 199 MB |
+| hashing (64 MB, 200,000 short keys) | 217 ms, **82 MB** | 176 ms, 145 MB |
+| compression (gzip and zstd of 32 MB) | 283 ms, **188 MB** | 131 ms, 230 MB |
+| buffers (base64, hex, UTF-8 of 32 MB) | 271 ms, 399 MB | 154 ms, 317 MB |
+| `Bun.serve` fetch handler, 32 connections | 155,000 requests/s, **22 MB** | 185,000 requests/s, 46 MB |
+
+pechka uses less memory than Bun in every benchmark but buffers. Where Bun is faster, the cause is one of these:
+
+1. The engine keeps strings in UTF-16; JavaScriptCore keeps ASCII text in one byte a character, so text codecs write
+   half as much (libscript card T0-28; also the buffers memory).
+2. The engine compiles pechka's built-in modules at each start (T0-27).
+3. Bun has a faster build of zlib; pechka uses the system's zlib 1.3 (gzip of 32 MB: 103 ms, Bun 42 ms).
 
 Bun's executable also holds its bundler, package manager and SQLite, which pechka does not have yet.
 

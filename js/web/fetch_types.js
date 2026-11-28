@@ -485,7 +485,8 @@ function requestFromServer(url, method, rawHeaders, body) {
     r._method = method;
     r._headers = null;
     r._rawHeaders = rawHeaders;
-    Object.assign(r, kRequestDefaults);
+    r._redirect = 'follow'; r._keepalive = false; r._cache = 'default'; r._credentials = 'same-origin'; r._mode = 'cors';
+    r._referrer = 'about:client'; r._integrity = ''; r._duplex = undefined; r._extra = undefined;  // kRequestDefaults
     if (serverSignal === null) serverSignal = new (require('web/events').AbortController)().signal;
     r._signal = serverSignal;
     r[kBody] = new BodyState(body);
@@ -522,7 +523,8 @@ class Response {
             throw new RangeError(`The status provided (${init.status}) is outside the range [200, 599].`);
         this._status = status;
         this._statusText = init.statusText !== undefined ? String(init.statusText) : '';
-        this._headers = new Headers(init.headers);
+        // Without init.headers the Headers object is made when first asked for (most responses never are, on a server).
+        this._headers = init.headers === undefined ? null : new Headers(init.headers);
         this._type = 'default';
         this._url = '';
         this._redirected = false;
@@ -531,13 +533,14 @@ class Response {
         const extracted = extractBody(body);
         this[kBody] = new BodyState(extracted.source);
         this._textBody = !!extracted.text;
-        if (extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
+        this._bodyType = extracted.type || null;
+        if (this._headers !== null && extracted.type && !this._headers.has('content-type')) this._headers.set('content-type', extracted.type);
     }
     static error() {
         const r = new Response(null, { status: 200 });
         r._status = 0;
         r._type = 'error';
-        r._headers._guard = 'immutable';
+        r.headers._guard = 'immutable';
         return r;
     }
     static redirect(url, status = 302) {
@@ -560,10 +563,16 @@ class Response {
     get status() { return this._status; }
     get ok() { return this._status >= 200 && this._status <= 299; }
     get statusText() { return this._statusText || ''; }
-    get headers() { return this._headers; }
+    get headers() {
+        if (this._headers === null) {
+            this._headers = new Headers();
+            if (this._bodyType) this._headers.set('content-type', this._bodyType);
+        }
+        return this._headers;
+    }
     clone() {
         if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
-        const out = new Response(null, { status: this._status === 0 ? 200 : this._status, statusText: this._statusText, headers: this._headers });
+        const out = new Response(null, { status: this._status === 0 ? 200 : this._status, statusText: this._statusText, headers: this.headers });
         out._status = this._status;
         out._type = this._type;
         out._url = this._url;
