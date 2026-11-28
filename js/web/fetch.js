@@ -5,8 +5,9 @@ const { Request, Response, Headers } = require('web/fetch_types');
 
 async function fetch(input, init) {
     const request = new Request(input, init);
-    if (request.signal && request.signal.aborted) throw request.signal.reason;
-    const url = new URL(request.url);
+    const signal = request._signal;  // null: none was given
+    if (signal !== null && signal.aborted) throw signal.reason;
+    const url = request._parsedUrl || new URL(request.url);
     switch (url.protocol) {
         case 'data:': return fetchData(url);
         case 'file:': return fetchFile(url);

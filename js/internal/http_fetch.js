@@ -2,8 +2,7 @@
 // redirects are followed here (up to 20, with the Fetch standard's method rules).
 'use strict';
 
-const { Response, Headers } = require('web/fetch_types');
-const { ReadableStream, readAll } = require('web/streams');
+const { Headers, kBody, responseFromNetwork, IncomingBody } = require('web/fetch_types');
 const nclient = native.client;
 
 const kRedirects = new Set([301, 302, 303, 307, 308]);
@@ -63,19 +62,22 @@ function fetchError(code, message, url) {
     return e;
 }
 
-async function bodyBytes(request) {
-    const b = request[require('web/fetch_types').kBody];
-    if (!b || b.source === null) return null;
-    return new Uint8Array(await request.arrayBuffer());
+/// The value of header `name` (lower case) in the client's flat list [name, value, ...], or null.
+function rawHeader(flat, name) {
+    for (let i = 0; i < flat.length; i += 2)
+        if (flat[i].length === name.length && flat[i].toLowerCase() === name) return flat[i + 1];
+    return null;
 }
 
 async function fetchHttp(request, url, redirects = 0) {
     const tls = url.protocol === 'https:';
-    const signal = request.signal;
+    const signal = request._signal;  // null: none was given
     const extra = request._extra || {};
-    const body = await bodyBytes(request);
+    const b = request[kBody];
+    const body = !b || b.source === null ? null : new Uint8Array(await request.arrayBuffer());
     const user = [];
-    for (const [k, v] of request.headers) user.push(k, v);
+    if (request.headers._map.size !== 0)
+        for (const [k, v] of request.headers) user.push(k, v);
     const decompress = extra.decompress !== false;
     let host = url.hostname;
     if (host.startsWith('[')) host = host.slice(1, -1);
@@ -87,60 +89,51 @@ async function fetchHttp(request, url, redirects = 0) {
     const insecure = tls && ((extra.tls && extra.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
     let inflater = null;  // a gzip or deflate body: inflated as it comes
     return new Promise((resolve, reject) => {
-        let controller = null;
+        let incoming = null;  // the body of the response being received
         let settled = false;
         let response = null;
         const id = nclient.request(
             { method: request.method, host, port, tls, insecure, target: url.pathname + url.search, headers, body, timeout: extra.timeout,
               keepAlive },
             (status, reason, flat) => {
-                const h = new Headers();
-                for (let i = 0; i < flat.length; i += 2) h.append(flat[i], flat[i + 1]);
-                const encoding = decompress && (h.get('content-encoding') || '').trim().toLowerCase();
-                if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd' || encoding === 'br')
-                    inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1);
-                const stream = request.method === 'HEAD' || status === 204 || status === 304 ? null : new ReadableStream({
-                    type: 'bytes',
-                    start(c) { controller = c; },
-                    cancel() { nclient.cancel(id); },
-                });
-                response = new Response(stream, { status: status < 200 || status > 599 ? 200 : status, statusText: reason, headers: h });
-                response._status = status;
-                response._url = url.href;
-                response._redirected = redirects > 0;
-                if (kRedirects.has(status) && h.has('location') && request.redirect !== 'manual') {
+                const coding = decompress ? rawHeader(flat, 'content-encoding') : null;
+                if (coding !== null) {
+                    const encoding = coding.trim().toLowerCase();
+                    if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd' || encoding === 'br')
+                        inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1);
+                }
+                // The body's pieces are kept as they arrive; a stream is made of them only if the program asks for one.
+                incoming = request.method === 'HEAD' || status === 204 || status === 304 ? null : new IncomingBody(() => nclient.cancel(id));
+                response = responseFromNetwork(status, reason, flat, incoming, url.href, redirects > 0);
+                if (kRedirects.has(status) && request.redirect !== 'manual' && rawHeader(flat, 'location') !== null) {
                     // The body of a redirect is not wanted: the next request follows when this one ends.
-                    controller = null;
+                    incoming = null;
                     return;
                 }
                 settled = true;
                 resolve(response);
             },
             (chunk) => {
-                if (!controller) return;
+                if (incoming === null) return;
                 if (inflater !== null) chunk = inflate(chunk, 0);
-                if (chunk !== null && chunk.length) { try { controller.enqueue(chunk); } catch {} }
+                if (chunk !== null && chunk.length) incoming.push(chunk);
             },
             () => {
-                if (controller && inflater !== null) {
+                if (incoming !== null && inflater !== null) {
                     const rest = inflate(null, 4);
                     if (rest === null) return;
-                    if (rest.length) { try { controller.enqueue(rest); } catch {} }
+                    if (rest.length) incoming.push(rest);
                 }
-                if (controller) { try { controller.close(); } catch {} }
+                if (incoming !== null) incoming.end();
                 if (!settled && response) {
                     settled = true;
                     follow(response).then(resolve, reject);
                 }
             },
             (code, message) => {
-                const e = fetchError(code, message, url.href);
-                if (signal && signal.aborted) {
-                    if (controller) { try { controller.error(signal.reason); } catch {} }
-                    if (!settled) { settled = true; reject(signal.reason); }
-                    return;
-                }
-                if (controller) { try { controller.error(e); } catch {} }
+                const aborted = signal !== null && signal.aborted;
+                const e = aborted ? signal.reason : fetchError(code, message, url.href);
+                if (incoming !== null) incoming.fail(e);
                 if (!settled) { settled = true; reject(e); }
             });
         /// A piece of a compressed body through the inflater; null after a bad one, which errors the body.
@@ -149,12 +142,12 @@ async function fetchHttp(request, url, redirects = 0) {
             if (!Array.isArray(out)) return out;
             const e = new Error(`Decompression error: ${out[1]}`);
             e.code = 'ZlibError';
-            try { controller.error(e); } catch {}
-            controller = null;
+            incoming.fail(e);
+            incoming = null;
             nclient.cancel(id);
             return null;
         }
-        if (signal) {
+        if (signal !== null) {
             if (signal.aborted) nclient.cancel(id);
             else signal.addEventListener('abort', () => nclient.cancel(id), { once: true });
         }
@@ -171,7 +164,7 @@ async function fetchHttp(request, url, redirects = 0) {
             keepBody = false;
         }
         const { Request } = require('web/fetch_types');
-        const init = { method, headers: request.headers, redirect: request.redirect, signal: request.signal };
+        const init = { method, headers: request.headers, redirect: request.redirect, signal: request._signal || undefined };
         if (keepBody && body !== null) init.body = body;
         if (!keepBody) {
             const h = new Headers(request.headers);
@@ -191,4 +184,3 @@ async function fetchHttp(request, url, redirects = 0) {
 }
 
 module.exports = { fetchHttp, outgoingHeaders, hostHeader };
-void readAll;

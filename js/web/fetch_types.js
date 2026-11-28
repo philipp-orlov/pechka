@@ -306,6 +306,69 @@ function extractBody(init, keepalive) {
 }
 function URLSearchParamsClass() { return require('web/url').URLSearchParams; }
 
+/// A body that arrives from the network in pieces (fetch over http). Read whole (`text`, `json`, `bytes`), the pieces
+/// are joined with no stream between; `body` makes a stream of them when a program asks for one.
+class IncomingBody {
+    constructor(cancel) {
+        this.chunks = [];
+        this.done = false;
+        this.error = null;       // { reason } once the body failed
+        this.controller = null;  // of the stream, once there is one
+        this.waiter = null;      // [resolve, reject] of `all()` while the body is not complete
+        this.cancel = cancel;
+    }
+    push(chunk) {
+        if (this.done || this.error !== null) return;
+        if (this.controller !== null) { try { this.controller.enqueue(chunk); } catch {} }
+        else this.chunks.push(chunk);
+    }
+    end() {
+        if (this.done || this.error !== null) return;
+        this.done = true;
+        if (this.controller !== null) { try { this.controller.close(); } catch {} }
+        if (this.waiter !== null) this.waiter[0](this.joined());
+    }
+    fail(reason) {
+        if (this.done || this.error !== null) return;
+        this.error = { reason };
+        this.chunks = [];
+        if (this.controller !== null) { try { this.controller.error(reason); } catch {} }
+        if (this.waiter !== null) this.waiter[1](reason);
+    }
+    joined() {
+        const chunks = this.chunks;
+        this.chunks = [];
+        if (chunks.length === 1) return chunks[0];
+        let total = 0;
+        for (let i = 0; i < chunks.length; i++) total += chunks[i].length;
+        const out = new Uint8Array(total);
+        let off = 0;
+        for (let i = 0; i < chunks.length; i++) { out.set(chunks[i], off); off += chunks[i].length; }
+        return out;
+    }
+    /// The whole body, when it is complete.
+    all() {
+        if (this.error !== null) return Promise.reject(this.error.reason);
+        if (this.done) return Promise.resolve(this.joined());
+        return new Promise((resolve, reject) => { this.waiter = [resolve, reject]; });
+    }
+    /// A byte stream of the pieces: those that are here, then the rest as they arrive.
+    stream() {
+        const self = this;
+        return new ReadableStream({
+            type: 'bytes',
+            start(c) {
+                if (self.error !== null) { c.error(self.error.reason); return; }
+                for (const chunk of self.chunks) if (chunk.length) c.enqueue(chunk);
+                self.chunks = [];
+                if (self.done) c.close();
+                else self.controller = c;
+            },
+            cancel() { self.controller = null; self.cancel(); },
+        });
+    }
+}
+
 class BodyState {
     constructor(source) {
         this.source = source;
@@ -321,6 +384,7 @@ const bodyMixin = {
         if (b.stream === null) {
             const src = b.source;
             if (src instanceof ReadableStream) b.stream = src;
+            else if (src instanceof IncomingBody) b.stream = src.stream();
             else {
                 const bytes = src instanceof Blob ? null : src;
                 let sent = false;
@@ -353,6 +417,7 @@ async function consumeBody(obj) {
     b.used = true;
     if (b.stream !== null) return readAll(b.stream);
     const src = b.source;
+    if (src instanceof IncomingBody) return src.all();
     if (src instanceof ReadableStream) return readAll(src);
     if (src instanceof Blob) return src._bytes();
     return src;
@@ -398,6 +463,7 @@ class Request {
             }
             if (parsed.username || parsed.password) throw new TypeError('Request cannot be constructed from a URL that includes credentials');
             url = parsed.href;
+            this._parsedUrl = parsed;  // for fetch, which reads its parts (a copy the program cannot change)
         }
         init = init || {};
         let method = init.method !== undefined ? String(init.method) : base ? base.method : 'GET';
@@ -408,7 +474,8 @@ class Request {
         this._method = method;
         this._headers = new Headers(init.headers !== undefined ? init.headers : base ? base.headers : undefined);
         this._redirect = init.redirect || (base ? base.redirect : 'follow');
-        this._signal = init.signal || (base ? base.signal : new (require('web/events').AbortController)().signal);
+        // Without one given, the signal is made when first asked for (it never aborts).
+        this._signal = init.signal || (base ? base._signal : null);
         this._keepalive = !!(init.keepalive !== undefined ? init.keepalive : base && base.keepalive);
         this._cache = init.cache || (base ? base.cache : 'default');
         this._credentials = init.credentials || (base ? base.credentials : 'same-origin');
@@ -450,7 +517,10 @@ class Request {
         return this._headers;
     }
     get redirect() { return this._redirect; }
-    get signal() { return this._signal; }
+    get signal() {
+        if (this._signal === null) this._signal = new (require('web/events').AbortController)().signal;
+        return this._signal;
+    }
     get keepalive() { return this._keepalive; }
     get cache() { return this._cache; }
     get credentials() { return this._credentials; }
@@ -496,7 +566,7 @@ function requestFromServer(url, method, rawHeaders, body) {
 function cloneBody(obj) {
     const b = obj[kBody];
     if (!b || b.source === null) return new BodyState(null);
-    if (b.source instanceof ReadableStream || b.stream !== null) {
+    if (b.source instanceof ReadableStream || b.source instanceof IncomingBody || b.stream !== null) {
         const [a, c] = obj.body.tee();
         b.stream = a;
         b.source = a;
@@ -565,8 +635,20 @@ class Response {
     get statusText() { return this._statusText || ''; }
     get headers() {
         if (this._headers === null) {
-            this._headers = new Headers();
-            if (this._bodyType) this._headers.set('content-type', this._bodyType);
+            const h = this._headers = new Headers();
+            const raw = this._rawHeaders;
+            if (raw) {
+                // A response from the network: its header lines as the client parsed them, [name, value, ...].
+                for (let i = 0; i < raw.length; i += 2) {
+                    const key = raw[i].toLowerCase();
+                    const e = h._map.get(key);
+                    if (e) e[1].push(raw[i + 1]);
+                    else h._map.set(key, [raw[i], [raw[i + 1]]]);
+                }
+                this._rawHeaders = null;
+            } else if (this._bodyType) {
+                h.set('content-type', this._bodyType);
+            }
         }
         return this._headers;
     }
@@ -587,7 +669,25 @@ class Response {
 }
 defineBody(Response.prototype);
 
+/// A Response from what the HTTP client parsed, with no Headers object and no stream until a program asks for them
+/// (fetch's hot path). `body` is an IncomingBody or null.
+function responseFromNetwork(status, reason, rawHeaders, body, url, redirected) {
+    const r = Object.create(Response.prototype);
+    r._status = status;
+    r._statusText = reason;
+    r._headers = null;
+    r._rawHeaders = rawHeaders;
+    r._type = 'default';
+    r._url = url;
+    r._redirected = redirected;
+    r[kBody] = new BodyState(body);
+    r._textBody = false;
+    r._bodyType = null;
+    return r;
+}
+
 module.exports = {
-    Blob, File, FormData, Headers, Request, Response, kBody, requestFromServer, BodyState, extractBody, consumeBody, encodeMultipart,
+    Blob, File, FormData, Headers, Request, Response, kBody, requestFromServer, responseFromNetwork, IncomingBody, BodyState, extractBody,
+    consumeBody, encodeMultipart,
     parseFormData, statusText,
 };
