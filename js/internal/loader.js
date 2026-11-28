@@ -79,7 +79,7 @@ function loadBuiltin(id) {
     let m = builtinCache.get(id);
     if (m) return m;
     const internalId = id.startsWith('node:') ? nodeBuiltins[id.slice(5)] : bunBuiltins[id];
-    if (internalId === undefined || native.source(internalId + '.js') === undefined) {
+    if (internalId === undefined || !native.hasSource(internalId + '.js')) {
         const e = new Error(`pechka does not have the module '${id}' yet`);
         e.code = 'ERR_UNKNOWN_BUILTIN_MODULE';
         throw e;

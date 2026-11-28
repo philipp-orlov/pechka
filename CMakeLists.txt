@@ -72,6 +72,22 @@ add_custom_command(
     DEPENDS ${PECHKA_JS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
     COMMENT "Embedding the JavaScript sources")
 
+# The image of each source's compiled code, made by a tool that runs on the build machine. A cross build has no tool to
+# run: its table is empty, and pechka compiles each source when it is first used.
+set(PECHKA_IMAGES_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_images.cpp")
+if(CMAKE_CROSSCOMPILING)
+    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\n}\n}\n")
+else()
+    add_executable(pechka_mkimage tools/mkimage.cpp ${PECHKA_EMBED_CPP})
+    target_include_directories(pechka_mkimage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(pechka_mkimage PRIVATE script::script)
+    add_custom_command(
+        OUTPUT "${PECHKA_IMAGES_CPP}"
+        COMMAND pechka_mkimage "${PECHKA_IMAGES_CPP}"
+        DEPENDS pechka_mkimage
+        COMMENT "Compiling the JavaScript sources to images")
+endif()
+
 # --- the runtime -------------------------------------------------------------------------------------------
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
@@ -90,7 +106,8 @@ add_library(pechka_rt STATIC
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
     src/native/natives_worker.cpp
-    ${PECHKA_EMBED_CPP})
+    ${PECHKA_EMBED_CPP}
+    ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads resolv sql)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)

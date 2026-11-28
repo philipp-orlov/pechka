@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// The JavaScript sources in the binary (js/**.js, made by cmake/embed.cmake), and the image of each one's compiled code
+// (made by tools/mkimage.cpp at build time; libscript `Context::loadImage`).
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace pechka {
+namespace embed {
+
+struct Source
+{
+    const char* name;
+    const char* data;
+    std::size_t size;
+};
+extern const Source kSources[];
+extern const std::size_t kSourceCount;
+
+/// The image of `kSources[i]` is `kImages[i]`; its size is 0 when the source has none.
+struct Image
+{
+    const unsigned char* data;
+    std::size_t size;
+};
+extern const Image kImages[];
+
+/// The name a source is compiled under.
+inline std::string moduleName(const char* file) { return std::string("pechka:") + file; }
+
+/// The parameters of the function a source is compiled as: `native` for the bootstrap, a CommonJS module with `native`
+/// and `internal` for the rest.
+inline std::vector<std::string> moduleParams(const char* file)
+{
+    if (std::string(file) == "internal/bootstrap.js")
+        return {"native"};
+    return {"exports", "require", "module", "native", "internal"};
+}
+
+}  // namespace embed
+}  // namespace pechka

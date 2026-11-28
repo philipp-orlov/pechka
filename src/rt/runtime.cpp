@@ -9,20 +9,42 @@
 #include <cstdio>
 #include <cstring>
 
+#include "rt/embed.hpp"
+
 namespace pechka {
 
-namespace embed {
-struct Source
-{
-    const char* name;
-    const char* data;
-    std::size_t size;
-};
-extern const Source kSources[];
-extern const std::size_t kSourceCount;
-}  // namespace embed
-
 namespace {
+
+/// The index of an embedded source, or `kSourceCount` for none. The table is sorted by name.
+std::size_t sourceIndex(std::string_view name) noexcept
+{
+    std::size_t low = 0, high = embed::kSourceCount;
+    while (low < high) {
+        const std::size_t mid = (low + high) / 2;
+        const int order = std::string_view(embed::kSources[mid].name).compare(name);
+        if (order == 0)
+            return mid;
+        if (order < 0)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+    return embed::kSourceCount;
+}
+
+/// The function of an embedded source: from its image, with no parse, or compiled when the image does not serve.
+script::Value sourceFunction(script::Context& ctx, std::size_t index)
+{
+    const embed::Source& s = embed::kSources[index];
+    const std::string_view text(s.data, s.size);
+    const std::string name = embed::moduleName(s.name);
+    const embed::Image& image = embed::kImages[index];
+    if (image.size != 0)
+        if (script::Assembly a = ctx.loadImage(image.data, image.size, text, name))
+            return ctx.run(a);
+    script::ModuleInfo info;
+    return ctx.run(ctx.compileModule(text, name, info, embed::moduleParams(s.name), script::Language::JavaScript));
+}
 
 std::int64_t monotonicNs()
 {
@@ -93,23 +115,27 @@ void Runtime::install()
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {
-        const std::string name = ci.arg(0).toString();
-        for (std::size_t i = 0; i < embed::kSourceCount; ++i)
-            if (name == embed::kSources[i].name)
-                return ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size));
-        return script::Value::undefined();
+        const std::size_t i = sourceIndex(ci.arg(0).toString());
+        if (i == embed::kSourceCount)
+            return script::Value::undefined();
+        return ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size));
+    }, 1));
+    native.set("hasSource", ctx_.function("hasSource", [](script::CallInfo& ci) -> script::Value {
+        return script::Value(sourceIndex(ci.arg(0).toString()) != embed::kSourceCount);
+    }, 1));
+    // sourceFunction(name): the function an embedded source is compiled as (`embed::moduleParams`), or undefined for no
+    // such source.
+    native.set("sourceFunction", ctx_.function("sourceFunction", [this](script::CallInfo& ci) -> script::Value {
+        const std::size_t i = sourceIndex(ci.arg(0).toString());
+        if (i == embed::kSourceCount)
+            return script::Value::undefined();
+        return sourceFunction(ctx_, i);
     }, 1));
 
-    const embed::Source* boot = nullptr;
-    for (std::size_t i = 0; i < embed::kSourceCount; ++i)
-        if (std::strcmp(embed::kSources[i].name, "internal/bootstrap.js") == 0)
-            boot = &embed::kSources[i];
-    if (!boot)
+    const std::size_t boot = sourceIndex("internal/bootstrap.js");
+    if (boot == embed::kSourceCount)
         throw std::runtime_error("the bootstrap module is not embedded");
-    script::ModuleInfo info;
-    script::Assembly a = ctx_.compileModule(std::string_view(boot->data, boot->size), "pechka:internal/bootstrap.js", info,
-                                            {"native"});
-    hooks = ctx_.run(a).call({native});
+    hooks = sourceFunction(ctx_, boot).call({native});
 }
 
 int Runtime::run()

@@ -17,12 +17,11 @@ function internalRequire(id) {
     let m = internalCache.get(id);
     if (m) return m.exports;
     const file = id.endsWith('.js') ? id : id + '.js';
-    const source = native.source(file);
-    if (source === undefined) throw new Error(`pechka: no internal module '${id}'`);
+    // The function of the source, from its image in the binary (no parse) or compiled.
+    const fn = native.sourceFunction(file);
+    if (fn === undefined) throw new Error(`pechka: no internal module '${id}'`);
     m = { id, exports: {}, loaded: false };
     internalCache.set(id, m);
-    const compiled = native.compile(source, 'pechka:' + file, false, ['exports', 'require', 'module', 'native', 'internal']);
-    const fn = compiled.fn;
     fn.call(m.exports, m.exports, internalRequire, m, native, internal);
     m.loaded = true;
     return m.exports;
