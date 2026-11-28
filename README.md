@@ -67,12 +67,12 @@ workers is level. Where Bun is faster:
 ### Memory that does not grow
 
 1. Large buffers that are freed go back to the OS. After 6 GB of gzip and zstd outputs of 1 to 30 MB made and
-   freed, pechka's resident size is 25 MB (Bun 1.3.0: 544 MB). `tests/soak/soak_large_buffers.mjs` checks it.
+   freed, pechka's resident size is 26 MB (Bun 1.3.0: 544 MB). `tests/soak/soak_large_buffers.mjs` checks it.
 2. `tests/soak/soak_serve.mjs` runs `Bun.serve`, fetch, a WebSocket and a worker in rounds. Over 600 rounds (3.6
    million requests, 900,000 WebSocket messages, 900,000 worker messages) the engine's heap stays at 1.8 MB, the C++
-   allocator's bytes in use at 6.9 to 7.0 MB, and the resident size without compiled code at 35.4 to 35.5 MB. The compiled code
-   grows from 7.0 MB to 8.0 MB in the first 300 rounds and is flat after: the engine compiles a few functions late
-   (match-bun.md T0-34). With it the resident size goes from 49.4 MB to 51.5 MB and stays there.
+   allocator's bytes in use at 6.9 to 7.0 MB, and the resident size without compiled code at 35.4 to 35.5 MB. The
+   compiled code grows from 7.0 MB to 8.0 MB in the first 300 rounds and is flat after: the engine compiles a few
+   functions late (match-bun.md T0-34). With it the resident size goes from 49.4 MB to 51.5 MB and stays there.
 3. The causes (2026-11-28): the C++ allocator has fixed limits, so a block of 2 MiB or more always has a mapping of
    its own (`src/main.cpp`); the engine's pool gives the pages of a freed block back after 250 ms; base64, hex and
    latin1 text take one byte a character.
