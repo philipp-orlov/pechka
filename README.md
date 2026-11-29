@@ -56,7 +56,7 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-28):
    3,050. The next steps are in `../match-bun.md` (T2-03d: static routes on several threads, an io_uring loop).
 2. Ten fetches at a time take 16 us each, Bun's 8 us: Bun's HTTP client has a thread of its own (T2-03c). One at a
    time pechka takes 20 us, Bun 22 us.
-3. The bundler (1.4 to 2.5 times slower) and `bun:sqlite` inserts (12% slower): table and causes below.
+3. The bundler (1.4 to 2.5 times slower) and `bun:sqlite` inserts (10% slower): table and causes below.
 4. Bun has a dev server and S3, Postgres and Redis clients. pechka does not have them yet.
 
 ## Build
@@ -121,31 +121,33 @@ code images. The plan is `../match-bun.md`; what is done is in `PROGRESS.md`.
    string with no table lookup, and BigInt operators on 64-bit values work on one machine word.
 
 The package manager, `bun:sqlite` and the bundler, on the same machine (2026-11-28; best of nine on the fast cores for
-`install` and `build`, best of three for `bun:sqlite`, `bench/extra/sqlite.mjs`). The cold install is of 2026-11-27:
+`install` and `build`, best of three for `bun:sqlite`, `bench/extra/sqlite.mjs`; the install with an empty cache is
+the range of five runs against the registry):
 
 | Task | pechka | Bun 1.3.0 |
 |---|---|---|
 | `install`: nothing to do (251 packages) | **4.6 ms**, **15 MB** | 5.1 ms, 17 MB |
 | `install`: lockfile and cache, no node_modules | **35 ms**, 26 MB | 46 ms, 23 MB |
 | `install`: from the cache, no lockfile | 52 ms, 38 MB | 52 ms, 32 MB |
-| `install`: 251 packages (express, react, eslint, webpack), empty cache | 0.91 s, **130 MB** | 0.75 s, 160 MB |
+| `install`: 251 packages (express, react, eslint, webpack), empty cache | 0.74 to 0.83 s | 0.72 to 0.90 s |
 | `bun:sqlite`: select 100,000 rows | **10.8 ms** | 23.7 ms |
 | `bun:sqlite`: a GROUP BY over 100 groups | **6.9 ms** | 13.6 ms |
 | `bun:sqlite`: 50,000 point queries | **25.6 ms** | 26.0 ms |
-| `bun:sqlite`: 100,000 inserts in a transaction | 47 ms | 42 ms |
+| `bun:sqlite`: 100,000 inserts in a transaction | 46 ms | 42 ms |
 | `bun:sqlite`: peak memory of the whole run | **53 MB** | 108 MB |
 | `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.0 MB out | 34 ms, **39 MB** | 13.5 ms, 54 MB |
 | `build`: TypeScript, Babel and chalk, 10.9 MB out | 262 ms, 267 MB | 192 ms, 216 MB |
 
 How these got here, and what is left:
 
-1. `install` with nothing to do took 18 ms. pechka now keeps the state of its last install
+1. `install` with nothing to do took 18 ms, and with an empty cache it waited while the main thread parsed 29 MB of
+   registry manifests (now on a worker thread). pechka now keeps the state of its last install
    (`node_modules/.pechka-install`: the hashes of package.json and bun.lock, and each package's package.json by size and
    time). When all is the same, nothing is parsed or resolved. A package that was removed, added by hand or changed is
    still put right.
 2. `bun:sqlite` runs on libsql (its own file format, SQLite's SQL). Reads that follow each other share one read
-   snapshot, kept only while it is the newest. The inserts: libsql alone takes 28 ms of the 47 ms in C++; the rest is the
-   call from JavaScript for each row.
+   snapshot, kept only while it is the newest. The inserts: libsql alone takes 28 ms of the 46 ms in C++; the rest is the
+   call from JavaScript for each row. `tests/soak/soak_sqlite.mjs` holds the resident size at 29 MB over 24 rounds.
 3. The bundler is the place where Bun is clearly ahead. The large bundle is one 9 MB file (typescript.js, plain
    JavaScript) that the engine parses and prints on one thread at 45 MB/s, 200 ms of the 262 ms; Bun makes the whole
    bundle in 192 ms (`../match-bun.md` T0-33). The small bundle spends its time in module resolution written in JavaScript.
