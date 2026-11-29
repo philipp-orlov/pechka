@@ -1,10 +1,73 @@
-# Bun.serve: first numbers
+# Bun.serve under load
 
-2026-11-27, arm64 (20 cores), Release, `bench/load.cpp` (32 keep-alive connections, 3 s, on the same machine),
-the body `Hello, World!`. No Bun on the machine; node 22 for scale.
+2026-11-29, Linux arm64 (20 cores: Cortex-X925 at cpus 5-9 and 15-19, Cortex-A725 at the others), Release build,
+Bun 1.3.0. `bench/serve/run.sh` runs each server of `bench/serve/` under `bench/load.cpp` (keep-alive connections
+that each send GET requests one after another) for 3 s. The server runs on cpus 15-19 and the load on cpus 0-14.
+"MB" is the peak resident size. "CPU" is the server's user and system time over the 3 s.
 
-| Server | Requests/s | Resident size |
+## How to measure
+
+1. Build pechka (see the README).
+2. Run `bench/serve/run.sh build/pechka path/to/bun 32`. The script compiles `bench/load.cpp` when `build/load` is not
+   there.
+3. Run it again with 64 connections, and with `19` as the fourth argument to give the server one core.
+
+## Results
+
+32 connections:
+
+| Server | pechka: requests/s, MB, CPU | Bun 1.3.0: requests/s, MB, CPU |
 |---|--:|--:|
-| pechka, a static `Response` in `routes` (answered in C++) | 223,000 | 24 MB |
-| pechka, `fetch` handler | 116,000 (65,000 before requests were made lazily) | 24 MB |
-| node 22, `http.createServer` | 122,000 | 66 MB |
+| `hello.mjs`: a fetch handler that answers with text | **508,000**, **21**, 10.2 s | 164,000, 42, 3.0 s |
+| `json.mjs`: `new URL(req.url)` and `Response.json` | **394,000**, **23**, 8.9 s | 155,000, 45, 3.0 s |
+| `static.mjs`: a static `Response` in `routes` | **1,013,000**, **20**, 15.0 s | 200,000, 35, 3.0 s |
+
+64 connections:
+
+| Server | pechka: requests/s, MB, CPU | Bun 1.3.0: requests/s, MB, CPU |
+|---|--:|--:|
+| `hello.mjs` | **741,000**, **22**, 14.2 s | 171,000, 42, 3.0 s |
+| `json.mjs` | **486,000**, **23**, 10.8 s | 167,000, 46, 3.0 s |
+| `static.mjs` | **1,035,000**, **20**, 14.9 s | 205,000, 35, 3.0 s |
+
+One core for the server (cpu 19), 32 connections:
+
+| Server | pechka: requests/s, MB | Bun 1.3.0: requests/s, MB |
+|---|--:|--:|
+| `hello.mjs` | 167,000, **20** | 185,000, 42 |
+| `json.mjs` | 150,000, **21** | 148,000, 45 |
+| `static.mjs` | 198,000, **18** | 204,000, 35 |
+
+Memory over time: 22 million requests at 736,000 requests/s (64 connections, 30 s). The resident size stays at 22.8 MB
+from the first sample to the last.
+
+## Why pechka is faster
+
+1. A request costs about 21,000 CPU cycles. The kernel takes 16,000 to 18,500 of them (accept, `recv`, `send`, `epoll`),
+   in pechka and in Bun. Both make the same system calls: one `recvfrom` and one `sendto` for each request, and about
+   30 requests for each `epoll_wait`.
+2. Bun does all of it on one thread. pechka serves the first four connections on the program's thread, as Bun does. The
+   next connections go to up to four helper threads (libhttp `Server::attach` with helpers). A helper does the kernel's
+   part and parses the request. The program's thread runs only the JavaScript handler.
+3. A helper passes its requests to the program's thread in batches: a locked inbox, and one task for each batch. The
+   answers go back in one task for each helper.
+4. A static route is answered on the helper that has the request, with no JavaScript.
+5. With one core, the helpers only take turns with the program's thread. pechka starts no helper when the process may
+   use one cpu only (`sched_getaffinity`). `PECHKA_SERVE_THREADS` sets the number of helpers (0 for none).
+
+## Limits
+
+1. A `Bun.serve` with a `websocket` option, and a node:http server with `upgrade` listeners, stay on one thread: their
+   hooks must answer at once on the program's thread.
+2. A JSON handler on one core is level with Bun, not ahead. The rest of its cost is the engine: `new URL` of a new text
+   (short strings go through the string table, regular expressions are 4 to 7 times slower than JSC's) and
+   `JSON.stringify` (82 to 90 ns, JSC 50 ns). See `../../match-bun.md` T0-42 and T0-43.
+
+## History
+
+| Date | Change | pechka, fetch handler, 32 connections |
+|---|---|--:|
+| 2026-11-27 | First version (node 22: 122,000) | 116,000 |
+| 2026-11-28 | Lazy request head, URL and headers | 175,000 to 201,000 |
+| 2026-11-29 | Fewer allocations for each request | 168,000 to 177,000 on one core |
+| 2026-11-29 | Helper threads for the kernel's part | 508,000 |

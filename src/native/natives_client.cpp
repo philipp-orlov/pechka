@@ -127,27 +127,42 @@ struct ClientState
     static constexpr double kMovedIds = double(std::uint64_t(1) << 40);  ///< ids from here on are the thread's
 };
 
-http::ClientRequest requestOf(const Value& o)
+/// The names a request is read by, made once: a name given as text is looked up in the table of names at each read.
+struct RequestKeys
+{
+    Value method, host, port, tls, target, headers, body, timeout, keepAlive, insecure;
+    /// Holding nothing (when the runtime ends).
+    explicit RequestKeys(const Value&) {}
+    explicit RequestKeys(script::Context& c)
+        : method(c.str("method")), host(c.str("host")), port(c.str("port")), tls(c.str("tls")), target(c.str("target")),
+          headers(c.str("headers")), body(c.str("body")), timeout(c.str("timeout")), keepAlive(c.str("keepAlive")),
+          insecure(c.str("insecure"))
+    {}
+};
+
+http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
 {
     http::ClientRequest r;
-    r.method = o.get("method").toString();
-    r.host = o.get("host").toString();
-    r.port = std::uint16_t(o.get("port").toInt());
-    r.tls = o.get("tls").toBool();
-    r.target = o.get("target").toString();
-    const Value headers = o.get("headers");
+    r.method = o.get(k.method).toString();
+    r.host = o.get(k.host).toString();
+    r.port = std::uint16_t(o.get(k.port).toInt());
+    r.tls = o.get(k.tls).toBool();
+    r.target = o.get(k.target).toString();
+    const Value headers = o.get(k.headers);
     for (std::uint32_t i = 0, len = headers.length(); i + 1 < len; i += 2)
         r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
-    const Value body = o.get("body");
+    const Value body = o.get(k.body);
     if (body.isString()) {
         r.body = body.toString();
     } else if (!body.isNullish()) {
         const Value::Bytes b = body.bytes();
         r.body.assign(reinterpret_cast<const char*>(b.data), b.size);
     }
-    if (o.get("timeout").isNumber())
-        r.timeout = std::chrono::milliseconds(std::int64_t(o.get("timeout").toDouble()));
-    r.keepAlive = !o.get("keepAlive").isBool() || o.get("keepAlive").toBool();
+    const Value timeout = o.get(k.timeout);
+    if (timeout.isNumber())
+        r.timeout = std::chrono::milliseconds(std::int64_t(timeout.toDouble()));
+    const Value keepAlive = o.get(k.keepAlive);
+    r.keepAlive = !keepAlive.isBool() || keepAlive.toBool();
     return r;
 }
 
@@ -168,18 +183,20 @@ void installClientNatives(Runtime& rt, Value& native)
 {
     script::Context& ctx = rt.context();
     auto state = std::make_shared<ClientState>();
+    auto keys = std::make_shared<RequestKeys>(ctx);
     Value n = ctx.object();
     native.set("client", n);
-    rt.atShutdown([state] {
+    rt.atShutdown([state, keys] {
         state->thread.reset();
         state->callbacks.clear();
         state->client.reset();
         state->insecure.reset();
+        *keys = RequestKeys(Value());
     });
 
-    def(ctx, n, "request", [&rt, state](CallInfo& ci) -> Value {
+    def(ctx, n, "request", [&rt, state, keys](CallInfo& ci) -> Value {
         const Value o = ci.arg(0);
-        const bool insecure = o.get("insecure").toBool();
+        const bool insecure = o.get(keys->insecure).toBool();
         Runtime* rtp = &rt;
         rt.ref();
         if (state->local + state->moved > 0) {
@@ -225,7 +242,7 @@ void installClientNatives(Runtime& rt, Value& native)
                     finish(3, {Value(code), rtp->context().str(message)});
                 });
             };
-            t->toThread->send([t, id, insecure, r = requestOf(o), h = std::move(h)]() mutable {
+            t->toThread->send([t, id, insecure, r = requestOf(o, *keys), h = std::move(h)]() mutable {
                 std::unique_ptr<http::Client>& client = insecure ? t->insecure : t->client;
                 if (!client) {
                     http::ClientOptions options;
@@ -277,7 +294,7 @@ void installClientNatives(Runtime& rt, Value& native)
             rtp->callback(cb, args, 2);
         };
         ++state->local;
-        const double id = double(client->request(requestOf(o), std::move(h)));
+        const double id = double(client->request(requestOf(o, *keys), std::move(h)));
         return Value(insecure ? -id : id);
     }, 5);
     // A WebSocket keeps the loop alive from its start to its end, as in Bun.

@@ -10,56 +10,67 @@ It is built on the libscript engine, which is made to hold its memory flat for m
 
 ## Why pechka
 
-Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-28):
+Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on the same five fast cores):
 
-- **Faster in nine of ten benchmarks, level in the tenth.** File I/O 2.5 times, buffers 1.9 times, spawn 1.3 times,
-  compression and hashing 1.2 times. The closest: websocket (3% faster) and workers (level).
-- **Less memory in all ten.** A server holds 20 MB where Bun holds 44 MB. A WebSocket echo: 20 MB against 45 MB.
-- **Starts in 3.7 ms** (Bun: 4.9 ms). A server that answers its first request: 5.3 ms (Bun: 10.0 ms). A worker
-  round trip: 6.8 ms (Bun: 15.4 ms).
+- **`Bun.serve` answers 3 to 5 times as many requests.** A fetch handler: 508,000 to 741,000 requests/s, Bun 164,000
+  to 171,000. A JSON handler: 394,000 to 486,000, Bun 155,000 to 167,000. A static route: 1,013,000, Bun 200,000. In
+  half the memory: 20 to 23 MB, Bun 35 to 46 MB.
+- **Faster in nine of ten benchmarks, level in the tenth.** File I/O 2.6 times, buffers 1.8 times, shell 1.3 times,
+  compression, workers, fetch_loop, hashing and spawn 1.1 to 1.3 times. The closest: websocket (level).
+- **Less memory in all ten.** A WebSocket echo: 20 MB against 45 MB. Eight workers: 88 MB against 114 MB.
+- **Starts in 3.7 ms** (Bun: 5.0 ms). A server that answers its first request: 5.7 ms (Bun: 9.8 ms). A worker
+  round trip: 6.9 ms (Bun: 15.4 ms).
 - **Memory that goes back to the system.** After 7 GB of buffers made and freed, pechka holds 26 MB. Bun holds 346
   to 380 MB.
-- **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end.
+- **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22
+  million requests at 736,000 requests/s: the resident size stays at 22.8 MB.
 - **One 13 MB executable** (Bun: 97.5 MB).
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. What works
   today is listed below.
 
 | Benchmark | pechka: time, memory | Bun 1.3.0: time, memory |
 |---|---|---|
-| startup (`console.log("hi")`, best of 60) | **3.7 ms**, **14 MB** | 4.9 ms, 29 MB |
-| startup (`Bun.serve` and one fetch) | **5.3 ms** | 10.0 ms |
-| startup (a WebSocket round trip) | **5.3 ms** | 7.3 ms |
-| startup (a worker round trip) | **6.8 ms** | 15.4 ms |
-| file_io (64 MB file, 2,000 small files) | **74 ms**, **149 MB** | 185 ms, 172 MB |
-| buffers (base64, hex, UTF-8 of 32 MB) | **81 ms**, **261 MB** | 157 ms, 317 MB |
-| spawn (400 processes) | **144 ms**, **21 MB** | 182 ms, 61 MB |
-| compression (gzip and zstd of 32 MB) | **112 ms**, **152 MB** | 131 ms, 230 MB |
-| hashing (64 MB, 200,000 short keys) | **154 ms**, **84 MB** | 177 ms, 144 MB |
-| shell (`Bun.$`, 100 commands, a 100 MB pipe) | **119 ms**, **126 MB** | 136 ms, 143 MB |
-| fetch_loop (`Bun.serve` and 6,000 fetches) | **122 ms**, **23 MB** | 138 ms, 58 MB |
-| websocket (50,000 round trips) | **247 ms**, **20 MB** | 254 ms, 45 MB |
-| workers (8 workers, 160,000 messages) | **622 ms**, **85 MB** | 624 ms, 158 MB |
-| `Bun.serve` fetch handler, 32 connections | 175,000 to 201,000 requests/s, **20 MB** | 184,000 to 210,000 requests/s, 44 MB |
+| startup (`console.log("hi")`, best of 40) | **3.7 ms**, **15 MB** | 5.0 ms, 29 MB |
+| startup (`Bun.serve` and one fetch) | **5.7 ms** | 9.8 ms |
+| startup (a WebSocket round trip) | **6.0 ms** | 7.1 ms |
+| startup (a worker round trip) | **6.9 ms** | 15.4 ms |
+| file_io (64 MB file, 2,000 small files) | **67 ms**, **149 MB** | 175 ms, 172 MB |
+| buffers (base64, hex, UTF-8 of 32 MB) | **78 ms**, **259 MB** | 144 ms, 317 MB |
+| spawn (400 processes) | **90 ms**, **21 MB** | 101 ms, 70 MB |
+| compression (gzip and zstd of 32 MB) | **99 ms**, **153 MB** | 125 ms, 231 MB |
+| hashing (64 MB, 200,000 short keys) | **153 ms**, **84 MB** | 175 ms, 145 MB |
+| shell (`Bun.$`, 100 commands, a 100 MB pipe) | **71 ms**, **126 MB** | 94 ms, 143 MB |
+| fetch_loop (`Bun.serve` and 6,000 fetches) | **109 ms**, **25 MB** | 132 ms, 60 MB |
+| websocket (50,000 round trips) | 247 ms, **20 MB** | 248 ms, 45 MB |
+| workers (8 workers, 160,000 messages) | **332 ms**, **88 MB** | 404 ms, 114 MB |
+| `Bun.serve` fetch handler, 32 / 64 connections | **508,000 / 741,000 requests/s**, **21 MB** | 164,000 / 171,000 requests/s, 42 MB |
+| `Bun.serve` JSON handler, 32 / 64 connections | **394,000 / 486,000 requests/s**, **23 MB** | 155,000 / 167,000 requests/s, 45 MB |
+| `Bun.serve` static route, 32 connections | **1,013,000 requests/s**, **20 MB** | 200,000 requests/s, 35 MB |
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
 | Executable | **13.2 MB** (11.4 MB stripped; brotli, libdeflate, the libsql engine and the images of its own modules built in) | 97.5 MB |
 | Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
 
-`bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of five runs and its peak resident memory.
-`bench/vs_bun/startup.py` times the start. `bench/load.cpp` loads the server. Run them on your machine.
+`taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of five runs and its peak resident
+memory. Without `taskset`, a run can land on the machine's slow cores, and the times then vary by up to 40%.
+`bench/vs_bun/startup.py` times the start. `bench/serve/run.sh` loads the servers (`bench/serve.md`). Run them on your
+machine.
 
 ### Where Bun is still ahead
 
-1. `Bun.serve` under load: 5 to 10% more requests in a second. Both runtimes make the same system calls, and the
-   kernel takes 16,000 to 18,500 of the about 21,000 CPU cycles of a request in each. pechka's own part is 3,550
-   cycles (3,900 before 2026-11-29), Bun's 3,050; what is left is the engine's speed at running JavaScript. The next
-   steps are in `../match-bun.md` (T2-03d: static routes on several threads, an io_uring loop).
-2. Fetches against a server in another process: ten at a time take 9.6 to 10.0 us each, Bun's 8.8 to 9.2 us (13.7
-   us before pechka's client got a thread of its own). One at a time pechka is faster (26 to 28 us, Bun 29 to 30 us),
-   and fifty at a time level (8.0 us).
+1. Many fetches at the same time against a server in another process: 7.3 to 7.5 us a fetch, Bun 5.7 to 5.9 us
+   (`bench/extra/fetch_remote.mjs`, ten or fifty at a time). The program's thread is the limit: the JavaScript of each
+   fetch (a promise, its callbacks, the request and response objects). One at a time pechka is faster: 17.5 us, Bun
+   22.7 us.
+2. `Bun.serve` on one core: level (fetch handler 167,000 requests/s against 185,000, JSON 150,000 against 148,000).
+   pechka is ahead when it can use a second core for the kernel's part of each request. A `Bun.serve` with a
+   `websocket` option stays on one thread.
 3. The bundler: 1.4 times slower on the small graph, 1.1 times on the large one (table and causes below).
-4. Bun has a dev server and S3, Postgres and Redis clients. pechka does not have them yet.
+4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
+   interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
+   (`../match-bun.md` T0-42, T0-43, T13-03d).
+5. Bun has a dev server and S3, Postgres and Redis clients. pechka does not have them yet.
 
 ## Build
 
@@ -121,6 +132,17 @@ code images. The plan is `../match-bun.md`; what is done is in `PROGRESS.md`.
 8. MD5 is pechka's own (libcore's libhash): 820 MB/s, where OpenSSL 3.0 gives 647 MB/s and Bun 770 MB/s.
 9. The engine learned three things from these benchmarks: stores by a symbol key are cached, a number joins a
    string with no table lookup, and BigInt operators on 64-bit values work on one machine word.
+
+### What made the difference (2026-11-29)
+
+1. `Bun.serve` puts connections past the first four on helper threads (libhttp `Server::attach` with helpers). A helper
+   does the kernel's part of a request, which is most of its cost, and the program's thread runs only the JavaScript
+   handler. Bun does all of it on one thread (`bench/serve.md`).
+2. A worker's loop waits 20 us for the next message after work before it sleeps (libnet `IoLoop::setSpin`): no
+   system call wakes either thread while messages flow. The mailboxes hold no counted pointers.
+3. `JSON.stringify` keeps the names of each object shape from call to call: 397 ns to 85 ns for a small object.
+   `Response.json` makes no `Headers` object. `new URL` reads character codes and keeps its last parse: 509 ns to
+   85 ns (Bun 235 ns).
 
 The package manager, `bun:sqlite` and the bundler, on the same machine (2026-11-28; best of nine on the fast cores for
 `install` and `build`, best of three for `bun:sqlite`, `bench/extra/sqlite.mjs`; the install with an empty cache is
