@@ -22,7 +22,34 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     enable_testing()
 endif()
 find_package(Threads REQUIRED)
-# OpenSSL 3 (libcrypto) for node:crypto. The system's for now; match-bun.md D9 vendors it later.
+
+# OpenSSL, zlib and zstd built into the executable, as Bun has them: it then needs no shared library but the C and C++
+# runtimes. OFF links the system's shared libraries (a smaller executable; security updates of the system reach it).
+option(PECHKA_STATIC_DEPS "Link OpenSSL, zlib and zstd statically" ON)
+# A build directory configured before with the other choice keeps the libraries it found in the cache: those of the
+# wrong kind are found again.
+foreach(var OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY ZLIB_LIBRARY ZLIB_LIBRARY_RELEASE ZSTD_LIBRARY)
+    if(DEFINED CACHE{${var}})
+        string(REGEX MATCH "\\.a$" pechka_is_static "${${var}}")
+        if((PECHKA_STATIC_DEPS AND NOT pechka_is_static) OR (NOT PECHKA_STATIC_DEPS AND pechka_is_static))
+            unset(${var} CACHE)
+        endif()
+    endif()
+endforeach()
+if(PECHKA_STATIC_DEPS)
+    # Before the siblings look for them: FindOpenSSL takes the .a files, and FindZLIB and libzip's find_library keep a
+    # path already in the cache.
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+    find_library(PECHKA_ZLIB_STATIC NAMES libz.a)
+    find_library(PECHKA_ZSTD_STATIC NAMES libzstd.a)
+    if(NOT PECHKA_ZLIB_STATIC OR NOT PECHKA_ZSTD_STATIC)
+        message(FATAL_ERROR "PECHKA_STATIC_DEPS: libz.a or libzstd.a not found (install the -dev packages, or set "
+                            "-DPECHKA_STATIC_DEPS=OFF)")
+    endif()
+    set(ZLIB_LIBRARY "${PECHKA_ZLIB_STATIC}" CACHE FILEPATH "" FORCE)
+    set(ZSTD_LIBRARY "${PECHKA_ZSTD_STATIC}" CACHE FILEPATH "" FORCE)
+endif()
+# OpenSSL 3 (libcrypto) for node:crypto and TLS: the system's, linked as PECHKA_STATIC_DEPS says.
 find_package(OpenSSL 3 REQUIRED)
 
 # --- siblings -----------------------------------------------------------------------------------------------

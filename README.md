@@ -1,7 +1,7 @@
 # pechka
 
 **A JavaScript and TypeScript runtime that runs programs written for Bun: faster, in half the memory, from one
-13 MB executable.**
+19 MB executable.**
 
 Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
 
@@ -18,19 +18,20 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 - **Faster in nine of ten benchmarks, level in the tenth.** File I/O 2.6 times, buffers 1.8 times, shell 1.3 times,
   compression, workers, fetch_loop, hashing and spawn 1.1 to 1.3 times. The closest: websocket (level).
 - **Less memory in all ten.** A WebSocket echo: 20 MB against 45 MB. Eight workers: 88 MB against 114 MB.
-- **Starts in 3.7 ms** (Bun: 5.0 ms). A server that answers its first request: 5.7 ms (Bun: 9.8 ms). A worker
+- **Starts in 3.2 ms** (Bun: 5.4 ms). A server that answers its first request: 5.7 ms (Bun: 9.8 ms). A worker
   round trip: 6.9 ms (Bun: 15.4 ms).
 - **Memory that goes back to the system.** After 7 GB of buffers made and freed, pechka holds 26 MB. Bun holds 346
   to 380 MB.
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22
   million requests at 736,000 requests/s: the resident size stays at 22.8 MB.
-- **One 13 MB executable** (Bun: 97.5 MB).
+- **One 19 MB executable with nothing to install beside it** (Bun: 97.5 MB). OpenSSL, zlib, zstd, brotli and the
+  libsql engine are built in, as Bun has them.
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. What works
   today is listed below.
 
 | Benchmark | pechka: time, memory | Bun 1.3.0: time, memory |
 |---|---|---|
-| startup (`console.log("hi")`, best of 40) | **3.7 ms**, **15 MB** | 5.0 ms, 29 MB |
+| startup (`console.log("hi")`, best of 30) | **3.2 ms**, **14 MB** | 5.6 ms, 29 MB |
 | startup (`Bun.serve` and one fetch) | **5.7 ms** | 9.8 ms |
 | startup (a WebSocket round trip) | **6.0 ms** | 7.1 ms |
 | startup (a worker round trip) | **6.9 ms** | 15.4 ms |
@@ -49,8 +50,8 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
-| Executable | **13.2 MB** (11.4 MB stripped; brotli, libdeflate, the libsql engine and the images of its own modules built in) | 97.5 MB |
-| Shared libraries it needs | system OpenSSL, zlib, zstd (6.2 MB, shared with other programs) | none (all built in) |
+| Executable | **19.4 MB** (16.7 MB stripped; OpenSSL, zlib, zstd, brotli, libdeflate, the libsql engine and the images of its own modules built in) | 97.5 MB |
+| Shared libraries it needs | the C and C++ runtimes only: libc, libm, libresolv, libstdc++, libgcc_s (with `-DPECHKA_STATIC_DEPS=OFF`: also the system's OpenSSL, zlib and zstd, and a 13.5 MB executable) | the C runtime only: libc, libm, libpthread, libdl |
 
 `taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of five runs and its peak resident
 memory. Without `taskset`, a run can land on the machine's slow cores, and the times then vary by up to 40%.
@@ -75,9 +76,12 @@ machine.
 ## Build
 
 1. Put `libscript`, `libcore`, `libhttp` and `libsql` next to this directory.
-2. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`.
-3. Run `cmake --build build -j`.
-4. Run `tests/run_js_tests.sh build/pechka`.
+2. Install the static libraries of OpenSSL 3, zlib and zstd (on Debian and Ubuntu: `libssl-dev`, `zlib1g-dev`,
+   `libzstd-dev`).
+3. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`. Add `-DPECHKA_STATIC_DEPS=OFF` to link the system's shared
+   OpenSSL, zlib and zstd instead: a smaller executable that gets the system's security updates of those libraries.
+4. Run `cmake --build build -j`.
+5. Run `tests/run_js_tests.sh build/pechka`.
 
 ## Use
 
