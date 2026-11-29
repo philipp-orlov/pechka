@@ -51,12 +51,14 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-28):
 
 ### Where Bun is still ahead
 
-1. `Bun.serve` under load: about 5% more requests in a second. Both runtimes make the same system calls, and the
-   kernel takes 17,500 of the 21,400 CPU cycles of a request in each. pechka's own part is 3,900 cycles, Bun's
-   3,050. The next steps are in `../match-bun.md` (T2-03d: static routes on several threads, an io_uring loop).
-2. Ten fetches at a time take 16 us each, Bun's 8 us: Bun's HTTP client has a thread of its own (T2-03c). One at a
-   time pechka takes 20 us, Bun 22 us.
-3. The bundler (1.4 to 2.5 times slower): table and causes below.
+1. `Bun.serve` under load: 5 to 10% more requests in a second. Both runtimes make the same system calls, and the
+   kernel takes 16,000 to 18,500 of the about 21,000 CPU cycles of a request in each. pechka's own part is 3,550
+   cycles (3,900 before 2026-11-29), Bun's 3,050; what is left is the engine's speed at running JavaScript. The next
+   steps are in `../match-bun.md` (T2-03d: static routes on several threads, an io_uring loop).
+2. Fetches against a server in another process: ten at a time take 9.6 to 10.0 us each, Bun's 8.8 to 9.2 us (13.7
+   us before pechka's client got a thread of its own). One at a time pechka is faster (26 to 28 us, Bun 29 to 30 us),
+   and fifty at a time level (8.0 us).
+3. The bundler: 1.4 times slower on the small graph, 1.1 times on the large one (table and causes below).
 4. Bun has a dev server and S3, Postgres and Redis clients. pechka does not have them yet.
 
 ## Build
@@ -135,8 +137,8 @@ the range of five runs against the registry):
 | `bun:sqlite`: 50,000 point queries | **23.5 ms** | 26.2 ms |
 | `bun:sqlite`: 100,000 inserts in a transaction | 42 ms | 42 ms |
 | `bun:sqlite`: peak memory of the whole run | **53 MB** | 108 MB |
-| `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.0 MB out | 34 ms, **39 MB** | 13.5 ms, 54 MB |
-| `build`: TypeScript, Babel and chalk, 10.9 MB out | 262 ms, 267 MB | 192 ms, 216 MB |
+| `build`: 373 modules (ajv, rxjs, immutable, htmlparser2 and others), 1.0 MB out | 18.2 ms, **41 MB** | 13.2 ms, 60 MB |
+| `build`: TypeScript, Babel and chalk, 10.9 MB out | 208 ms, 291 MB | 186 ms, 218 MB |
 
 How these got here, and what is left:
 
@@ -148,9 +150,11 @@ How these got here, and what is left:
 2. `bun:sqlite` runs on libsql (its own file format, SQLite's SQL). Reads that follow each other share one read
    snapshot, kept only while it is the newest. The inserts took 67 ms; libsql alone takes 28 ms of the 42 ms in C++, and
    the rest is the call from JavaScript for each row. `tests/soak/soak_sqlite.mjs` holds the resident size at 29 MB over 24 rounds.
-3. The bundler is the place where Bun is clearly ahead. The large bundle is one 9 MB file (typescript.js, plain
-   JavaScript) that the engine parses and prints on one thread at 45 MB/s, 200 ms of the 262 ms; Bun makes the whole
-   bundle in 192 ms (`../match-bun.md` T0-33). The small bundle spends its time in module resolution written in JavaScript.
+3. The bundler walks the module graph in native code since 2026-11-29: each file is read, printed and its imports
+   resolved on a pool of threads, one work queue for the whole graph (it was a round for each level, with the
+   resolution in JavaScript between rounds). What is left is the engine's printer: 25 to 55 MB/s against Bun's 82
+   MB/s. The large bundle waits on one 9 MB file (typescript.js, 153 ms); the small one on its largest files
+   (`../match-bun.md` T0-33b).
 
 ## What works (M1, in progress)
 
