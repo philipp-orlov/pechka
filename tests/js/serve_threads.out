@@ -1,0 +1,10 @@
+raw connections: 24 x 200, wrong answers 0
+async handlers in order: true
+bodies: true
+routes: true
+requestIP: loopback
+after reload: reloaded
+fetch handler ran more than 4800 times: true
+after stop: refused
+done
+exit 0

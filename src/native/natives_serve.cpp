@@ -7,7 +7,8 @@
 //   listen(options, onRequest)  -> [id, port] or throws; options.tls { cert, key, passphrase } as PEM text: HTTPS only; onRequest(requestId, method, target, headers, body, address)
 //                                  with headers flat [name, value, ...] and body a Uint8Array or null
 //   respond(requestId, status, headers, body)   body: a string, a Uint8Array, or null
-//   staticRoute(id, method, path, status, headers, body)   answered in C++, no JavaScript runs
+//   staticRoutes(id, [method, path, status, headers, body, ...])   the static routes from now on, in place of those
+//                                  before: answered in C++ on the loop that has the request, no JavaScript runs
 //   With options.websocket { maxPayloadLength, idleTimeout } and listen's third argument { upgrade, open, message,
 //   close }: an upgrade request on any path calls upgrade(method, target, headers, address) at once; it gives a
 //   socket id (> 0) to accept, 0 to pass the request on to onRequest, or a status (< 0, negated) to refuse. Then
@@ -20,11 +21,18 @@
 //   stop(id)    close the listener and the connections
 //   ref(id, on) hold the loop open while listening (the default), or not
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <utility>
+
+#include <sched.h>
 
 #include "http/raw_connection.hpp"
 #include "http/server.hpp"
@@ -42,6 +50,31 @@ struct Pending
     http::HttpContext* context = nullptr;
     std::function<void()> done;
     int server = 0;
+    /// A request of a helper loop (Served::helpers): answered by a post to this loop, and its address read there.
+    net::IoLoop* loop = nullptr;
+    std::string address;
+};
+
+/// A request of a helper loop's connection, made on that loop's thread for the JavaScript thread.
+struct Arrived
+{
+    http::HttpContext* context;
+    std::function<void()> done;
+    int server;
+    http::HttpMethod method;
+    std::string target;
+    std::string head;  ///< the header lines as Bun.serve's onRequest takes them
+    std::string body;
+    std::string address;
+};
+
+/// An answer for a helper loop's connection, made on the JavaScript thread.
+struct Answer
+{
+    http::HttpContext* context;
+    std::function<void()> done;
+    int server;
+    http::HttpResponse response;
 };
 
 /// The requests the program has not answered yet, in slots used again. An id is a slot and how many times it was
@@ -128,6 +161,42 @@ private:
     std::size_t live_ = 0;
 };
 
+/// Connections the JavaScript thread serves itself before helper loops take the next: a request on one of them
+/// crosses no thread, which is what a client of few connections (a test, a proxy, the same process) waits on.
+constexpr std::size_t kLocalConnections = 4;
+
+/// A static Response of Bun.serve's routes, for one method or for any ("*").
+struct StaticRoute
+{
+    bool any = false;
+    http::HttpMethod method = http::HttpMethod::Get;
+    http::HttpResponse response;
+};
+/// The static routes by path. Never changed once published: a reload publishes another.
+using StaticTable = std::unordered_map<std::string, std::vector<StaticRoute>>;
+struct Statics
+{
+    std::atomic<const StaticTable*> current{nullptr};
+    std::vector<std::unique_ptr<StaticTable>> all;  ///< every table published, alive while the server is
+
+    /// On any loop's thread.
+    const http::HttpResponse* find(const http::HttpRequest& req) const
+    {
+        const StaticTable* t = current.load(std::memory_order_acquire);
+        if (!t)
+            return nullptr;
+        thread_local std::string key;  // the path's bytes, with no allocation once it has grown
+        key.assign(req.path);
+        const auto it = t->find(key);
+        if (it == t->end())
+            return nullptr;
+        for (const StaticRoute& r : it->second)
+            if (r.any || r.method == req.method || (r.method == http::HttpMethod::Get && req.method == http::HttpMethod::Head))
+                return &r.response;
+        return nullptr;
+    }
+};
+
 struct Served
 {
     std::unique_ptr<http::Server> server;
@@ -138,7 +207,24 @@ struct Served
     bool rawOn = false;  ///< upgrade requests become raw connections (node:http has 'upgrade' listeners)
     bool lazyHead = false;  ///< onRequest gets the header lines as one string and no address (Bun.serve)
     bool refHeld = false;
+    /// Connections past the first few are served on loops of their own threads (attach with helpers): Bun.serve with
+    /// no WebSocket and no raw upgrade, whose hooks must answer at once on the JavaScript thread.
+    bool helpers = false;
+    std::shared_ptr<Statics> statics = std::make_shared<Statics>();
 };
+
+/// The header lines of a request as one string: name, value, name, ... with a line feed between, which no header holds.
+void joinHead(const http::HttpRequest& req, std::string& head)
+{
+    head.clear();
+    for (const auto& [name, value] : req.headers.items()) {
+        if (!head.empty())
+            head += '\n';
+        head += name;
+        head += '\n';
+        head += value;
+    }
+}
 
 struct Serve
 {
@@ -153,24 +239,130 @@ struct Serve
     std::map<double, std::shared_ptr<http::RawConnection>> raws;
     double nextRequest = 1;
     int nextServer = 1;
+    /// Requests of the helper loops, filled on their threads, emptied on the JavaScript thread in one task.
+    std::mutex inboxLock;
+    std::vector<Arrived> inbox;
+    bool drainPosted = false;
+    std::vector<Arrived> batch;  ///< the inbox taken by drain(), kept for its capacity
+    bool draining = false;
+    /// Answers for the helper loops, sent at the end of a drain or of the turn: one post to each loop.
+    std::vector<Answer> outbox;
+    bool flushArmed = false;
     explicit Serve(Runtime& r) : rt(r) {}
+
+    /// On a helper loop's thread.
+    void arrive(Arrived a)
+    {
+        bool post;
+        {
+            std::lock_guard<std::mutex> hold(inboxLock);
+            inbox.push_back(std::move(a));
+            post = !drainPosted;
+            drainPosted = true;
+        }
+        if (post)
+            rt.loop().tryPost([this] { drain(); });
+    }
+
+    void drain();
+    void call(const Value& cb, double requestId, http::HttpMethod m, std::string_view target, const std::string& head,
+              const Value& body);
+    void flush()
+    {
+        flushArmed = false;
+        while (!outbox.empty()) {
+            // One task for each loop, with that loop's answers.
+            net::IoLoop* loop = &outbox.front().context->loop();
+            auto mine = std::make_shared<std::vector<Answer>>();
+            std::size_t kept = 0;
+            for (Answer& a : outbox) {
+                if (&a.context->loop() == loop)
+                    mine->push_back(std::move(a));
+                else
+                    outbox[kept++] = std::move(a);
+            }
+            outbox.resize(kept);
+            loop->tryPost([mine] {
+                for (Answer& a : *mine) {
+                    http::HttpResponse& r = a.context->response();
+                    r.status = a.response.status;
+                    r.headers = std::move(a.response.headers);
+                    r.body = std::move(a.response.body);
+                    a.done();
+                }
+            });
+        }
+    }
 
     void stop(int id)
     {
         const auto it = servers.find(id);
         if (it == servers.end())
             return;
+        // (With helpers: they are stopped when this returns, and what they queued is not answered.)
         it->second->server->detach();
         if (it->second->refHeld)
             rt.unref();
         // Its requests still unanswered go with it: an answer that comes later finds nothing to answer.
         pending.eraseIf([id](const Pending& p) { return p.server == id; });
+        outbox.erase(std::remove_if(outbox.begin(), outbox.end(), [id](const Answer& a) { return a.server == id; }), outbox.end());
         // The server object goes at the end of this round of the loop: a connection being served may still refer to it.
         std::shared_ptr<Served> keep(it->second.release());
         servers.erase(it);
         rt.loop().post([keep] {});
     }
 };
+
+/// Bun.serve's onRequest(requestId, method, target, head, body).
+void Serve::call(const Value& cb, double requestId, http::HttpMethod m, std::string_view target, const std::string& head,
+                 const Value& body)
+{
+    script::Context& cx = rt.context();
+    Value& method = methodNames[int(m)];
+    if (!method.isString())
+        method = cx.str(http::methodName(m));
+    if (!lastTargetValue.isString() || lastTarget != target) {
+        lastTarget = target;
+        lastTargetValue = cx.str(target);
+    }
+    // ASCII (nearly every request): a string kept as bytes, with nothing converted until it is read.
+    bool ascii = true;
+    for (const char ch : head)
+        ascii = ascii && static_cast<unsigned char>(ch) < 0x80;
+    // A short one is made as data (Context::text): a string of a few dozen bytes would be looked up in the table of
+    // names, and swept from it later.
+    const Value lines = !ascii || head.size() <= 64 ? cx.text(head)
+                      : cx.strFill8(head.size(), [&head](std::uint8_t* to) { std::memcpy(to, head.data(), head.size()); });
+    const Value args[5] = {Value(requestId), method, lastTargetValue, lines, body};
+    rt.callback(cb, args, 5);
+}
+
+void Serve::drain()
+{
+    {
+        std::lock_guard<std::mutex> hold(inboxLock);
+        batch.swap(inbox);
+        drainPosted = false;
+    }
+    draining = true;
+    script::Context& cx = rt.context();
+    for (Arrived& a : batch) {
+        // A request of a server stopped since: its helper loops are gone, and it is not answered.
+        const auto it = servers.find(a.server);
+        if (it == servers.end())
+            continue;
+        const double requestId = pending.add(Pending{a.context, std::move(a.done), a.server, &a.context->loop(), std::move(a.address)});
+        Value body = Value::null();
+        if (!a.body.empty()) {
+            body = cx.newUint8Array(a.body.size());
+            std::memcpy(body.bytes().data, a.body.data(), a.body.size());
+        }
+        call(it->second->onRequest, requestId, a.method, a.target, a.head, body);
+    }
+    batch.clear();
+    draining = false;
+    flush();
+}
 
 template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
@@ -278,7 +470,25 @@ void installServeNatives(Runtime& rt, Value& native)
         served->lazyHead = o.get("lazyHead").toBool();
         const int id = serve->nextServer++;
         Serve* s = serve.get();
-        served->server->onRequest([s, id](http::HttpContext& c, std::function<void()> done) {
+        served->server->onRequest([s, id, statics = served->statics](http::HttpContext& c, std::function<void()> done) {
+            if (const http::HttpResponse* fixed = statics->find(c.request())) {
+                http::HttpResponse& r = c.response();
+                r.status = fixed->status;
+                for (const auto& h : fixed->headers.items())
+                    r.headers.add(h.first, h.second);
+                r.body = fixed->body;
+                done();
+                return;
+            }
+            if (&c.loop() != &s->rt.loop()) {
+                // A helper loop's thread: nothing of the runtime is touched here but the inbox.
+                const http::HttpRequest& req = c.request();
+                Arrived a{&c, std::move(done), id, req.method, std::string(req.rawTarget),
+                          {}, std::string(reinterpret_cast<const char*>(req.body.data()), req.body.size()), c.remoteAddress()};
+                joinHead(req, a.head);
+                s->arrive(std::move(a));
+                return;
+            }
             const auto it = s->servers.find(id);
             if (it == s->servers.end()) {
                 c.status(503);
@@ -298,32 +508,8 @@ void installServeNatives(Runtime& rt, Value& native)
                 // Bun.serve: most handlers read no header, or one. The lines go over as one string (name, value, name,
                 // ... with a line feed between, which no header holds), split when `headers` or `url` is read; the
                 // address is asked for by `remoteAddress`.
-                std::string& head = s->headScratch;
-                head.clear();
-                for (const auto& [name, value] : req.headers.items()) {
-                    if (!head.empty())
-                        head += '\n';
-                    head += name;
-                    head += '\n';
-                    head += value;
-                }
-                Value& method = s->methodNames[int(req.method)];
-                if (!method.isString())
-                    method = cx.str(http::methodName(req.method));
-                if (!s->lastTargetValue.isString() || s->lastTarget != req.rawTarget) {
-                    s->lastTarget = req.rawTarget;
-                    s->lastTargetValue = cx.str(req.rawTarget);
-                }
-                // ASCII (nearly every request): a string kept as bytes, with nothing converted until it is read.
-                bool ascii = true;
-                for (const char ch : head)
-                    ascii = ascii && static_cast<unsigned char>(ch) < 0x80;
-                // A short one is made as data (Context::text): a string of a few dozen bytes would be looked up in the
-                // table of names, and swept from it later.
-                const Value lines = !ascii || head.size() <= 64 ? cx.text(head)
-                                  : cx.strFill8(head.size(), [&head](std::uint8_t* to) { std::memcpy(to, head.data(), head.size()); });
-                const Value args[5] = {Value(requestId), method, s->lastTargetValue, lines, body};
-                s->rt.callback(cb, args, 5);
+                joinHead(req, s->headScratch);
+                s->call(cb, requestId, req.method, req.rawTarget, s->headScratch, body);
                 return;
             }
             std::vector<Value> headers;
@@ -335,8 +521,22 @@ void installServeNatives(Runtime& rt, Value& native)
             s->rt.callback(cb, {Value(requestId), cx.str(http::methodName(req.method)), cx.str(req.rawTarget), cx.array(headers),
                                 body, cx.str(c.remoteAddress())});
         });
+        // Bun.serve with no hook that must answer at once on this thread: connections past the first few are served by
+        // helper loops, which pass each request here and send its answer (one thread for the kernel's part of a
+        // request, which is most of it, and this one for the JavaScript). PECHKA_SERVE_THREADS sets their number
+        // (0: none).
+        unsigned helpers = 0;
+        if (served->lazyHead && !served->wsHooks.isObject() && !served->rawOn && !ci.arg(3).isObject()) {
+            // The CPUs this process may run on: with one, a helper only takes turns with this thread.
+            cpu_set_t set;
+            const int cpus = sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : int(std::thread::hardware_concurrency());
+            helpers = cpus > 1 ? unsigned(std::min(4, cpus - 1)) : 0;
+            if (const char* e = std::getenv("PECHKA_SERVE_THREADS"))
+                helpers = unsigned(std::min(64, std::max(0, std::atoi(e))));
+        }
+        served->helpers = helpers > 0;
         try {
-            served->server->attach(s->rt.loop());
+            served->server->attach(s->rt.loop(), helpers, kLocalConnections);
         } catch (const std::exception& e) {
             ci.fail(script::ErrorCode::Exception, std::string("Failed to start server. Is port ") + std::to_string(config.port) +
                                                       " in use? (" + e.what() + ")");
@@ -537,12 +737,26 @@ void installServeNatives(Runtime& rt, Value& native)
 
     def(ctx, n, "remoteAddress", [serve, &ctx](CallInfo& ci) -> Value {
         const Pending* p = serve->pending.find(ci.arg(0).toDouble());
-        return p ? ctx.str(p->context->remoteAddress()) : Value::null();
+        return p ? ctx.str(p->loop ? p->address : p->context->remoteAddress()) : Value::null();
     }, 1);
     def(ctx, n, "respond", [serve](CallInfo& ci) -> Value {
         Pending p;
         if (!serve->pending.take(ci.arg(0).toDouble(), p))
             return Value(false);
+        if (p.loop) {
+            // A helper loop's request: the answer goes back to its thread with the others of this drain or turn.
+            Answer a{p.context, std::move(p.done), p.server, {}};
+            a.response.status = ci.arg(1).toInt();
+            setHeaders(a.response, ci.arg(2));
+            setBody(a.response, ci.arg(3));
+            serve->outbox.push_back(std::move(a));
+            if (!serve->draining && !serve->flushArmed) {
+                serve->flushArmed = true;
+                Serve* s = serve.get();
+                serve->rt.atTurnEnd([s] { s->flush(); });
+            }
+            return Value(true);
+        }
         http::HttpResponse& response = p.context->response();
         response.status = ci.arg(1).toInt();
         setHeaders(response, ci.arg(2));
@@ -551,38 +765,28 @@ void installServeNatives(Runtime& rt, Value& native)
         return Value(true);
     }, 4);
 
-    def(ctx, n, "staticRoute", [serve](CallInfo& ci) -> Value {
+    def(ctx, n, "staticRoutes", [serve](CallInfo& ci) -> Value {
         const auto it = serve->servers.find(ci.arg(0).toInt());
         if (it == serve->servers.end())
             return Value::undefined();
-        const std::string method = ci.arg(1).toString();
-        const std::string path = ci.arg(2).toString();
-        auto fixed = std::make_shared<http::HttpResponse>();
-        fixed->status = ci.arg(3).toInt();
-        setHeaders(*fixed, ci.arg(4));
-        setBody(*fixed, ci.arg(5));
-        auto answer = [fixed](http::HttpContext& c) {
-            http::HttpResponse& r = c.response();
-            r.status = fixed->status;
-            for (const auto& h : fixed->headers.items())
-                r.headers.add(h.first, h.second);
-            r.body = fixed->body;
-        };
-        http::Server& server = *it->second->server;
-        if (method == "GET" || method == "*")
-            server.onGet(path, answer);
-        if (method == "HEAD" || method == "*" || method == "GET")
-            server.onHead(path, answer);
-        if (method == "POST" || method == "*")
-            server.onPost(path, answer);
-        if (method == "PUT" || method == "*")
-            server.onPut(path, answer);
-        if (method == "PATCH" || method == "*")
-            server.onPatch(path, answer);
-        if (method == "DELETE" || method == "*")
-            server.onDelete(path, answer);
+        // A new table for the routes as they are now; the loops that read the one before may go on reading it.
+        auto table = std::make_unique<StaticTable>();
+        const Value list = ci.arg(1);
+        for (std::uint32_t i = 0, count = list.length(); i + 4 < count; i += 5) {
+            StaticRoute& r = (*table)[list.get(i + 1).toString()].emplace_back();
+            const std::string method = list.get(i).toString();
+            r.any = method == "*";
+            if (!r.any && (r.method = http::parseMethod(method)) == http::HttpMethod::Unknown)
+                continue;
+            r.response.status = list.get(i + 2).toInt();
+            setHeaders(r.response, list.get(i + 3));
+            setBody(r.response, list.get(i + 4));
+        }
+        Statics& statics = *it->second->statics;
+        statics.current.store(table->empty() ? nullptr : table.get(), std::memory_order_release);
+        statics.all.push_back(std::move(table));
         return Value::undefined();
-    }, 6);
+    }, 2);
 
     def(ctx, n, "stop", [serve](CallInfo& ci) -> Value {
         serve->stop(ci.arg(0).toInt());

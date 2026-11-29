@@ -384,7 +384,12 @@ function serve(options) {
 
     function setRoutes(r) {
         compiled = [];
-        if (!r) return;
+        const statics = [];  // method, path, status, headers, body: answered by the server itself
+        if (r) addRoutes(r, statics);
+        nserve.staticRoutes(id, statics);
+        compiled.sort((a, b) => a.rank - b.rank);
+    }
+    function addRoutes(r, statics) {
         for (const path of Object.keys(r)) {
             const value = r[path];
             const c = compileRoute(path);
@@ -393,17 +398,16 @@ function serve(options) {
             // A static Response at a plain path: answered by the server itself.
             if (value instanceof Response && c.rank === 0) {
                 const bytes = bodyBytesNow(value);
-                if (bytes !== undefined) nserve.staticRoute(id, '*', path, value.status, flatHeaders(value.headers), bytes);
+                if (bytes !== undefined) statics.push('*', path, value.status, flatHeaders(value.headers), bytes);
             } else if (value && typeof value === 'object' && !(value instanceof Response) && c.rank === 0) {
                 for (const m of Object.keys(value)) {
                     if (value[m] instanceof Response) {
                         const bytes = bodyBytesNow(value[m]);
-                        if (bytes !== undefined) nserve.staticRoute(id, m, path, value[m].status, flatHeaders(value[m].headers), bytes);
+                        if (bytes !== undefined) statics.push(m, path, value[m].status, flatHeaders(value[m].headers), bytes);
                     }
                 }
             }
         }
-        compiled.sort((a, b) => a.rank - b.rank);
     }
     setRoutes(routes);
     return server;
