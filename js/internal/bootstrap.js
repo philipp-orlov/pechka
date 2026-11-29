@@ -100,6 +100,8 @@ return {
             return;
         }
         if (native.command === 'install' || native.command === 'add' || native.command === 'remove') {
+            // Most runs of `install` find nothing to do: that is seen without the package manager.
+            if (native.command === 'install' && internalRequire('internal/install_check').nothingToDo(process.cwd(), native.argv.slice(1), native.now())) return;
             internalRequire('internal/install').cli(native.command, native.argv.slice(1)).then((code) => {
                 if (code) process.exitCode = code;
             }, (e) => internal.onUncaught(e));

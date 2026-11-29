@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -339,6 +340,77 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("dynamicImports", dynamic);
         return out;
     }, 6);
+    // A slim manifest (what slimManifest makes) kept as its bytes, for the package manager: the text of a large
+    // package is megabytes, and what is read of it is the head line, the versions and one version's line.
+    //   manifestOpen(file | null, text) -> handle | null   from the cache file, or from a text just made
+    //   manifestHead(handle) -> the first line; manifestVersions(handle) -> [version, ...] in the text's order
+    //   manifestLine(handle, version) -> its JSON text | undefined; manifestBody(handle) -> the lines after the head
+    struct SlimManifest
+    {
+        std::string text;
+        std::size_t body = 0;  ///< where the version lines start
+    };
+    static const char kManifestKey = 0;
+    def(ctx, native, "manifestOpen", [&ctx](CallInfo& ci) -> Value {
+        auto m = std::make_unique<SlimManifest>();
+        if (ci.arg(0).isString()) {
+            const std::string file = ci.arg(0).toString();
+            FILE* f = std::fopen(file.c_str(), "rb");
+            if (!f)
+                return Value::null();
+            char chunk[65536];
+            for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+                m->text.append(chunk, got);
+            std::fclose(f);
+        } else {
+            m->text = ci.arg(1).toString();
+        }
+        const std::size_t nl = m->text.find('\n');
+        if (nl == std::string::npos)
+            return Value::null();
+        m->body = nl + 1;
+        return ctx.native(&kManifestKey, m.release(), [](void* p) { delete static_cast<SlimManifest*>(p); });
+    }, 2);
+    const auto manifestOf = [](CallInfo& ci) -> SlimManifest& {
+        auto* m = static_cast<SlimManifest*>(ci.arg(0).nativeHandle(&kManifestKey));
+        if (!m)
+            ci.fail(script::ErrorCode::TypeError, "not a manifest");
+        return *m;
+    };
+    def(ctx, native, "manifestHead", [&ctx, manifestOf](CallInfo& ci) -> Value {
+        const SlimManifest& m = manifestOf(ci);
+        return ctx.str(std::string_view(m.text).substr(0, m.body - 1));
+    }, 1);
+    def(ctx, native, "manifestBody", [&ctx, manifestOf](CallInfo& ci) -> Value {
+        const SlimManifest& m = manifestOf(ci);
+        return ctx.str(std::string_view(m.text).substr(m.body));
+    }, 1);
+    def(ctx, native, "manifestVersions", [&ctx, manifestOf](CallInfo& ci) -> Value {
+        const SlimManifest& m = manifestOf(ci);
+        const std::string_view t = m.text;
+        std::vector<Value> versions;
+        for (std::size_t at = m.body; at < t.size();) {
+            const std::size_t tab = t.find('\t', at);
+            if (tab == std::string_view::npos)
+                break;
+            versions.push_back(ctx.text(t.substr(at, tab - at)));
+            const std::size_t end = t.find('\n', tab);
+            if (end == std::string_view::npos)
+                break;
+            at = end + 1;
+        }
+        return ctx.array(versions.data(), versions.size());
+    }, 1);
+    def(ctx, native, "manifestLine", [&ctx, manifestOf](CallInfo& ci) -> Value {
+        const SlimManifest& m = manifestOf(ci);
+        const std::string_view t = m.text;
+        const std::string needle = "\n" + ci.arg(1).toString() + "\t";
+        const std::size_t at = t.find(needle, m.body - 1);
+        if (at == std::string_view::npos)
+            return Value::undefined();
+        const std::size_t from = at + needle.size(), end = t.find('\n', from);
+        return ctx.str(t.substr(from, end == std::string_view::npos ? std::string_view::npos : end - from));
+    }, 2);
     // slimManifest(bytes) -> text | null: an npm packument (JSON) as one line of {"name", "dist-tags"} and then one line
     // per version, `version<TAB>{json}`, with only what installing reads; null when it is not JSON. The package manager
     // keeps that text and parses a version's line when it is chosen: a large packument costs no objects.

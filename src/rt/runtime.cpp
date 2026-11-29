@@ -82,6 +82,9 @@ Runtime::Runtime(Options options)
 
 Runtime::~Runtime()
 {
+    for (auto& hook : turnEnd_)
+        hook();
+    turnEnd_.clear();
     for (auto it = shutdown_.rbegin(); it != shutdown_.rend(); ++it)
         (*it)();
     shutdown_.clear();
@@ -210,6 +213,12 @@ void Runtime::afterCallback()
             reportPending();
         if (!flags[0] && !ctx_.hasPendingJobs())
             break;
+    }
+    if (!turnEnd_.empty()) {
+        std::vector<std::function<void()>> hooks;
+        hooks.swap(turnEnd_);
+        for (auto& hook : hooks)
+            hook();
     }
 }
 

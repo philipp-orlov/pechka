@@ -7,8 +7,14 @@
 //   exec(id, sql, params) -> [changes, lastInsertRowid]: every `;`-separated statement
 //   prepare(id, sql) -> [stmt, paramsCount]
 //   columns(stmt) -> names, finalize(stmt)
-//   step(stmt, params, mode, safeIntegers) -> mode 0: [changes, lastInsertRowid]; 1: rows as objects; 2: rows as
-//     arrays; 3: the first row as an object or null; 4: the first row as an array or null
+//   step(stmt, params, mode, safeIntegers) -> mode 0: undefined, with the changes and the last insert rowid written
+//     as two doubles into `counts()`; 1: rows as objects; 2: rows as arrays; 3: the first row as an object or null;
+//     4: the first row as an array or null
+//   stepArgs(stmt, mode, safeIntegers, count, a, b, c, d) -> as step, with `count` positional parameters (at most
+//     four) as arguments of the call
+//   counts() -> the Uint8Array of 16 bytes that step's mode 0 writes
+// A statement that only reads, outside a transaction, runs in a read transaction that is kept for the reads that
+// follow in the same turn (`readTxn` below): a point query costs a third of one that opens its own.
 // params: an array (by position) or an object (by name, its keys with or without `$`, `:`, `@`).
 // An error is thrown with the message "CODE\x01message", code as SQLite names it ("SQLITE_CONSTRAINT_NOTNULL"):
 // bun:sqlite makes the SQLiteError of it.
@@ -17,8 +23,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -39,16 +47,40 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+/// The files open in this process. libsql opens a file once in a process; a second `new Database(path)`, in this
+/// thread or in a worker, gets another handle on the same open store (`openHandle`, `openReader`), as two SQLite
+/// connections would be. The first opener's mode is the store's: after a read-only open, later ones are read-only.
+struct OpenFiles
+{
+    struct Entry
+    {
+        sql::Database base;  ///< holds the store open; programs use handles made from it
+        int users = 0;
+    };
+    std::mutex mutex;
+    std::map<std::string, Entry> files;
+};
+OpenFiles& openFiles()
+{
+    static OpenFiles all;
+    return all;
+}
+
 struct Db
 {
     sql::Database db;
+    std::string file;  ///< its key in `openFiles`
     std::string temp;  ///< the file of an in-memory database, removed on close
+    sql::Transaction read;  ///< the read transaction of this turn's reads, when one is open
 };
 
 struct Stmt
 {
     sql::Statement st;
     double db = 0;
+    std::size_t parameters = 0;
+    Db* owner = nullptr;  ///< the database, which outlives its statements (close drops them first)
+    bool writes = false;
     std::vector<std::string> columns;
     std::vector<Value> keys;  ///< the column names as strings of the engine, made once
     bool haveColumns = false;
@@ -59,7 +91,47 @@ struct State
     std::map<double, std::shared_ptr<Db>> dbs;
     std::map<double, std::shared_ptr<Stmt>> stmts;
     double next = 1;
+    std::vector<Value> cells;  ///< the values of the row being made
+    Value counts;  ///< 16 bytes: the changes and the last insert rowid of the last `step` in mode 0
+    bool readsOpen = false;  ///< some Db has a read transaction, and the end-of-turn hook is set
 };
+
+void dropRead(Db& d) noexcept
+{
+    if (d.read.valid()) {
+        try {
+            d.read.rollback();
+        } catch (...) {
+        }
+        d.read = sql::Transaction();
+    }
+}
+
+/// The read transaction a statement of `d` that only reads runs in, or null inside a transaction the program opened
+/// (the statement then runs in that). One is kept while it shows the newest data (`Transaction::latest`, two atomic
+/// loads), so what a statement sees is what it would see in a transaction of its own. It ends before any statement
+/// that writes, and at the end of the turn: no snapshot is held while the program waits.
+sql::Transaction* readTxn(Runtime& rt, State& st, Db& d)
+{
+    if (d.db.inTransaction()) {
+        dropRead(d);
+        return nullptr;
+    }
+    if (d.read.valid() && d.read.latest())
+        return &d.read;
+    dropRead(d);
+    d.read = d.db.beginRead();
+    if (!st.readsOpen) {
+        st.readsOpen = true;
+        State* state = &st;
+        rt.atTurnEnd([state] {
+            state->readsOpen = false;
+            for (auto& [id, db] : state->dbs)
+                dropRead(*db);
+        });
+    }
+    return &d.read;
+}
 
 const char* codeName(const sql::Error& e)
 {
@@ -136,10 +208,7 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
             return Value(double(i));  // a negative one with safeIntegers: a number for now (no signed host bigint)
         }
         case sql::Type::Real: return Value(v.real());
-        case sql::Type::Text: {
-            const std::string_view t = v.text();
-            return ctx.str(std::string(t));
-        }
+        case sql::Type::Text: return ctx.text(v.text());  // data: not entered in the table of names
         case sql::Type::Blob: {
             const sql::BlobView b = v.blob();
             Value u8 = ctx.newUint8Array(b.size());
@@ -152,16 +221,20 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
     return Value::null();
 }
 
-void bindParams(sql::Statement& st, const Value& params)
+void bindParams(sql::Statement& st, const Value& params, std::size_t parameters)
 {
+    if (params.isArray()) {
+        Value few[8];
+        const std::uint32_t n = params.elements(few, 8);
+        if (n < parameters)
+            st.clear();  // the ones not given are NULL; when all are given, each is set below
+        for (std::uint32_t i = 0; i < n; ++i)
+            st.bind(std::size_t(i) + 1, toSql(i < 8 ? few[i] : params.get(i)));
+        return;
+    }
     st.clear();
     if (params.isNullish())
         return;
-    if (params.isArray()) {
-        for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
-            st.bind(std::size_t(i) + 1, toSql(params.get(i)));
-        return;
-    }
     if (params.isObject()) {
         for (const std::string& k : params.keys()) {
             if (st.parameterIndex(k) == 0)
@@ -205,10 +278,27 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 path = d->temp;
             }
             auto options = sql::Database::configure();
+            if (!d->temp.empty())
+                options.durable(false);  // an in-memory database is gone at close: nothing to flush at a commit
             options.readOnly(ci.arg(1).toBool());
             options.createIfMissing(ci.arg(2).isUndefined() ? true : ci.arg(2).toBool());
             try {
-                d->db = options.open(path);
+                std::error_code ec;
+                const std::filesystem::path full = std::filesystem::weakly_canonical(path, ec);
+                d->file = ec ? path : full.string();
+                OpenFiles& all = openFiles();
+                std::lock_guard<std::mutex> lock(all.mutex);
+                OpenFiles::Entry& entry = all.files[d->file];
+                try {
+                    if (entry.users == 0)
+                        entry.base = options.open(path);
+                    d->db = ci.arg(1).toBool() ? entry.base.openReader() : entry.base.openHandle();
+                } catch (...) {
+                    if (entry.users == 0)
+                        all.files.erase(d->file);
+                    throw;
+                }
+                ++entry.users;
             } catch (const std::exception&) {
                 throw sql::Error(sql::ErrorCode::Ok, "unable to open database file");  // SQLITE_CANTOPEN, below
             }
@@ -226,7 +316,17 @@ void installSqliteNatives(Runtime& rt, Value& native)
             s = s->second->db == id ? st->stmts.erase(s) : std::next(s);
         std::shared_ptr<Db> d = it->second;
         st->dbs.erase(it);
+        dropRead(*d);
         d->db.close();
+        {
+            OpenFiles& all = openFiles();
+            std::lock_guard<std::mutex> lock(all.mutex);
+            const auto entry = all.files.find(d->file);
+            if (entry != all.files.end() && --entry->second.users == 0) {
+                entry->second.base.close();
+                all.files.erase(entry);
+            }
+        }
         if (!d->temp.empty()) {
             ::unlink(d->temp.c_str());
             for (const char* suffix : {"-wal", "-shm", ".lock", "-journal"})
@@ -241,6 +341,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, n, "exec", [&ctx, dbOf](CallInfo& ci) -> Value {
         auto d = dbOf(ci);
+        dropRead(*d);
         return guarded(ci, [&]() -> Value {
             const std::string text = ci.arg(1).toString();
             const Value params = ci.arg(2);
@@ -248,7 +349,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 d->db.exec(text);
             } else {
                 sql::Statement s = d->db.prepare(text);
-                bindParams(s, params);
+                bindParams(s, params, s.parameters());
                 s.exec();
             }
             return ctx.array({Value(double(d->db.changes())), Value(double(d->db.lastInsertRowid()))});
@@ -261,6 +362,9 @@ void installSqliteNatives(Runtime& rt, Value& native)
             auto s = std::make_shared<Stmt>();
             s->st = d->db.prepare(ci.arg(1).toString());
             s->db = dbId;
+            s->owner = d.get();
+            s->writes = s->st.writes();
+            s->parameters = s->st.parameters();
             const double id = st->next++;
             st->stmts[id] = s;
             return ctx.array({Value(id), Value(double(s->st.parameters()))});
@@ -286,25 +390,51 @@ void installSqliteNatives(Runtime& rt, Value& native)
             return ctx.array(s->keys);
         });
     }, 1);
-    def(ctx, n, "step", [&ctx, st, stmtOf, columnsOf](CallInfo& ci) -> Value {
-        Stmt* s = stmtOf(ci);
-        const int mode = ci.arg(2).toInt();
-        const bool safe = ci.arg(3).toBool();
+    def(ctx, n, "counts", [&ctx, st](CallInfo&) -> Value {
+        if (!st->counts.isObject())
+            st->counts = ctx.newUint8Array(16);
+        return st->counts;
+    }, 0);
+    rt.atShutdown([st] {
+        st->counts = Value();
+        st->cells.clear();
+        for (auto& [id, s] : st->stmts)
+            s->keys.clear();
+    });
+    // The statement runs with the parameters bound already.
+    auto run = [&ctx, &rt, st, columnsOf](CallInfo& ci, Stmt* s, int mode, bool safe, bool bindArgs) -> Value {
         return guarded(ci, [&]() -> Value {
-            bindParams(s->st, ci.arg(1));
-            if (mode == 0) {
-                s->st.exec();
-                const auto d = st->dbs.find(s->db);
-                if (d == st->dbs.end())
-                    return ctx.array({Value(0), Value(0)});
-                return ctx.array({Value(double(d->second->db.changes())), Value(double(d->second->db.lastInsertRowid()))});
+            if (bindArgs) {
+                // stepArgs: up to four values, each an argument of the call (no array is made for them).
+                const std::size_t given = std::size_t(ci.arg(3).toInt());
+                if (given < s->parameters)
+                    s->st.clear();
+                for (std::size_t i = 0; i < given; ++i)
+                    s->st.bind(i + 1, toSql(ci.arg(4 + i)));
+            } else {
+                bindParams(s->st, ci.arg(1), s->parameters);
             }
+            Db& d = *s->owner;
+            if (mode == 0) {
+                dropRead(d);
+                s->st.each([](const sql::RowView&) { return false; });  // no Result is made for rows nobody reads
+                const double counts[2] = {double(d.db.changes()), double(d.db.lastInsertRowid())};
+                if (st->counts.isObject())
+                    std::memcpy(st->counts.bytes().data, counts, sizeof counts);
+                return Value::undefined();
+            }
+            sql::Transaction* txn = nullptr;
+            if (s->writes)
+                dropRead(d);  // INSERT ... RETURNING and the like: in a transaction of its own
+            else
+                txn = readTxn(rt, *st, d);
             const bool first = mode == 3 || mode == 4;
             const bool objects = mode == 1 || mode == 3;
             Value rows = first ? Value::undefined() : ctx.array();
             Value one = Value::null();
             bool named = false;
-            s->st.each([&](const sql::RowView& row) {
+            std::vector<Value>& cells = st->cells;
+            const auto onRow = [&](const sql::RowView& row) {
                 if (!named) {
                     // The names come from the first row, which knows them even before the statement was planned.
                     if (!s->haveColumns) {
@@ -316,25 +446,36 @@ void installSqliteNatives(Runtime& rt, Value& native)
                     }
                     named = true;
                 }
-                Value r = objects ? ctx.object() : ctx.array();
-                for (std::size_t i = 0; i < row.size(); ++i) {
-                    Value v = toJs(ctx, row[i], safe);
-                    if (objects)
-                        r.set(i < s->keys.size() ? s->keys[i] : ctx.str(std::to_string(i)), v);
-                    else
-                        r.push(v);
-                }
+                // The row's values, then the row in one call (an object by the column names, or an array).
+                const std::size_t width = row.size();
+                cells.resize(width);
+                for (std::size_t i = 0; i < width; ++i)
+                    cells[i] = toJs(ctx, row[i], safe);
+                while (objects && s->keys.size() < width)
+                    s->keys.push_back(ctx.str(std::to_string(s->keys.size())));
+                Value r = objects ? ctx.object(s->keys.data(), cells.data(), width) : ctx.array(cells.data(), width);
                 if (first) {
                     one = r;
                     return false;
                 }
                 rows.push(r);
                 return true;
-            });
+            };
+            if (txn)
+                s->st.each(*txn, onRow);
+            else
+                s->st.each(onRow);
             (void)columnsOf;
             return first ? one : rows;
         });
+    };
+    def(ctx, n, "step", [stmtOf, run](CallInfo& ci) -> Value {
+        return run(ci, stmtOf(ci), ci.arg(2).toInt(), ci.arg(3).toBool(), false);
     }, 4);
+    // stepArgs(stmt, mode, safeIntegers, count, a, b, c, d): as step, the parameters by position as arguments.
+    def(ctx, n, "stepArgs", [stmtOf, run](CallInfo& ci) -> Value {
+        return run(ci, stmtOf(ci), ci.arg(1).toInt(), ci.arg(2).toBool(), true);
+    }, 8);
 }
 
 }  // namespace pechka

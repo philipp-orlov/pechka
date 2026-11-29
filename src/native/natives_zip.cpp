@@ -224,51 +224,212 @@ std::string copyFile(const std::string& from, const std::string& to, mode_t mode
     return {};
 }
 
-/// `to` made again as `from`: directories made, files hard-linked (or copied), symbolic links made again.
-std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
+/// The directory `fromName` under the open directory `fromDir` made again as `toName` under `toDir`: directories
+/// made, files hard-linked (or copied), symbolic links made again. Every call is relative to a descriptor and the
+/// kind of an entry comes from the directory itself, so a file costs one `linkat` with two short names; the paths
+/// `from` and `to` are kept only for the copy and for messages.
+std::string linkTreeAt(int fromDir, const char* fromName, int toDir, const char* toName, std::string& from, std::string& to,
+                       std::size_t& files, bool copy)
 {
-    ::mkdir(to.c_str(), 0755);
-    DIR* dir = ::opendir(from.c_str());
-    if (!dir)
+    const int in = ::openat(fromDir, fromName, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (in < 0)
         return "cannot read " + from + ": " + std::strerror(errno);
+    DIR* dir = ::fdopendir(in);
+    if (!dir) {
+        ::close(in);
+        return "cannot read " + from + ": " + std::strerror(errno);
+    }
+    ::mkdirat(toDir, toName, 0755);
+    const int out = ::openat(toDir, toName, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (out < 0) {
+        const std::string error = "cannot make " + to + ": " + std::strerror(errno);
+        ::closedir(dir);
+        return error;
+    }
     std::string error;
+    const std::size_t fromSize = from.size(), toSize = to.size();
     while (dirent* e = ::readdir(dir)) {
-        const std::string name = e->d_name;
-        if (name == "." || name == "..")
+        const char* name = e->d_name;
+        if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0)))
             continue;
-        if (copy && (name == "node_modules" || name == ".git"))
+        if (copy && (std::strcmp(name, "node_modules") == 0 || std::strcmp(name, ".git") == 0))
             continue;
-        const std::string src = from + "/" + name, dst = to + "/" + name;
+        unsigned char type = e->d_type;
         struct stat st;
-        if (::lstat(src.c_str(), &st) != 0)
-            continue;
-        if (S_ISDIR(st.st_mode)) {
-            error = linkTree(src, dst, files, copy);
-        } else if (S_ISLNK(st.st_mode)) {
+        st.st_mode = 0644;
+        if (type == DT_UNKNOWN || (copy && type == DT_REG)) {  // a file system that does not say; or the mode, for a copy
+            if (::fstatat(in, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+                continue;
+            type = S_ISDIR(st.st_mode) ? DT_DIR : S_ISLNK(st.st_mode) ? DT_LNK : S_ISREG(st.st_mode) ? DT_REG : DT_UNKNOWN;
+        }
+        from.resize(fromSize);
+        to.resize(toSize);
+        ((from += '/') += name);
+        ((to += '/') += name);
+        if (type == DT_DIR) {
+            error = linkTreeAt(in, name, out, name, from, to, files, copy);
+        } else if (type == DT_LNK) {
             char target[4096];
-            const ssize_t n = ::readlink(src.c_str(), target, sizeof target - 1);
-            if (n > 0 && ::symlink(std::string(target, std::size_t(n)).c_str(), dst.c_str()) != 0 && errno != EEXIST)
-                error = "cannot link " + dst + ": " + std::strerror(errno);
-        } else if (S_ISREG(st.st_mode)) {
+            const ssize_t n = ::readlinkat(in, name, target, sizeof target - 1);
+            if (n > 0) {
+                target[n] = 0;
+                if (::symlinkat(target, out, name) != 0 && errno != EEXIST)
+                    error = "cannot link " + to + ": " + std::strerror(errno);
+            }
+        } else if (type == DT_REG) {
             if (copy) {
-                error = copyFile(src, dst, st.st_mode & 0777);
-            } else if (::link(src.c_str(), dst.c_str()) != 0) {
+                error = copyFile(from, to, st.st_mode & 0777);
+            } else if (::linkat(in, name, out, name, 0) != 0) {
                 if (errno == EEXIST) {
-                    ::unlink(dst.c_str());
-                    if (::link(src.c_str(), dst.c_str()) == 0) {
+                    ::unlinkat(out, name, 0);
+                    if (::linkat(in, name, out, name, 0) == 0) {
                         ++files;
                         continue;
                     }
                 }
-                error = copyFile(src, dst, st.st_mode & 0777);
+                // Another file system, or too many links: a copy, with the file's mode.
+                if (::fstatat(in, name, &st, 0) != 0)
+                    st.st_mode = 0644;
+                error = copyFile(from, to, st.st_mode & 0777);
             }
             ++files;
         }
         if (!error.empty())
             break;
     }
-    ::closedir(dir);
+    from.resize(fromSize);
+    to.resize(toSize);
+    ::close(out);
+    ::closedir(dir);  // closes `in`
     return error;
+}
+
+/// `to` made again as `from` (see linkTreeAt). The directories above `to` are made when they are not there.
+std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
+{
+    if (::mkdir(to.c_str(), 0755) != 0 && errno == ENOENT) {
+        std::set<std::string> made;
+        const std::size_t slash = to.rfind('/');
+        if (slash != std::string::npos && slash > 0)
+            makeDirs(to.substr(0, slash), made);
+    }
+    std::string fromPath = from, toPath = to;
+    return linkTreeAt(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), fromPath, toPath, files, copy);
+}
+
+/// The string that the top-level key "version" of the JSON object `t` holds, or empty: when there is none, when it
+/// has an escape in it, or when the brackets and strings of `t` do not close (not JSON). The whole text is walked, a
+/// package.json being a few KB; `JSON.parse` of each cost `install` most of the time of a run with nothing to do.
+std::string topLevelVersion(std::string_view t)
+{
+    std::string found;
+    int depth = 0;
+    bool keyNext = false, closed = false;
+    for (std::size_t i = 0; i < t.size(); ++i) {
+        const char c = t[i];
+        if (c == '"') {
+            const std::size_t start = ++i;
+            bool escaped = false;
+            for (; i < t.size() && t[i] != '"'; ++i)
+                if (t[i] == '\\') {
+                    escaped = true;
+                    ++i;
+                }
+            if (i >= t.size())
+                return std::string();
+            const std::string_view text = t.substr(start, i - start);
+            if (depth == 1 && keyNext) {
+                keyNext = false;
+                if (text == "version") {
+                    // Its value, when that is a string.
+                    std::size_t v = i + 1;
+                    while (v < t.size() && (t[v] == ' ' || t[v] == '\t' || t[v] == '\n' || t[v] == '\r' || t[v] == ':'))
+                        ++v;
+                    if (v < t.size() && t[v] == '"') {
+                        const std::size_t end = t.find_first_of("\"\\", v + 1);
+                        if (end != std::string_view::npos && t[end] == '"')
+                            found.assign(t.substr(v + 1, end - v - 1));
+                        else
+                            found.clear();
+                    }
+                }
+            }
+            (void)escaped;
+        } else if (c == '{' || c == '[') {
+            if (closed)
+                return std::string();
+            ++depth;
+            keyNext = depth == 1 && c == '{';
+        } else if (c == '}' || c == ']') {
+            if (--depth < 0)
+                return std::string();
+            closed = depth == 0;
+        } else if (c == ',' && depth == 1) {
+            keyNext = true;
+        }
+    }
+    return depth == 0 && closed ? found : std::string();
+}
+
+/// One line for each package under a node_modules directory, in name order, into `out`: its path from the first
+/// node_modules, a tab, and the size and the time of change of its package.json (empty when it has none), or `->` and
+/// the target for a link. A package's own node_modules follows it. Entries that start with a dot (`.bin`, `.cache`)
+/// are left out. The directory is `name` under the open directory `parent`: every call is relative to a descriptor,
+/// so the kernel does not walk the long path of the project again for each of some hundreds of packages.
+void listPackages(int parent, const char* name, const std::string& prefix, std::string& out)
+{
+    const int fd = ::openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    DIR* d = ::fdopendir(fd);
+    if (!d) {
+        ::close(fd);
+        return;
+    }
+    std::vector<std::pair<std::string, unsigned char>> names;
+    while (const dirent* e = ::readdir(d))
+        if (e->d_name[0] != '.')
+            names.emplace_back(e->d_name, e->d_type);
+    std::sort(names.begin(), names.end());
+    std::string path;
+    for (const auto& [entry, type] : names) {
+        bool link = type == DT_LNK, directory = type == DT_DIR;
+        if (type == DT_UNKNOWN) {  // a file system that does not say
+            struct stat st;
+            if (::fstatat(fd, entry.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) {
+                link = S_ISLNK(st.st_mode);
+                directory = S_ISDIR(st.st_mode);
+            }
+        }
+        if (entry[0] == '@' && directory) {
+            listPackages(fd, entry.c_str(), prefix + entry + "/", out);  // a scope: its packages
+            continue;
+        }
+        out += prefix;
+        out += entry;
+        if (link) {
+            char target[4096];
+            const ssize_t n = ::readlinkat(fd, entry.c_str(), target, sizeof target);
+            out += "\t->";
+            out.append(target, n > 0 ? std::size_t(n) : 0);
+            out += '\n';
+            continue;
+        }
+        // Its package.json by size and time of change, which costs one call and no read: a file somebody changed
+        // differs, and then `install` reads the versions.
+        out += '\t';
+        struct stat st;
+        path.assign(entry).append("/package.json");
+        if (::fstatat(fd, path.c_str(), &st, 0) == 0) {
+            out += std::to_string(st.st_size);
+            out += ':';
+            out += std::to_string(std::int64_t(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec);
+        }
+        out += '\n';
+        path.assign(entry).append("/node_modules");
+        listPackages(fd, path.c_str(), prefix + entry + "/node_modules/", out);
+    }
+    ::closedir(d);  // closes fd
 }
 
 }  // namespace
@@ -381,11 +542,8 @@ void installZipNatives(Runtime& rt, Value& native)
         std::atomic<std::size_t> next{0};
         auto work = [&] {
             for (std::size_t i = next++; i < jobs.size(); i = next++) {
-                // The parent directories first: a package nested under another is made after it, in another job.
-                std::set<std::string> made;
-                const std::size_t slash = jobs[i].to.rfind('/');
-                if (slash != std::string::npos && slash > 0)
-                    makeDirs(jobs[i].to.substr(0, slash), made);
+                // (linkTree makes the directories above it when they are missing: a package nested under another may
+                // be made before it, in another job.)
                 jobs[i].error = linkTree(jobs[i].from, jobs[i].to, jobs[i].files, jobs[i].copy);
             }
         };
@@ -399,6 +557,35 @@ void installZipNatives(Runtime& rt, Value& native)
         Value out = ctx.array();
         for (const Job& j : jobs)
             out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+        return out;
+    }, 1);
+    // packageList(nodeModulesDir) -> what is installed, as text: see listPackages. `install` keeps the text of its
+    // last run and compares: the same text, package.json and lockfile mean that nothing is to do.
+    def(ctx, n, "packageList", [&ctx](CallInfo& ci) -> Value {
+        std::string out;
+        listPackages(AT_FDCWD, ci.arg(0).toString().c_str(), std::string(), out);
+        return ctx.str(out);
+    }, 1);
+    // packageVersions(files) -> for each package.json path its top-level "version" string, or null (no file, not
+    // JSON, no such string): `install` asks this of every package to see that nothing is to do.
+    def(ctx, n, "packageVersions", [&ctx](CallInfo& ci) -> Value {
+        const Value list = ci.arg(0);
+        const std::uint32_t count = list.length();
+        Value out = ctx.array(count);
+        std::string text;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            text.clear();
+            const std::string file = list.get(i).toString();
+            std::string version;
+            if (FILE* f = std::fopen(file.c_str(), "rb")) {
+                char chunk[8192];
+                for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+                    text.append(chunk, got);
+                std::fclose(f);
+                version = topLevelVersion(text);
+            }
+            out.push(version.empty() ? Value::null() : ctx.str(version));
+        }
         return out;
     }, 1);
     def(ctx, n, "crc32", [](CallInfo& ci) -> Value {

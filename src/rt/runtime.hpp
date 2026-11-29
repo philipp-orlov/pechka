@@ -84,6 +84,9 @@ public:
 
     /// Run when the runtime ends, before the loop and the context go: natives let go of their watchers and values here.
     void atShutdown(std::function<void()> hook) { shutdown_.push_back(std::move(hook)); }
+    /// `hook` runs once at the end of the current turn: when the JavaScript that runs now, its ticks and its promise
+    /// jobs are done and the loop is next. For what a native holds only while JavaScript runs on (a read snapshot).
+    void atTurnEnd(std::function<void()> hook) { turnEnd_.push_back(std::move(hook)); }
 
     /// The hooks the bootstrap module returned.
     script::Value hooks;
@@ -114,6 +117,7 @@ private:
     int exitCode_ = 0;
     std::atomic<bool> interrupted_{false};
     std::vector<std::function<void()>> shutdown_;
+    std::vector<std::function<void()>> turnEnd_;
 };
 
 /// The natives: each adds its functions to `native`.

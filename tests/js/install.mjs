@@ -166,5 +166,26 @@ const flLock = readFileSync(join(fl, 'app/bun.lock'), 'utf8');
 console.log(flLock.slice(flLock.indexOf('"packages"')).replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry').trim());
 console.log(JSON.parse(readFileSync(join(fl, 'app/node_modules/local/package.json'), 'utf8')).version);
 
+// The state of the last install (node_modules/.pechka-install): an unchanged project is seen with nothing parsed, and
+// a package that was removed, added by hand or changed is still put right.
+{
+    const app = join(fl, 'app'), modules = join(app, 'node_modules');
+    const install = (...more) => spawnSync(process.execPath, ['install', ...more], { cwd: app, env, encoding: 'utf8' });
+    const unchanged = (r) => r.status === 0 && /Checked 2 installs across 3 packages \(no changes\)/.test(r.stdout);
+    console.log('state', existsSync(join(modules, '.pechka-install')), unchanged(install()), unchanged(install('--frozen-lockfile')));
+    rmSync(join(modules, 'lib-b'), { recursive: true, force: true });
+    console.log('removed', unchanged(install()), existsSync(join(modules, 'lib-b/package.json')), unchanged(install()));
+    mkdirSync(join(modules, 'stray'));
+    writeFileSync(join(modules, 'stray/package.json'), '{"name":"stray","version":"1.0.0"}');
+    console.log('stray', unchanged(install()), existsSync(join(modules, 'stray')), unchanged(install()));
+    const pj = join(modules, 'lib-b/package.json');
+    const other = readFileSync(pj, 'utf8').replace(/"version":\s*"[^"]+"/, '"version": "0.0.1"');
+    rmSync(pj);  // (the file is a hard link to the cache's: written in place, the cache would change too)
+    writeFileSync(pj, other);
+    console.log('changed', unchanged(install()), JSON.parse(readFileSync(pj, 'utf8')).version !== '0.0.1', unchanged(install()));
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', version: '2.0.0', dependencies: { local: 'file:../local' } }, null, 2));
+    console.log('package.json', unchanged(install()), unchanged(install()), unchanged(install('--force')), unchanged(install()));
+}
+
 server.stop(true);
 rmSync(dir, { recursive: true, force: true });

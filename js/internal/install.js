@@ -107,7 +107,7 @@ class Registry {
         const file = path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.txt');
         let cached = null;
         try {
-            cached = new Manifest(fs.readFileSync(file, 'utf8'));
+            cached = new Manifest(file, null);
             if (Date.now() - cached.fetched < 300000) return cached;
         } catch { cached = null; }
         const url = registryFor(this.config, name) + name.replace('/', '%2f');
@@ -129,7 +129,7 @@ class Registry {
         if (!res.ok) throw new InstallError(`error: GET ${url} - ${res.status}`);
         const text = native.slimManifest(new Uint8Array(await res.arrayBuffer()));
         if (text === null) throw new InstallError(`error: the manifest of ${name} is not JSON`);
-        const manifest = new Manifest(text);
+        const manifest = new Manifest(null, text);
         manifest.fetched = Date.now();
         manifest.etag = res.headers.get('etag');
         this.save(file, manifest.text());
@@ -206,31 +206,45 @@ class Registry {
 const key = (name, version) => `${name}@${version}`;
 
 
-/// A packument as `native.slimManifest` gives it: a head line, then `version<TAB>json` per version. Only the lines are
-/// kept; a version is parsed when asked for, so a package of thousands of versions costs one string each.
+/// A packument as `native.slimManifest` gives it: a head line, then `version<TAB>json` per version. The text stays in
+/// the native (`native.manifestOpen`): the manifests of a project are megabytes, and what is read of one is its head,
+/// its versions when a range needs them (most ranges take the `latest` tag), and the line of the version picked.
 class Manifest {
-    constructor(text) {
-        const nl = text.indexOf('\n');
-        const head = JSON.parse(text.slice(0, nl));
+    /// From the cache file `file`, or (with null) from `text`. Throws when there is none.
+    constructor(file, text) {
+        this._handle = native.manifestOpen(file, text);
+        if (this._handle === null) throw new Error('no manifest');
+        const head = JSON.parse(native.manifestHead(this._handle));
         this.name = head.name;
         this.tags = head['dist-tags'] || {};
         this.fetched = head.fetched || 0;
         this.etag = head.etag || null;
-        this.lines = new Map();
-        this.parsed = new Map();
-        for (let at = nl + 1; at < text.length;) {
-            let end = text.indexOf('\n', at);
-            if (end < 0) end = text.length;
-            const tab = text.indexOf('\t', at);
-            if (tab > at && tab < end) this.lines.set(text.slice(at, tab), text.slice(tab + 1, end));
-            at = end + 1;
-        }
+        this._versions = null;  // every version, and each one parsed when a range looked at it
+        this._parsedVersions = null;
+        this._picks = new Map();  // range -> the version it picked
+        this.parsed = new Map();  // version -> its record
     }
-    get versions() { return [...this.lines.keys()]; }
+    get versions() {
+        if (this._versions === null) {
+            this._versions = native.manifestVersions(this._handle);
+            this._parsedVersions = new Array(this._versions.length).fill(null);
+        }
+        return this._versions;
+    }
+    /// The highest version that satisfies `range`; a range asked again is remembered.
+    maxSatisfying(range) {
+        let picked = this._picks.get(range);
+        if (picked === undefined) {
+            picked = semver.maxSatisfyingLazy(this.versions, this._parsedVersions, range);
+            this._picks.set(range, picked);
+        }
+        return picked;
+    }
+    has(version) { return this.get(version) !== undefined; }
     get(version) {
         let v = this.parsed.get(version);
         if (!v) {
-            const line = this.lines.get(version);
+            const line = native.manifestLine(this._handle, version);
             if (line === undefined) return undefined;
             v = JSON.parse(line);
             this.parsed.set(version, v);
@@ -239,9 +253,7 @@ class Manifest {
     }
     /// The text again, with when it was fetched and its ETag in the head line.
     text() {
-        let out = JSON.stringify({ name: this.name, 'dist-tags': this.tags, fetched: this.fetched, etag: this.etag }) + '\n';
-        for (const [v, line] of this.lines) out += v + '\t' + line + '\n';
-        return out;
+        return JSON.stringify({ name: this.name, 'dist-tags': this.tags, fetched: this.fetched, etag: this.etag }) + '\n' + native.manifestBody(this._handle);
     }
 }
 
@@ -260,8 +272,8 @@ function checkIntegrity(bytes, integrity) {
 function pick(manifest, range) {
     const tags = manifest.tags;
     if (tags[range]) return tags[range];
-    if (tags.latest && manifest.lines.has(tags.latest) && semver.satisfies(tags.latest, range)) return tags.latest;
-    return semver.maxSatisfying(manifest.versions, range);
+    if (tags.latest && semver.satisfies(tags.latest, range) && manifest.has(tags.latest)) return tags.latest;
+    return manifest.maxSatisfying(range);
 }
 
 /// What a lockfile and the layout keep of one version.
@@ -548,25 +560,12 @@ function allNodes(root) {
 }
 
 // ---- bun.lock ----
+/// JSON with comments and trailing commas (bun.lock). One pass of a regular expression over the text: a string is
+/// kept as it is, a comment goes, and a comma that only white space separates from a closing bracket goes.
 function parseJsonc(text) {
-    let out = '';
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (c === '"') {
-            const start = i;
-            for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
-            out += text.slice(start, i + 1);
-        } else if (c === '/' && text[i + 1] === '/') {
-            while (i < text.length && text[i] !== '\n') i++;
-        } else if (c === '/' && text[i + 1] === '*') {
-            const end = text.indexOf('*/', i + 2);
-            i = end < 0 ? text.length : end + 1;
-        } else {
-            out += c;
-        }
-    }
-    return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+    return JSON.parse(text.replace(kJsoncPart, (part, string) => (string !== undefined ? string : '')));
 }
+const kJsoncPart = /("(?:[^"\\]|\\[^])*")|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|(,)(?=\s*[}\]])/g;
 
 const kFieldOrder = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'optionalPeers'];
 
@@ -728,10 +727,6 @@ function tarballUrl(config, name, version) {
 }
 
 // ---- installing ----
-function installedVersion(dir) {
-    try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version; } catch { return null; }
-}
-
 function linkBins(root, nodes) {
     for (const n of nodes) {
         const bin = n.meta.info.bin;
@@ -833,6 +828,16 @@ function splitSpec(spec) {
     return at < 0 ? [spec, null] : [spec.slice(0, at), spec.slice(at + 1)];
 }
 
+// ---- the state of the last install (internal/install_check reads it before this module is loaded) ----
+function saveState(root, opts, total) {
+    const { stateText, kStateFile } = require('internal/install_check');
+    try {
+        const text = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).workspaces ? null : stateText(root, opts.production, total);
+        if (text === null) fs.rmSync(root + kStateFile, { force: true });
+        else fs.writeFileSync(root + kStateFile, text);
+    } catch {}
+}
+
 async function run(command, args) {
     const started = native.now();
     const root = process.cwd();
@@ -862,7 +867,7 @@ async function run(command, args) {
         }
         writePackageJson(root, pkg, text);
         const before = native.now();
-        await installFrom(root, pkg, registry, config, opts, true);
+        saveState(root, opts, (await installFrom(root, pkg, registry, config, opts, true)).total);
         out(`\n${removed.map((r) => `- ${r}`).join('\n')}\n${removed.length} package${removed.length === 1 ? '' : 's'} removed [${(native.now() - before).toFixed(2)}ms]\n`);
         return 0;
     }
@@ -886,6 +891,7 @@ async function run(command, args) {
     }
 
     const result = await installFrom(root, pkg, registry, config, opts, command === 'add');
+    saveState(root, opts, result.total);
     const ms = (native.now() - started).toFixed(2);
     if (command === 'add') {
         out('\n' + addedNames.map(([n, v]) => `installed ${n}@${v}\n`).join(''));
@@ -941,7 +947,10 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         fs.mkdirSync(path.dirname(at), { recursive: true });
         fs.symlinkSync(target, at);
     }
-    const todoSet = new Set(nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link' && installedVersion(n.dir(root)) !== n.meta.version));
+    // (The version each package has on disk, all read in one native call: most runs find nothing to do.)
+    const packages = nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link');
+    const onDisk = native.zip.packageVersions(packages.map((n) => path.join(n.dir(root), 'package.json')));
+    const todoSet = new Set(packages.filter((n, i) => onDisk[i] !== n.meta.version));
     for (const n of nodes) for (let p = n.parent; p && p.parent; p = p.parent) if (todoSet.has(p)) { todoSet.add(n); break; }
     const todo = nodes.filter((n) => todoSet.has(n));
     let removed = 0;

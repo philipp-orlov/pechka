@@ -6,9 +6,33 @@
 const kVersion = /^\s*[v=]*\s*(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\s*$/;
 const kPartial = /^[v=]*(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-.]+)?$/;
 
+const kNone = [];  // the prerelease and build of a plain version (never changed)
+/// `major.minor.patch` and nothing else, the form of nearly every version: read with no regular expression and no
+/// array made (a manifest has thousands, and a range looks at each). Null for any other form.
+function parsePlain(v) {
+    let major = 0, minor = 0, patch = 0, part = 0, digits = 0;
+    for (let i = 0; i < v.length; i++) {
+        const c = v.charCodeAt(i);
+        if (c >= 48 && c <= 57) {
+            if (++digits > 15) return null;
+            if (part === 0) major = major * 10 + c - 48;
+            else if (part === 1) minor = minor * 10 + c - 48;
+            else patch = patch * 10 + c - 48;
+        } else if (c === 46 && digits > 0 && part < 2) {
+            part++;
+            digits = 0;
+        } else {
+            return null;
+        }
+    }
+    return part === 2 && digits > 0 ? { major, minor, patch, prerelease: kNone, build: kNone } : null;
+}
+
 /// A version, or null.
 function parse(v) {
     if (typeof v !== 'string') return null;
+    const plain = parsePlain(v);
+    if (plain !== null) return plain;
     const m = kVersion.exec(v);
     if (!m) return null;
     return {
@@ -147,7 +171,10 @@ function satisfies(version, range, options) {
     if (!v) return false;
     let sets;
     try { sets = parseRange(range); } catch { return false; }
-    const includePrerelease = options && options.includePrerelease;
+    return satisfiesSets(v, sets, options && options.includePrerelease);
+}
+/// A parsed version against a parsed range.
+function satisfiesSets(v, sets, includePrerelease) {
     for (const set of sets) {
         if (!set.every((c) => test(c, v))) continue;
         if (!v.prerelease.length || includePrerelease) return true;
@@ -159,11 +186,24 @@ function satisfies(version, range, options) {
 }
 
 function maxSatisfying(versions, range) {
+    return maxSatisfyingLazy(versions, new Array(versions.length).fill(null), range);
+}
+/// The highest of `versions` that satisfies `range`, for a caller that asks many ranges of one long list: `parsed` is
+/// its array of the same length, filled here as versions are looked at (null: not looked at yet; false: no version).
+/// A version with a prerelease is not even parsed unless the range names a prerelease.
+function maxSatisfyingLazy(versions, parsed, range) {
+    let sets;
+    try { sets = parseRange(range); } catch { return null; }
+    let pre = false;
+    for (const set of sets) for (const c of set) if (c.v.prerelease.length && c.v.prerelease !== ZERO) pre = true;
     let best = null, bestParsed = null;
-    for (const s of versions) {
-        const p = parse(s);
-        if (!p || !satisfies(p, range)) continue;
-        if (!bestParsed || compareParsed(p, bestParsed) > 0) { best = s; bestParsed = p; }
+    for (let i = 0; i < versions.length; i++) {
+        const s = versions[i];
+        if (!pre && s.indexOf('-') >= 0) continue;
+        let p = parsed[i];
+        if (p === null) p = parsed[i] = parse(s) || false;
+        if (p === false || !satisfiesSets(p, sets, false)) continue;
+        if (bestParsed === null || compareParsed(p, bestParsed) > 0) { best = s; bestParsed = p; }
     }
     return best;
 }
@@ -172,4 +212,4 @@ function validRange(range) {
     try { parseRange(range); return true; } catch { return false; }
 }
 
-module.exports = { parse, compare, satisfies, maxSatisfying, validRange, valid: (v) => (parse(v) ? v.trim().replace(/^[v=]+/, '') : null) };
+module.exports = { parse, compare, satisfies, maxSatisfying, maxSatisfyingLazy, validRange, valid: (v) => (parse(v) ? v.trim().replace(/^[v=]+/, '') : null) };

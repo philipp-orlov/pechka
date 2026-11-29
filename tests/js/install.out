@@ -124,4 +124,9 @@ Checked N installs (no changes) [t]
   }
 }
 1.0.0
+state true true true
+removed false true true
+stray false false true
+changed false true true
+package.json true true true true
 exit 0

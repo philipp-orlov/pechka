@@ -5,6 +5,8 @@
 'use strict';
 
 const ns = native.sqlite;
+// The changes and the last insert rowid of the last statement run for no rows: the native writes them here.
+const counts = new Float64Array(ns.counts().buffer);
 const kCacheSize = 64;
 
 class SQLiteError extends Error {
@@ -18,15 +20,18 @@ class SQLiteError extends Error {
 }
 const kErrno = { SQLITE_CANTOPEN: 14, SQLITE_ERROR: 1, SQLITE_BUSY: 5, SQLITE_READONLY: 8, SQLITE_INTERRUPT: 9, SQLITE_CONSTRAINT: 19, SQLITE_MISMATCH: 20, SQLITE_RANGE: 25 };
 
+/// What a native threw, as a SQLiteError when it carries one of SQLite's codes.
+function sqliteError(e) {
+    const m = e && typeof e.message === 'string' ? e.message : '';
+    const sep = m.indexOf('\x01');
+    return sep < 0 ? e : new SQLiteError(m.slice(sep + 1), m.slice(0, sep));
+}
 /// A native call; its error as a SQLiteError.
 function call(fn, ...args) {
     try {
         return fn(...args);
     } catch (e) {
-        const m = e && typeof e.message === 'string' ? e.message : '';
-        const sep = m.indexOf('\x01');
-        if (sep < 0) throw e;
-        throw new SQLiteError(m.slice(sep + 1), m.slice(0, sep));
+        throw sqliteError(e);
     }
 }
 
@@ -61,7 +66,7 @@ class Statement {
         try {
             return ns.step(this._stmt, params, mode, this._db._safeIntegers);
         } catch (e) {
-            return call(() => { throw e; });
+            throw sqliteError(e);
         }
     }
     _wrap(row) {
@@ -78,28 +83,50 @@ class Statement {
         }
         return this._make;
     }
-    all(...args) {
+    /// The statement run with up to four parameters given by position, none of them an object in the first place
+    /// (an array or an object there is one of Bun's other binding forms): the values go to the native as they are,
+    /// with no array made for them. The engine makes a rest parameter's array on every call, so `all`, `get` and
+    /// `run` name four parameters and look at `arguments` only for the count.
+    _direct(count, a, b, c, d, mode) {
+        if (this._stmt === 0) throw new Error('Statement has finalized');
+        try {
+            return ns.stepArgs(this._stmt, mode, this._db._safeIntegers, count, a, b, c, d);
+        } catch (e) {
+            throw sqliteError(e);
+        }
+    }
+    all(a, b, c, d) {
+        const count = arguments.length, direct = count <= 4 && (a === null || typeof a !== 'object');
+        const args = direct ? null : Array.prototype.slice.call(arguments);
         const make = this._maker();
         let rows;
         if (make) {
-            rows = this._step(args, 2);
+            rows = direct ? this._direct(count, a, b, c, d, 2) : this._step(args, 2);
             for (let i = 0; i < rows.length; i++) rows[i] = make(rows[i]);
         } else {
-            rows = this._step(args, 1);
+            rows = direct ? this._direct(count, a, b, c, d, 1) : this._step(args, 1);
         }
         return this._class === null ? rows : rows.map((r) => this._wrap(r));
     }
-    get(...args) {
+    get(a, b, c, d) {
+        const count = arguments.length, direct = count <= 4 && (a === null || typeof a !== 'object');
+        const args = direct ? null : Array.prototype.slice.call(arguments);
         const make = this._maker();
-        if (!make) return this._wrap(this._step(args, 3));
-        const v = this._step(args, 4);
-        return this._wrap(v === null ? null : make(v));
+        if (!make) return this._wrap(direct ? this._direct(count, a, b, c, d, 3) : this._step(args, 3));
+        const v = direct ? this._direct(count, a, b, c, d, 4) : this._step(args, 4);
+        if (v === null) return null;
+        return this._class === null ? make(v) : this._wrap(make(v));
     }
     values(...args) { return this._step(args, 2); }
-    run(...args) {
-        const [changes, lastInsertRowid] = this._step(args, 0);
-        return { changes, lastInsertRowid };
+    run(a, b, c, d, e) {
+        if (e === undefined && (a === null || typeof a !== 'object')) {
+            this._direct(d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0, a, b, c, d, 0);
+        } else {
+            this._runMany.apply(this, arguments);
+        }
+        return { changes: counts[0], lastInsertRowid: counts[1] };
     }
+    _runMany(...args) { this._step(args, 0); }
     *iterate(...args) { for (const row of this.all(...args)) yield row; }
     [Symbol.iterator]() { return this.iterate(); }
     as(Class) {
@@ -176,8 +203,8 @@ class Database {
         return s;
     }
     run(sql, ...args) {
-        const [changes, lastInsertRowid] = call(ns.exec, this._id(), String(sql), this._params(paramsOf(args)));
-        return { changes, lastInsertRowid };
+        const r = call(ns.exec, this._id(), String(sql), this._params(paramsOf(args)));
+        return { changes: r[0], lastInsertRowid: r[1] };
     }
     exec(sql, ...args) { return this.run(sql, ...args); }
     transaction(fn) {
