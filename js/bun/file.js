@@ -174,7 +174,11 @@ class FileSink {
     start() {}
 }
 
-function file(target, options) { return new BunFile(target, options); }
+function file(target, options) {
+    // "s3://bucket/key": an S3File of the default credentials (Bun.s3's).
+    if (typeof target === 'string' && target.startsWith('s3://')) return require('bun/s3').fileOfUrl(target, options);
+    return new BunFile(target, options);
+}
 
 async function bytesOfData(data) {
     if (typeof data === 'string') return native.text.encodeUtf8(data);

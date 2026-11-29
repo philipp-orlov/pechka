@@ -23,6 +23,8 @@ for i in $(seq 60); do
         curl -sf http://127.0.0.1:59000/minio/health/live > /dev/null && break
     sleep 0.5
 done
+# The bucket of the S3 test (MinIO takes a directory of its data for one).
+docker exec pk-minio mkdir -p /data/pechka-test
 export REDIS_URL=redis://127.0.0.1:56379
 export DATABASE_URL=postgres://pk:pkpass@127.0.0.1:55432/pkdb
 export S3_ENDPOINT=http://127.0.0.1:59000 S3_ACCESS_KEY_ID=pkminio S3_SECRET_ACCESS_KEY=pkminiosecret S3_BUCKET=pechka-test

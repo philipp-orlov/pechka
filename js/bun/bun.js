@@ -182,6 +182,8 @@ const Bun = {
     get Glob() { return require('bun/glob').Glob; },
     get RedisClient() { return require('bun/redis').RedisClient; },
     get SQL() { return require('bun/sql').SQL; },
+    get S3Client() { return require('bun/s3').S3Client; },
+    get s3() { return require('bun/s3').s3; },
     get sql() { return require('bun/sql').sql; },
     get postgres() { return require('bun/sql').sql; },
     get redis() { return require('bun/redis').redis; },
