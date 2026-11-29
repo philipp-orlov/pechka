@@ -1,7 +1,7 @@
 # pechka
 
 **A JavaScript and TypeScript runtime that runs programs written for Bun: faster, in half the memory, from one
-19 MB executable.**
+17 MB executable (stripped).**
 
 Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
 
@@ -24,7 +24,7 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
   to 380 MB.
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22
   million requests at 736,000 requests/s: the resident size stays at 22.8 MB.
-- **One 19 MB executable with nothing to install beside it** (Bun: 97.5 MB). OpenSSL, zlib, zstd, brotli and the
+- **One 17 MB executable (stripped) with nothing to install beside it** (Bun: 97.5 MB). OpenSSL, zlib, zstd, brotli and the
   libsql engine are built in, as Bun has them.
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. What works
   today is listed below.
