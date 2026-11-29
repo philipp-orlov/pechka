@@ -182,6 +182,40 @@ const cstr = (s) => Buffer.from(s + '\0');
 function int16(n) { const b = Buffer.alloc(2); b.writeInt16BE(n); return b; }
 function int32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; }
 
+/// Messages to the server, written into one buffer that is used again (each write takes a copy of its bytes).
+class Out {
+    constructor() { this.b = Buffer.allocUnsafe(1024); this.n = 0; }
+    room(k) {
+        if (this.n + k <= this.b.length) return;
+        const next = Buffer.allocUnsafe(Math.max(this.b.length * 2, this.n + k));
+        this.b.copy(next, 0, 0, this.n);
+        this.b = next;
+    }
+    u8(v) { this.room(1); this.b[this.n++] = v; }
+    i16(v) { this.room(2); this.b.writeInt16BE(v, this.n); this.n += 2; }
+    i32(v) { this.room(4); this.b.writeInt32BE(v, this.n); this.n += 4; }
+    cstr(s) {
+        const len = Buffer.byteLength(s);
+        this.room(len + 1);
+        this.b.write(s, this.n);
+        this.n += len;
+        this.b[this.n++] = 0;
+    }
+    /// A parameter's value: its length and bytes, or -1 for null.
+    value(v) {
+        if (v === null) return this.i32(-1);
+        const len = Buffer.byteLength(v);
+        this.i32(len);
+        this.room(len);
+        this.b.write(v, this.n);
+        this.n += len;
+    }
+    begin(type) { this.room(5); this.b[this.n++] = type.charCodeAt(0); const at = this.n; this.n += 4; return at; }
+    end(at) { this.b.writeInt32BE(this.n - at, at); }
+    take() { const out = Buffer.from(this.b.subarray(0, this.n)); this.n = 0; return out; }
+}
+const out = new Out();
+
 // ---- one connection ----
 class Connection {
     constructor(options) {
@@ -192,6 +226,10 @@ class Connection {
         this.ready = null;      // the promise of the start
         this.closed = false;
         this.onClose = null;
+        // Statements prepared on this connection, by text and parameter types: { name, fields } once described. A
+        // query run again sends only Bind, Execute and Sync (no parse and plan at the server).
+        this.statements = new Map();
+        this.nextStatement = 0;
     }
     open() {
         if (this.ready) return this.ready;
@@ -254,14 +292,15 @@ class Connection {
         while (b.length - at >= 5) {
             const len = b.readInt32BE(at + 1);
             if (b.length - at < len + 1) break;
-            this.message(b[at], b.subarray(at + 5, at + 1 + len));
+            this.message(b[at], b, at + 5, at + 1 + len);
             at += len + 1;
         }
         this.rest = at < b.length ? Buffer.from(b.subarray(at)) : null;
     }
-    message(type, body) {
+    /// One message: its type and its body, b[s..e) (no view made of it).
+    message(type, b, s, e) {
         switch (type) {
-            case 0x52: return this.auth(body);                       // R authentication
+            case 0x52: return this.auth(b.subarray(s, e));                       // R authentication
             case 0x53: case 0x4b: case 0x4e: case 0x41: return;      // S parameter, K key data, N notice, A notification
             case 0x5a: {                                             // Z ready for query
                 if (this.startDone) {
@@ -278,22 +317,22 @@ class Connection {
             }
             case 0x45: {                                             // E error
                 const fields = [];
-                let i = 0;
-                while (body[i] !== 0) {
-                    const end = body.indexOf(0, i + 1);
-                    fields.push([String.fromCharCode(body[i]), body.toString('utf8', i + 1, end)]);
+                let i = s;
+                while (i < e && b[i] !== 0) {
+                    const end = b.indexOf(0, i + 1);
+                    fields.push([String.fromCharCode(b[i]), b.toString('utf8', i + 1, end)]);
                     i = end + 1;
                 }
-                const e = serverError(fields);
+                const err = serverError(fields);
                 if (this.startFail) {
                     const f = this.startFail;
                     this.startFail = null;
                     this.startDone = null;
-                    f(e);
+                    f(err);
                     this.close();
                     return;
                 }
-                if (this.queue[0]) this.queue[0].error = e;
+                if (this.queue[0]) this.queue[0].error = err;
                 return;
             }
         }
@@ -301,30 +340,32 @@ class Connection {
         if (!q) return;
         switch (type) {
             case 0x54: {                                             // T row description
-                const n = body.readInt16BE(0);
-                let i = 2;
+                const n = b.readInt16BE(s);
+                let i = s + 2;
                 q.fields = new Array(n);
                 for (let k = 0; k < n; k++) {
-                    const end = body.indexOf(0, i);
-                    const name = body.toString('utf8', i, end);
+                    const end = b.indexOf(0, i);
+                    const name = b.toString('utf8', i, end);
                     i = end + 1;
-                    q.fields[k] = [name, body.readInt32BE(i + 6)];
+                    q.fields[k] = [name, b.readInt32BE(i + 6)];
                     i += 18;
                 }
+                q.described = true;
                 return;
             }
+            case 0x6e: q.described = true; return;                   // n no data
             case 0x44: {                                             // D data row
-                const n = body.readInt16BE(0);
-                let i = 2;
+                const n = b.readInt16BE(s);
+                let i = s + 2;
                 const mode = q.query._mode;
                 const row = mode === 'object' ? {} : new Array(n);
                 for (let k = 0; k < n; k++) {
-                    const len = body.readInt32BE(i);
+                    const len = b.readInt32BE(i);
                     i += 4;
                     let v = null;
                     if (len >= 0) {
-                        v = mode === 'raw' ? Buffer.from(body.subarray(i, i + len))
-                            : decodeValue(q.fields[k][1], body.toString('utf8', i, i + len));
+                        v = mode === 'raw' ? Buffer.from(b.subarray(i, i + len))
+                            : decodeValue(q.fields[k][1], b.toString('utf8', i, i + len));
                         i += len;
                     }
                     if (mode === 'object') row[q.fields[k][0]] = v;
@@ -334,7 +375,7 @@ class Connection {
                 return;
             }
             case 0x43: {                                             // C command complete
-                const parts = body.toString('utf8', 0, body.length - 1).split(' ');
+                const parts = b.toString('utf8', s, e - 1).split(' ');
                 q.command = parts[0] === 'CREATE' || parts[0] === 'DROP' || parts[0] === 'ALTER' ? parts.slice(0, 2).join(' ') : parts[0];
                 const last = Number(parts[parts.length - 1]);
                 q.count = Number.isNaN(last) ? 0 : last;
@@ -387,27 +428,66 @@ class Connection {
     /// Sends a built query; it is settled when the server is ready again.
     run(query) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
-        const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, finish: null };
+        const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, finish: null, described: false };
+        const { text, params, simple } = query._built;
+        const encoded = simple ? null : params.map(param);
+        const key = simple ? null : text + '\0' + encoded.map((p) => p[0]).join(',');
+        const known = simple ? undefined : this.statements.get(key);
+        let fresh = null;  // a statement prepared by this query: kept once it ran and was described
         entry.finish = () => {
+            if (fresh !== null && !entry.error && entry.described) {
+                fresh.fields = entry.fields;
+                this.statements.set(key, fresh);
+            }
             if (entry.error) query._reject(entry.error);
             else query._resolveRows(entry);
         };
         this.queue.push(entry);
-        const { text, params, simple } = query._built;
         if (simple) {
             this.sock.write(frame('Q', cstr(text)));
             return;
         }
-        const encoded = params.map(param);
-        const parse = Buffer.concat([cstr(''), cstr(text), int16(encoded.length), ...encoded.map(([t]) => int32(t))]);
-        const values = [];
-        for (const [, v] of encoded) {
-            if (v === null) values.push(int32(-1));
-            else { const b = Buffer.from(v); values.push(int32(b.length), b); }
+        const bind = (statement) => {
+            const at = out.begin('B');
+            out.cstr('');
+            out.cstr(statement);
+            out.i16(0);
+            out.i16(encoded.length);
+            for (const [, v] of encoded) out.value(v);
+            out.i16(0);
+            out.end(at);
+        };
+        const executeSync = () => {
+            let at = out.begin('E');
+            out.cstr('');
+            out.i32(0);
+            out.end(at);
+            at = out.begin('S');
+            out.end(at);
+        };
+        if (known !== undefined) {
+            entry.fields = known.fields;
+            bind(known.name);
+            executeSync();
+            this.sock.write(out.take());
+            return;
         }
-        const bind = Buffer.concat([cstr(''), cstr(''), int16(0), int16(encoded.length), ...values, int16(0)]);
-        this.sock.write(Buffer.concat([frame('P', parse), frame('B', bind), frame('D', Buffer.concat([Buffer.from('P'), cstr('')])),
-            frame('E', Buffer.concat([cstr(''), int32(0)])), frame('S', Buffer.alloc(0))]));
+        // Named (and kept) while the connection has fewer than 256; unnamed after.
+        const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
+        if (name) fresh = { name, fields: null };
+        let at = out.begin('P');
+        out.cstr(name);
+        out.cstr(text);
+        out.i16(encoded.length);
+        for (const [t] of encoded) out.i32(t);
+        out.end(at);
+        bind(name);
+        at = out.begin('D');
+        out.u8(0x50);
+        out.cstr('');
+        out.end(at);
+        executeSync();
+        this.sock.write(out.take());
     }
 }
 
@@ -534,8 +614,19 @@ class Pool {
         if (next) next(c);
         else this.idle.push(c);
     }
-    /// One query on any connection.
+    /// One query on any connection. When every connection is in use and no more may be opened, it goes behind the
+    /// queries already sent on the least busy one that no transaction or reservation holds (pipelining: the server
+    /// answers in order).
     run(query) {
+        if (!this.closed && this.idle.length === 0 && this.all.size >= this.options.max) {
+            let best = null;
+            for (const c of this.all)
+                if (!c.held && !c.closed && c.ready && !c.startDone && (best === null || c.queue.length < best.queue.length)) best = c;
+            if (best !== null) {
+                best.run(query);
+                return;
+            }
+        }
         this.acquire((c, err) => {
             if (!c) return query._reject(err);
             const done = () => this.release(c);
@@ -584,7 +675,12 @@ function held(conn) {
 function SQL(url, options) {
     const o = parseOptions(url, options);
     const pool = new Pool(o);
-    const hold = () => new Promise((resolve, reject) => pool.acquire((c, e) => (c ? resolve(c) : reject(e))));
+    const hold = () => new Promise((resolve, reject) => pool.acquire((c, e) => {
+        if (!c) return reject(e);
+        c.held = true;
+        resolve(c);
+    }));
+    const unhold = (c) => { c.held = false; pool.release(c); };
     const extra = {
         async begin(opts, fn) {
             if (typeof opts === 'function') { fn = opts; opts = ''; }
@@ -616,19 +712,18 @@ function SQL(url, options) {
                 if (!conn.closed) await tx.unsafe('ROLLBACK').catch(() => {});
                 throw e;
             } finally {
-                pool.release(conn);
+                unhold(conn);
             }
         },
         async reserve() {
             const conn = await hold();
             const r = makeSql(held(conn), pool, {});
-            r.release = () => pool.release(conn);
+            r.release = () => unhold(conn);
             r[Symbol.dispose] = r.release;
             return r;
         },
         async connect() {
-            const conn = await hold();
-            pool.release(conn);
+            unhold(await hold());
         },
         async close() { pool.close(); },
         async end() { pool.close(); },
