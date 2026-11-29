@@ -71,9 +71,10 @@ machine.
 4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
    interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
    (`../match-bun.md` T0-42, T0-43, T13-03d).
-5. The clients of outside services are new (2026-11-29) and not yet as fast as Bun's: Postgres with many queries at
-   once 19 us a query (Bun 5.4 us), pipelined Redis commands 1.9 us (Bun 0.8 us). One at a time both are near the
-   server's own time. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and
+5. The clients of outside services are new (2026-11-29). One at a time they are as fast as Bun's: a Redis command
+   14 to 18 us (Bun 11 to 26 us), a Postgres query a median of 20 us (Bun 17 us). Under load they are not: Postgres
+   with 20,000 queries at once 13 to 18 us a query (Bun 5.4 to 6.1 us), pipelined Redis commands 0.74 us (Bun 0.40 to
+   0.46 us). The cause is the engine's cost of a promise, a host call and a short string (`../match-bun.md` T0-44). The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and
    SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
 
 ## Build

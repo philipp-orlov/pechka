@@ -26,6 +26,22 @@ class Push {
 
 // ---- the reply parser: reads one value at P in B, or gives kIncomplete with P left where it was ----
 let B = null, P = 0;
+const text = native.text;
+/// The index of the CR at or after `from` in B, or -1.
+function crAt(from) {
+    const len = B.length;
+    for (let i = from; i < len; i++) if (B[i] === 13) return i;
+    return -1;
+}
+/// The integer in B from `from` to `end`: read digit by digit when it is exact that way (up to 15 digits).
+function intAt(from, end) {
+    if (end - from > 15) return Number(text.decodeLatin1(B, from, end, false));
+    let i = from, neg = false, n = 0;
+    if (B[i] === 45) { neg = true; i++; }
+    for (; i < end; i++) n = n * 10 + (B[i] - 48);
+    return neg ? -n : n;
+}
+function lineText(from, end) { return text.decodeLatin1(B, from, end, false); }
 function readDouble(t) {
     if (t === 'inf') return Infinity;
     if (t === '-inf') return -Infinity;
@@ -35,29 +51,28 @@ function readDouble(t) {
 function read(asBuffer) {
     if (P >= B.length) return kIncomplete;
     const type = B[P];
-    const end = B.indexOf(13, P + 1);
+    const end = crAt(P + 1);
     if (end < 0 || end + 1 >= B.length) return kIncomplete;
-    const head = B.toString('latin1', P + 1, end);
     const next = end + 2;
     switch (type) {
-        case 43: P = next; return head;                         // + simple string
-        case 45: P = next; return new ServerError(head);        // - error
-        case 58: P = next; return Number(head);                 // : integer
-        case 95: P = next; return null;                         // _ null
-        case 44: P = next; return readDouble(head);             // , double
-        case 35: P = next; return head === 't';                 // # boolean
-        case 40: P = next; return BigInt(head);                 // ( big number
-        case 36: case 61: case 33: {                            // $ bulk, = verbatim, ! bulk error
-            const n = Number(head);
+        case 43: { const v = lineText(P + 1, end); P = next; return v; }                  // + simple string
+        case 45: { const v = lineText(P + 1, end); P = next; return new ServerError(v); } // - error
+        case 58: { const v = intAt(P + 1, end); P = next; return v; }       // : integer
+        case 95: P = next; return null;                                      // _ null
+        case 44: { const v = readDouble(lineText(P + 1, end)); P = next; return v; }      // , double
+        case 35: P = next; return B[end - 1] === 116;                        // # boolean ('t')
+        case 40: { const v = BigInt(lineText(P + 1, end)); P = next; return v; }          // ( big number
+        case 36: case 61: case 33: {                                         // $ bulk, = verbatim, ! bulk error
+            const n = intAt(P + 1, end);
             if (n < 0) { P = next; return null; }
             if (next + n + 2 > B.length) return kIncomplete;
-            let v = asBuffer && type === 36 ? Buffer.from(B.subarray(next, next + n)) : B.toString('utf8', next, next + n);
+            let v = asBuffer && type === 36 ? Buffer.from(B.subarray(next, next + n)) : text.decodeUtf8(B, next, next + n, false, false);
             P = next + n + 2;
             if (type === 61) v = v.slice(4);  // "txt:"
             return type === 33 ? new ServerError(v) : v;
         }
         case 42: case 126: case 62: {                           // * array, ~ set, > push
-            const n = Number(head);
+            const n = intAt(P + 1, end);
             const start = P;
             P = next;
             if (n < 0) return null;
@@ -70,7 +85,7 @@ function read(asBuffer) {
             return type === 62 ? new Push(out) : out;
         }
         case 37: case 124: {                                     // % map, | attribute
-            const n = Number(head);
+            const n = intAt(P + 1, end);
             const start = P;
             P = next;
             const out = Object.create(null);
@@ -99,7 +114,25 @@ function argBytes(a) {
     if (a === null || a === undefined) throw redisError('Invalid argument: ' + a, 'ERR_INVALID_ARG_TYPE');
     return String(a);
 }
+/// The bytes of a string in UTF-8: its length when it is all ASCII.
+function byteLength(s) {
+    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return Buffer.byteLength(s);
+    return s.length;
+}
+/// A command of strings and numbers (the usual one) as text; anything else as `encodeParts` makes it.
 function encode(name, args) {
+    let body = '$' + name.length + '\r\n' + name + '\r\n';
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        let s;
+        if (typeof a === 'string') s = a;
+        else if (typeof a === 'number') s = String(a);
+        else return encodeParts(name, args);
+        body += '$' + byteLength(s) + '\r\n' + s + '\r\n';
+    }
+    return '*' + (args.length + 1) + '\r\n' + body;
+}
+function encodeParts(name, args) {
     const parts = [name];
     for (const a of args) {
         if (Array.isArray(a)) for (const x of a) parts.push(argBytes(x));
@@ -134,6 +167,9 @@ function parseUrl(url) {
     };
 }
 
+// A command's promise: made and settled by the runtime, with no resolving functions.
+const newPromise = native.promise, settle = native.settle, fail = native.fail;
+
 const toBool = (v) => v === true || v > 0;
 // Commands a client in subscriber mode may still send.
 const kSubscriberCommands = new Set(['SUBSCRIBE', 'UNSUBSCRIBE', 'PSUBSCRIBE', 'PUNSUBSCRIBE', 'PING', 'QUIT', 'RESET']);
@@ -147,7 +183,7 @@ class RedisClient {
         this._sock = null;
         this._state = 0;           // 0 not connected, 1 connecting, 2 open, 3 closed by the program
         this._connecting = null;   // the promise of connect() while it is under way
-        this._queue = [];          // commands waiting for their replies, in order: { resolve, reject, map, buffer, expect }
+        this._queue = [];          // commands waiting for their replies, in order: { promise, map, buffer, expect }
         this._out = [];            // what this turn's commands write, sent together
         this._flushQueued = false;
         this._rest = null;         // bytes of a reply not complete yet
@@ -212,7 +248,7 @@ class RedisClient {
                 this._out = [];
                 const waiting = this._queue;
                 this._queue = [];
-                for (const q of waiting) q.reject(err);
+                for (const q of waiting) fail(q.promise, err);
                 if (!wasOpen) reject(err);
                 else if (typeof this.onclose === 'function') this.onclose(err);
             });
@@ -237,10 +273,10 @@ class RedisClient {
 
     /// A command of the handshake: written ahead of what waits.
     _internal(name, args) {
-        return new Promise((resolve, reject) => {
-            this._queue.unshift({ resolve, reject, map: null, buffer: false, expect: 0 });
-            this._out.unshift(encode(name, args));
-        });
+        const promise = newPromise();
+        this._queue.unshift({ promise, map: null, buffer: false, expect: 0 });
+        this._out.unshift(encode(name, args));
+        return promise;
     }
 
     _send(name, args, map, buffer, method) {
@@ -250,11 +286,11 @@ class RedisClient {
                 'ERR_REDIS_INVALID_STATE'));
         let bytes;
         try { bytes = encode(name, args); } catch (e) { return Promise.reject(e); }
-        return new Promise((resolve, reject) => {
-            this._queue.push({ resolve, reject, map, buffer, expect: 0 });
-            this._out.push(bytes);
-            this._schedule();
-        });
+        const promise = newPromise();
+        this._queue.push({ promise, map, buffer, expect: 0 });
+        this._out.push(bytes);
+        this._schedule();
+        return promise;
     }
     _schedule() {
         if (this._state === 2) {
@@ -285,11 +321,12 @@ class RedisClient {
             if (v instanceof Push) { this._push(v.items); continue; }
             const q = this._queue.shift();
             if (q === undefined) continue;
-            if (v instanceof ServerError) q.reject(v.toError());
+            if (v instanceof ServerError) fail(q.promise, v.toError());
+            else if (q.map === null) settle(q.promise, v);
             else {
                 let out;
-                try { out = q.map !== null ? q.map(v) : v; } catch (e) { q.reject(e); continue; }
-                q.resolve(out);
+                try { out = q.map(v); } catch (e) { fail(q.promise, e); continue; }
+                settle(q.promise, out);
             }
         }
         this._rest = P < B.length ? Buffer.from(B.subarray(P)) : null;
@@ -313,7 +350,7 @@ class RedisClient {
         if (q === undefined || q.expect === 0) return;
         if (--q.expect === 0) {
             this._queue.shift();
-            q.resolve(items[2]);
+            settle(q.promise, items[2]);
         }
     }
 
@@ -327,11 +364,11 @@ class RedisClient {
             }
         }
         if (this._state === 3) return Promise.reject(closedError());
-        return new Promise((resolve, reject) => {
-            this._queue.push({ resolve, reject, map: null, buffer: false, expect: list.length });
-            this._out.push(encode(name, list));
-            this._schedule();
-        });
+        const promise = newPromise();
+        this._queue.push({ promise, map: null, buffer: false, expect: list.length });
+        this._out.push(encode(name, list));
+        this._schedule();
+        return promise;
     }
     subscribe(channels, listener) { return this._subscription('SUBSCRIBE', this._channels, channels, listener); }
     psubscribe(patterns, listener) { return this._subscription('PSUBSCRIBE', this._patterns, patterns, listener); }
@@ -353,11 +390,11 @@ class RedisClient {
             }
         }
         if (list.length === 0 || this._sock === null) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            this._queue.push({ resolve, reject, map: null, buffer: false, expect: list.length });
-            this._out.push(encode(name, list));
-            this._schedule();
-        });
+        const promise = newPromise();
+        this._queue.push({ promise, map: null, buffer: false, expect: list.length });
+        this._out.push(encode(name, list));
+        this._schedule();
+        return promise;
     }
     unsubscribe(channels, listener) { return this._unsubscription('UNSUBSCRIBE', this._channels, channels, listener); }
     punsubscribe(patterns, listener) { return this._unsubscription('PUNSUBSCRIBE', this._patterns, patterns, listener); }

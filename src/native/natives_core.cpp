@@ -138,6 +138,17 @@ void installCoreNatives(Runtime& rt, Value& native)
 
     // ---- the loop ----
     def(ctx, native, "now", [&rt](CallInfo&) -> Value { return Value(rt.nowMs()); });
+    // A pending promise with no resolving functions, and its settling: a client's command costs one cell, not the
+    // promise, its two functions and the executor of `new Promise`.
+    def(ctx, native, "promise", [&ctx](CallInfo&) -> Value { return ctx.newPromise(); });
+    def(ctx, native, "settle", [&ctx](CallInfo& ci) -> Value {
+        ctx.resolvePromise(ci.arg(0), ci.arg(1));
+        return Value();
+    }, 2);
+    def(ctx, native, "fail", [&ctx](CallInfo& ci) -> Value {
+        ctx.rejectPromise(ci.arg(0), ci.arg(1));
+        return Value();
+    }, 2);
     def(ctx, native, "armTimer", [&rt](CallInfo& ci) -> Value {
         rt.armTimer(ci.arg(0).toDouble(), ci.arg(1).toBool());
         return Value::undefined();

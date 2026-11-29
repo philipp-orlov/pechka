@@ -73,6 +73,9 @@ class Socket extends Duplex {
     }
     _attach(id) {
         this._id = id;
+        // What was asked before the connection was there (as Node, which keeps it until then).
+        if (this._noDelay !== undefined) nnet.setNoDelay(id, this._noDelay);
+        if (this._keepAlive !== undefined) nnet.setKeepAlive(id, this._keepAlive[0], this._keepAlive[1]);
         const a = nnet.addresses(id);
         if (a) {
             this.localAddress = a[0]; this.localPort = a[1];
@@ -154,8 +157,16 @@ class Socket extends Duplex {
         if (!this._refed) nnet.ref(this._connectId, false, false);
         return this;
     }
-    setNoDelay(on = true) { if (this._id !== null) nnet.setNoDelay(this._id, on); return this; }
-    setKeepAlive(on = false, delay = 0) { if (this._id !== null) nnet.setKeepAlive(this._id, on, Math.floor(delay / 1000)); return this; }
+    setNoDelay(on = true) {
+        if (this._id !== null) nnet.setNoDelay(this._id, on);
+        else this._noDelay = Boolean(on);
+        return this;
+    }
+    setKeepAlive(on = false, delay = 0) {
+        if (this._id !== null) nnet.setKeepAlive(this._id, on, Math.floor(delay / 1000));
+        else this._keepAlive = [Boolean(on), Math.floor(delay / 1000)];
+        return this;
+    }
     setTimeout(ms, cb) {
         this._timeout = ms;
         if (cb) { if (ms === 0) this.removeListener('timeout', cb); else this.once('timeout', cb); }
