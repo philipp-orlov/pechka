@@ -6,11 +6,19 @@ const { Headers, responseFromNetwork, IncomingBody } = require('web/fetch_types'
 const nclient = native.client;
 
 const kRedirects = new Set([301, 302, 303, 307, 308]);
+const kNoExtra = Object.freeze({});
 
 /// The request's headers as Bun 1.3.0 sends them: the caller's, names in lower case, then the defaults it left out
 /// (connection, user-agent, accept, host, and accept-encoding for fetch), then content-length. Also whether the
 /// connection is kept.
 function outgoingHeaders(user, host, encoding, bodyLength) {
+    if (user.length === 0) {
+        // None of the caller's (most fetches): the defaults, with no set of names.
+        const out = ['connection', 'keep-alive', 'user-agent', 'Bun/1.3.0', 'accept', '*/*', 'host', host];
+        if (encoding !== null) out.push('accept-encoding', encoding);
+        if (bodyLength !== null) out.push('content-length', String(bodyLength));
+        return [out, true];
+    }
     const out = [];
     const have = new Set();
     let length = null, chunked = false, keep = true;
@@ -69,12 +77,26 @@ function rawHeader(flat, name) {
     return null;
 }
 
-async function fetchHttp(request, url, redirects = 0) {
+/// The response's promise. A request with no body starts at once and its promise is the exchange's own; one with a body
+/// starts when its bytes are read.
+function fetchHttp(request, url, redirects = 0) {
+    const b = request._bodyState;
+    if (!b || b.source === null) return exchange(request, url, redirects, null);
+    return request.arrayBuffer().then((bytes) => exchange(request, url, redirects, new Uint8Array(bytes)));
+}
+
+function exchange(request, url, redirects, body) {
+    try {
+        return start(request, url, redirects, body);
+    } catch (e) {
+        return Promise.reject(e);
+    }
+}
+
+function start(request, url, redirects, body) {
     const tls = url.protocol === 'https:';
     const signal = request._signal;  // null: none was given
-    const extra = request._extra || {};
-    const b = request._bodyState;
-    const body = !b || b.source === null ? null : new Uint8Array(await request.arrayBuffer());
+    const extra = request._extra || kNoExtra;
     const user = [];
     if (request.headers._map.size !== 0)
         for (const [k, v] of request.headers) user.push(k, v);

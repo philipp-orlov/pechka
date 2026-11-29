@@ -3,21 +3,34 @@
 
 const { Request, Response, Headers } = require('web/fetch_types');
 
-async function fetch(input, init) {
+let fetchHttp = null;  // internal/http_fetch's, loaded at the first http fetch
+
+/// Not an async function: the promise of an http fetch is returned as it is, with no other promise to adopt it (two
+/// turns of the job queue less for each fetch). What throws before the request starts is a rejection, as before.
+function fetch(input, init) {
+    try {
+        return start(input, init);
+    } catch (e) {
+        return Promise.reject(e);
+    }
+}
+
+function start(input, init) {
     const request = new Request(input, init);
     const signal = request._signal;  // null: none was given
     if (signal !== null && signal.aborted) throw signal.reason;
     const url = request._parsedUrl || new URL(request.url);
     switch (url.protocol) {
-        case 'data:': return fetchData(url);
+        case 'data:': return Promise.resolve(fetchData(url));
         case 'file:': return fetchFile(url);
         case 'http:':
         case 'https:':
-            return require('internal/http_fetch').fetchHttp(request, url);
+            if (fetchHttp === null) fetchHttp = require('internal/http_fetch').fetchHttp;
+            return fetchHttp(request, url);
         case 'blob:': {
             const blob = require('web/blob_urls').lookup(url.href);
             if (!blob) throw new TypeError('fetch failed');
-            return new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } });
+            return Promise.resolve(new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }));
         }
     }
     throw new TypeError(`fetch failed: the scheme ${url.protocol} is not supported`);

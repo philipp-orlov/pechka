@@ -59,9 +59,9 @@ machine.
 
 ### Where Bun is still ahead
 
-1. Many fetches at the same time against a server in another process: 7.3 to 7.5 us a fetch, Bun 5.7 to 5.9 us
+1. Many fetches at the same time against a server in another process: 6.8 to 7.2 us a fetch, Bun 5.7 to 5.9 us
    (`bench/extra/fetch_remote.mjs`, ten or fifty at a time). The program's thread is the limit: the JavaScript of each
-   fetch (a promise, its callbacks, the request and response objects). One at a time pechka is faster: 17.5 us, Bun
+   fetch (a promise, its callbacks, the request and response objects). One at a time pechka is faster: 18 us, Bun
    22.7 us.
 2. `Bun.serve` on one core: level (fetch handler 167,000 requests/s against 185,000, JSON 150,000 against 148,000).
    pechka is ahead when it can use a second core for the kernel's part of each request. A `Bun.serve` with a

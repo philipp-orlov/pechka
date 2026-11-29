@@ -441,16 +441,38 @@ function mimeOf(obj) {
     return t === null ? '' : t;
 }
 
+/// The body of a network response with no stream made of it, as a promise of its bytes, with no async function around
+/// it (the common reads of a fetch: text, json, bytes); null for any other body, which consumeBody reads.
+function incomingBytes(obj) {
+    const b = obj != null ? obj._bodyState : null;
+    if (!b || b.used || b.stream !== null) return null;
+    const src = b._src;
+    if (!(src instanceof IncomingBody) || src.error !== null) return null;
+    b.used = true;
+    return src.done ? Promise.resolve(src.joined()) : src.all();
+}
+const toArrayBuffer = (b) => b.buffer.byteLength === b.byteLength && b.byteOffset === 0 ? b.buffer : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+const parseJson = (b) => JSON.parse(dec(b));
+
 function defineBody(proto) {
     Object.defineProperty(proto, 'body', Object.getOwnPropertyDescriptor(bodyMixin, 'body'));
     Object.defineProperty(proto, 'bodyUsed', Object.getOwnPropertyDescriptor(bodyMixin, 'bodyUsed'));
-    proto.arrayBuffer = async function arrayBuffer() {
-        const b = await consumeBody(this);
-        return b.buffer.byteLength === b.byteLength && b.byteOffset === 0 ? b.buffer : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    proto.arrayBuffer = function arrayBuffer() {
+        const p = incomingBytes(this);
+        return p !== null ? p.then(toArrayBuffer) : consumeBody(this).then(toArrayBuffer);
     };
-    proto.bytes = async function bytes() { return consumeBody(this); };
-    proto.text = async function textBody() { return dec(await consumeBody(this)); };
-    proto.json = async function json() { return JSON.parse(dec(await consumeBody(this))); };
+    proto.bytes = function bytes() {
+        const p = incomingBytes(this);
+        return p !== null ? p : consumeBody(this);
+    };
+    proto.text = function textBody() {
+        const p = incomingBytes(this);
+        return p !== null ? p.then(dec) : consumeBody(this).then(dec);
+    };
+    proto.json = function json() {
+        const p = incomingBytes(this);
+        return p !== null ? p.then(parseJson) : consumeBody(this).then(parseJson);
+    };
     proto.blob = async function blob() {
         const t = mimeOf(this);
         return new Blob([await consumeBody(this)], { type: t });
