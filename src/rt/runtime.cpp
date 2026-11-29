@@ -65,6 +65,9 @@ script::Context::Options contextOptions()
 
 }  // namespace
 
+/// How long a worker's loop waits for a message after work before it sleeps (IoLoop::setSpin).
+constexpr unsigned kWorkerSpinUs = 20;
+
 Runtime::Runtime(Options options)
     : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),
       startNs_(monotonicNs())
@@ -75,8 +78,12 @@ Runtime::Runtime(Options options)
     pool_ = std::make_unique<sched::ThreadPool>(po);
     ctx_.setUnhandledRejectionHandler([this](const script::Value& reason) { rejections_.push_back(reason); });
     ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
-    if (isWorker())
+    if (isWorker()) {
         ctx_.setInterruptHandler([this] { return interrupted_.load(std::memory_order_relaxed); });
+        // A worker trades messages with its parent: after work it waits a little for the next one before it sleeps, so
+        // that neither thread makes a system call to wake the other (8 workers' round trips: 496 ms to 362 ms).
+        loop_->setSpin(kWorkerSpinUs);
+    }
     install();
 }
 

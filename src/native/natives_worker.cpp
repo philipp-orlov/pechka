@@ -12,12 +12,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "rt/runtime.hpp"
 
@@ -48,10 +48,13 @@ struct WorkerLink
     std::function<void(int, std::string)> onParent;  ///< runs on the parent's thread
     std::shared_ptr<ChildState> child;                ///< while the worker's runtime runs
     std::shared_ptr<ChildState> made;                 ///< made by the worker's natives, on its thread
-    std::deque<std::string> toChild;
+    std::vector<std::string> toChild;
     bool childDrainPosted = false;
-    std::deque<std::pair<int, std::string>> toParent;
+    std::vector<std::pair<int, std::string>> toParent;
     bool parentDrainPosted = false;
+    /// The mailboxes as last emptied, kept for their capacity: each touched only by the thread that empties its box.
+    std::vector<std::string> childBox;
+    std::vector<std::pair<int, std::string>> parentBox;
     bool terminated = false;
 };
 
@@ -91,19 +94,33 @@ Value messageBytes(script::Context& ctx, Value& inbox, const std::string& s)
     return inbox;
 }
 
-void drainParent(const std::shared_ptr<WorkerLink>& link)
+/// On the parent's thread. The link outlives the call: the parent's entry holds it until the exit event, which is the
+/// last a worker sends, and `link` is not touched after the events are taken.
+void drainParent(WorkerLink& link)
 {
-    std::deque<std::pair<int, std::string>> box;
+    std::vector<std::pair<int, std::string>> box;
     std::function<void(int, std::string)> on;
     {
-        std::lock_guard<std::mutex> g(link->m);
-        box.swap(link->toParent);
-        link->parentDrainPosted = false;
-        on = link->onParent;
+        std::lock_guard<std::mutex> g(link.m);
+        box.swap(link.parentBox);
+        box.swap(link.toParent);
+        link.parentDrainPosted = false;
+        on = link.onParent;
     }
+    // The exit event lets go of the link (the parent's entry goes): after it, `link` is not touched.
+    bool exits = false;
+    for (const auto& event : box)
+        exits = exits || event.first == 3;
     for (auto& [kind, payload] : box)
         if (on)
             on(kind, std::move(payload));
+    if (on && !exits) {
+        // Its capacity back for the next drain.
+        box.clear();
+        std::lock_guard<std::mutex> g(link.m);
+        if (link.parentBox.capacity() < box.capacity())
+            link.parentBox.swap(box);
+    }
 }
 
 void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, std::string payload)
@@ -115,26 +132,30 @@ void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, std::string
     if (link->parentDrainPosted)
         return;
     try {
-        link->parentLoop->post([link] { drainParent(link); });
+        // A raw pointer, not a count of the link: two threads would bounce the count's cache line for every message.
+        link->parentLoop->post([l = link.get()] { drainParent(*l); });
         link->parentDrainPosted = true;
     } catch (...) {
         // The parent's loop is stopping: nobody waits for this.
     }
 }
 
-void drainChild(const std::shared_ptr<WorkerLink>& link, const std::shared_ptr<ChildState>& cs)
+/// On the worker's thread, inside its runtime's run: the thread holds the link, and the link its ChildState (`made`).
+void drainChild(WorkerLink& link)
 {
-    std::deque<std::string> box;
+    ChildState* cs = link.made.get();
+    std::vector<std::string>& box = link.childBox;  // (only this thread touches it)
     {
-        std::lock_guard<std::mutex> g(link->m);
-        box.swap(link->toChild);
-        link->childDrainPosted = false;
+        std::lock_guard<std::mutex> g(link.m);
+        box.swap(link.toChild);
+        link.childDrainPosted = false;
     }
     for (std::string& bytes : box) {
         if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
-            return;
+            break;
         cs->rt->callback(cs->onMessage, {messageBytes(cs->rt->context(), cs->inbox, bytes)});
     }
+    box.clear();
 }
 
 /// Under `link->m`: have the worker's loop empty its mailbox, unless a task to do so waits already. Before the worker
@@ -143,9 +164,8 @@ void wakeChild(const std::shared_ptr<WorkerLink>& link)
 {
     if (link->childDrainPosted || !link->child || link->toChild.empty())
         return;
-    auto cs = link->child;
     try {
-        cs->rt->loop().post([link, cs] { drainChild(link, cs); });
+        link->child->rt->loop().post([l = link.get()] { drainChild(*l); });
         link->childDrainPosted = true;
     } catch (...) {
     }
