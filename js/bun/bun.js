@@ -180,6 +180,8 @@ const Bun = {
     jest: function jest() { return require('bun/test'); },
     connect: (options) => require('bun/tcp').connect(options),
     get Glob() { return require('bun/glob').Glob; },
+    get RedisClient() { return require('bun/redis').RedisClient; },
+    get redis() { return require('bun/redis').redis; },
     get TOML() { return require('bun/toml'); },
     get YAML() { return require('bun/yaml'); },
     get Transpiler() { return require('bun/build').Transpiler; },

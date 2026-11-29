@@ -217,6 +217,16 @@ void Runtime::callback(const script::Value& fn, const script::Value* args, std::
 
 void Runtime::afterCallback()
 {
+    // A callback that a native call made at once, inside a job (a socket write that completed in the call): the jobs it
+    // queued are run by the run of jobs already under way, not by one inside it (which looped).
+    if (inAfterCallback_)
+        return;
+    inAfterCallback_ = true;
+    struct Leave
+    {
+        bool& flag;
+        ~Leave() { flag = false; }
+    } leave{inAfterCallback_};
     // Node's order: the nextTick queue, then the promise jobs, until both are empty.
     for (;;) {
         if (stoppedByInterrupt())

@@ -109,6 +109,7 @@ private:
     double timerDeadline_ = -1;
     bool timerRef_ = false;
     bool immediatePosted_ = false;
+    bool inAfterCallback_ = false;  ///< afterCallback runs: a callback inside it leaves its jobs to it
     bool immediateRef_ = false;
     std::int64_t startNs_ = 0;
     std::vector<script::Value> rejections_;
