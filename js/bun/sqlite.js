@@ -86,17 +86,26 @@ class Statement {
     /// The statement run with up to four parameters given by position, none of them an object in the first place
     /// (an array or an object there is one of Bun's other binding forms): the values go to the native as they are,
     /// with no array made for them. The engine makes a rest parameter's array on every call, so `all`, `get` and
-    /// `run` name four parameters and look at `arguments` only for the count.
+    /// `run` name their parameters; a value left out at the end and `undefined` both bind NULL, so the count is what
+    /// comes before the last `undefined`s. A fifth parameter, or an object first, takes the general way.
     _direct(count, a, b, c, d, mode) {
         if (this._stmt === 0) throw new Error('Statement has finalized');
+        if (this._db._safeIntegers) mode += 8;
         try {
-            return ns.stepArgs(this._stmt, mode, this._db._safeIntegers, count, a, b, c, d);
+            switch (count) {
+                case 0: return ns.stepArgs(this._stmt, mode);
+                case 1: return ns.stepArgs(this._stmt, mode, a);
+                case 2: return ns.stepArgs(this._stmt, mode, a, b);
+                case 3: return ns.stepArgs(this._stmt, mode, a, b, c);
+                default: return ns.stepArgs(this._stmt, mode, a, b, c, d);
+            }
         } catch (e) {
             throw sqliteError(e);
         }
     }
-    all(a, b, c, d) {
-        const count = arguments.length, direct = count <= 4 && (a === null || typeof a !== 'object');
+    all(a, b, c, d, e) {
+        const direct = e === undefined && (a === null || typeof a !== 'object');
+        const count = direct ? (d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0) : 0;
         const args = direct ? null : Array.prototype.slice.call(arguments);
         const make = this._maker();
         let rows;
@@ -108,14 +117,20 @@ class Statement {
         }
         return this._class === null ? rows : rows.map((r) => this._wrap(r));
     }
-    get(a, b, c, d) {
-        const count = arguments.length, direct = count <= 4 && (a === null || typeof a !== 'object');
-        const args = direct ? null : Array.prototype.slice.call(arguments);
+    get(a, b, c, d, e) {
+        if (e !== undefined || (a !== null && typeof a === 'object')) return this._getMany.apply(this, arguments);
+        const count = d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0;
         const make = this._maker();
-        if (!make) return this._wrap(direct ? this._direct(count, a, b, c, d, 3) : this._step(args, 3));
-        const v = direct ? this._direct(count, a, b, c, d, 4) : this._step(args, 4);
+        if (!make) return this._wrap(this._direct(count, a, b, c, d, 3));
+        const v = this._direct(count, a, b, c, d, 4);
         if (v === null) return null;
         return this._class === null ? make(v) : this._wrap(make(v));
+    }
+    _getMany(...args) {
+        const make = this._maker();
+        if (!make) return this._wrap(this._step(args, 3));
+        const v = this._step(args, 4);
+        return this._wrap(v === null ? null : make(v));
     }
     values(...args) { return this._step(args, 2); }
     run(a, b, c, d, e) {

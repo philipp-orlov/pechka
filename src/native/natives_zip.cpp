@@ -490,40 +490,60 @@ void installZipNatives(Runtime& rt, Value& native)
         return bytes(ctx, out);
     }, 3);
     n.set("brotli", Value(zip::brotliAvailable()));
-    def(ctx, n, "extractTarballs", [&ctx](CallInfo& ci) -> Value {
+    // extractTarballs(items, done?) -> results, or with `done` undefined at once and done(results) later: the batch is
+    // then unpacked off the loop's thread, so that the downloads that are still under way go on meanwhile.
+    def(ctx, n, "extractTarballs", [&ctx, &rt](CallInfo& ci) -> Value {
         struct Job
         {
             std::string_view bytes;
             std::string dir, error;
             std::size_t files = 0;
         };
-        const Value list = ci.arg(0);
-        std::vector<Job> jobs(list.length());
-        std::vector<Value> keep;  // the byte arrays stay alive while the threads read them
-        for (std::uint32_t i = 0; i < jobs.size(); ++i) {
-            const Value item = list.get(i);
-            keep.push_back(item.get(std::uint32_t(0)));
-            const Value::Bytes b = keep.back().bytes();
-            jobs[i].bytes = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
-            jobs[i].dir = item.get(std::uint32_t(1)).toString();
-        }
-        std::atomic<std::size_t> next{0};
-        auto work = [&] {
-            for (std::size_t i = next++; i < jobs.size(); i = next++)
-                jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
+        struct Batch
+        {
+            std::vector<Job> jobs;
+            std::vector<Value> keep;  // the byte arrays stay alive while the threads read them
         };
-        const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
-        std::vector<std::thread> pool;
-        for (std::size_t t = 1; t < threads; ++t)
-            pool.emplace_back(work);
-        work();
-        for (std::thread& t : pool)
-            t.join();
-        Value out = ctx.array();
-        for (const Job& j : jobs)
-            out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
-        return out;
-    }, 1);
+        auto batch = std::make_shared<Batch>();
+        const Value list = ci.arg(0);
+        batch->jobs.resize(list.length());
+        for (std::uint32_t i = 0; i < batch->jobs.size(); ++i) {
+            const Value item = list.get(i);
+            batch->keep.push_back(item.get(std::uint32_t(0)));
+            const Value::Bytes b = batch->keep.back().bytes();
+            batch->jobs[i].bytes = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+            batch->jobs[i].dir = item.get(std::uint32_t(1)).toString();
+        }
+        const auto unpack = [batch] {
+            std::vector<Job>& jobs = batch->jobs;
+            std::atomic<std::size_t> next{0};
+            auto work = [&] {
+                for (std::size_t i = next++; i < jobs.size(); i = next++)
+                    jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
+            };
+            const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+            std::vector<std::thread> pool;
+            for (std::size_t t = 1; t < threads; ++t)
+                pool.emplace_back(work);
+            work();
+            for (std::thread& t : pool)
+                t.join();
+        };
+        const auto results = [&ctx, batch] {
+            Value out = ctx.array();
+            for (const Job& j : batch->jobs)
+                out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+            batch->keep.clear();
+            return out;
+        };
+        const Value done = ci.arg(1);
+        if (!done.isFunction()) {
+            unpack();
+            return results();
+        }
+        rt.runBlocking(unpack, [results, done] { done.call({results()}); });
+        return Value::undefined();
+    }, 2);
     def(ctx, n, "linkTrees", [&ctx](CallInfo& ci) -> Value {
         struct Job
         {

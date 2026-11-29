@@ -10,8 +10,8 @@
 //   step(stmt, params, mode, safeIntegers) -> mode 0: undefined, with the changes and the last insert rowid written
 //     as two doubles into `counts()`; 1: rows as objects; 2: rows as arrays; 3: the first row as an object or null;
 //     4: the first row as an array or null
-//   stepArgs(stmt, mode, safeIntegers, count, a, b, c, d) -> as step, with `count` positional parameters (at most
-//     four) as arguments of the call
+//   stepArgs(stmt, mode + 8 * safeIntegers, ...values) -> as step, with the positional parameters as the arguments
+//     of the call that follow
 //   counts() -> the Uint8Array of 16 bytes that step's mode 0 writes
 // A statement that only reads, outside a transaction, runs in a read transaction that is kept for the reads that
 // follow in the same turn (`readTxn` below): a point query costs a third of one that opens its own.
@@ -406,11 +406,12 @@ void installSqliteNatives(Runtime& rt, Value& native)
         return guarded(ci, [&]() -> Value {
             if (bindArgs) {
                 // stepArgs: up to four values, each an argument of the call (no array is made for them).
-                const std::size_t given = std::size_t(ci.arg(3).toInt());
+                const std::vector<Value>& args = ci.args();
+                const std::size_t given = args.size() > 2 ? args.size() - 2 : 0;
                 if (given < s->parameters)
                     s->st.clear();
                 for (std::size_t i = 0; i < given; ++i)
-                    s->st.bind(i + 1, toSql(ci.arg(4 + i)));
+                    s->st.bind(i + 1, toSql(args[2 + i]));
             } else {
                 bindParams(s->st, ci.arg(1), s->parameters);
             }
@@ -472,10 +473,12 @@ void installSqliteNatives(Runtime& rt, Value& native)
     def(ctx, n, "step", [stmtOf, run](CallInfo& ci) -> Value {
         return run(ci, stmtOf(ci), ci.arg(2).toInt(), ci.arg(3).toBool(), false);
     }, 4);
-    // stepArgs(stmt, mode, safeIntegers, count, a, b, c, d): as step, the parameters by position as arguments.
+    // stepArgs(stmt, mode + 8 * safeIntegers, ...values): as step, the parameters by position as the arguments that
+    // follow (the call gives as many as the statement gets).
     def(ctx, n, "stepArgs", [stmtOf, run](CallInfo& ci) -> Value {
-        return run(ci, stmtOf(ci), ci.arg(1).toInt(), ci.arg(2).toBool(), true);
-    }, 8);
+        const int bits = ci.arg(1).toInt();
+        return run(ci, stmtOf(ci), bits & 7, (bits & 8) != 0, true);
+    }, 6);
 }
 
 }  // namespace pechka

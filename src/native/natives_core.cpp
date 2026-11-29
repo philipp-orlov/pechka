@@ -414,19 +414,18 @@ void installCoreNatives(Runtime& rt, Value& native)
     // slimManifest(bytes) -> text | null: an npm packument (JSON) as one line of {"name", "dist-tags"} and then one line
     // per version, `version<TAB>{json}`, with only what installing reads; null when it is not JSON. The package manager
     // keeps that text and parses a version's line when it is chosen: a large packument costs no objects.
-    def(ctx, native, "slimManifest", [&ctx](CallInfo& ci) -> Value {
-        const Value::Bytes b = ci.arg(0).bytes();
+    // (The work of slimManifest and manifestParse: false when `text` is not a JSON object.)
+    static const auto slimText = [](std::string_view text, std::string& out) -> bool {
         json::Json doc;
         std::string error;
-        if (!json::Json::parse(std::string_view(reinterpret_cast<const char*>(b.data), b.size), doc, error) ||
-            doc.type() != json::Json::Type::Object)
-            return Value::null();
+        if (!json::Json::parse(text, doc, error) || doc.type() != json::Json::Type::Object)
+            return false;
         json::Json head = json::Json::object();
         if (const json::Json* name = doc.find("name"))
             head["name"] = *name;
         if (const json::Json* tags = doc.find("dist-tags"))
             head["dist-tags"] = *tags;
-        std::string out = head.dump();
+        out = head.dump();
         out += '\n';
         static const char* const kFields[] = {"dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
                                               "bin", "os", "cpu"};
@@ -454,13 +453,113 @@ void installCoreNatives(Runtime& rt, Value& native)
                 out += '\n';
             }
         }
+        return true;
+    };
+    def(ctx, native, "slimManifest", [&ctx](CallInfo& ci) -> Value {
+        const Value::Bytes b = ci.arg(0).bytes();
+        std::string out;
+        if (!slimText(std::string_view(reinterpret_cast<const char*>(b.data), b.size), out))
+            return Value::null();
         return ctx.str(out);
     }, 1);
+    // manifestParse(bytes, done): a packument made slim off the loop's thread (a large one is megabytes of JSON, and
+    // the requests for the others wait while the loop parses); done(handle | null), the handle as manifestOpen's.
+    def(ctx, native, "manifestParse", [&ctx, &rt](CallInfo& ci) -> Value {
+        struct Job
+        {
+            Value keep;  // the bytes stay alive while the thread reads them
+            std::string_view json;
+            std::unique_ptr<SlimManifest> made;
+        };
+        auto job = std::make_shared<Job>();
+        job->keep = ci.arg(0);
+        const Value::Bytes b = job->keep.bytes();
+        job->json = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+        const Value done = ci.arg(1);
+        rt.runBlocking([job] {
+            auto m = std::make_unique<SlimManifest>();
+            if (slimText(job->json, m->text)) {
+                m->body = m->text.find('\n') + 1;
+                job->made = std::move(m);
+            }
+        }, [&ctx, job, done] {
+            job->keep = Value();
+            if (!job->made) {
+                done.call({Value::null()});
+                return;
+            }
+            done.call({ctx.native(&kManifestKey, job->made.release(), [](void* p) { delete static_cast<SlimManifest*>(p); })});
+        });
+        return Value::undefined();
+    }, 2);
+    // manifestSave(handle, file, head) -> bool: `head`, a line feed and the version lines written to `file`.
+    def(ctx, native, "manifestSave", [manifestOf](CallInfo& ci) -> Value {
+        const SlimManifest& m = manifestOf(ci);
+        const std::string file = ci.arg(1).toString(), head = ci.arg(2).toString();
+        FILE* f = std::fopen(file.c_str(), "wb");
+        if (!f)
+            return Value(false);
+        bool ok = std::fwrite(head.data(), 1, head.size(), f) == head.size() && std::fputc('\n', f) != EOF;
+        const std::string_view body = std::string_view(m.text).substr(m.body);
+        ok = ok && std::fwrite(body.data(), 1, body.size(), f) == body.size();
+        return Value(std::fclose(f) == 0 && ok);
+    }, 3);
 
+    // The code that transpileFiles printed stays here, as the bytes the printer made: a result's `code` is its number.
+    // bundleJoin puts the pieces of a bundle together. A bundle of megabytes then never becomes a string of the engine
+    // (UTF-16, and one more copy for each time it is joined or indented).
+    //   bundleJoin(parts, indent) -> Uint8Array: each part a string or the number of a printed code (its last line
+    //     feed taken off and, with `indent`, two spaces after each of the others); the printed codes are then freed.
+    auto printed = std::make_shared<std::vector<std::string>>();
+    rt.atShutdown([printed] { printed->clear(); });
+    def(ctx, native, "bundleJoin", [&ctx, printed](CallInfo& ci) -> Value {
+        const Value parts = ci.arg(0);
+        const bool indent = ci.arg(1).toBool();
+        const std::uint32_t count = parts.length();
+        std::string out;
+        std::size_t total = 0;
+        for (const std::string& code : *printed)
+            total += code.size() + (indent ? code.size() / 24 : 0);
+        out.reserve(total + std::size_t(count) * 96);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const Value part = parts.get(i);
+            if (!part.isNumber()) {
+                out += part.toString();
+                continue;
+            }
+            const std::size_t index = std::size_t(part.toDouble());
+            if (index >= printed->size())
+                continue;
+            std::string_view code = (*printed)[index];
+            if (!code.empty() && code.back() == '\n')
+                code.remove_suffix(1);
+            if (!indent) {
+                out += code;
+                continue;
+            }
+            for (std::size_t at = 0; at < code.size();) {
+                const std::size_t nl = code.find('\n', at);
+                if (nl == std::string_view::npos) {
+                    out += code.substr(at);
+                    break;
+                }
+                out += code.substr(at, nl + 1 - at);
+                out += "  ";
+                at = nl + 1;
+            }
+        }
+        printed->clear();
+        printed->shrink_to_fit();
+        Value bytes = ctx.newUint8Array(out.size());
+        if (!out.empty())
+            std::memcpy(bytes.bytes().data, out.data(), out.size());
+        return bytes;
+    }, 2);
     // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
     // defines a flat [name, text, ...]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
-    def(ctx, native, "transpileFiles", [&ctx](CallInfo& ci) -> Value {
+    // A result's `code` is a number for bundleJoin.
+    def(ctx, native, "transpileFiles", [&ctx, printed](CallInfo& ci) -> Value {
         struct Item
         {
             std::string path, prefix;
@@ -517,7 +616,8 @@ void installCoreNatives(Runtime& rt, Value& native)
                 }
             }
         };
-        const std::size_t threads = std::min<std::size_t>(items.size(), std::max(1u, std::thread::hardware_concurrency()));
+        // A thread for every four files, up to the cores: starting one costs about as much as printing a small file.
+        const std::size_t threads = std::min<std::size_t>((items.size() + 3) / 4, std::max(1u, std::thread::hardware_concurrency()));
         std::vector<std::thread> pool;
         for (std::size_t t = 1; t < threads; ++t)
             pool.emplace_back(work);
@@ -534,7 +634,8 @@ void installCoreNatives(Runtime& rt, Value& native)
             }
             const script::TranspileResult& r = item.result;
             Value o = moduleInfoObject(ctx, r.info);
-            o.set("code", ctx.str(r.code));
+            o.set("code", Value(double(printed->size())));
+            printed->push_back(std::move(item.result.code));
             Value requires = ctx.array();
             for (const std::string& s : r.requires)
                 requires.push(ctx.str(s));

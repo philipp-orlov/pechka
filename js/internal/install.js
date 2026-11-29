@@ -81,6 +81,7 @@ class Registry {
         this.packuments = new Map();  // name -> Promise<packument>
         this.ensuring = new Map();    // name@version -> Promise of its directory in the cache
         this.unpacking = [];          // downloaded tarballs waiting to be unpacked together
+        this.unpackingNow = false;    // a batch is being unpacked
         this.active = 0;
         this.waiting = [];
     }
@@ -122,24 +123,26 @@ class Registry {
         }
         if (res.status === 304 && cached) {
             cached.fetched = Date.now();
-            this.save(file, cached.text());
+            this.save(file, cached);
             return cached;
         }
         if (res.status === 404) throw new InstallError(`error: package "${name}" not found ${new URL(url).host}/${name} 404`);
         if (!res.ok) throw new InstallError(`error: GET ${url} - ${res.status}`);
-        const text = native.slimManifest(new Uint8Array(await res.arrayBuffer()));
-        if (text === null) throw new InstallError(`error: the manifest of ${name} is not JSON`);
-        const manifest = new Manifest(null, text);
+        // Made slim off the loop's thread: the requests for the other manifests go on meanwhile.
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const handle = await new Promise((resolve) => native.manifestParse(bytes, resolve));
+        if (handle === null) throw new InstallError(`error: the manifest of ${name} is not JSON`);
+        const manifest = new Manifest(null, null, handle);
         manifest.fetched = Date.now();
         manifest.etag = res.headers.get('etag');
-        this.save(file, manifest.text());
+        this.save(file, manifest);
         return manifest;
     }
-    save(file, text) {
+    save(file, manifest) {
         try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file + '.tmp', text);
-            fs.renameSync(file + '.tmp', file);
+            if (!this.madeManifestDir) fs.mkdirSync(path.dirname(file), { recursive: true });
+            this.madeManifestDir = true;
+            if (manifest.save(file + '.tmp')) fs.renameSync(file + '.tmp', file);
         } catch {}
     }
     /// The package's directory in the cache, unpacked: downloaded, checked and unpacked once (a lookup when it is
@@ -175,31 +178,39 @@ class Registry {
         });
         return dir;
     }
+    /// The tarballs that wait, unpacked together off the loop's thread: one batch at a time, and what arrives
+    /// meanwhile makes the next one.
     flushUnpacking() {
+        if (this.unpackingNow || !this.unpacking.length) return;
+        this.unpackingNow = true;
         const jobs = this.unpacking.splice(0);
         const tmp = (j) => `${j.dir}.tmp-${process.pid}`;
-        for (const j of jobs) fs.rmSync(tmp(j), { recursive: true, force: true });
-        let results;
+        const finish = (results) => {
+            jobs.forEach((j, i) => {
+                if (typeof results[i] === 'string') {
+                    fs.rmSync(tmp(j), { recursive: true, force: true });
+                    j.reject(new InstallError(`error: extracting ${j.name}: ${results[i]}`));
+                    return;
+                }
+                try {
+                    fs.renameSync(tmp(j), j.dir);
+                } catch {
+                    fs.rmSync(tmp(j), { recursive: true, force: true });  // another install put it there first
+                }
+                j.resolve();
+            });
+            this.unpackingNow = false;
+            this.flushUnpacking();
+        };
         try {
+            for (const j of jobs) fs.rmSync(tmp(j), { recursive: true, force: true });
             fs.mkdirSync(this.config.cache, { recursive: true });
-            results = native.zip.extractTarballs(jobs.map((j) => [j.bytes, tmp(j)]));
+            native.zip.extractTarballs(jobs.map((j) => [j.bytes, tmp(j)]), finish);
         } catch (e) {
             for (const j of jobs) j.reject(e);
-            return;
+            this.unpackingNow = false;
+            this.flushUnpacking();
         }
-        jobs.forEach((j, i) => {
-            if (typeof results[i] === 'string') {
-                fs.rmSync(tmp(j), { recursive: true, force: true });
-                j.reject(new InstallError(`error: extracting ${j.name}: ${results[i]}`));
-                return;
-            }
-            try {
-                fs.renameSync(tmp(j), j.dir);
-            } catch {
-                fs.rmSync(tmp(j), { recursive: true, force: true });  // another install put it there first
-            }
-            j.resolve();
-        });
     }
 }
 
@@ -210,9 +221,10 @@ const key = (name, version) => `${name}@${version}`;
 /// the native (`native.manifestOpen`): the manifests of a project are megabytes, and what is read of one is its head,
 /// its versions when a range needs them (most ranges take the `latest` tag), and the line of the version picked.
 class Manifest {
-    /// From the cache file `file`, or (with null) from `text`. Throws when there is none.
-    constructor(file, text) {
-        this._handle = native.manifestOpen(file, text);
+    /// From the cache file `file`, or (with null) from `text`, or the handle `native.manifestParse` made. Throws
+    /// when there is none.
+    constructor(file, text, handle) {
+        this._handle = handle || native.manifestOpen(file, text);
         if (this._handle === null) throw new Error('no manifest');
         const head = JSON.parse(native.manifestHead(this._handle));
         this.name = head.name;
@@ -251,9 +263,9 @@ class Manifest {
         }
         return v;
     }
-    /// The text again, with when it was fetched and its ETag in the head line.
-    text() {
-        return JSON.stringify({ name: this.name, 'dist-tags': this.tags, fetched: this.fetched, etag: this.etag }) + '\n' + native.manifestBody(this._handle);
+    /// Written to `file`, with when it was fetched and its ETag in the head line.
+    save(file) {
+        return native.manifestSave(this._handle, file, JSON.stringify({ name: this.name, 'dist-tags': this.tags, fetched: this.fetched, etag: this.etag }));
     }
 }
 

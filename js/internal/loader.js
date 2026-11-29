@@ -99,10 +99,43 @@ const kExtensions = ['.tsx', '.jsx', '.ts', '.mjs', '.js', '.cjs', '.json'];
 const kindCache = new Map();
 const packageJsonCache = new Map();
 
+// While a bundle is made (`listDirectories`), a path is looked up in the listing of its directory, read once: a
+// resolution tries seven extensions for a name, and a bundle of some hundreds of modules asked the system about
+// thousands of paths that are not there.
+let dirListings = null;  // directory -> Map(name -> 1 file, 2 directory, 0 look at it), or null: off
+function listingOf(dir) {
+    let names = dirListings.get(dir);
+    if (names === undefined) {
+        names = null;
+        const r = fsn.readdir(dir, true);
+        if (Array.isArray(r)) {
+            names = new Map();
+            for (let i = 0; i < r[0].length; i++) names.set(r[0][i], r[1][i] === kEntryFile ? 1 : r[1][i] === kEntryDirectory ? 2 : 0);
+        }
+        dirListings.set(dir, names);
+    }
+    return names;
+}
+const kEntryFile = 1, kEntryDirectory = 2;  // sys::fs::EntryType
+/// Turns the directory listings on or off (the bundler, around one build: files do not change under it).
+function listDirectories(on) { dirListings = on ? new Map() : null; }
+
 function kind(p) {
     let k = kindCache.get(p);
     if (k === undefined) {
-        k = fsn.kind(p);
+        k = -1;
+        if (dirListings !== null) {
+            const slash = p.lastIndexOf('/');
+            if (slash > 0) {
+                const names = listingOf(p.slice(0, slash));
+                if (names !== null) {
+                    const known = names.get(p.slice(slash + 1));
+                    k = known === undefined ? 0 : known === 0 ? -1 : known;
+                    if (k === 0) return 0;  // (not kept: the file may be made after the build)
+                }
+            }
+        }
+        if (k < 0) k = fsn.kind(p);
         kindCache.set(p, k);
     }
     return k;
@@ -811,4 +844,4 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor };
+module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories };

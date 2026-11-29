@@ -305,7 +305,7 @@ function bundleOne(entry, o, assets) {
                 errors.push(new BuildMessage(String(t.error), 'error', { file: m.file }));
                 continue;
             }
-            m.code = t.code.replace(/\n$/, '');
+            m.code = t.code;  // the number of the printed code in the native (`native.bundleJoin` puts it in place)
             m.kind = t.isModule ? 0 : 1;
             m.isAsync = t.isAsync;
             for (const e of t.exports) m.exports.push(e.name, e.request, e.importName);
@@ -317,8 +317,13 @@ function bundleOne(entry, o, assets) {
         }
     }
 
-    add(entry);
-    while (pending.length) flush();
+    loader.listDirectories(true);
+    try {
+        add(entry);
+        while (pending.length) flush();
+    } finally {
+        loader.listDirectories(false);
+    }
     if (errors.length) throw errors;
     return mods;
 }
@@ -350,6 +355,8 @@ function emit(mods, o) {
         for (const d of m.deps) if (typeof d === 'string') externalsImported.add(d);
         for (const k of Object.keys(m.map)) if (typeof m.map[k] === 'string') externalsRequired.add(m.map[k]);
     }
+    // The pieces of the bundle: text made here, and the numbers of the codes the native printed and keeps.
+    const parts = [];
     let out = o.target === 'bun' ? '// @bun\n' : '';
     const esm = o.format === 'esm';
     const ext = [...externalsImported];
@@ -378,7 +385,14 @@ function emit(mods, o) {
         m.name = rel.startsWith('../') ? path.relative(o.root, m.file) : rel;
         if (!o.minify) out += `  // ${m.name}\n`;
         const map = JSON.stringify(m.map);
-        out += `  [${m.kind}, ${m.code.replace(/\n/g, nl ? '\n  ' : '\n')}, ${JSON.stringify(m.name)}, ${JSON.stringify(m.deps)}, ` +
+        out += `  [${m.kind}, `;
+        if (typeof m.code === 'number') {
+            parts.push(out, m.code);
+            out = '';
+        } else {
+            out += m.code.replace(/\n/g, nl ? '\n  ' : '\n');
+        }
+        out += `, ${JSON.stringify(m.name)}, ${JSON.stringify(m.deps)}, ` +
             `${JSON.stringify(m.exports)}, ${JSON.stringify(m.stars)}, ${JSON.stringify(m.imports)}, ${m.isAsync ? 1 : 0}, ${map}],${nl}`;
     }
     out += `];${nl}`;
@@ -397,9 +411,11 @@ function emit(mods, o) {
     } else if (o.format === 'cjs') {
         out += `module.exports = ${runExpr};${nl}`;
     } else {
-        out = `(() => {${nl}${out}${runExpr};${nl}})();${nl}`;
+        parts.unshift(`(() => {${nl}`);
+        out += `${runExpr};${nl}})();${nl}`;
     }
-    return out;
+    parts.push(out);
+    return native.bundleJoin(parts, !o.minify);
 }
 
 let minifiedRuntime = null;
@@ -457,7 +473,7 @@ function outputName(o, entry) {
     return out;
 }
 
-/// The work of `Bun.build`: { outputs: [{ path, text, kind, loader }], logs, modules }.
+/// The work of `Bun.build`: { outputs: [{ path, bytes, kind, loader }], logs, modules }.
 function run(o) {
     const outputs = [];
     const logs = [];
@@ -471,7 +487,7 @@ function run(o) {
         try {
             const mods = bundleOne(entry, o, assets);
             modules += mods.length;
-            outputs.push({ path: outputName(o, entry), text: emit(mods, o), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' });
+            outputs.push({ path: outputName(o, entry), bytes: emit(mods, o), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' });
         } catch (e) {
             if (Array.isArray(e)) logs.push(...e);
             else if (e instanceof BuildMessage) logs.push(e);
@@ -485,10 +501,10 @@ function run(o) {
 const kArtifact = Symbol('artifact');
 class BuildArtifact extends Blob {
     constructor(out, fullPath) {
-        super([out.text !== undefined ? out.text : out.bytes], { type: out.kind === 'asset' ? 'application/octet-stream' : 'text/javascript;charset=utf-8' });
+        super([out.bytes], { type: out.kind === 'asset' ? 'application/octet-stream' : 'text/javascript;charset=utf-8' });
         this[kArtifact] = {
             path: fullPath, kind: out.kind, loader: out.loader,
-            hash: out.kind === 'asset' ? null : Bun.hash(out.text).toString(16).slice(0, 8),
+            hash: out.kind === 'asset' ? null : Bun.hash(out.bytes).toString(16).slice(0, 8),
         };
     }
     get path() { return this[kArtifact].path; }
@@ -502,7 +518,7 @@ function write(o, result) {
     for (const out of result.outputs) {
         const full = path.join(o.outdir, out.path);
         fs.mkdirSync(path.dirname(full), { recursive: true });
-        fs.writeFileSync(full, out.text !== undefined ? out.text : out.bytes);
+        fs.writeFileSync(full, out.bytes);
         out.fullPath = full;
     }
 }
@@ -585,12 +601,12 @@ function cli(args) {
         return 1;
     }
     if (!o.outdir) {
-        for (const out of result.outputs) if (out.text !== undefined) native.write(1, out.text);
+        for (const out of result.outputs) if (out.kind !== 'asset') fs.writeSync(1, out.bytes);
         return 0;
     }
     write(o, result);
     const ms = Math.round(native.now() - started);
-    const rows = result.outputs.map((out) => [out.path, sizeText(out.text !== undefined ? Buffer.byteLength(out.text) : out.bytes.length), out.kind === 'entry-point' ? '  (entry point)' : '']);
+    const rows = result.outputs.map((out) => [out.path, sizeText(out.bytes.length), out.kind === 'entry-point' ? '  (entry point)' : '']);
     const width = Math.max(...rows.map((r) => r[0].length));
     const sizeWidth = Math.max(...rows.map((r) => r[1].length));
     let text = `Bundled ${result.modules} module${result.modules === 1 ? '' : 's'} in ${ms}ms\n\n`;
