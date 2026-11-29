@@ -83,65 +83,28 @@ class Statement {
         }
         return this._make;
     }
-    /// The statement run with up to four parameters given by position, none of them an object in the first place
-    /// (an array or an object there is one of Bun's other binding forms): the values go to the native as they are,
-    /// with no array made for them. The engine makes a rest parameter's array on every call, so `all`, `get` and
-    /// `run` name their parameters; a value left out at the end and `undefined` both bind NULL, so the count is what
-    /// comes before the last `undefined`s. A fifth parameter, or an object first, takes the general way.
-    _direct(count, a, b, c, d, mode) {
-        if (this._stmt === 0) throw new Error('Statement has finalized');
-        if (this._db._safeIntegers) mode += 8;
-        try {
-            switch (count) {
-                case 0: return ns.stepArgs(this._stmt, mode);
-                case 1: return ns.stepArgs(this._stmt, mode, a);
-                case 2: return ns.stepArgs(this._stmt, mode, a, b);
-                case 3: return ns.stepArgs(this._stmt, mode, a, b, c);
-                default: return ns.stepArgs(this._stmt, mode, a, b, c, d);
-            }
-        } catch (e) {
-            throw sqliteError(e);
-        }
-    }
-    all(a, b, c, d, e) {
-        const direct = e === undefined && (a === null || typeof a !== 'object');
-        const count = direct ? (d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0) : 0;
-        const args = direct ? null : Array.prototype.slice.call(arguments);
+    all(...args) {
         const make = this._maker();
         let rows;
         if (make) {
-            rows = direct ? this._direct(count, a, b, c, d, 2) : this._step(args, 2);
+            rows = this._step(args, 2);
             for (let i = 0; i < rows.length; i++) rows[i] = make(rows[i]);
         } else {
-            rows = direct ? this._direct(count, a, b, c, d, 1) : this._step(args, 1);
+            rows = this._step(args, 1);
         }
         return this._class === null ? rows : rows.map((r) => this._wrap(r));
     }
-    get(a, b, c, d, e) {
-        if (e !== undefined || (a !== null && typeof a === 'object')) return this._getMany.apply(this, arguments);
-        const count = d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0;
-        const make = this._maker();
-        if (!make) return this._wrap(this._direct(count, a, b, c, d, 3));
-        const v = this._direct(count, a, b, c, d, 4);
-        if (v === null) return null;
-        return this._class === null ? make(v) : this._wrap(make(v));
-    }
-    _getMany(...args) {
+    get(...args) {
         const make = this._maker();
         if (!make) return this._wrap(this._step(args, 3));
         const v = this._step(args, 4);
         return this._wrap(v === null ? null : make(v));
     }
     values(...args) { return this._step(args, 2); }
-    run(a, b, c, d, e) {
-        if (e === undefined && (a === null || typeof a !== 'object')) {
-            this._direct(d !== undefined ? 4 : c !== undefined ? 3 : b !== undefined ? 2 : a !== undefined ? 1 : 0, a, b, c, d, 0);
-        } else {
-            this._runMany.apply(this, arguments);
-        }
+    run(...args) {
+        this._step(args, 0);
         return { changes: counts[0], lastInsertRowid: counts[1] };
     }
-    _runMany(...args) { this._step(args, 0); }
     *iterate(...args) { for (const row of this.all(...args)) yield row; }
     [Symbol.iterator]() { return this.iterate(); }
     as(Class) {
@@ -160,6 +123,56 @@ class Statement {
         this._stmt = 0;
     }
     toString() { return this._sql; }
+}
+
+/// A statement of at most four parameters (most are): `all`, `get` and `run` name them, and the values go to the
+/// native as the call's own arguments. The engine makes the array of a rest parameter on every call, and the
+/// `arguments` object wherever a function names it; these methods use neither. A value left out at the end and
+/// `undefined` both bind NULL, so the count is what comes before the last `undefined`s. An object or an array first
+/// (Bun's other binding forms), or a fifth value, takes the general way.
+class FewParameters extends Statement {
+    _direct(a, b, c, d, mode) {
+        if (this._stmt === 0) throw new Error('Statement has finalized');
+        if (this._db._safeIntegers) mode += 8;
+        try {
+            if (d !== undefined) return ns.stepArgs(this._stmt, mode, a, b, c, d);
+            if (c !== undefined) return ns.stepArgs(this._stmt, mode, a, b, c);
+            if (b !== undefined) return ns.stepArgs(this._stmt, mode, a, b);
+            if (a !== undefined) return ns.stepArgs(this._stmt, mode, a);
+            return ns.stepArgs(this._stmt, mode);
+        } catch (e) {
+            throw sqliteError(e);
+        }
+    }
+    all(a, b, c, d, e) {
+        if (e !== undefined) return super.all(a, b, c, d, e);
+        if (a !== null && typeof a === 'object') return super.all(a);
+        const make = this._maker();
+        const rows = this._direct(a, b, c, d, make ? 2 : 1);
+        if (make) for (let i = 0; i < rows.length; i++) rows[i] = make(rows[i]);
+        return this._class === null ? rows : rows.map((r) => this._wrap(r));
+    }
+    get(a, b, c, d, e) {
+        if (e !== undefined) return super.get(a, b, c, d, e);
+        if (a !== null && typeof a === 'object') return super.get(a);
+        const make = this._maker();
+        if (!make) return this._wrap(this._direct(a, b, c, d, 3));
+        const v = this._direct(a, b, c, d, 4);
+        if (v === null) return null;
+        return this._class === null ? make(v) : this._wrap(make(v));
+    }
+    run(a, b, c, d, e) {
+        if (e !== undefined) return super.run(a, b, c, d, e);
+        if (a !== null && typeof a === 'object') return super.run(a);
+        this._direct(a, b, c, d, 0);
+        return { changes: counts[0], lastInsertRowid: counts[1] };
+    }
+}
+Object.defineProperty(FewParameters.prototype, 'constructor', { value: Statement, writable: true, configurable: true });
+/// A statement of `db`: the class above when it has few parameters.
+function statementOf(db, sql) {
+    const s = new Statement(db, sql);
+    return s.paramsCount <= 4 ? Object.setPrototypeOf(s, FewParameters.prototype) : s;
 }
 
 class Database {
@@ -203,7 +216,7 @@ class Database {
             this._cache.set(key, s);
             return s;
         }
-        s = new Statement(this, key);
+        s = statementOf(this, key);
         this._cache.set(key, s);
         if (this._cache.size > kCacheSize) {
             const oldest = this._cache.keys().next().value;
@@ -213,7 +226,7 @@ class Database {
         return s;
     }
     prepare(sql, params) {
-        const s = new Statement(this, sql);
+        const s = statementOf(this, sql);
         void params;
         return s;
     }
