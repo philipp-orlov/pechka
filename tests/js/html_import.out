@@ -1,0 +1,23 @@
+object {}
+200 text/html;charset=utf-8
+<!doctype html>
+<html>
+  <head>
+    <title>Dev app</title>
+    
+  <link rel="stylesheet" crossorigin href="/chunk-HASH.css"><script type="module" crossorigin src="/chunk-HASH.js"></script></head>
+  <body>
+    <h1>Hello</h1>
+    <img src="/logo-HASH.svg" alt="logo" />
+    
+  </body>
+</html>
+
+/chunk-HASH.css 200 text/css;charset=utf-8 body{margin:0}h1{color:red}
+/chunk-HASH.js 200 text/javascript;charset=utf-8 
+script sets Hello, dev2
+/logo-HASH.svg 200 image/svg+xml <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>
+{
+  ok: true,
+}
+exit 0

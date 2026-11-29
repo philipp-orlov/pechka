@@ -453,7 +453,7 @@ function readSource(filename) {
 /// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs.
 function compileInto(m, source, filename) {
     const ext = path.extname(filename);
-    if (ext === '.json' || ext === '.toml' || ext === '.yaml' || ext === '.yml') {
+    if (ext === '.json' || ext === '.toml' || ext === '.yaml' || ext === '.yml' || ext === '.html') {
         // Data files, as Bun imports them: the parsed value is the default export (and module.exports).
         m.kind = 'json';
         m.jsonSource = source;
@@ -702,7 +702,10 @@ function evaluate(m) {
     try {
         if (m.kind === 'json') {
             const format = m.dataFormat || '.json';
-            if (format === '.json') {
+            if (format === '.html') {
+                // An HTML import: what Bun.serve's routes serve as a page (bun/html_bundle).
+                m.exports = new (require('bun/html_bundle').HTMLBundle)(m.filename);
+            } else if (format === '.json') {
                 try { m.exports = JSON.parse(m.jsonSource); } catch (e) { throw new SyntaxError(`${m.filename}: ${e.message}`); }
             } else {
                 m.exports = require(format === '.toml' ? 'bun/toml' : 'bun/yaml').parse(m.jsonSource);

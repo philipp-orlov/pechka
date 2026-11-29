@@ -71,6 +71,7 @@ function serve(options) {
     const tls = tlsOptions(options.tls);
     const scheme = tls ? 'https' : 'http';
     let compiled = [];
+    let pageServer = null;  // the HTML routes' pages and files (bun/html_bundle), once there is one
     let pending = 0;
     let stopped = false;
 
@@ -207,6 +208,15 @@ function serve(options) {
         stashed = null;
         // (The request's number: `server.requestIP` asks the native for the address with it.)
         const request = requestFromServer(null, method, head, body === null || method === 'GET' || method === 'HEAD' ? null : body, scheme, target, requestId);
+        if (pageServer !== null) {
+            // The scripts, stylesheets and assets of the HTML routes, and the development reload poll.
+            const q = target.indexOf('?');
+            const file = pageServer.file(q < 0 ? target : target.slice(0, q), q < 0 ? '' : target.slice(q + 1));
+            if (file !== null) {
+                answer(requestId, request, () => file, null);
+                return;
+            }
+        }
         const path = compiled.length ? target.split('?')[0] : '';
         for (let k = 0; k < compiled.length; k++) {  // (no iterator made for each request)
             const r = compiled[k];
@@ -391,7 +401,17 @@ function serve(options) {
     }
     function addRoutes(r, statics) {
         for (const path of Object.keys(r)) {
-            const value = r[path];
+            let value = r[path];
+            if (value && value[Symbol.toStringTag] === 'HTMLBundle') {
+                // An HTML import: the page, built for the browser (bun/html_bundle).
+                if (pageServer === null) {
+                    const { PageServer } = require('bun/html_bundle');
+                    pageServer = new PageServer(options.development !== undefined ? Boolean(options.development) : process.env.NODE_ENV !== 'production');
+                }
+                const bundle = value;
+                pageServer.add(bundle);
+                value = () => pageServer.respond(bundle);
+            }
             const c = compileRoute(path);
             c.value = value;
             compiled.push(c);

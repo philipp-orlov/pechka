@@ -115,6 +115,11 @@ return {
             }
             return;
         }
+        if (/\.html?$/i.test(native.argv[1] || '')) {
+            // "pechka page.html": the dev server for the pages named.
+            internalRequire('bun/html_bundle').cli(native.argv.slice(1));
+            return;
+        }
         loader.runMain(native.argv[1]);
     },
     runTicks: processModule.runTicks,

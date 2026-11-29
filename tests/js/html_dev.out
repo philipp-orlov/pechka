@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Dev app</title>
+    
+  <link rel="stylesheet" href="/_bun/asset/H.css"><script type="module" crossorigin src="/_bun/client/index-H.js"></script><script>(function(){var v=N;function poll(){fetch("/_bun/reload?v="+v).then(function(r){return r.text()}).then(function(t){if(t!==String(v))location.reload();else poll()},function(){setTimeout(poll,1000)})}poll()})()</script></head>
+  <body>
+    <h1>Hello</h1>
+    <img src="/_bun/asset/H.svg" alt="logo" />
+    
+  </body>
+</html>
+
+"/* style.css */\n/* base.css */\nbody { margin: 0; }\n\n\nh1 { color: red; }\n\n"
+true
+current version 1
+after a change 2
+new bundle true true
+old bundle 404
+broken 500 true true
+exit 0
