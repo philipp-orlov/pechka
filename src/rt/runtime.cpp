@@ -195,6 +195,19 @@ void Runtime::callback(const script::Value& fn, const std::vector<script::Value>
     afterCallback();
 }
 
+void Runtime::callback(const script::Value& fn, const script::Value* args, std::size_t count)
+{
+    if (exiting_)
+        return;
+    try {
+        fn.call(args, count);
+    } catch (const script::Exception& e) {
+        if (!stoppedByInterrupt())
+            hooks.get("onUncaught").call({e.value()});
+    }
+    afterCallback();
+}
+
 void Runtime::afterCallback()
 {
     // Node's order: the nextTick queue, then the promise jobs, until both are empty.

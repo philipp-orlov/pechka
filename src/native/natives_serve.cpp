@@ -44,6 +44,90 @@ struct Pending
     int server = 0;
 };
 
+/// The requests the program has not answered yet, in slots used again. An id is a slot and how many times it was
+/// taken, so the id of a request that was answered finds nothing even when its slot holds another one.
+class PendingTable
+{
+public:
+    double add(Pending p)
+    {
+        std::uint32_t slot;
+        if (!free_.empty()) {
+            slot = free_.back();
+            free_.pop_back();
+        } else {
+            slot = std::uint32_t(slots_.size());
+            slots_.emplace_back();
+        }
+        Slot& s = slots_[slot];
+        s.pending = std::move(p);
+        s.used = true;
+        ++live_;
+        return double((std::uint64_t(++s.generation) << kSlotBits) | slot);
+    }
+    Pending* find(double id)
+    {
+        Slot* s = slotOf(id);
+        return s ? &s->pending : nullptr;
+    }
+    /// Takes the request out into `out`; its slot is free again. False for an id that names none.
+    bool take(double id, Pending& out)
+    {
+        Slot* s = slotOf(id);
+        if (!s)
+            return false;
+        release(*s, out);
+        return true;
+    }
+    template <class F>
+    void eraseIf(F&& f)
+    {
+        Pending gone;
+        for (Slot& s : slots_)
+            if (s.used && f(s.pending))
+                release(s, gone);
+    }
+    void clear()
+    {
+        slots_.clear();
+        free_.clear();
+        live_ = 0;
+    }
+    std::size_t size() const { return live_; }
+
+private:
+    static constexpr unsigned kSlotBits = 24;  // (and up to 28 bits of generation: an id stays an exact double)
+    struct Slot
+    {
+        Pending pending;
+        std::uint64_t generation = 0;
+        bool used = false;
+    };
+    Slot* slotOf(double id)
+    {
+        if (!(id >= 0))
+            return nullptr;
+        const std::uint64_t bits = std::uint64_t(id);
+        const std::uint64_t slot = bits & ((std::uint64_t(1) << kSlotBits) - 1);
+        if (slot >= slots_.size())
+            return nullptr;
+        Slot& s = slots_[slot];
+        return s.used && s.generation == (bits >> kSlotBits) ? &s : nullptr;
+    }
+    void release(Slot& s, Pending& out)
+    {
+        out = std::move(s.pending);
+        s.pending = Pending();
+        s.used = false;
+        free_.push_back(std::uint32_t(&s - slots_.data()));
+        --live_;
+    }
+
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> free_;
+    std::size_t live_ = 0;
+};
+
 struct Served
 {
     std::unique_ptr<http::Server> server;
@@ -64,7 +148,7 @@ struct Serve
     std::string lastTarget;  ///< the target of the request before, with its string: a busy path is asked for again
     Value lastTargetValue;
     std::map<int, std::unique_ptr<Served>> servers;
-    std::map<double, Pending> pending;
+    PendingTable pending;
     std::map<double, std::shared_ptr<http::WebSocketConnection>> sockets;
     std::map<double, std::shared_ptr<http::RawConnection>> raws;
     double nextRequest = 1;
@@ -80,8 +164,7 @@ struct Serve
         if (it->second->refHeld)
             rt.unref();
         // Its requests still unanswered go with it: an answer that comes later finds nothing to answer.
-        for (auto p = pending.begin(); p != pending.end();)
-            p = p->second.server == id ? pending.erase(p) : std::next(p);
+        pending.eraseIf([id](const Pending& p) { return p.server == id; });
         // The server object goes at the end of this round of the loop: a connection being served may still refer to it.
         std::shared_ptr<Served> keep(it->second.release());
         servers.erase(it);
@@ -204,8 +287,7 @@ void installServeNatives(Runtime& rt, Value& native)
             }
             script::Context& cx = s->rt.context();
             const http::HttpRequest& req = c.request();
-            const double requestId = s->nextRequest++;
-            s->pending[requestId] = Pending{&c, std::move(done), id};
+            const double requestId = s->pending.add(Pending{&c, std::move(done), id});
             Value body = Value::null();
             if (req.body.size()) {
                 body = cx.newUint8Array(req.body.size());
@@ -236,9 +318,12 @@ void installServeNatives(Runtime& rt, Value& native)
                 bool ascii = true;
                 for (const char ch : head)
                     ascii = ascii && static_cast<unsigned char>(ch) < 0x80;
-                const Value lines = ascii ? cx.strFill8(head.size(), [&head](std::uint8_t* to) { std::memcpy(to, head.data(), head.size()); })
-                                          : cx.str(head);
-                s->rt.callback(cb, {Value(requestId), method, s->lastTargetValue, lines, body});
+                // A short one is made as data (Context::text): a string of a few dozen bytes would be looked up in the
+                // table of names, and swept from it later.
+                const Value lines = !ascii || head.size() <= 64 ? cx.text(head)
+                                  : cx.strFill8(head.size(), [&head](std::uint8_t* to) { std::memcpy(to, head.data(), head.size()); });
+                const Value args[5] = {Value(requestId), method, s->lastTargetValue, lines, body};
+                s->rt.callback(cb, args, 5);
                 return;
             }
             std::vector<Value> headers;
@@ -451,15 +536,13 @@ void installServeNatives(Runtime& rt, Value& native)
     }, 3);
 
     def(ctx, n, "remoteAddress", [serve, &ctx](CallInfo& ci) -> Value {
-        const auto it = serve->pending.find(ci.arg(0).toDouble());
-        return it == serve->pending.end() ? Value::null() : ctx.str(it->second.context->remoteAddress());
+        const Pending* p = serve->pending.find(ci.arg(0).toDouble());
+        return p ? ctx.str(p->context->remoteAddress()) : Value::null();
     }, 1);
     def(ctx, n, "respond", [serve](CallInfo& ci) -> Value {
-        const auto it = serve->pending.find(ci.arg(0).toDouble());
-        if (it == serve->pending.end())
+        Pending p;
+        if (!serve->pending.take(ci.arg(0).toDouble(), p))
             return Value(false);
-        Pending p = std::move(it->second);
-        serve->pending.erase(it);
         http::HttpResponse& response = p.context->response();
         response.status = ci.arg(1).toInt();
         setHeaders(response, ci.arg(2));

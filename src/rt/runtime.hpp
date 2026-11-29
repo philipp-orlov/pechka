@@ -57,6 +57,8 @@ public:
     /// Call a JavaScript function from the loop, then run what it queued (`afterCallback`). An exception goes to the
     /// program's `uncaughtException` handling.
     void callback(const script::Value& fn, const std::vector<script::Value>& args = {});
+    /// The same with `count` arguments at `args` (no vector made: for what runs for every request).
+    void callback(const script::Value& fn, const script::Value* args, std::size_t count);
     void afterCallback();
 
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures

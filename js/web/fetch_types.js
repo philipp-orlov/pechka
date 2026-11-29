@@ -566,7 +566,7 @@ class Request {
     }
     get [Symbol.toStringTag]() { return 'Request'; }
     [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) {
-        return `Request (${this._bodyState.source === null ? 0 : 'body'}) ${inspect({ method: this.method, url: this.url, headers: this.headers.toJSON() }, options)}`;
+        return `Request (${!this._bodyState || this._bodyState.source === null ? 0 : 'body'}) ${inspect({ method: this.method, url: this.url, headers: this.headers.toJSON() }, options)}`;
     }
 }
 defineBody(Request.prototype);
@@ -599,7 +599,7 @@ function ServerRequest(url, method, rawHeaders, body, scheme, target, id) {
     this._method = method;
     this._headers = null;
     this._rawHeaders = rawHeaders;  // the rest: kRequestDefaults
-    this._bodyState = new BodyState(body);
+    this._bodyState = body === null ? null : new BodyState(body);  // (no state reads as no body)
     this._id = id;
 }
 ServerRequest.prototype = Request.prototype;
@@ -626,9 +626,11 @@ const statusText = {
     429: 'Too Many Requests', 500: 'Internal Server Error', 501: 'Not Implemented', 502: 'Bad Gateway', 503: 'Service Unavailable', 504: 'Gateway Timeout',
 };
 
+const kNoInit = Object.freeze({});
+
 class Response {
-    constructor(body = null, init = {}) {
-        init = init || {};
+    constructor(body = null, init = kNoInit) {
+        init = init || kNoInit;
         const status = init.status !== undefined ? Number(init.status) : 200;
         if (!(status >= 200 && status <= 599) || !Number.isInteger(status))
             throw new RangeError(`The status provided (${init.status}) is outside the range [200, 599].`);

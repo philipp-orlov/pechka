@@ -208,7 +208,8 @@ function serve(options) {
         // (The request's number: `server.requestIP` asks the native for the address with it.)
         const request = requestFromServer(null, method, head, body === null || method === 'GET' || method === 'HEAD' ? null : body, scheme, target, requestId);
         const path = compiled.length ? target.split('?')[0] : '';
-        for (const r of compiled) {
+        for (let k = 0; k < compiled.length; k++) {  // (no iterator made for each request)
+            const r = compiled[k];
             const m = r.regexp.exec(path);
             if (!m) continue;
             let handler = r.value;
