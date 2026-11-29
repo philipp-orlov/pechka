@@ -71,7 +71,10 @@ machine.
 4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
    interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
    (`../match-bun.md` T0-42, T0-43, T13-03d).
-5. Bun has a dev server and S3, Postgres and Redis clients. pechka does not have them yet.
+5. The clients of outside services are new (2026-11-29) and not yet as fast as Bun's: Postgres with many queries at
+   once 19 us a query (Bun 5.4 us), pipelined Redis commands 1.9 us (Bun 0.8 us). One at a time both are near the
+   server's own time. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and
+   SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
 
 ## Build
 
@@ -82,6 +85,9 @@ machine.
    OpenSSL, zlib and zstd instead: a smaller executable that gets the system's security updates of those libraries.
 4. Run `cmake --build build -j`.
 5. Run `tests/run_js_tests.sh build/pechka`.
+6. Run `tests/services/run.sh build/pechka` to test the Redis, PostgreSQL and S3 clients. It needs Docker and the
+   images `redis:7-alpine`, `postgres:15-alpine` and `minio/minio:RELEASE.2023-03-20T20-16-18Z`; it starts their
+   containers (ports 56379, 55432, 59000 on 127.0.0.1) and leaves them running.
 
 ## Use
 
@@ -207,6 +213,16 @@ How these got here, and what is left:
   `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
   `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML`, `Bun.YAML`, `Bun.Cookie`, `Bun.CookieMap`,
   `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
+- `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
+  pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.
+- `Bun.sql`, `SQL` and `Bun.postgres`: PostgreSQL with SCRAM-SHA-256, TLS, tagged-template queries, `sql(object)` and
+  the other helpers, `sql.array`, `unsafe`, `values`, `raw`, transactions with savepoints, `reserve`, prepared
+  statements and pipelining on a pool of connections; Bun's result arrays and `PostgresError`.
+- `Bun.s3`, `S3Client`, `S3File` and `Bun.file("s3://...")`: AWS, MinIO, R2 and other S3 stores, signed requests and
+  presigned URLs, ranges, `stat`, `list`, multipart writers.
+- HTML imports and the dev server: `import page from "./index.html"` in `Bun.serve` routes serves the page with its
+  scripts bundled, its stylesheets joined and its assets hashed; in development it rebuilds on a change and reloads
+  the browser. `pechka index.html` runs such a server.
 - `bun:sqlite` (`Database`, `Statement`, transactions, `SQLiteError`) on libsql: the same output as Bun for the
   common API; libsql files, not SQLite's. `.toml`, `.yaml` and `.yml` files import as modules.
 - `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
