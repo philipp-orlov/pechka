@@ -1,0 +1,27 @@
+create           [ "CREATE TABLE", 0 ]
+insert           [ "INSERT", 1, { id: 1, } ]
+row              { id: 1, name: "apple", qty: 3, price: "1.50", big: "9007199254740993", ok: true, data: { a: [ 1, 2 ], b: "x", }, at: 2024-01-02T03:04:05.678Z, day: 2024-05-06T00:00:00.000Z, tags: [ "\"a\"", "\"b\"" ], nums: [ 1, 2, 3 ], blob: <Buffer 68 69>, f: 2.5, u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", }
+types            [ "id:number", "name:string", "qty:number", "price:string", "big:string", "ok:boolean", "data:object", "at:Date", "day:Date", "tags:Array", "nums:Array", "blob:Buffer", "f:number", "u:string" ]
+count            [ 1, "SELECT", 1 ]
+helpers          [ { name: "apple", qty: 3, }, { name: "pear", qty: 5, }, { name: "plum", qty: 7, }, { name: "fig", qty: null, }, { name: "kiwi", qty: 1, }, count: 5, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+in list          [ { name: "pear", }, { name: "plum", }, count: 2, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+identifier       [ { n: 5, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+values           [ [ "pear", 5 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+raw              [ [ <Buffer 70 65 61 72> ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+unsafe           [ { x: 42, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+null param       [ { v: null, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+update           4
+delete           1
+begin            5
+rolled back      "rollback please"
+after rollback   0
+savepoint        "inner"
+savepoints       [ [ "sp1" ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+reserved         { one: 1, }
+syntax           [ "PostgresError", "ERR_POSTGRES_SYNTAX_ERROR", "42601", "ERROR", "syntax error at or near \"selec\"", true, true ]
+not null         [ "ERR_POSTGRES_SERVER_ERROR", "23502", "pk_items", "name", "null value in column \"name\" of relation \"pk_items\" violates not-null constraint" ]
+no table         [ "42P01", "relation \"nope\" does not exist" ]
+parallel         true
+default sql      "function"
+closed           "ok"
+exit 0

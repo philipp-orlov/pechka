@@ -277,6 +277,16 @@ class Formatter {
             this.est = 0;
             multi = true;
         }
+        if (isArray) {
+            // An array's own named properties after its elements, as "key: value" (Bun's SQL results: count, command).
+            for (const k of Object.keys(arr)) {
+                if (String(k >>> 0) === k && (k >>> 0) < 4294967295) continue;
+                sep();
+                const text = formatKey(k) + ': ';
+                this.est += text.length;
+                out += text + this.value(arr[k], depth + 1, indent + 2, false);
+            }
+        }
         this.level--;
         // Bun's code also asks goodTimeForANewLine here: its output keeps a long single line's " ]" on the line, but the
         // estimate starts again (so the next elements of the array around do not break at once).
