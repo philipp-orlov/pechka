@@ -12,7 +12,7 @@ It is built on the libscript engine, which is made to hold its memory flat for m
 
 Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on the same five fast cores):
 
-- **`Bun.serve` answers 3 to 5 times as many requests.** A fetch handler: 508,000 to 741,000 requests/s, Bun 164,000
+- **pechka's `Bun.serve` answers 3 to 5 times as many requests as Bun's.** A fetch handler: 508,000 to 741,000 requests/s, Bun 164,000
   to 171,000. A JSON handler: 394,000 to 486,000, Bun 155,000 to 167,000. A static route: 1,013,000, Bun 200,000. In
   half the memory: 20 to 23 MB, Bun 35 to 46 MB.
 - **Faster in nine of ten benchmarks, level in the tenth.** File I/O 2.6 times, buffers 1.8 times, shell 1.3 times,
