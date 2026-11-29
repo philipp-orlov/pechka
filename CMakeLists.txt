@@ -92,6 +92,7 @@ endif()
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
     src/native/natives_core.cpp
+    src/native/bundle_graph.cpp
     src/native/natives_fs.cpp
     src/native/natives_text.cpp
     src/native/natives_io.cpp

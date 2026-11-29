@@ -17,8 +17,11 @@ const kScriptParams = ['exports', 'require', 'module', '__filename', '__dirname'
 const kTs = new Set(['.ts', '.mts', '.cts', '.tsx']);
 const kCode = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx']);
 const kText = new Set(['.txt']);
+const kLeafStart = ['.json', '.toml', '.yaml', '.yml'];
 const kFile = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf',
     '.eot', '.mp3', '.mp4', '.webm', '.wav', '.ogg', '.wasm', '.pdf', '.bin']);
+/// What the bundler makes a module of itself (not printed): `add` below.
+const kLeaves = [...kLeafStart, ...kText, ...kFile];
 const kBrowserConditions = new Set(['browser', 'import', 'module', 'default']);
 const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'default']);
 
@@ -230,11 +233,17 @@ function bundleOne(entry, o, assets) {
     const conditionsFor = (esm) => (browser ? (esm ? kBrowserConditions : kBrowserRequireConditions) : undefined);
     const production = o.minify || process.env.NODE_ENV === 'production';
 
+    // What a specifier resolves to depends only on the directory it is written in, and on import or require: a
+    // bundle asks the same of one directory many times (half of the 1,089 resolutions of a 373-module bundle).
+    const resolved = new Map();
     function resolveDep(spec, from, esm) {
         if (isExternal(spec, o.external)) return spec;
-        let file;
+        const key = (esm ? 'i' : 'r') + from.slice(0, from.lastIndexOf('/')) + '\0' + spec;
+        let file = resolved.get(key);
+        if (file !== undefined) return file.startsWith('/') ? add(file) : file;
         try {
             file = loader.resolve(spec, from, esm, conditionsFor(esm));
+            resolved.set(key, file);
         } catch {
             const pkg = !spec.startsWith('.') && !spec.startsWith('/');
             errors.push(new ResolveMessage(`Could not resolve: "${spec}"${pkg ? '. Maybe you need to "bun install"?' : ''}`, spec, from,
@@ -317,12 +326,43 @@ function bundleOne(entry, o, assets) {
         }
     }
 
-    loader.listDirectories(true);
-    try {
-        add(entry);
-        while (pending.length) flush();
-    } finally {
-        loader.listDirectories(false);
+    /// The graph as the native walked it (`native.bundleGraph`), in the same order: code modules as `flush` makes
+    /// them, the other files through `add`. False when the native gave up: the walk is then done here.
+    function fromGraph() {
+        if (Object.keys(o.loader).length || process.env.NODE_PATH) return false;
+        const graph = native.bundleGraph(entry, {
+            minify: o.minify, scriptParams: kScriptParams, defines: o.defines,
+            importConditions: [...(conditionsFor(true) || loader.conditionsFor(true))],
+            requireConditions: [...(conditionsFor(false) || loader.conditionsFor(false))],
+            external: o.external, nodeBuiltins: loader.builtinModules, bunBuiltins: loader.bunBuiltinNames,
+            leaves: kLeaves, production, cwd: process.cwd(), root: o.root,
+        });
+        if (graph === null) return false;
+        for (let i = 0; i < graph.length; i++) {
+            const g = graph[i];
+            if (g[1]) {
+                add(g[0]);
+                mods[i].name = g[2];
+                continue;
+            }
+            const m = { file: g[0], index: i, kind: g[3] ? 0 : 1, code: g[2], deps: g[8], exports: g[5], stars: g[6], imports: g[7],
+                isAsync: g[4], map: {}, name: g[13] };
+            byFile.set(m.file, i);
+            mods.push(m);
+            for (let k = 0; k < g[9].length; k++) m.map[g[9][k]] = g[10][k];
+            for (let k = 0; k < g[11].length; k++) m.map[g[11][k]] = g[12][k];
+        }
+        return true;
+    }
+
+    if (!fromGraph()) {
+        loader.listDirectories(true);
+        try {
+            add(entry);
+            while (pending.length) flush();
+        } finally {
+            loader.listDirectories(false);
+        }
     }
     if (errors.length) throw errors;
     return mods;
@@ -381,8 +421,10 @@ function emit(mods, o) {
         '}' + nl;
     out += `var __modules = [${nl}`;
     for (const m of mods) {
-        const rel = path.relative(process.cwd(), m.file);
-        m.name = rel.startsWith('../') ? path.relative(o.root, m.file) : rel;
+        if (m.name === undefined) {
+            const rel = path.relative(process.cwd(), m.file);
+            m.name = rel.startsWith('../') ? path.relative(o.root, m.file) : rel;
+        }
         if (!o.minify) out += `  // ${m.name}\n`;
         const map = JSON.stringify(m.map);
         out += `  [${m.kind}, `;
@@ -415,7 +457,7 @@ function emit(mods, o) {
         out += `${runExpr};${nl}})();${nl}`;
     }
     parts.push(out);
-    return native.bundleJoin(parts, !o.minify);
+    return native.bundleJoin(parts);
 }
 
 let minifiedRuntime = null;

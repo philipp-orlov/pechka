@@ -1,0 +1,884 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+#include "native/bundle_graph.hpp"
+
+#include <dirent.h>
+#include <sched.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "json/json.hpp"
+
+namespace pechka {
+
+namespace {
+
+using json::Json;
+
+/// What makes the walk give up; caught where a file is worked on.
+struct Decline
+{
+    std::string why;
+};
+
+bool startsWith(std::string_view s, std::string_view p) { return s.size() >= p.size() && s.compare(0, p.size(), p) == 0; }
+bool endsWith(std::string_view s, std::string_view p)
+{
+    return s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0;
+}
+
+// ---- paths, as node:path does them for absolute paths ----
+
+/// path.resolve(base, rel) for an absolute `base`: joined and normalized, no trailing slash.
+std::string resolvePath(std::string_view base, std::string_view rel)
+{
+    std::string joined = !rel.empty() && rel[0] == '/' ? std::string(rel) : std::string(base) + "/" + std::string(rel);
+    std::vector<std::string_view> parts;
+    std::string_view rest = joined;
+    while (!rest.empty()) {
+        const std::size_t slash = rest.find('/');
+        const std::string_view part = rest.substr(0, slash);
+        rest = slash == std::string_view::npos ? std::string_view() : rest.substr(slash + 1);
+        if (part.empty() || part == ".")
+            continue;
+        if (part == "..") {
+            if (!parts.empty())
+                parts.pop_back();
+            continue;
+        }
+        parts.push_back(part);
+    }
+    std::string out;
+    for (const std::string_view p : parts) {
+        out += '/';
+        out += p;
+    }
+    return out.empty() ? "/" : out;
+}
+
+/// path.relative(from, to) for absolute paths.
+std::string relativePath(const std::string& from, const std::string& to)
+{
+    const auto segments = [](const std::string& p) {
+        std::vector<std::string> out;
+        const std::string normal = resolvePath("/", p);
+        for (std::size_t at = 1; at < normal.size();) {
+            const std::size_t slash = normal.find('/', at);
+            out.push_back(normal.substr(at, slash == std::string::npos ? std::string::npos : slash - at));
+            at = slash == std::string::npos ? normal.size() : slash + 1;
+        }
+        return out;
+    };
+    const std::vector<std::string> a = segments(from), b = segments(to);
+    std::size_t common = 0;
+    while (common < a.size() && common < b.size() && a[common] == b[common])
+        ++common;
+    std::string out;
+    for (std::size_t i = common; i < a.size(); ++i)
+        out += out.empty() ? ".." : "/..";
+    for (std::size_t i = common; i < b.size(); ++i) {
+        if (!out.empty())
+            out += '/';
+        out += b[i];
+    }
+    return out;
+}
+
+std::string dirname(const std::string& p)
+{
+    const std::size_t slash = p.rfind('/');
+    return slash == std::string::npos || slash == 0 ? "/" : p.substr(0, slash);
+}
+
+std::string_view basename(std::string_view p)
+{
+    const std::size_t slash = p.rfind('/');
+    return slash == std::string_view::npos ? p : p.substr(slash + 1);
+}
+
+/// path.extname, in lower case.
+std::string extname(const std::string& p)
+{
+    const std::string_view base = basename(p);
+    const std::size_t dot = base.rfind('.');
+    if (dot == std::string_view::npos || dot == 0)
+        return std::string();
+    std::string ext(base.substr(dot));
+    for (char& c : ext)
+        if (c >= 'A' && c <= 'Z')
+            c = char(c - 'A' + 'a');
+    return ext;
+}
+
+bool readText(const std::string& file, std::string& out)
+{
+    std::FILE* f = std::fopen(file.c_str(), "rb");
+    if (!f)
+        return false;
+    char buf[1 << 16];
+    for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
+        out.append(buf, n);
+    const bool ok = !std::ferror(f);
+    std::fclose(f);
+    return ok;
+}
+
+// ---- JSON values as JavaScript reads them ----
+
+/// `o[key]` of a JSON object (the last of keys given twice, as JSON.parse keeps), or null for none.
+const Json* member(const Json* o, std::string_view key)
+{
+    if (!o || !o->isObject())
+        return nullptr;
+    const Json* found = nullptr;
+    for (const auto& [k, v] : o->asObject())
+        if (k == key)
+            found = &v;
+    return found;
+}
+
+bool truthy(const Json* v)
+{
+    if (!v || v->isNull())
+        return false;
+    if (v->isBool())
+        return v->asBool();
+    if (v->isNumber())
+        return v->asDouble() != 0 && v->asDouble() == v->asDouble();
+    if (v->isString())
+        return !v->asString().empty();
+    return true;
+}
+
+const std::string* stringOf(const Json* v) { return v && v->isString() ? &v->asString() : nullptr; }
+
+constexpr const char* kCode[] = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"};
+constexpr const char* kTs[] = {".ts", ".mts", ".cts", ".tsx"};
+constexpr const char* kExtensions[] = {".tsx", ".jsx", ".ts", ".mjs", ".js", ".cjs", ".json"};
+
+template <std::size_t N>
+bool oneOf(const std::string& s, const char* const (&list)[N])
+{
+    for (const char* e : list)
+        if (s == e)
+            return true;
+    return false;
+}
+
+/// A specifier against a `Bun.build` external: the name, a subpath of it, or a pattern with `*`.
+bool externalMatches(std::string_view spec, std::string_view pattern)
+{
+    if (pattern == spec)
+        return true;
+    if (pattern.find('*') == std::string_view::npos)
+        return spec.size() > pattern.size() && startsWith(spec, pattern) && spec[pattern.size()] == '/';
+    // `*` is any run of characters, the rest literal; the whole specifier must match.
+    std::size_t s = 0, p = 0, starP = std::string_view::npos, starS = 0;
+    while (s < spec.size()) {
+        if (p < pattern.size() && pattern[p] == '*') {
+            starP = p++;
+            starS = s;
+        } else if (p < pattern.size() && pattern[p] == spec[s]) {
+            ++p;
+            ++s;
+        } else if (starP != std::string_view::npos) {
+            p = starP + 1;
+            s = ++starS;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.size() && pattern[p] == '*')
+        ++p;
+    return p == pattern.size();
+}
+
+/// The cores this process may run on (taskset, a container's limit): more threads than that only take turns.
+std::size_t usableCores()
+{
+    cpu_set_t set;
+    if (::sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0)
+        return std::size_t(CPU_COUNT(&set));
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+
+class Graph
+{
+public:
+    Graph(const BundleGraphOptions& o) : o_(o)
+    {
+        importConds_.insert(o.importConditions.begin(), o.importConditions.end());
+        requireConds_.insert(o.requireConditions.begin(), o.requireConditions.end());
+        nodeBuiltins_.insert(o.nodeBuiltins.begin(), o.nodeBuiltins.end());
+        bunBuiltins_.insert(o.bunBuiltins.begin(), o.bunBuiltins.end());
+        leaves_.insert(o.leafExtensions.begin(), o.leafExtensions.end());
+    }
+
+    bool run(const std::string& entry, std::vector<BundleModule>& out, std::string& why);
+
+private:
+    using Conds = std::unordered_set<std::string>;
+    struct Node
+    {
+        BundleModule m;
+        /// Per request, require() and import(): the file it resolves to, or (with `external`) the specifier.
+        struct Edge
+        {
+            std::string target;
+            bool external = false;
+        };
+        std::vector<Edge> requests, requires, dynamicImports;
+        std::size_t bytes = 0;  ///< the file's size, for the order of the queue
+    };
+
+    // ---- the file system, as loader.js sees it while a bundle is made ----
+    using Listing = std::unordered_map<std::string, int>;  // name -> 1 file, 2 directory, 0 look at it
+
+    std::shared_ptr<const Listing> listingOf(const std::string& dir)
+    {
+        {
+            std::lock_guard<std::mutex> lock(fsMutex_);
+            const auto it = listings_.find(dir);
+            if (it != listings_.end())
+                return it->second;
+        }
+        std::shared_ptr<Listing> names;
+        if (DIR* d = ::opendir(dir.c_str())) {
+            names = std::make_shared<Listing>();
+            while (const dirent* e = ::readdir(d)) {
+                if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0)))
+                    continue;
+                (*names)[e->d_name] = e->d_type == DT_REG ? 1 : e->d_type == DT_DIR ? 2 : 0;
+            }
+            ::closedir(d);
+        }
+        std::lock_guard<std::mutex> lock(fsMutex_);
+        return listings_.emplace(dir, std::move(names)).first->second;
+    }
+
+    /// 0 missing, 1 file, 2 directory, 3 other (links followed).
+    int kind(const std::string& p)
+    {
+        const std::size_t slash = p.rfind('/');
+        if (slash != std::string::npos && slash > 0) {
+            if (const std::shared_ptr<const Listing> names = listingOf(p.substr(0, slash))) {
+                const auto it = names->find(p.substr(slash + 1));
+                if (it == names->end())
+                    return 0;
+                if (it->second != 0)
+                    return it->second;
+            }
+        }
+        struct stat st;
+        if (::stat(p.c_str(), &st) != 0)
+            return 0;
+        return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+    }
+
+    /// The package.json in `dir`, parsed (an object; another value counts as one with no keys), or null for none.
+    std::shared_ptr<const Json> readPackageJson(const std::string& dir)
+    {
+        {
+            std::lock_guard<std::mutex> lock(fsMutex_);
+            const auto it = packages_.find(dir);
+            if (it != packages_.end())
+                return it->second;
+        }
+        std::shared_ptr<Json> pj;
+        const std::string file = dir + "/package.json";
+        if (kind(file) == 1) {
+            std::string text, error;
+            if (readText(file, text)) {
+                pj = std::make_shared<Json>();
+                if (!Json::parse(text, *pj, error))
+                    throw Decline{file + ": " + error};
+                if (!pj->isObject())
+                    *pj = Json::object();
+            }
+        }
+        std::lock_guard<std::mutex> lock(fsMutex_);
+        return packages_.emplace(dir, std::move(pj)).first->second;
+    }
+
+    /// The nearest package.json above `dir` and its directory, or null.
+    std::shared_ptr<const Json> packageScope(std::string dir, std::string& at)
+    {
+        for (;;) {
+            if (basename(dir) == "node_modules")
+                return nullptr;
+            if (std::shared_ptr<const Json> pj = readPackageJson(dir)) {
+                at = dir;
+                return pj;
+            }
+            if (dir == "/")
+                return nullptr;
+            dir = dirname(dir);
+        }
+    }
+
+    // ---- resolution, as loader.js `resolve` ----
+
+    std::optional<std::string> tryFile(const std::string& p) { return kind(p) == 1 ? std::optional(p) : std::nullopt; }
+
+    std::optional<std::string> tryExtensions(const std::string& p)
+    {
+        for (const char* ext : kExtensions)
+            if (std::optional<std::string> f = tryFile(p + ext))
+                return f;
+        return std::nullopt;
+    }
+
+    std::optional<std::string> tryIndex(const std::string& dir) { return tryExtensions(dir + "/index"); }
+
+    std::optional<std::string> tryDirectory(const std::string& dir, const Conds& conds)
+    {
+        if (const std::shared_ptr<const Json> pj = readPackageJson(dir)) {
+            const bool esm = conds.count("import") != 0;
+            for (const char* field : {"module", "main"}) {
+                if (!esm && std::string_view(field) == "module")
+                    continue;
+                const std::string* main = stringOf(member(pj.get(), field));
+                if (!main || main->empty())
+                    continue;
+                const std::string p = resolvePath(dir, *main);
+                if (std::optional<std::string> f = tryFile(p))
+                    return f;
+                if (std::optional<std::string> f = tryExtensions(p))
+                    return f;
+                if (kind(p) == 2)
+                    if (std::optional<std::string> f = tryIndex(p))
+                        return f;
+            }
+        }
+        return tryIndex(dir);
+    }
+
+    std::optional<std::string> resolveFilePath(const std::string& p, const Conds& conds)
+    {
+        const int k = kind(p);
+        if (k == 1)
+            return p;
+        if (std::optional<std::string> f = tryExtensions(p))
+            return f;
+        // `./a.js` written for a file that is `./a.ts`.
+        const std::string ext = extOfCase(p);
+        if (ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs") {
+            const std::string base = p.substr(0, p.size() - ext.size());
+            if (ext == ".mjs") {
+                if (std::optional<std::string> g = tryFile(base + ".mts"))
+                    return g;
+            } else if (ext == ".cjs") {
+                if (std::optional<std::string> g = tryFile(base + ".cts"))
+                    return g;
+            } else {
+                for (const char* alt : {".ts", ".tsx"})
+                    if (std::optional<std::string> g = tryFile(base + alt))
+                        return g;
+            }
+        }
+        if (k == 2)
+            return tryDirectory(p, conds);
+        return std::nullopt;
+    }
+
+    /// path.extname without the change of case (loader.js compares it as written).
+    static std::string extOfCase(const std::string& p)
+    {
+        const std::string_view base = basename(p);
+        const std::size_t dot = base.rfind('.');
+        return dot == std::string_view::npos || dot == 0 ? std::string() : std::string(base.substr(dot));
+    }
+
+    /// loader.js matchConditions: a string, null (the JSON value), or nothing (undefined).
+    static const Json* matchConditions(const Json* target, const Conds& conds)
+    {
+        if (target->isString() || target->isNull())
+            return target;
+        if (target->isArray()) {
+            for (const Json& t : target->asArray()) {
+                const Json* r = matchConditions(&t, conds);
+                if (r && !r->isNull())
+                    return r;
+            }
+            return nullptr;
+        }
+        if (target->isObject()) {
+            for (const auto& [key, value] : target->asObject()) {
+                if (key == "default" || conds.count(key)) {
+                    const Json* r = matchConditions(&value, conds);
+                    if (r)
+                        return r;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    static std::optional<std::string> asTarget(const Json* t)
+    {
+        return t && t->isString() ? std::optional(t->asString()) : std::nullopt;
+    }
+
+    /// loader.js resolveMap: the string target of `subpath` in an `exports` or `imports` map.
+    static std::optional<std::string> resolveMap(const Json* map, const std::string& subpath, const Conds& conds)
+    {
+        bool sugar = map->isString() || map->isArray();
+        if (map->isObject()) {
+            sugar = true;
+            for (const auto& [key, value] : map->asObject())
+                if (!key.empty() && (key[0] == '.' || key[0] == '#'))
+                    sugar = false;
+        }
+        if (sugar)
+            return subpath == "." ? asTarget(matchConditions(map, conds)) : std::nullopt;
+        if (!map->isObject())
+            return std::nullopt;
+        if (subpath.find('*') == std::string::npos)
+            if (const Json* exact = member(map, subpath))
+                return asTarget(matchConditions(exact, conds));
+        std::string best, bestKey;
+        for (const auto& [key, value] : map->asObject()) {
+            const std::size_t star = key.find('*');
+            if (star == std::string::npos)
+                continue;
+            const std::string_view prefix = std::string_view(key).substr(0, star), suffix = std::string_view(key).substr(star + 1);
+            const long bestStar = bestKey.empty() ? -1 : long(bestKey.find('*'));
+            if (startsWith(subpath, prefix) && subpath.size() >= key.size() && endsWith(subpath, suffix) &&
+                (long(prefix.size()) > bestStar || (long(prefix.size()) == bestStar && key.size() > bestKey.size()))) {
+                best = subpath.substr(prefix.size(), subpath.size() - prefix.size() - suffix.size());
+                bestKey = key;
+            }
+        }
+        if (!bestKey.empty()) {
+            std::optional<std::string> target = asTarget(matchConditions(member(map, bestKey), conds));
+            if (target) {
+                std::string out;
+                for (const char c : *target) {
+                    if (c == '*')
+                        out += best;
+                    else
+                        out += c;
+                }
+                return out;
+            }
+            return std::nullopt;
+        }
+        // The old folder form: "./dir/".
+        for (const auto& [key, value] : map->asObject()) {
+            if (endsWith(key, "/") && startsWith(subpath, key)) {
+                if (std::optional<std::string> target = asTarget(matchConditions(&value, conds)))
+                    return *target + subpath.substr(key.size());
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<std::string> resolvePackage(const std::string& dir, const Json* pj, const std::string& subpath, const Conds& conds)
+    {
+        const Json* exports = member(pj, "exports");
+        if (exports && !exports->isNull()) {
+            if (std::optional<std::string> target = resolveMap(exports, subpath, conds))
+                if (std::optional<std::string> f = resolveFilePath(resolvePath(dir, *target), conds))
+                    return f;
+            throw Decline{"Package subpath '" + subpath + "' is not defined by \"exports\" in " + dir + "/package.json"};
+        }
+        if (subpath == ".")
+            return tryDirectory(dir, conds);
+        return resolveFilePath(resolvePath(dir, subpath), conds);
+    }
+
+    /// The file `specifier` names from `fromFile`, or a builtin's id (no slash in front).
+    std::string resolve(const std::string& specifier, const std::string& fromFile, bool esm)
+    {
+        if (startsWith(specifier, "node:")) {
+            if (nodeBuiltins_.count(specifier.substr(5)))
+                return specifier;
+        } else if (nodeBuiltins_.count(specifier)) {
+            return "node:" + specifier;
+        } else if (bunBuiltins_.count(specifier)) {
+            return specifier;
+        }
+        const std::string fromDir = dirname(fromFile);
+        const Conds& conds = esm ? importConds_ : requireConds_;
+        if (startsWith(specifier, "file://"))
+            throw Decline{"a file:// specifier"};
+        if (startsWith(specifier, "./") || startsWith(specifier, "../") || specifier == "." || specifier == ".." ||
+            startsWith(specifier, "/")) {
+            if (std::optional<std::string> f = resolveFilePath(resolvePath(fromDir, specifier), conds))
+                return *f;
+            throw Decline{"cannot resolve " + specifier + " from " + fromFile};
+        }
+        if (startsWith(specifier, "#")) {
+            std::string scopeDir;
+            const std::shared_ptr<const Json> scope = packageScope(fromDir, scopeDir);
+            const Json* imports = scope ? member(scope.get(), "imports") : nullptr;
+            if (truthy(imports)) {
+                if (std::optional<std::string> target = resolveMap(imports, specifier, conds)) {
+                    if (startsWith(*target, "./")) {
+                        if (std::optional<std::string> f = resolveFilePath(resolvePath(scopeDir, *target), conds))
+                            return *f;
+                    } else {
+                        return resolve(*target, scopeDir + "/package.json", esm);
+                    }
+                }
+            }
+            throw Decline{"cannot resolve " + specifier + " from " + fromFile};
+        }
+        std::string name, subpath;
+        const std::size_t firstSlash = specifier.find('/');
+        if (specifier[0] == '@') {
+            const std::size_t second = firstSlash == std::string::npos ? std::string::npos : specifier.find('/', firstSlash + 1);
+            name = second == std::string::npos ? specifier : specifier.substr(0, second);
+            subpath = second == std::string::npos ? "." : "." + specifier.substr(second);
+        } else {
+            name = firstSlash == std::string::npos ? specifier : specifier.substr(0, firstSlash);
+            subpath = firstSlash == std::string::npos ? "." : "." + specifier.substr(firstSlash);
+        }
+        // Itself, by its own name.
+        std::string selfDir;
+        if (const std::shared_ptr<const Json> self = packageScope(fromDir, selfDir)) {
+            const std::string* selfName = stringOf(member(self.get(), "name"));
+            if (selfName && *selfName == name && member(self.get(), "exports"))
+                if (std::optional<std::string> r = resolvePackage(selfDir, self.get(), subpath, conds))
+                    return *r;
+        }
+        for (std::string d = fromDir;; d = dirname(d)) {
+            if (basename(d) != "node_modules") {
+                const std::string dir = d + "/node_modules/" + name;  // ("//node_modules/x" at the root, as loader.js)
+                if (kind(dir) == 2) {
+                    const std::shared_ptr<const Json> pj = readPackageJson(dir);
+                    if (std::optional<std::string> r = resolvePackage(dir, pj.get(), subpath, conds))
+                        return *r;
+                }
+            }
+            if (d == "/")
+                break;
+        }
+        throw Decline{"cannot resolve " + specifier + " from " + fromFile};
+    }
+
+    // ---- JSX settings, as loader.js jsxPragmaFor ----
+
+    /// tsconfig.json or jsconfig.json read as loader.js readConfigJson does (comments and trailing commas out), or
+    /// nothing when it is not there or not JSON.
+    static std::optional<Json> readConfigJson(const std::string& file)
+    {
+        std::string text;
+        if (!readText(file, text))
+            return std::nullopt;
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const char c = text[i];
+            if (c == '"') {
+                const std::size_t start = i;
+                for (++i; i < text.size() && text[i] != '"'; ++i)
+                    if (text[i] == '\\')
+                        ++i;
+                out.append(text, start, std::min(i + 1, text.size()) - start);
+            } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+                while (i < text.size() && text[i] != '\n')
+                    ++i;
+                out += '\n';
+            } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+                const std::size_t end = text.find("*/", i + 2);
+                i = end == std::string::npos ? text.size() : end + 1;
+            } else {
+                out += c;
+            }
+        }
+        // `,` before `}` or `]` with only white space between: out.
+        std::string clean;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            if (out[i] == ',') {
+                std::size_t j = i + 1;
+                while (j < out.size() && (out[j] == ' ' || out[j] == '\t' || out[j] == '\n' || out[j] == '\r' || out[j] == '\f' || out[j] == '\v'))
+                    ++j;
+                if (j < out.size() && (out[j] == '}' || out[j] == ']'))
+                    continue;
+            }
+            clean += out[i];
+        }
+        Json value;
+        std::string error;
+        if (!Json::parse(clean, value, error))
+            return std::nullopt;
+        return value;
+    }
+
+    std::string jsxPragmaFor(const std::string& dir)
+    {
+        {
+            std::lock_guard<std::mutex> lock(fsMutex_);
+            const auto it = pragmas_.find(dir);
+            if (it != pragmas_.end())
+                return it->second;
+        }
+        std::string pragma;
+        std::optional<Json> config = readConfigJson(dir + "/tsconfig.json");
+        if (!config || !truthy(&*config))
+            config = readConfigJson(dir + "/jsconfig.json");
+        if (config && truthy(&*config)) {
+            const Json* given = member(&*config, "compilerOptions");
+            const Json* o = given && truthy(given) && given->isObject() ? given : nullptr;
+            const auto text = [&](const char* key) -> const std::string* {
+                const Json* v = member(o, key);
+                if (truthy(v) && !v->isString())
+                    throw Decline{dir + ": a JSX setting that is not a string"};
+                return truthy(v) ? &v->asString() : nullptr;
+            };
+            std::vector<std::string> words;
+            const std::string* jsx = stringOf(member(o, "jsx"));
+            const std::string* importSource = text("jsxImportSource");
+            if (jsx && *jsx == "react") {
+                words.push_back("@jsxRuntime classic");
+                if (const std::string* f = text("jsxFactory"))
+                    words.push_back("@jsx " + *f);
+                if (const std::string* f = text("jsxFragmentFactory"))
+                    words.push_back("@jsxFrag " + *f);
+            } else if (importSource) {
+                words.push_back("@jsxRuntime automatic");
+            }
+            if (importSource)
+                words.push_back("@jsxImportSource " + *importSource);
+            if (!words.empty()) {
+                pragma = "/* ";
+                for (std::size_t i = 0; i < words.size(); ++i)
+                    pragma += (i ? " " : "") + words[i];
+                pragma += " */";
+            }
+        } else {
+            const std::string parent = dirname(dir);
+            pragma = parent == dir ? std::string() : jsxPragmaFor(parent);
+        }
+        std::lock_guard<std::mutex> lock(fsMutex_);
+        pragmas_.emplace(dir, pragma);
+        return pragma;
+    }
+
+    // ---- the walk ----
+
+    bool isExternal(const std::string& spec) const
+    {
+        for (const std::string& e : o_.externals)
+            if (externalMatches(spec, e))
+                return true;
+        return false;
+    }
+
+    /// The file's node, made (and queued when it is code) the first time; a file of no known kind gives up.
+    void add(const std::string& file)
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        if (byFile_.count(file))
+            return;
+        const std::string ext = extname(file);
+        const bool leaf = leaves_.count(ext) != 0;
+        if (!leaf && !oneOf(ext, kCode))
+            throw Decline{"no loader for " + file};
+        auto node = std::make_unique<Node>();
+        node->m.file = file;
+        node->m.leaf = leaf;
+        if (!leaf) {
+            struct stat st;
+            node->bytes = ::stat(file.c_str(), &st) == 0 ? std::size_t(st.st_size) : 0;
+        }
+        byFile_.emplace(file, nodes_.size());
+        nodes_.push_back(std::move(node));
+        if (!leaf) {
+            // The largest waiting file first: a large one started last would be the walk's tail.
+            const std::size_t index = nodes_.size() - 1, bytes = nodes_[index]->bytes;
+            auto at = queue_.begin();
+            while (at != queue_.end() && nodes_[*at]->bytes >= bytes)
+                ++at;
+            queue_.insert(at, index);
+            // A thread more while files wait that no thread is free for, up to the cores: a small graph starts few.
+            if (queue_.size() > idle_ && threads_.size() + 1 < maxThreads_)
+                threads_.emplace_back([this] { worker(); });
+            else
+                ready_.notify_one();
+        }
+    }
+
+    Node::Edge edge(const std::string& spec, const std::string& from, bool esm)
+    {
+        if (isExternal(spec))
+            return {spec, true};
+        std::string file = resolve(spec, from, esm);
+        if (file.empty() || file[0] != '/')
+            return {file, true};  // a builtin
+        add(file);
+        return {file, false};
+    }
+
+    void work(Node& n)
+    {
+        const std::string ext = extname(n.m.file);
+        std::string prefix;
+        if (ext == ".jsx" || ext == ".tsx") {
+            prefix = jsxPragmaFor(dirname(n.m.file));
+            if (!o_.production)
+                prefix += "/* @jsxDev */";
+        }
+        script::TranspileOptions options = o_.transpile;
+        options.typescript = oneOf(ext, kTs);
+        std::string error;
+        if (!transpileFile(n.m.file, prefix, options, n.m.result, error))
+            throw Decline{error};
+        for (const script::ModuleInfo::Request& r : n.m.result.info.requests)
+            n.requests.push_back(edge(r.specifier, n.m.file, true));
+        for (const std::string& s : n.m.result.requires)
+            n.requires.push_back(edge(s, n.m.file, false));
+        for (const std::string& s : n.m.result.dynamicImports)
+            n.dynamicImports.push_back(edge(s, n.m.file, true));
+    }
+
+    void worker()
+    {
+        for (;;) {
+            Node* n;
+            {
+                std::unique_lock<std::mutex> lock(queueMutex_);
+                ++idle_;
+                ready_.wait(lock, [&] { return !queue_.empty() || busy_ == 0 || declined_; });
+                --idle_;
+                if (declined_ || queue_.empty())
+                    return;
+                n = nodes_[queue_.front()].get();
+                queue_.pop_front();
+                ++busy_;
+            }
+            try {
+                work(*n);
+            } catch (const Decline& d) {
+                giveUp(d.why);
+            } catch (const std::exception& e) {
+                giveUp(e.what());
+            }
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            if (--busy_ == 0 && queue_.empty())
+                ready_.notify_all();
+        }
+    }
+
+    void giveUp(const std::string& why)
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        if (!declined_)
+            why_ = why;
+        declined_ = true;
+        ready_.notify_all();
+    }
+
+    const BundleGraphOptions& o_;
+    Conds importConds_, requireConds_;
+    std::unordered_set<std::string> nodeBuiltins_, bunBuiltins_, leaves_;
+
+    std::mutex fsMutex_;
+    std::unordered_map<std::string, std::shared_ptr<const Listing>> listings_;
+    std::unordered_map<std::string, std::shared_ptr<const Json>> packages_;
+    std::unordered_map<std::string, std::string> pragmas_;
+
+    std::mutex queueMutex_;
+    std::condition_variable ready_;
+    std::deque<std::size_t> queue_;
+    std::size_t busy_ = 0;
+    std::size_t idle_ = 0;  ///< threads waiting for a file
+    std::size_t maxThreads_ = usableCores();
+    std::vector<std::thread> threads_;  ///< besides the calling one; started by `add`, under queueMutex_
+    bool declined_ = false;
+    std::string why_;
+    std::vector<std::unique_ptr<Node>> nodes_;
+    std::unordered_map<std::string, std::size_t> byFile_;
+};
+
+bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::string& why)
+{
+    try {
+        add(entry);
+    } catch (const Decline& d) {
+        why = d.why;
+        return false;
+    }
+    worker();
+    // (No thread is started once the calling one is done: the queue is empty and nothing is busy.)
+    for (std::thread& t : threads_)
+        t.join();
+    if (declined_) {
+        why = why_;
+        return false;
+    }
+    // The numbers the JavaScript walk gives: in the order its rounds add the files, which is the order of a walk
+    // breadth first over the modules in their number's order, each one's requests, then require()s, then import()s.
+    std::vector<std::size_t> order{byFile_.at(entry)};
+    std::unordered_map<std::string, long> number{{entry, 0}};
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const Node& n = *nodes_[order[i]];
+        for (const std::vector<Node::Edge>* edges : {&n.requests, &n.requires, &n.dynamicImports})
+            for (const Node::Edge& e : *edges)
+                if (!e.external && number.emplace(e.target, long(order.size())).second)
+                    order.push_back(byFile_.at(e.target));
+    }
+    out.clear();
+    out.reserve(order.size());
+    for (const std::size_t at : order) {
+        Node& n = *nodes_[at];
+        n.m.name = relativePath(o_.cwd, n.m.file);
+        if (startsWith(n.m.name, "../"))
+            n.m.name = relativePath(o_.root, n.m.file);
+        const auto deps = [&](const std::vector<Node::Edge>& edges, std::vector<BundleModule::Dep>& to) {
+            for (const Node::Edge& e : edges)
+                to.push_back(e.external ? BundleModule::Dep{-1, e.target} : BundleModule::Dep{number.at(e.target), {}});
+        };
+        deps(n.requests, n.m.requests);
+        deps(n.requires, n.m.requires);
+        deps(n.dynamicImports, n.m.dynamicImports);
+        out.push_back(std::move(n.m));
+    }
+    return true;
+}
+
+}  // namespace
+
+bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,
+                   script::TranspileResult& result, std::string& error)
+{
+    std::string source = prefix;
+    if (!readText(path, source)) {
+        error = "cannot read " + path;
+        return false;
+    }
+    if (!prefix.empty() && source.compare(prefix.size(), 2, "#!") == 0) {
+        // A #! line stays first: the prefix goes after it.
+        const std::size_t eol = source.find('\n', prefix.size());
+        const std::size_t end = eol == std::string::npos ? source.size() : eol;
+        source = source.substr(prefix.size(), end - prefix.size()) + prefix + source.substr(end);
+    }
+    try {
+        result = script::transpile(source, path, options);
+    } catch (const std::exception& e) {
+        error = e.what();
+        return false;
+    }
+    return true;
+}
+
+bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, std::vector<BundleModule>& out,
+                 std::string& why)
+{
+    Graph graph(options);
+    return graph.run(entry, out, why);
+}
+
+}  // namespace pechka

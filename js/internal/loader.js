@@ -177,6 +177,20 @@ function tryFile(p) {
 }
 
 function tryExtensions(p) {
+    if (dirListings !== null) {
+        // One look at the directory's listing for all the extensions.
+        const slash = p.lastIndexOf('/');
+        const names = slash > 0 ? listingOf(p.slice(0, slash)) : null;
+        if (names !== null) {
+            const base = p.slice(slash + 1);
+            for (const ext of kExtensions) {
+                const k = names.get(base + ext);
+                if (k === 1) return p + ext;
+                if (k === 0 && kind(p + ext) === 1) return p + ext;  // a link, or a type the listing did not say
+            }
+            return null;
+        }
+    }
     for (const ext of kExtensions) {
         const f = tryFile(p + ext);
         if (f) return f;
@@ -844,4 +858,5 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories };
+module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
+    conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };

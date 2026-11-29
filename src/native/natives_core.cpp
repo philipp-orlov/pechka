@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "native/bundle_graph.hpp"
 #include "rt/runtime.hpp"
 #include "json/json.hpp"
 #include "script/transpile.hpp"
@@ -505,55 +506,123 @@ void installCoreNatives(Runtime& rt, Value& native)
         return Value(std::fclose(f) == 0 && ok);
     }, 3);
 
-    // The code that transpileFiles printed stays here, as the bytes the printer made: a result's `code` is its number.
-    // bundleJoin puts the pieces of a bundle together. A bundle of megabytes then never becomes a string of the engine
-    // (UTF-16, and one more copy for each time it is joined or indented).
-    //   bundleJoin(parts, indent) -> Uint8Array: each part a string or the number of a printed code (its last line
-    //     feed taken off and, with `indent`, two spaces after each of the others); the printed codes are then freed.
+    // The code that transpileFiles and bundleGraph printed stays here, as the bytes the printer made: a result's
+    // `code` is its number. bundleJoin puts the pieces of a bundle together, so that a bundle of megabytes never
+    // becomes a string of the engine.
+    //   bundleJoin(parts) -> Uint8Array: each part a string or the number of a printed code (its last line feed taken
+    //     off); the printed codes are then freed. A module's code is printed indented already (`indent`).
     auto printed = std::make_shared<std::vector<std::string>>();
     rt.atShutdown([printed] { printed->clear(); });
     def(ctx, native, "bundleJoin", [&ctx, printed](CallInfo& ci) -> Value {
         const Value parts = ci.arg(0);
-        const bool indent = ci.arg(1).toBool();
         const std::uint32_t count = parts.length();
-        std::string out;
+        // The pieces, then the exact size, then each one copied once into the array that is returned.
+        std::vector<std::string> texts(count);
+        std::vector<std::string_view> pieces(count);
         std::size_t total = 0;
-        for (const std::string& code : *printed)
-            total += code.size() + (indent ? code.size() / 24 : 0);
-        out.reserve(total + std::size_t(count) * 96);
         for (std::uint32_t i = 0; i < count; ++i) {
             const Value part = parts.get(i);
             if (!part.isNumber()) {
-                out += part.toString();
-                continue;
+                texts[i] = part.toString();
+                pieces[i] = texts[i];
+            } else if (const std::size_t index = std::size_t(part.toDouble()); index < printed->size()) {
+                pieces[i] = (*printed)[index];
+                if (!pieces[i].empty() && pieces[i].back() == '\n')
+                    pieces[i].remove_suffix(1);
             }
-            const std::size_t index = std::size_t(part.toDouble());
-            if (index >= printed->size())
-                continue;
-            std::string_view code = (*printed)[index];
-            if (!code.empty() && code.back() == '\n')
-                code.remove_suffix(1);
-            if (!indent) {
-                out += code;
-                continue;
-            }
-            for (std::size_t at = 0; at < code.size();) {
-                const std::size_t nl = code.find('\n', at);
-                if (nl == std::string_view::npos) {
-                    out += code.substr(at);
-                    break;
-                }
-                out += code.substr(at, nl + 1 - at);
-                out += "  ";
-                at = nl + 1;
-            }
+            total += pieces[i].size();
+        }
+        Value bytes = ctx.newUint8Array(total);
+        char* to = total ? reinterpret_cast<char*>(bytes.bytes().data) : nullptr;
+        for (const std::string_view piece : pieces) {
+            std::memcpy(to, piece.data(), piece.size());
+            to += piece.size();
         }
         printed->clear();
         printed->shrink_to_fit();
-        Value bytes = ctx.newUint8Array(out.size());
-        if (!out.empty())
-            std::memcpy(bytes.bytes().data, out.data(), out.size());
         return bytes;
+    }, 1);
+    // bundleGraph(entry, options) -> modules | null: the module graph of a bundle, walked on all cores (see
+    // native/bundle_graph.hpp); null when it gives up (the bundler then walks it in JavaScript). options: { minify,
+    // scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,
+    // production }. A module: [file, leaf, code (a number for bundleJoin), isModule, isAsync, exports (flat: name,
+    // request or -1, import name), stars, imports (requests), deps, requireSpecs, requireDeps, dynamicSpecs,
+    // dynamicDeps, name]; a leaf: [file, true, name]. A dep is a module's number or an external's specifier; the name
+    // is the file relative to options.cwd, or to options.root when that would start with `../`.
+    def(ctx, native, "bundleGraph", [&ctx, printed](CallInfo& ci) -> Value {
+        const Value o = ci.arg(1);
+        const auto strings = [](const Value& list) {
+            std::vector<std::string> out;
+            if (!list.isNullish())
+                for (std::uint32_t i = 0, n = list.length(); i < n; ++i)
+                    out.push_back(list.get(i).toString());
+            return out;
+        };
+        BundleGraphOptions options;
+        options.transpile.form = script::TranspileOptions::Form::Function;
+        options.transpile.minify = o.get("minify").toBool();
+        options.transpile.indent = options.transpile.minify ? 0 : 1;  // inside the bundle's list of modules
+        options.transpile.scriptParams = strings(o.get("scriptParams"));
+        const std::vector<std::string> defines = strings(o.get("defines"));
+        for (std::size_t i = 0; i + 1 < defines.size(); i += 2)
+            options.transpile.defines.emplace_back(defines[i], defines[i + 1]);
+        options.importConditions = strings(o.get("importConditions"));
+        options.requireConditions = strings(o.get("requireConditions"));
+        options.externals = strings(o.get("external"));
+        options.nodeBuiltins = strings(o.get("nodeBuiltins"));
+        options.bunBuiltins = strings(o.get("bunBuiltins"));
+        options.leafExtensions = strings(o.get("leaves"));
+        options.production = o.get("production").toBool();
+        options.cwd = o.get("cwd").toString();
+        options.root = o.get("root").toString();
+        std::vector<BundleModule> modules;
+        std::string why;
+        if (!bundleGraph(ci.arg(0).toString(), options, modules, why))
+            return Value::null();
+        const auto depValues = [&ctx](const std::vector<BundleModule::Dep>& deps) {
+            std::vector<Value> out;
+            out.reserve(deps.size());
+            for (const BundleModule::Dep& d : deps)
+                out.push_back(d.number >= 0 ? Value(double(d.number)) : ctx.str(d.external));
+            return ctx.array(out.data(), out.size());
+        };
+        const auto stringValues = [&ctx](const std::vector<std::string>& list) {
+            std::vector<Value> out;
+            out.reserve(list.size());
+            for (const std::string& s : list)
+                out.push_back(ctx.str(s));
+            return ctx.array(out.data(), out.size());
+        };
+        std::vector<Value> rows;
+        rows.reserve(modules.size());
+        for (BundleModule& m : modules) {
+            if (m.leaf) {
+                const Value row[3] = {ctx.str(m.file), Value(true), ctx.str(m.name)};
+                rows.push_back(ctx.array(row, 3));
+                continue;
+            }
+            const script::ModuleInfo& info = m.result.info;
+            std::vector<Value> exports;
+            for (const script::ModuleInfo::Export& e : info.exports) {
+                exports.push_back(ctx.str(e.name));
+                exports.push_back(e.request == script::ModuleInfo::kLocal ? Value(-1) : Value(double(e.request)));
+                exports.push_back(ctx.str(e.importName));
+            }
+            std::vector<Value> stars, imports;
+            for (std::uint32_t s : info.starExports)
+                stars.push_back(Value(double(s)));
+            for (const script::ModuleInfo::Import& i : info.imports)
+                imports.push_back(Value(double(i.request)));
+            const Value code(double(printed->size()));
+            printed->push_back(std::move(m.result.code));
+            const Value row[14] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
+                                   ctx.array(exports.data(), exports.size()), ctx.array(stars.data(), stars.size()),
+                                   ctx.array(imports.data(), imports.size()), depValues(m.requests),
+                                   stringValues(m.result.requires), depValues(m.requires),
+                                   stringValues(m.result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name)};
+            rows.push_back(ctx.array(row, 14));
+        }
+        return ctx.array(rows.data(), rows.size());
     }, 2);
     // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
     // defines a flat [name, text, ...]; each file
@@ -579,6 +648,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         script::TranspileOptions base;
         base.form = script::TranspileOptions::Form::Function;
         base.minify = ci.arg(1).toBool();
+        base.indent = base.minify ? 0 : 1;  // inside the bundle's list of modules
         const Value params = ci.arg(2);
         if (!params.isNullish())
             for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
@@ -591,29 +661,9 @@ void installCoreNatives(Runtime& rt, Value& native)
         auto work = [&] {
             for (std::size_t i = next++; i < items.size(); i = next++) {
                 Item& item = items[i];
-                std::string source = item.prefix;
-                std::FILE* f = std::fopen(item.path.c_str(), "rb");
-                if (!f) {
-                    item.error = "cannot read " + item.path;
-                    continue;
-                }
-                char buf[1 << 16];
-                for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
-                    source.append(buf, n);
-                std::fclose(f);
-                if (!item.prefix.empty() && source.compare(item.prefix.size(), 2, "#!") == 0) {
-                    // A #! line stays first: the prefix goes after it.
-                    const std::size_t eol = source.find('\n', item.prefix.size());
-                    const std::size_t end = eol == std::string::npos ? source.size() : eol;
-                    source = source.substr(item.prefix.size(), end - item.prefix.size()) + item.prefix + source.substr(end);
-                }
                 script::TranspileOptions o = base;
                 o.typescript = item.typescript;
-                try {
-                    item.result = script::transpile(source, item.path, o);
-                } catch (const std::exception& e) {
-                    item.error = e.what();
-                }
+                transpileFile(item.path, item.prefix, o, item.result, item.error);
             }
         };
         // A thread for every four files, up to the cores: starting one costs about as much as printing a small file.
