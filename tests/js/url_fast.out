@@ -1,0 +1,43 @@
+http://localhost:3000/x?y=1 => http://localhost:3000/x?y=1 localhost:3000 /x ?y=1  3000
+http://LOCALHOST/A => http://localhost/A localhost /A   
+HTTP://a.b/ => http://a.b/ a.b /   
+http://a..b/ => http://a..b/ a..b /   
+http://a./ => http://a./ a. /   
+http://.a/ => http://.a/ .a /   
+http://a:80/ => http://a/ a /   
+https://a:443/p => https://a/p a /p   
+https://a:444/p => https://a:444/p a:444 /p   444
+http://a:65535/ => http://a:65535/ a:65535 /   65535
+http://a:65536/ => throws
+http://a:123456/ => throws
+http://1.2.3.4/ => http://1.2.3.4/ 1.2.3.4 /   
+http://1.2.3/ => http://1.2.0.3/ 1.2.0.3 /   
+http://0x7f.1/ => http://127.0.0.1/ 127.0.0.1 /   
+http://a.1/ => throws
+http://xn--nxasmq6b/ => http://xn--nxasmq6b/ xn--nxasmq6b /   
+http://a/./b => http://a/b a /b   
+http://a/b/../c => http://a/c a /c   
+http://a/%2e/x => http://a/x a /x   
+http://a/b?c#d => http://a/b?c#d a /b ?c #d 
+http://a/b?c'd => http://a/b?c%27d a /b ?c%27d  
+http://a/b'c => http://a/b'c a /b'c   
+http://a/b c => http://a/b%20c a /b%20c   
+ws://a/ => ws://a/ a /   
+wss://a:1/ => wss://a:1/ a:1 /   1
+http://a => http://a/ a /   
+http://a?x => http://a/?x a / ?x  
+http://a#f => http://a/#f a /  #f 
+http://a/b#f?g#h => http://a/b#f?g#h a /b  #f?g#h 
+http://user@a/ => http://user@a/ a /   
+http://a/%zz => http://a/%zz a /%zz   
+http://a-b.c-d/e => http://a-b.c-d/e a-b.c-d /e   
+http://a/b//c => http://a/b//c a /b//c   
+http://-a/ => http://-a/ -a /   
+http://a/? => http://a/? a /   
+http://h/z?x /z
+/p/q http://h/p/q?x
+http://k:81/p/q?x /p/q
+https://k:81/p/q?x
+https://k:81/p/q?n=1#h /p/q
+http://h/p/q?x=2 http://h/p/q?x
+exit 0

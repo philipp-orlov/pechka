@@ -464,6 +464,7 @@ function shortenPath(url) {
 
 function serializePath(u) {
     if (u.opaque !== null) return u.opaque;
+    if (u.pathText) return u.pathText;  // the fast path's, while no setter has run
     let out = '';
     if (u.host === null && u.path.length > 1 && u.path[0] === '') out += '/.';
     for (const seg of u.path) out += '/' + seg;
@@ -493,29 +494,108 @@ const kSearchParams = Symbol('searchParams');
 // The common absolute URL (http, https, ws, wss; a lower-case or upper-case ASCII host name or a plain IPv4 address; a
 // path, query and fragment of characters none of the encode sets touch, without dot segments): the record the basic
 // parser would make, made by one regular expression. Anything else goes to the parser.
-const kSimple = /^(https?|wss?):\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)(?::(\d{1,5}))?(\/[A-Za-z0-9\-._~!$&'()*+,;=:@%\/]*)?(\?[A-Za-z0-9\-._~!$&()*+,;=:@%\/?]*)?(#[A-Za-z0-9\-._~!$&'()*+,;=:@%\/?#]*)?$/;
 const kDotSegment = /(^|\/)(\.|%2e){1,2}(\/|$)/i;
 const kIPv4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+// Character classes of the fast path, as bits by code: 1 host label, 2 path, 4 query, 8 fragment.
+const kChars = new Uint8Array(128);
+(() => {
+    const mark = (chars, bit) => { for (const ch of chars) kChars[ch.charCodeAt(0)] |= bit; };
+    const alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    mark(alnum + '-', 1);
+    mark(alnum + "-._~!$&'()*+,;=:@%/", 2);
+    mark(alnum + '-._~!$&()*+,;=:@%/?', 4);
+    mark(alnum + "-._~!$&'()*+,;=:@%/?#", 8);
+})();
+const kSchemes = { http: 'http:', https: 'https:', ws: 'ws:', wss: 'wss:' };
+
+/// A URL that needs none of the parser's rules: an http, https, ws or wss scheme in lower case, a host of letters,
+/// digits and hyphens, an optional port, and a path, query and fragment of characters that stay as they are. Anything
+/// else (null) goes to the parser.
 function fastParse(input) {
-    const m = kSimple.exec(input);
-    if (m === null) return null;
-    const scheme = m[1] + ':';
-    const host = m[2].toLowerCase();
-    // A host that ends in a number is an IPv4 address: only the canonical dotted form is taken as it is.
-    if (/(^|\.)(\d+|0x[0-9a-f]*)\.?$/.test(host) && !kIPv4.test(host)) return null;
-    if (/(^|\.)xn--/.test(host)) return null;  // punycode labels are checked by the parser
-    let port = null;
-    if (m[3] !== undefined) {
-        const n = Number(m[3]);
-        if (n > 65535) return null;
-        port = n === special[scheme] ? null : n;
+    const n = input.length;
+    let i = input.indexOf('://');
+    if (i < 2 || i > 5) return null;
+    const scheme = kSchemes[input.slice(0, i)];
+    if (scheme === undefined) return null;
+    i += 3;
+    // The host: labels of [A-Za-z0-9-], one dot between.
+    const hostStart = i;
+    let lastLabel = i;
+    for (; i < n; i++) {
+        const c = input.charCodeAt(i);
+        if (c < 128 && (kChars[c] & 1)) continue;
+        if (c === 0x2e && i > lastLabel) { lastLabel = i + 1; continue; }
+        break;
     }
-    const pathText = m[4] === undefined ? '/' : m[4];
-    if (kDotSegment.test(pathText)) return null;
+    if (i === lastLabel) return null;  // an empty label (or no host)
+    let host = input.slice(hostStart, i).toLowerCase();
+    // A host that ends in a number is an IPv4 address: only the canonical dotted form is taken as it is.
+    const last = host.slice(lastLabel - hostStart);
+    const c0 = last.charCodeAt(0);
+    if (c0 >= 0x30 && c0 <= 0x39 && /^(\d+|0x[0-9a-f]*)$/.test(last) && !kIPv4.test(host)) return null;
+    if (host.includes('xn--') && /(^|\.)xn--/.test(host)) return null;  // punycode labels are checked by the parser
+    let port = null;
+    if (input.charCodeAt(i) === 0x3a) {
+        const portStart = ++i;
+        while (i < n && i - portStart < 6) {
+            const c = input.charCodeAt(i);
+            if (c < 0x30 || c > 0x39) break;
+            i++;
+        }
+        if (i === portStart || i - portStart > 5) return null;
+        const p = Number(input.slice(portStart, i));
+        if (p > 65535) return null;
+        port = p === special[scheme] ? null : p;
+    }
+    let pathText = '/';
+    if (input.charCodeAt(i) === 0x2f) {
+        const start = i;
+        while (++i < n) {
+            const c = input.charCodeAt(i);
+            if (!(c < 128 && (kChars[c] & 2))) break;
+        }
+        pathText = input.slice(start, i);
+        if ((pathText.includes('.') || pathText.includes('%')) && kDotSegment.test(pathText)) return null;
+    }
+    let query = null, fragment = null;
+    if (input.charCodeAt(i) === 0x3f) {
+        const start = i + 1;
+        while (++i < n) {
+            const c = input.charCodeAt(i);
+            if (!(c < 128 && (kChars[c] & 4))) break;
+        }
+        query = input.slice(start, i);
+    }
+    if (input.charCodeAt(i) === 0x23) {
+        const start = i + 1;
+        while (++i < n) {
+            const c = input.charCodeAt(i);
+            if (!(c < 128 && (kChars[c] & 8))) break;
+        }
+        fragment = input.slice(start, i);
+    }
+    if (i !== n) return null;
+    const rest = pathText.slice(1);
     return {
-        scheme, username: '', password: '', host, port, path: pathText.slice(1).split('/'), opaque: null,
-        query: m[5] === undefined ? null : m[5].slice(1), fragment: m[6] === undefined ? null : m[6].slice(1),
+        scheme, username: '', password: '', host, port, path: rest.includes('/') ? rest.split('/') : [rest], opaque: null,
+        query, fragment, pathText,
     };
+}
+
+// The last URL the fast path took, and what it made of it: a server parses the same text request after request.
+let lastInput = null, lastRecord = null;
+const copyRecord = (u) => ({
+    scheme: u.scheme, username: '', password: '', host: u.host, port: u.port, path: u.path.slice(), opaque: null, query: u.query,
+    fragment: u.fragment, pathText: u.pathText,
+});
+function fastParseCached(input) {
+    if (input === lastInput) return copyRecord(lastRecord);
+    const u = fastParse(input);
+    if (u !== null) {
+        lastInput = input;
+        lastRecord = copyRecord(u);
+    }
+    return u;
 }
 
 class URL {
@@ -526,7 +606,7 @@ class URL {
             b = parse(String(base), null);
             if (!b) throw failure(String(base));
         }
-        const u = (b === null && fastParse(input)) || parse(input, b);
+        const u = (b === null && fastParseCached(input)) || parse(input, b);
         if (!u) throw failure(input);
         this[kUrl] = u;
         this[kSearchParams] = null;
@@ -555,7 +635,11 @@ class URL {
         return `${u.scheme}//${u.host}${u.port !== null ? ':' + u.port : ''}`;
     }
     get protocol() { return this[kUrl].scheme; }
-    set protocol(v) { parse(String(v) + ':', null, this[kUrl], 'scheme start'); }
+    set protocol(v) {
+        const u = this[kUrl];
+        u.pathText = '';
+        parse(String(v) + ':', null, u, 'scheme start');
+    }
     get username() { return this[kUrl].username; }
     set username(v) {
         const u = this[kUrl];
@@ -575,6 +659,7 @@ class URL {
     }
     set host(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         if (u.opaque !== null) return;
         const copy = Object.assign({}, u, { path: u.path.slice() });
         if (parse(String(v), null, copy, 'host')) Object.assign(u, copy);
@@ -582,6 +667,7 @@ class URL {
     get hostname() { const h = this[kUrl].host; return h === null ? '' : h; }
     set hostname(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         if (u.opaque !== null) return;
         const copy = Object.assign({}, u, { path: u.path.slice() });
         if (parse(String(v), null, copy, 'hostname')) Object.assign(u, copy);
@@ -589,6 +675,7 @@ class URL {
     get port() { const p = this[kUrl].port; return p === null ? '' : String(p); }
     set port(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         if (u.host === null || u.host === '' || u.scheme === 'file:') return;
         v = String(v);
         if (v === '') { u.port = null; return; }
@@ -597,6 +684,7 @@ class URL {
     get pathname() { return serializePath(this[kUrl]); }
     set pathname(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         if (u.opaque !== null) return;
         u.path = [];
         parse(String(v), null, u, 'path start');
@@ -604,6 +692,7 @@ class URL {
     get search() { const q = this[kUrl].query; return q === null || q === '' ? '' : '?' + q; }
     set search(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         v = String(v);
         if (v === '') { u.query = null; if (this[kSearchParams]) this[kSearchParams]._update(''); return; }
         if (v[0] === '?') v = v.slice(1);
@@ -621,6 +710,7 @@ class URL {
     get hash() { const f = this[kUrl].fragment; return f === null || f === '' ? '' : '#' + f; }
     set hash(v) {
         const u = this[kUrl];
+        u.pathText = '';  // the path may change
         v = String(v);
         if (v === '') { u.fragment = null; return; }
         if (v[0] === '#') v = v.slice(1);

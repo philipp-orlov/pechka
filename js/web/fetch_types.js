@@ -668,9 +668,15 @@ class Response {
         try { location = new (require('web/url').URL)(location).href; } catch {}
         return new Response(null, { status, headers: { location } });
     }
-    static json(data, init = {}) {
+    static json(data, init) {
         const s = JSON.stringify(data);
         if (s === undefined) throw new TypeError('The data is not JSON serializable');
+        if (!init || init.headers === undefined) {
+            // No headers given: none are made until read (the server sends the type from `_bodyType`).
+            const r = new Response(s, init || kNoInit);
+            r._bodyType = 'application/json;charset=utf-8';
+            return r;
+        }
         const headers = new Headers(init.headers);
         if (!headers.has('content-type')) headers.set('content-type', 'application/json;charset=utf-8');
         return new Response(s, Object.assign({}, init, { headers }));
