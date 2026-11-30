@@ -1064,4 +1064,4 @@ async function cli(command, args) {
     }
 }
 
-module.exports = { cli, parseJsonc, lockText, resolveTree };
+module.exports = { cli, parseJsonc, lockText, resolveTree, Registry, loadConfig, pick, readPackageJson };

@@ -111,6 +111,20 @@ return {
             }, (e) => internal.onUncaught(e));
             return;
         }
+        if (native.command === 'outdated' || native.command === 'pm') {
+            const pm = internalRequire('internal/pm');
+            Promise.resolve(native.command === 'pm' ? pm.pm(native.argv.slice(1)) : pm.outdated()).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
+        if (native.command === 'update') {
+            // Every package again from the registry within the ranges of package.json (the lockfile is not followed).
+            internalRequire('internal/install').cli('update', ['--force', ...native.argv.slice(1).filter((a) => a.startsWith('-'))]).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.command === 'init') {
             internalRequire('internal/init').cli(native.argv.slice(1)).then((code) => {
                 if (code) process.exitCode = code;

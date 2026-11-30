@@ -41,6 +41,8 @@ void usage(std::FILE* out)
                  "       pechka build --compile <entry> --outfile <file>   make a standalone executable (--no-bytecode)\n"
                  "       pechka install            install the dependencies of package.json (also: add <pkg>, remove <pkg>)\n"
                  "       pechka init [-y]          a new project here: package.json, tsconfig.json, index.ts, then install\n"
+                 "       pechka update | outdated  dependencies again within their ranges | what has newer versions\n"
+                 "       pechka pm ls [--all] | bin | cache [rm]   the package manager's utilities\n"
                  "       pechka -e <code>     run the code\n"
                  "       pechka -p <code>     run the code and print its value\n\n"
                  "  -v, --version   print the version\n"
@@ -142,7 +144,8 @@ int main(int argc, char** argv)
             continue;
         static const char* const kCommands[][2] = {
             {"test", "test"}, {"build", "build"}, {"install", "install"}, {"i", "install"}, {"add", "add"}, {"a", "add"},
-            {"remove", "remove"}, {"rm", "remove"}, {"x", "x"}, {"init", "init"},
+            {"remove", "remove"}, {"rm", "remove"}, {"x", "x"}, {"init", "init"}, {"outdated", "outdated"}, {"pm", "pm"},
+            {"update", "update"},
         };
         const char* command = nullptr;
         for (const auto& c : kCommands)

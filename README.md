@@ -28,7 +28,10 @@ uptime.
 | `bunx <bin>`, `bun x <bin>` | the same | done: a binary of `node_modules/.bin`, else the package installed into the cache |
 | `bun --version` | `1.3.0` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
 | `bun -e`, `bun -p` | the same | done |
-| `bun init`, `bun create`, `bun update`, `bun outdated`, `bun pm`, `bun link`, `bun publish`, `bun upgrade` | | not yet |
+| `bun init` | the same | done: Bun 1.3.0's files byte for byte (`CLAUDE.md` when Claude Code is in use), then `install` |
+| `bun update`, `bun outdated` | the same | done: `update` resolves again within the ranges of package.json; `outdated` lists Current, Update and Latest |
+| `bun pm ls [--all]`, `bun pm bin`, `bun pm cache [rm]` | the same | done |
+| `bun create`, `bun link`, `bun publish`, `bun upgrade`, `bun pm pack`, `bun pm why`, `bun pm version` | | not yet |
 
 What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's modules) is listed under
 [What works](#what-works-m1-in-progress).
@@ -150,7 +153,9 @@ pechka -p '[1, 2].map((x) => x * 2)'
 pechka test                     # *.test.ts and the others, with bun:test
 pechka build src/index.ts --outdir out [--minify] [--target bun|node|browser] [--format esm|cjs|iife]
 pechka build --compile src/server.ts --outfile server   # one executable, see examples/
-pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>
+pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>, update, outdated
+pechka init                     # a new project, as bun init
+pechka pm ls --all              # the dependency tree of the lockfile (also: pm bin, pm cache [rm])
 ```
 
 [examples/](examples/README.md) has small programs: hello, a todo web API on `bun:sqlite` compiled to one
