@@ -47,6 +47,10 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 | `Bun.serve` fetch handler, 32 / 64 connections | **508,000 / 741,000 requests/s**, **21 MB** | 164,000 / 171,000 requests/s, 42 MB |
 | `Bun.serve` JSON handler, 32 / 64 connections | **394,000 / 486,000 requests/s**, **23 MB** | 155,000 / 167,000 requests/s, 45 MB |
 | `Bun.serve` static route, 32 connections | **1,013,000 requests/s**, **20 MB** | 200,000 requests/s, 35 MB |
+| `Bun.sql` (PostgreSQL 15), 20,000 queries at once | **3.8 us a query**, **0.32 s CPU** | 5.5 us a query, 0.78 s CPU |
+| `Bun.sql`, one query at a time | **16 to 19 us**, **34 MB** | 20 to 33 us, 73 MB |
+| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.45 us a command (level), **0.17 s CPU**, **77 MB** | 0.40 to 0.62 us, 0.25 s CPU, 132 MB |
+| `Bun.redis`, one command at a time | **13 to 18 us**, **24 MB** | 17 to 22 us, 51 MB |
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
@@ -55,8 +59,10 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 
 `taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of five runs and its peak resident
 memory. Without `taskset`, a run can land on the machine's slow cores, and the times then vary by up to 40%.
-`bench/vs_bun/startup.py` times the start. `bench/serve/run.sh` loads the servers (`bench/serve.md`). Run them on your
-machine.
+`bench/vs_bun/startup.py` times the start. `bench/serve/run.sh` loads the servers (`bench/serve.md`). The `Bun.sql` and
+`Bun.redis` rows run against the Docker containers of `tests/services/run.sh` on the containers' own addresses: through
+Docker's port proxy (127.0.0.1) both runtimes wait longer, and in some runs up to a fifth of pechka's single queries wait
+1 to 3 ms more (Bun's do not). `bench/clients/` has the four programs. Run them on your machine.
 
 ### Where Bun is still ahead
 
@@ -71,11 +77,8 @@ machine.
 4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
    interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
    (`../match-bun.md` T0-42, T0-43, T13-03d).
-5. The clients of outside services are new (2026-11-29). One at a time they are as fast as Bun's: a Redis command
-   14 to 18 us (Bun 11 to 26 us), a Postgres query a median of 20 us (Bun 17 us). Under load they are not: Postgres
-   with 20,000 queries at once 13 to 18 us a query (Bun 5.4 to 6.1 us), pipelined Redis commands 0.74 us (Bun 0.40 to
-   0.46 us). The cause is the engine's cost of a promise, a host call and a short string (`../match-bun.md` T0-44). The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and
-   SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
+5. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
+   `Bun.sql`, and Redis Cluster, are not there yet.
 
 ## Build
 
