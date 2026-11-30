@@ -155,6 +155,7 @@ class RedisClient {
         this._rest = null;         // bytes of a reply not complete yet
         this._channels = new Map();  // channel -> Set of listeners
         this._patterns = new Map();
+        this._subscribed = 0;        // channels and patterns: a command checks this, not the maps' sizes
         this.onconnect = null;
         this.onclose = null;
     }
@@ -231,6 +232,7 @@ class RedisClient {
         this._state = 3;
         this._channels.clear();
         this._patterns.clear();
+        this._subscribed = 0;
         if (open) this._sock.destroy();
     }
 
@@ -250,7 +252,7 @@ class RedisClient {
 
     _send(name, args, map, buffer, method) {
         if (this._state === 3) return Promise.reject(closedError());
-        if ((this._channels.size || this._patterns.size) && !kSubscriberCommands.has(name))
+        if (this._subscribed !== 0 && !kSubscriberCommands.has(name))
             return Promise.reject(redisError('RedisClient.prototype.' + (method || name.toLowerCase()) + ' cannot be called while in subscriber mode.',
                 'ERR_REDIS_INVALID_STATE'));
         try { checkArgs(args); } catch (e) { return Promise.reject(e); }
@@ -346,6 +348,7 @@ class RedisClient {
                 set.add(listener);
             }
         }
+        this._subscribed = this._channels.size + this._patterns.size;
         if (this._state === 3) return Promise.reject(closedError());
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
@@ -372,6 +375,7 @@ class RedisClient {
                 list.push(c);
             }
         }
+        this._subscribed = this._channels.size + this._patterns.size;
         if (list.length === 0 || this._sock === null) return Promise.resolve();
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
