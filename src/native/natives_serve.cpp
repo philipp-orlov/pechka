@@ -497,7 +497,7 @@ void installServeNatives(Runtime& rt, Value& native)
             }
             script::Context& cx = s->rt.context();
             const http::HttpRequest& req = c.request();
-            const double requestId = s->pending.add(Pending{&c, std::move(done), id});
+            const double requestId = s->pending.add(Pending{&c, std::move(done), id, nullptr, {}});
             Value body = Value::null();
             if (req.body.size()) {
                 body = cx.newUint8Array(req.body.size());

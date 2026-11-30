@@ -42,7 +42,7 @@ struct BundleModule
         long number = -1;
         std::string external;
     };
-    std::vector<Dep> requests, requires, dynamicImports;
+    std::vector<Dep> requests, requireCalls, dynamicImports;
 };
 
 /// The graph from `entry`, its modules in the bundler's order (the entry first). False, with `why`, when it gives up.

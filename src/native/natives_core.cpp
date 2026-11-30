@@ -403,10 +403,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         const script::TranspileResult r = script::transpile(ci.arg(0).toString(), ci.arg(1).toString(), o);
         Value out = moduleInfoObject(ctx, r.info);
         out.set("code", ctx.str(r.code));
-        Value requires = ctx.array();
-        for (const std::string& s : r.requires)
-            requires.push(ctx.str(s));
-        out.set("requires", requires);
+        Value requireCalls = ctx.array();
+        for (const std::string& s : r.requireCalls)
+            requireCalls.push(ctx.str(s));
+        out.set("requires", requireCalls);
         Value dynamic = ctx.array();
         for (const std::string& s : r.dynamicImports)
             dynamic.push(ctx.str(s));
@@ -690,7 +690,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             const Value row[14] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
                                    ctx.array(exports.data(), exports.size()), ctx.array(stars.data(), stars.size()),
                                    ctx.array(imports.data(), imports.size()), depValues(m.requests),
-                                   stringValues(m.result.requires), depValues(m.requires),
+                                   stringValues(m.result.requireCalls), depValues(m.requireCalls),
                                    stringValues(m.result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name)};
             rows.push_back(ctx.array(row, 14));
         }
@@ -758,10 +758,10 @@ void installCoreNatives(Runtime& rt, Value& native)
             Value o = moduleInfoObject(ctx, r.info);
             o.set("code", Value(double(printed->size())));
             printed->push_back(std::move(item.result.code));
-            Value requires = ctx.array();
-            for (const std::string& s : r.requires)
-                requires.push(ctx.str(s));
-            o.set("requires", requires);
+            Value requireCalls = ctx.array();
+            for (const std::string& s : r.requireCalls)
+                requireCalls.push(ctx.str(s));
+            o.set("requires", requireCalls);
             Value dynamic = ctx.array();
             for (const std::string& s : r.dynamicImports)
                 dynamic.push(ctx.str(s));

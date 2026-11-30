@@ -239,7 +239,7 @@ private:
             std::string target;
             bool external = false;
         };
-        std::vector<Edge> requests, requires, dynamicImports;
+        std::vector<Edge> requests, requireCalls, dynamicImports;
         std::size_t bytes = 0;  ///< the file's size, for the order of the queue
     };
 
@@ -738,8 +738,8 @@ private:
             throw Decline{error};
         for (const script::ModuleInfo::Request& r : n.m.result.info.requests)
             n.requests.push_back(edge(r.specifier, n.m.file, true));
-        for (const std::string& s : n.m.result.requires)
-            n.requires.push_back(edge(s, n.m.file, false));
+        for (const std::string& s : n.m.result.requireCalls)
+            n.requireCalls.push_back(edge(s, n.m.file, false));
         for (const std::string& s : n.m.result.dynamicImports)
             n.dynamicImports.push_back(edge(s, n.m.file, true));
     }
@@ -825,7 +825,7 @@ bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::s
     std::unordered_map<std::string, long> number{{entry, 0}};
     for (std::size_t i = 0; i < order.size(); ++i) {
         const Node& n = *nodes_[order[i]];
-        for (const std::vector<Node::Edge>* edges : {&n.requests, &n.requires, &n.dynamicImports})
+        for (const std::vector<Node::Edge>* edges : {&n.requests, &n.requireCalls, &n.dynamicImports})
             for (const Node::Edge& e : *edges)
                 if (!e.external && number.emplace(e.target, long(order.size())).second)
                     order.push_back(byFile_.at(e.target));
@@ -842,7 +842,7 @@ bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::s
                 to.push_back(e.external ? BundleModule::Dep{-1, e.target} : BundleModule::Dep{number.at(e.target), {}});
         };
         deps(n.requests, n.m.requests);
-        deps(n.requires, n.m.requires);
+        deps(n.requireCalls, n.m.requireCalls);
         deps(n.dynamicImports, n.m.dynamicImports);
         out.push_back(std::move(n.m));
     }
