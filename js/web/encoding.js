@@ -7,8 +7,9 @@ class TextEncoder {
     get encoding() { return 'utf-8'; }
     encode(input = '') { return text.encodeUtf8(String(input)); }
     encodeInto(source, destination) {
-        const [read, written] = text.encodeUtf8Into(String(source), destination, 0);
-        return { read, written };
+        const s = String(source);
+        const r = text.encodeUtf8Into(s, destination, 0);
+        return typeof r === 'number' ? { read: s.length, written: r } : { read: r[0], written: r[1] };
     }
     get [Symbol.toStringTag]() { return 'TextEncoder'; }
 }
@@ -109,19 +110,16 @@ function invalidCharacter(what) {
 
 function btoa(data) {
     if (arguments.length === 0) throw new TypeError('btoa requires 1 argument');
-    const s = String(data);
-    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 255) throw invalidCharacter('Invalid character');
-    const bytes = text.encodeLatin1(s);
-    return text.encodeBase64(bytes, 0, bytes.length, false);
+    const r = text.btoa(String(data));
+    if (r === null) throw invalidCharacter('The string contains invalid characters.');
+    return r;
 }
 
 function atob(data) {
     if (arguments.length === 0) throw new TypeError('atob requires 1 argument');
-    let s = String(data).replace(/[\t\n\f\r ]/g, '');
-    if (s.length % 4 === 0) s = s.replace(/==?$/, '');
-    if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw invalidCharacter('The string to be decoded is not correctly encoded.');
-    const bytes = text.decodeBase64(s);
-    return text.decodeLatin1(bytes, 0, bytes.length, false);
+    const r = text.atob(String(data));
+    if (r === null) throw invalidCharacter('The string contains invalid characters.');
+    return r;
 }
 
 module.exports = { TextEncoder, TextDecoder, atob, btoa };

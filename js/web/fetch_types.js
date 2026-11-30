@@ -203,7 +203,24 @@ function parseFormData(bytes, contentType) {
 
 // ---- Headers ----
 const tokenRe = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-function normalizeValue(v) { return String(v).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, ''); }
+const isBlank = (c) => c === 32 || c === 9 || c === 10 || c === 13;
+function normalizeValue(v) {
+    const s = typeof v === 'string' ? v : String(v);
+    // Most values have no white space around them: only the two ends are looked at.
+    if (s.length === 0 || (!isBlank(s.charCodeAt(0)) && !isBlank(s.charCodeAt(s.length - 1)))) return s;
+    return s.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+}
+/// The lower-case form of a header name that was checked before: the names of a program are few.
+const kLowerNames = new Map();
+function keyOf(name) {
+    let key = kLowerNames.get(name);
+    if (key === undefined) {
+        checkName(name);
+        key = name.toLowerCase();
+        if (kLowerNames.size < 512) kLowerNames.set(name, key);
+    }
+    return key;
+}
 function checkName(name) {
     if (!tokenRe.test(name)) throw new TypeError(`Invalid header name: "${name}"`);
 }
@@ -231,32 +248,31 @@ class Headers {
         }
     }
     append(name, value) {
-        name = String(name);
+        if (typeof name !== 'string') name = String(name);
         value = normalizeValue(value);
-        checkName(name);
+        const key = keyOf(name);
         checkValue(value);
         if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
-        const key = name.toLowerCase();
         const entry = this._map.get(key);
         if (entry) entry[1].push(value);
         else this._map.set(key, [name, [value]]);
     }
     set(name, value) {
-        name = String(name);
+        if (typeof name !== 'string') name = String(name);
         value = normalizeValue(value);
-        checkName(name);
+        const key = keyOf(name);
         checkValue(value);
         if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
-        this._map.set(name.toLowerCase(), [name, [value]]);
+        this._map.set(key, [name, [value]]);
     }
     delete(name) {
         if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
         this._map.delete(String(name).toLowerCase());
     }
     get(name) {
-        const entry = this._map.get(String(name).toLowerCase());
+        const entry = this._map.get(kLowerNames.get(name) || String(name).toLowerCase());
         if (!entry) return null;
-        return entry[1].join(String(name).toLowerCase() === 'set-cookie' ? ', ' : ', ');
+        return entry[1].length === 1 ? entry[1][0] : entry[1].join(', ');
     }
     getSetCookie() { const e = this._map.get('set-cookie'); return e ? e[1].slice() : []; }
     getAll(name) { const e = this._map.get(String(name).toLowerCase()); return e ? e[1].slice() : []; }

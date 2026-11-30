@@ -28,12 +28,15 @@ class Hash {
     }
     update(data, encoding) {
         if (this._done) { const e = new Error('Digest already called'); e.code = 'ERR_CRYPTO_HASH_FINALIZED'; throw e; }
-        nc.hashUpdate(this._handle, typeof data === 'string' ? data : toBytes(data, encoding));
+        nc.hashUpdate(this._handle, typeof data === 'string' && (encoding === undefined || encoding === 'utf8' || encoding === 'utf-8') ? data : toBytes(data, encoding));
         return this;
     }
     digest(encoding) {
         if (this._done) { const e = new Error('Digest already called'); e.code = 'ERR_CRYPTO_HASH_FINALIZED'; throw e; }
         this._done = true;
+        // Hex and base64 text come straight from the digest, with no Buffer between.
+        if (encoding === 'hex') return nc.hashDigest(this._handle, this._outputLength, 1);
+        if (encoding === 'base64') return nc.hashDigest(this._handle, this._outputLength, 2);
         return encodeOut(nc.hashDigest(this._handle, this._outputLength), encoding);
     }
     copy() {
@@ -86,14 +89,7 @@ function randomBytes(size, cb) {
     if (typeof cb === 'function') { process.nextTick(cb, null, b); return undefined; }
     return b;
 }
-function randomUUID() {
-    const b = new Uint8Array(16);
-    nc.random(b);
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    const h = Buffer.from(b).toString('hex');
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+function randomUUID() { return nc.randomUUID(); }
 function randomInt(min, max, cb) {
     if (max === undefined || typeof max === 'function') { cb = max; max = min; min = 0; }
     const range = max - min;

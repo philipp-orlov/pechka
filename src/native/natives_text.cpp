@@ -345,6 +345,126 @@ bool isAsciiUnits(std::u16string_view in)
     return any < 0x80;
 }
 
+/// The ASCII characters at the front of `in` as bytes into `out`: the count, which stops at the first other character.
+template <class C>
+std::size_t narrowAsciiPrefix(const C* in, std::size_t n, std::uint8_t* out)
+{
+    std::size_t i = 0;
+#if defined(__aarch64__)
+    if constexpr (sizeof(C) == 2) {
+        for (; i + 16 <= n; i += 16) {
+            const uint16x8_t a = vld1q_u16(reinterpret_cast<const std::uint16_t*>(in + i));
+            const uint16x8_t b = vld1q_u16(reinterpret_cast<const std::uint16_t*>(in + i + 8));
+            if (vmaxvq_u16(vorrq_u16(a, b)) >= 0x80)
+                break;
+            vst1q_u8(out + i, vcombine_u8(vmovn_u16(a), vmovn_u16(b)));
+        }
+    } else {
+        for (; i + 16 <= n; i += 16) {
+            const uint8x16_t a = vld1q_u8(reinterpret_cast<const std::uint8_t*>(in + i));
+            if (vmaxvq_u8(a) >= 0x80)
+                break;
+            vst1q_u8(out + i, a);
+        }
+    }
+#endif
+    for (; i < n && std::make_unsigned_t<C>(in[i]) < 0x80; ++i)
+        out[i] = std::uint8_t(in[i]);
+    return i;
+}
+
+/// The size of UTF-16 `in` as UTF-8, a lone surrogate as the three bytes of U+FFFD.
+std::size_t utf8Length(std::u16string_view in)
+{
+    // One byte for each unit, one more from 0x80, one more from 0x800: loops the compiler makes vector code of. A
+    // surrogate is three bytes so; a pair is four, which the second pass takes off.
+    const char16_t* p = in.data();
+    const std::size_t n = in.size();
+    std::size_t size = n, i = 0;
+    bool surrogates = false;
+#if defined(__aarch64__)
+    while (n - i >= 8) {
+        // Each lane counts up to two for a unit: 16384 blocks stay inside 16 bits.
+        const std::size_t end = i + std::min<std::size_t>((n - i) / 8, 16384) * 8;
+        uint16x8_t more = vdupq_n_u16(0), any = vdupq_n_u16(0);
+        for (; i < end; i += 8) {
+            const uint16x8_t c = vld1q_u16(reinterpret_cast<const std::uint16_t*>(p + i));
+            more = vsubq_u16(more, vcgeq_u16(c, vdupq_n_u16(0x80)));
+            more = vsubq_u16(more, vcgeq_u16(c, vdupq_n_u16(0x800)));
+            any = vorrq_u16(any, vceqq_u16(vandq_u16(c, vdupq_n_u16(0xF800)), vdupq_n_u16(0xD800)));
+        }
+        size += vaddlvq_u16(more);
+        surrogates = surrogates || vmaxvq_u16(any) != 0;
+    }
+#endif
+    for (; i < n; ++i) {
+        const std::uint32_t c = p[i];
+        size += (c >= 0x80) + (c >= 0x800);
+        surrogates = surrogates || (c & 0xF800) == 0xD800;
+    }
+    if (surrogates)
+        for (i = 0; i + 1 < n; ++i)
+            if (p[i] >= 0xD800 && p[i] < 0xDC00 && p[i + 1] >= 0xDC00 && p[i + 1] < 0xE000) {
+                size -= 2;
+                ++i;
+            }
+    return size;
+}
+
+/// True when `in` has one of & < > " '
+template <class C>
+bool hasHtmlSpecial(std::basic_string_view<C> in)
+{
+    std::size_t i = 0;
+    const std::size_t n = in.size();
+#if defined(__aarch64__)
+    if constexpr (sizeof(C) == 2) {
+        for (; i + 8 <= n; i += 8) {
+            const uint16x8_t c = vld1q_u16(reinterpret_cast<const std::uint16_t*>(in.data() + i));
+            // & and ' are 0x26 and 0x27; < and > are 0x3C and 0x3E.
+            const uint16x8_t hit = vorrq_u16(vorrq_u16(vceqq_u16(vorrq_u16(c, vdupq_n_u16(1)), vdupq_n_u16(0x27)), vceqq_u16(c, vdupq_n_u16('"'))),
+                                             vceqq_u16(vorrq_u16(c, vdupq_n_u16(2)), vdupq_n_u16(0x3E)));
+            if (vmaxvq_u16(hit))
+                return true;
+        }
+    }
+#endif
+    for (; i < n; ++i) {
+        const auto c = std::make_unsigned_t<C>(in[i]);
+        if (c == '&' || c == '<' || c == '>' || c == '"' || c == '\'')
+            return true;
+    }
+    return false;
+}
+
+/// `in` with the five characters HTML gives a meaning to written as entities, into `out` (null: only the size).
+template <class C, class O>
+std::size_t escapeHtmlInto(std::basic_string_view<C> in, O* out)
+{
+    std::size_t size = 0;
+    for (const C ch : in) {
+        const char* entity = nullptr;
+        switch (std::make_unsigned_t<C>(ch)) {
+            case '&': entity = "&amp;"; break;
+            case '<': entity = "&lt;"; break;
+            case '>': entity = "&gt;"; break;
+            case '"': entity = "&quot;"; break;
+            case '\'': entity = "&#x27;"; break;
+            default: break;
+        }
+        if (!entity) [[likely]] {
+            if (out)
+                out[size] = O(std::make_unsigned_t<C>(ch));
+            ++size;
+            continue;
+        }
+        for (; *entity; ++entity, ++size)
+            if (out)
+                out[size] = O(*entity);
+    }
+    return size;
+}
+
 /// Valid UTF-8 (as sanitizeUtf8 makes it) as a string, decoded straight into it: one pass to count the UTF-16 units,
 /// one to write them.
 Value validUtf8String(script::Context& ctx, std::string_view in)
@@ -612,6 +732,42 @@ std::size_t decodeBase64Text(std::basic_string_view<C> in, unsigned char* out)
     return o;
 }
 
+/// `in` as base64 into `out`, which has room for it (base64url: no padding).
+void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
+{
+    const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                               : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto* p = reinterpret_cast<const unsigned char*>(in.data());
+    const std::size_t whole = in.size() / 3 * 3;
+    std::uint8_t* o = out;
+    std::size_t i = 0;
+#if defined(__aarch64__)
+    i = encodeBase64Blocks(p, whole, alphabet, o);
+    o += i / 3 * 4;
+#endif
+    for (; i < whole; i += 3) {
+        const std::uint32_t v = (std::uint32_t(p[i]) << 16) | (std::uint32_t(p[i + 1]) << 8) | p[i + 2];
+        o[0] = std::uint8_t(alphabet[v >> 18]);
+        o[1] = std::uint8_t(alphabet[(v >> 12) & 63]);
+        o[2] = std::uint8_t(alphabet[(v >> 6) & 63]);
+        o[3] = std::uint8_t(alphabet[v & 63]);
+        o += 4;
+    }
+    const std::size_t rest = in.size() - whole;
+    if (rest) {
+        const std::uint32_t v = (std::uint32_t(p[whole]) << 16) | (rest == 2 ? std::uint32_t(p[whole + 1]) << 8 : 0);
+        *o++ = std::uint8_t(alphabet[v >> 18]);
+        *o++ = std::uint8_t(alphabet[(v >> 12) & 63]);
+        if (rest == 2)
+            *o++ = std::uint8_t(alphabet[(v >> 6) & 63]);
+        if (!url) {
+            if (rest == 1)
+                *o++ = '=';
+            *o++ = '=';
+        }
+    }
+}
+
 /// A string argument as bytes when it is kept so (`Value::latin1`), else as its UTF-16 units; a value that is no
 /// string as the units of its text, in `owned`.
 struct TextArg
@@ -666,11 +822,8 @@ void installTextNatives(Runtime& rt, Value& native)
         // ASCII (the common case) narrows unit for unit.
         if (isAsciiUnits(in)) {
             Value u8 = ctx.newUint8Array(in.size());
-            if (!in.empty()) {
-                auto* o = u8.bytes().data;
-                for (std::size_t i = 0; i < in.size(); ++i)
-                    o[i] = std::uint8_t(in[i]);
-            }
+            if (!in.empty())
+                narrowAsciiPrefix(in.data(), in.size(), u8.bytes().data);
             return u8;
         }
         std::size_t size = 0;
@@ -707,8 +860,9 @@ void installTextNatives(Runtime& rt, Value& native)
         if (at > b.size || b.size - at < in.size() * 3)
             ci.fail(script::ErrorCode::RangeError, "writeUtf8: no room");
         std::uint8_t* const start = b.data + at;
-        std::uint8_t* o = start;
-        eachUnitCodePoint(in, [&](std::uint32_t cp) {
+        const std::size_t ascii = narrowAsciiPrefix(in.data(), in.size(), start);
+        std::uint8_t* o = start + ascii;
+        eachUnitCodePoint(in.substr(ascii), [&](std::uint32_t cp) {
             if (cp < 0x80) {
                 *o++ = std::uint8_t(cp);
             } else if (cp < 0x800) {
@@ -727,28 +881,105 @@ void installTextNatives(Runtime& rt, Value& native)
         });
         return Value(double(o - start));
     }, 3);
+    // encodeUtf8Into(string, view, offset, limit): the bytes written when the whole string went in, else [UTF-16 units
+    // read, bytes written]. Whole characters only; `limit` (optional) caps the bytes.
     def(ctx, text, "encodeUtf8Into", [&ctx](CallInfo& ci) -> Value {
-        const std::string s = utf8Of(ci.arg(0));
         const Value::Bytes b = ci.arg(1).bytes();
         std::size_t at = ci.arg(2).isUndefined() ? 0 : std::size_t(ci.arg(2).toDouble());
         if (at > b.size)
             at = b.size;
-        std::size_t read = 0, written = 0;
-        const std::size_t room = b.size - at;
-        bool full = false;
-        eachCodePoint(s, [&](std::uint32_t cp, std::size_t len) {
-            if (full || written + len > room) {
-                full = true;
-                return;
+        std::size_t room = b.size - at;
+        if (!ci.arg(3).isUndefined())
+            room = std::min(room, std::size_t(ci.arg(3).toDouble()));
+        const Value source = ci.arg(0);
+        if (!source.isString()) {
+            const std::string s = utf8Of(source);
+            std::size_t read = 0, written = 0;
+            bool full = false;
+            eachCodePoint(s, [&](std::uint32_t cp, std::size_t len) {
+                if (full || written + len > room) {
+                    full = true;
+                    return;
+                }
+                written += len;
+                read += cp >= 0x10000 ? 2 : 1;
+            });
+            if (written)
+                std::memcpy(b.data + at, s.data(), written);
+            return ctx.array({Value(double(read)), Value(double(written))});
+        }
+        const std::u16string_view in = source.units();
+        const std::size_t n = in.size();
+        std::uint8_t* const o = b.data + at;
+        std::size_t i = 0, written = 0;
+        while (i < n) {
+            // A run of ASCII, then one other character.
+            const std::size_t run = narrowAsciiPrefix(in.data() + i, std::min(n - i, room - written), o + written);
+            i += run;
+            written += run;
+            if (i == n || written == room || in[i] < 0x80)
+                break;
+            std::uint32_t c = in[i];
+            std::size_t units = 1;
+            if (c >= 0xD800 && c < 0xE000) {
+                if (c < 0xDC00 && i + 1 < n && in[i + 1] >= 0xDC00 && in[i + 1] < 0xE000) {
+                    c = 0x10000 + ((c - 0xD800) << 10) + (in[i + 1] - 0xDC00);
+                    units = 2;
+                } else {
+                    c = 0xFFFD;
+                }
+            }
+            const std::size_t len = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+            if (written + len > room)
+                break;
+            std::uint8_t* p = o + written;
+            if (len == 2) {
+                p[0] = std::uint8_t(0xC0 | (c >> 6));
+                p[1] = std::uint8_t(0x80 | (c & 0x3F));
+            } else if (len == 3) {
+                p[0] = std::uint8_t(0xE0 | (c >> 12));
+                p[1] = std::uint8_t(0x80 | ((c >> 6) & 0x3F));
+                p[2] = std::uint8_t(0x80 | (c & 0x3F));
+            } else {
+                p[0] = std::uint8_t(0xF0 | (c >> 18));
+                p[1] = std::uint8_t(0x80 | ((c >> 12) & 0x3F));
+                p[2] = std::uint8_t(0x80 | ((c >> 6) & 0x3F));
+                p[3] = std::uint8_t(0x80 | (c & 0x3F));
             }
             written += len;
-            read += cp >= 0x10000 ? 2 : 1;
-        });
-        if (written)
-            std::memcpy(b.data + at, s.data(), written);
-        return ctx.array({Value(double(read)), Value(double(written))});
-    }, 3);
-    def(ctx, text, "byteLengthUtf8", [](CallInfo& ci) -> Value { return Value(double(utf8Of(ci.arg(0)).size())); }, 1);
+            i += units;
+        }
+        if (i == n)
+            return Value(double(written));
+        return ctx.array({Value(double(i)), Value(double(written))});
+    }, 4);
+    def(ctx, text, "byteLengthUtf8", [](CallInfo& ci) -> Value {
+        const Value s = ci.arg(0);
+        if (!s.isString())
+            return Value(double(utf8Of(s).size()));
+        if (const std::string_view bytes = s.latin1(); bytes.data()) {
+            std::size_t size = bytes.size();
+            for (const char c : bytes)
+                size += static_cast<unsigned char>(c) >> 7;
+            return Value(double(size));
+        }
+        return Value(double(utf8Length(s.units())));
+    }, 1);
+    // escapeHtml(string): the string itself when it has none of & < > " '
+    def(ctx, text, "escapeHtml", [&ctx](CallInfo& ci) -> Value {
+        const Value s = ci.arg(0);
+        if (const std::string_view bytes = s.latin1(); bytes.data()) {
+            if (!hasHtmlSpecial(bytes))
+                return s;
+            const std::size_t size = escapeHtmlInto<char, std::uint8_t>(bytes, nullptr);
+            return ctx.strFill8(size, [&](std::uint8_t* out) { escapeHtmlInto(bytes, out); });
+        }
+        const std::u16string_view in = s.units();
+        if (!hasHtmlSpecial(in))
+            return s;
+        const std::size_t size = escapeHtmlInto<char16_t, char16_t>(in, nullptr);
+        return ctx.strFill(size, [&](char16_t* out) { escapeHtmlInto(in, out); });
+    }, 1);
     // decodeUtf8(view, start, end, fatal, stream) -> string, or [string, pendingBytes] with stream; null when fatal
     // and the bytes are not UTF-8.
     def(ctx, text, "decodeUtf8", [&ctx](CallInfo& ci) -> Value {
@@ -851,40 +1082,51 @@ void installTextNatives(Runtime& rt, Value& native)
         // base64url has no padding: a last group of one byte is 2 characters, of two bytes 3.
         const std::size_t length = url ? in.size() / 3 * 4 + (in.size() % 3 ? in.size() % 3 + 1 : 0) : base::base64Size(in.size());
         // Encoded straight into the string, a byte for each character: three bytes to four characters.
-        return ctx.strFill8(length, [&](std::uint8_t* out) {
-            const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-                                       : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            const auto* p = reinterpret_cast<const unsigned char*>(in.data());
-            const std::size_t whole = in.size() / 3 * 3;
-            std::uint8_t* o = out;
-            std::size_t i = 0;
-#if defined(__aarch64__)
-            i = encodeBase64Blocks(p, whole, alphabet, o);
-            o += i / 3 * 4;
-#endif
-            for (; i < whole; i += 3) {
-                const std::uint32_t v = (std::uint32_t(p[i]) << 16) | (std::uint32_t(p[i + 1]) << 8) | p[i + 2];
-                o[0] = std::uint8_t(alphabet[v >> 18]);
-                o[1] = std::uint8_t(alphabet[(v >> 12) & 63]);
-                o[2] = std::uint8_t(alphabet[(v >> 6) & 63]);
-                o[3] = std::uint8_t(alphabet[v & 63]);
-                o += 4;
-            }
-            const std::size_t rest = in.size() - whole;
-            if (rest) {
-                const std::uint32_t v = (std::uint32_t(p[whole]) << 16) | (rest == 2 ? std::uint32_t(p[whole + 1]) << 8 : 0);
-                *o++ = std::uint8_t(alphabet[v >> 18]);
-                *o++ = std::uint8_t(alphabet[(v >> 12) & 63]);
-                if (rest == 2)
-                    *o++ = std::uint8_t(alphabet[(v >> 6) & 63]);
-                if (!url) {
-                    if (rest == 1)
-                        *o++ = '=';
-                    *o++ = '=';
-                }
-            }
-        });
+        return ctx.strFill8(length, [&](std::uint8_t* out) { encodeBase64Into(in, url, out); });
     }, 4);
+    // btoa(string): null when a character is above 255. atob(string): null when the text is not base64 (the HTML rule:
+    // white space left out, padding optional).
+    def(ctx, text, "btoa", [&ctx](CallInfo& ci) -> Value {
+        const Value s = ci.arg(0);
+        std::string narrow;
+        std::string_view in = s.latin1();
+        if (!in.data()) {
+            const std::u16string_view units = s.units();
+            narrow.resize(units.size());
+            for (std::size_t i = 0; i < units.size(); ++i) {
+                if (units[i] > 255)
+                    return Value::null();
+                narrow[i] = char(units[i]);
+            }
+            in = narrow;
+        }
+        return ctx.strFill8(base::base64Size(in.size()), [&](std::uint8_t* out) { encodeBase64Into(in, false, out); });
+    }, 1);
+    def(ctx, text, "atob", [&ctx](CallInfo& ci) -> Value {
+        const TextArg in(ci.arg(0));
+        std::string digits;
+        digits.reserve(in.size());
+        const std::size_t n = in.size();
+        for (std::size_t i = 0; i < n; ++i) {
+            const unsigned c = in.bytes.data() ? static_cast<unsigned char>(in.bytes[i]) : unsigned(in.units[i]);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r')
+                continue;
+            if (c > 127)
+                return Value::null();
+            digits.push_back(char(c));
+        }
+        if (digits.size() % 4 == 0)
+            for (int k = 0; k < 2 && !digits.empty() && digits.back() == '='; ++k)
+                digits.pop_back();
+        if (digits.size() % 4 == 1)
+            return Value::null();
+        for (const char c : digits)
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/'))
+                return Value::null();
+        std::string bytes(digits.size() / 4 * 3 + 3, '\0');
+        const std::size_t size = decodeBase64Text(std::string_view(digits), reinterpret_cast<unsigned char*>(bytes.data()));
+        return ctx.strFill8(size, [&](std::uint8_t* out) { std::memcpy(out, bytes.data(), size); });
+    }, 1);
     // decodeBase64(string): both alphabets, padding optional, white space and other characters skipped (Node's rule).
     def(ctx, text, "decodeBase64", [&ctx](CallInfo& ci) -> Value {
         // Read from the string's own characters; the bytes go straight into the result, which has room for the clean

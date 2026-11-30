@@ -54,14 +54,15 @@ class CryptoHasher {
     }
     update(data, encoding) {
         if (!this._hash) throw new Error('CryptoHasher was already digested');
-        this._hash.update(typeof data === 'string' ? Buffer.from(data, encoding || 'utf8') : bytesOf(data));
+        this._hash.update(typeof data === 'string' ? data : bytesOf(data), encoding);
         return this;
     }
     digest(encodingOrTarget) {
         if (!this._hash) throw new Error('CryptoHasher was already digested');
-        const d = this._hash.digest();
+        const text = encodingOrTarget === 'hex' || encodingOrTarget === 'base64';
+        const d = this._hash.digest(text ? encodingOrTarget : undefined);
         this._hash = null;
-        return output(d, encodingOrTarget);
+        return text ? d : output(d, encodingOrTarget);
     }
     copy() {
         if (this._hmac) throw new Error('HMAC CryptoHasher cannot be copied');

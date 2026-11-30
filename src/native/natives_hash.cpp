@@ -24,18 +24,32 @@ void installHashNatives(Runtime& rt, script::Value& native)
         char small[192];
         const Value data = ci.arg(1);
         if (data.isString()) {
-            // A short key of ASCII text (most keys) is narrowed on the stack.
+            // ASCII text (most keys) is narrowed: on the stack when short. The loop is one the compiler makes vector
+            // code of.
             const std::u16string_view units = data.units();
-            bool ascii = units.size() <= sizeof small;
-            for (std::size_t i = 0; ascii && i < units.size(); ++i) {
-                small[i] = char(units[i]);
-                ascii = units[i] < 0x80;
+            char* narrow = small;
+            if (units.size() > sizeof small) {
+                scratch.resize(units.size());
+                narrow = scratch.data();
             }
-            if (ascii) {
-                p = small;
+            unsigned any = 0;
+            for (std::size_t i = 0; i < units.size(); ++i) {
+                narrow[i] = char(units[i]);
+                any |= units[i];
+            }
+            if (any < 0x80) {
+                p = narrow;
                 n = units.size();
             } else {
                 scratch = data.toString();
+                // A lone surrogate (three bytes from 0xED 0xA0 in the engine's UTF-8) is hashed as U+FFFD, as Bun does.
+                for (std::size_t i = 0; i + 2 < scratch.size(); ++i)
+                    if (static_cast<unsigned char>(scratch[i]) == 0xED && static_cast<unsigned char>(scratch[i + 1]) >= 0xA0) {
+                        scratch[i] = char(0xEF);
+                        scratch[i + 1] = char(0xBF);
+                        scratch[i + 2] = char(0xBD);
+                        i += 2;
+                    }
                 p = scratch.data();
                 n = scratch.size();
             }

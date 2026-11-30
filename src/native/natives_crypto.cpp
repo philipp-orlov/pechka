@@ -20,6 +20,7 @@
 
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <string>
 
 #include "hash/md5.hpp"
@@ -89,12 +90,47 @@ struct Bytes
     }
 };
 
+/// A digest as the caller asked for it: bytes (0), hex text (1) or base64 text (2).
+Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form);
+
 Value bytesValue(script::Context& ctx, const unsigned char* data, std::size_t size)
 {
     Value u8 = ctx.newUint8Array(size);
     if (size)
         std::memcpy(u8.bytes().data, data, size);
     return u8;
+}
+
+Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form)
+{
+    if (form == 1)
+        return ctx.strFill8(size * 2, [&](std::uint8_t* out) {
+            static const char digits[] = "0123456789abcdef";
+            for (std::size_t i = 0; i < size; ++i) {
+                *out++ = std::uint8_t(digits[data[i] >> 4]);
+                *out++ = std::uint8_t(digits[data[i] & 15]);
+            }
+        });
+    if (form == 2)
+        return ctx.strFill8((size + 2) / 3 * 4, [&](std::uint8_t* out) {
+            static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::size_t i = 0;
+            for (; i + 3 <= size; i += 3) {
+                const std::uint32_t v = (std::uint32_t(data[i]) << 16) | (std::uint32_t(data[i + 1]) << 8) | data[i + 2];
+                *out++ = std::uint8_t(alphabet[v >> 18]);
+                *out++ = std::uint8_t(alphabet[(v >> 12) & 63]);
+                *out++ = std::uint8_t(alphabet[(v >> 6) & 63]);
+                *out++ = std::uint8_t(alphabet[v & 63]);
+            }
+            if (i < size) {
+                const std::uint32_t v = (std::uint32_t(data[i]) << 16) | (i + 1 < size ? std::uint32_t(data[i + 1]) << 8 : 0);
+                *out++ = std::uint8_t(alphabet[v >> 18]);
+                *out++ = std::uint8_t(alphabet[(v >> 12) & 63]);
+                *out++ = i + 1 < size ? std::uint8_t(alphabet[(v >> 6) & 63]) : std::uint8_t('=');
+                *out++ = '=';
+            }
+        });
+    return bytesValue(ctx, data, size);
 }
 
 /// Node's names for digests, as OpenSSL takes them.
@@ -111,6 +147,36 @@ std::string digestName(std::string name)
     return name;
 }
 
+/// The digest of a name, fetched once for each name on this thread: a fetched digest starts with no look-up.
+const EVP_MD* digestOf(const std::string& given)
+{
+    thread_local std::unordered_map<std::string, EVP_MD*> known;
+    const auto it = known.find(given);
+    if (it != known.end())
+        return it->second;
+    const std::string name = digestName(given);
+    EVP_MD* md = EVP_get_digestbyname(name.c_str()) ? EVP_MD_fetch(nullptr, name.c_str(), nullptr) : nullptr;
+    if (known.size() < 64)
+        known.emplace(given, md);
+    return md;
+}
+
+/// Random bytes for small requests, from a block the generator filled; each byte is given once and then cleared.
+bool randomSmall(unsigned char* out, std::size_t size)
+{
+    thread_local unsigned char block[4096];
+    thread_local std::size_t at = sizeof block;
+    if (size > sizeof block - at) {
+        if (RAND_bytes(block, int(sizeof block)) != 1)
+            return false;
+        at = 0;
+    }
+    std::memcpy(out, block + at, size);
+    OPENSSL_cleanse(block + at, size);
+    at += size;
+    return true;
+}
+
 }  // namespace
 
 void installCryptoNatives(Runtime& rt, Value& native)
@@ -120,11 +186,11 @@ void installCryptoNatives(Runtime& rt, Value& native)
     native.set("crypto", n);
 
     def(ctx, n, "hash", [&ctx](CallInfo& ci) -> Value {
-        const EVP_MD* md = EVP_get_digestbyname(digestName(ci.arg(0).toString()).c_str());
+        const EVP_MD* md = digestOf(ci.arg(0).toString());
         if (!md)
             return Value::null();
         auto* d = new Digest();
-        if (EVP_MD_is_a(md, "MD5")) {
+        if (EVP_MD_get_type(md) == NID_md5) {
             d->md5 = std::make_unique<hash::Md5>();
             return ctx.native(digestKey(), d, freeDigest);
         }
@@ -137,15 +203,14 @@ void installCryptoNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, n, "hmac", [&ctx](CallInfo& ci) -> Value {
         const std::string name = digestName(ci.arg(0).toString());
-        if (!EVP_get_digestbyname(name.c_str()))
+        if (!digestOf(name))
             return Value::null();
         const Bytes key(ci.arg(1));
-        EVP_MAC* mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
+        thread_local EVP_MAC* const mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
         if (!mac)
             return Value::null();
         auto* d = new Digest();
         d->mac = EVP_MAC_CTX_new(mac);
-        EVP_MAC_free(mac);
         OSSL_PARAM params[] = {OSSL_PARAM_construct_utf8_string("digest", const_cast<char*>(name.c_str()), 0), OSSL_PARAM_construct_end()};
         static const unsigned char empty = 0;
         if (!d->mac || EVP_MAC_init(d->mac, key.size ? key.data : &empty, key.size, params) != 1) {
@@ -171,10 +236,11 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!d)
             ci.fail(script::ErrorCode::TypeError, "not a hash");
         unsigned char out[EVP_MAX_MD_SIZE];
+        const int form = ci.arg(2).isNumber() ? ci.arg(2).toInt() : 0;
         if (d->md5) {
             hash::Md5 last = *d->md5;  // as EVP_DigestFinal_ex on OpenSSL's: the caller refuses a second digest
             last.finish(out);
-            return bytesValue(ctx, out, hash::Md5::kDigestBytes);
+            return digestValue(ctx, out, hash::Md5::kDigestBytes, form);
         }
         if (d->md) {
             unsigned int len = 0;
@@ -184,15 +250,15 @@ void installCryptoNatives(Runtime& rt, Value& native)
                 const std::size_t want = ci.arg(1).isNumber() ? std::size_t(ci.arg(1).toInt()) : std::size_t(EVP_MD_get_size(md));
                 std::string buf(want, '\0');
                 EVP_DigestFinalXOF(d->md, reinterpret_cast<unsigned char*>(&buf[0]), want);
-                return bytesValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want);
+                return digestValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want, form);
             }
             EVP_DigestFinal_ex(d->md, out, &len);
-            return bytesValue(ctx, out, len);
+            return digestValue(ctx, out, len, form);
         }
         std::size_t len = 0;
         EVP_MAC_final(d->mac, out, &len, sizeof out);
-        return bytesValue(ctx, out, len);
-    }, 2);
+        return digestValue(ctx, out, len, form);
+    }, 3);
     def(ctx, n, "hashCopy", [&ctx](CallInfo& ci) -> Value {
         auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
         if (!d || (!d->md && !d->md5))
@@ -209,10 +275,27 @@ void installCryptoNatives(Runtime& rt, Value& native)
 
     def(ctx, n, "random", [](CallInfo& ci) -> Value {
         const Value::Bytes b = ci.arg(0).bytes();
-        if (b.size && RAND_bytes(b.data, int(b.size)) != 1)
+        if (b.size <= 256 ? !randomSmall(b.data, b.size) : RAND_bytes(b.data, int(b.size)) != 1)
             ci.fail(script::ErrorCode::Exception, "the random number generator failed");
         return Value::undefined();
     }, 1);
+    // randomUUID() -> a version 4 UUID as text
+    def(ctx, n, "randomUUID", [&ctx](CallInfo& ci) -> Value {
+        unsigned char b[16];
+        if (!randomSmall(b, sizeof b))
+            ci.fail(script::ErrorCode::Exception, "the random number generator failed");
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        return ctx.strFill8(36, [&](std::uint8_t* out) {
+            static const char digits[] = "0123456789abcdef";
+            for (int i = 0; i < 16; ++i) {
+                if (i == 4 || i == 6 || i == 8 || i == 10)
+                    *out++ = '-';
+                *out++ = std::uint8_t(digits[b[i] >> 4]);
+                *out++ = std::uint8_t(digits[b[i] & 15]);
+            }
+        });
+    }, 0);
     def(ctx, n, "pbkdf2", [&ctx](CallInfo& ci) -> Value {
         const Bytes password(ci.arg(0)), salt(ci.arg(1));
         const int iterations = ci.arg(2).toInt();

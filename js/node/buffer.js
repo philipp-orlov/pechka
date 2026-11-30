@@ -245,6 +245,7 @@ proto.subarray = function subarray(start, end) {
     return new FastBuffer(this.buffer, this.byteOffset + start, end - start);
 };
 proto.write = function write(string, offset, length, encoding) {
+    if (typeof string !== 'string') throw codes.ERR_INVALID_ARG_TYPE('argument', 'string', string);
     if (typeof offset === 'string') { encoding = offset; offset = 0; length = this.length; }
     else if (typeof length === 'string') { encoding = length; length = this.length - (offset | 0); }
     offset = offset === undefined ? 0 : offset >>> 0;
@@ -252,8 +253,8 @@ proto.write = function write(string, offset, length, encoding) {
     if (length === undefined || length > room) length = room;
     const enc = encodingOrThrow(encoding);
     if (enc === 'utf8') {
-        const [, written] = text.encodeUtf8Into(string, this.subarray(offset, offset + length), 0);
-        return written;
+        const r = text.encodeUtf8Into(string, this, offset, length);
+        return typeof r === 'number' ? r : r[1];
     }
     const bytes = encodeString(string, enc);
     const n = Math.min(bytes.length, length);
@@ -373,16 +374,169 @@ function defineRW(name, size, get, set, little) {
         return offset + size;
     };
 }
-defineRW('UInt8', 1, 'getUint8', 'setUint8');
-defineRW('Int8', 1, 'getInt8', 'setInt8');
-defineRW('UInt16LE', 2, 'getUint16', 'setUint16', true);
-defineRW('UInt16BE', 2, 'getUint16', 'setUint16', false);
-defineRW('Int16LE', 2, 'getInt16', 'setInt16', true);
-defineRW('Int16BE', 2, 'getInt16', 'setInt16', false);
-defineRW('UInt32LE', 4, 'getUint32', 'setUint32', true);
-defineRW('UInt32BE', 4, 'getUint32', 'setUint32', false);
-defineRW('Int32LE', 4, 'getInt32', 'setInt32', true);
-defineRW('Int32BE', 4, 'getInt32', 'setInt32', false);
+// The integers of 8, 16 and 32 bits: byte arithmetic on the buffer itself, with Node's checks and messages.
+function numberOffset(offset) {
+    if (typeof offset !== 'number') throw codes.ERR_INVALID_ARG_TYPE('offset', 'number', offset);
+}
+function boundsError(value, length) {
+    if (Math.floor(value) !== value) throw codes.ERR_OUT_OF_RANGE('offset', 'an integer', value);
+    if (length < 0) {
+        const e = new RangeError('Attempt to access memory outside buffer bounds');
+        e.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
+        throw e;
+    }
+    throw codes.ERR_OUT_OF_RANGE('offset', `>= 0 and <= ${length}`, value);
+}
+/// Before a write of `more + 1` bytes: the value in its range, the offset a number, the bytes inside the buffer.
+function checkInt(buf, value, offset, min, max, more) {
+    if (value > max || value < min) throw codes.ERR_OUT_OF_RANGE('value', `>= ${min} and <= ${max}`, value);
+    numberOffset(offset);
+    if (buf[offset] === undefined || buf[offset + more] === undefined) boundsError(offset, buf.length - (more + 1));
+}
+const intMethods = {
+    readUInt8(offset = 0) {
+        numberOffset(offset);
+        const v = this[offset];
+        if (v === undefined) boundsError(offset, this.length - 1);
+        return v;
+    },
+    readInt8(offset = 0) {
+        numberOffset(offset);
+        const v = this[offset];
+        if (v === undefined) boundsError(offset, this.length - 1);
+        return v | (v & 0x80) * 0x1fffffe;
+    },
+    readUInt16LE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 1];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 2);
+        return first + last * 0x100;
+    },
+    readUInt16BE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 1];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 2);
+        return first * 0x100 + last;
+    },
+    readInt16LE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 1];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 2);
+        const v = first + last * 0x100;
+        return v | (v & 0x8000) * 0x1fffe;
+    },
+    readInt16BE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 1];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 2);
+        const v = first * 0x100 + last;
+        return v | (v & 0x8000) * 0x1fffe;
+    },
+    readUInt32LE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 3];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 4);
+        return first + this[offset + 1] * 0x100 + this[offset + 2] * 0x10000 + last * 0x1000000;
+    },
+    readUInt32BE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 3];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 4);
+        return first * 0x1000000 + this[offset + 1] * 0x10000 + this[offset + 2] * 0x100 + last;
+    },
+    readInt32LE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 3];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 4);
+        return first + this[offset + 1] * 0x100 + this[offset + 2] * 0x10000 + (last << 24);
+    },
+    readInt32BE(offset = 0) {
+        numberOffset(offset);
+        const first = this[offset], last = this[offset + 3];
+        if (first === undefined || last === undefined) boundsError(offset, this.length - 4);
+        return (first << 24) + this[offset + 1] * 0x10000 + this[offset + 2] * 0x100 + last;
+    },
+    writeUInt8(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, 0, 0xff, 0);
+        this[offset] = value;
+        return offset + 1;
+    },
+    writeInt8(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, -0x80, 0x7f, 0);
+        this[offset] = value;
+        return offset + 1;
+    },
+    writeUInt16LE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, 0, 0xffff, 1);
+        this[offset] = value;
+        this[offset + 1] = value >>> 8;
+        return offset + 2;
+    },
+    writeUInt16BE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, 0, 0xffff, 1);
+        this[offset] = value >>> 8;
+        this[offset + 1] = value;
+        return offset + 2;
+    },
+    writeInt16LE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, -0x8000, 0x7fff, 1);
+        this[offset] = value;
+        this[offset + 1] = value >>> 8;
+        return offset + 2;
+    },
+    writeInt16BE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, -0x8000, 0x7fff, 1);
+        this[offset] = value >>> 8;
+        this[offset + 1] = value;
+        return offset + 2;
+    },
+    writeUInt32LE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, 0, 0xffffffff, 3);
+        this[offset] = value;
+        this[offset + 1] = value >>> 8;
+        this[offset + 2] = value >>> 16;
+        this[offset + 3] = value >>> 24;
+        return offset + 4;
+    },
+    writeUInt32BE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, 0, 0xffffffff, 3);
+        this[offset] = value >>> 24;
+        this[offset + 1] = value >>> 16;
+        this[offset + 2] = value >>> 8;
+        this[offset + 3] = value;
+        return offset + 4;
+    },
+    writeInt32LE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, -0x80000000, 0x7fffffff, 3);
+        this[offset] = value;
+        this[offset + 1] = value >>> 8;
+        this[offset + 2] = value >>> 16;
+        this[offset + 3] = value >>> 24;
+        return offset + 4;
+    },
+    writeInt32BE(value, offset = 0) {
+        value = +value;
+        checkInt(this, value, offset, -0x80000000, 0x7fffffff, 3);
+        this[offset] = value >>> 24;
+        this[offset + 1] = value >>> 16;
+        this[offset + 2] = value >>> 8;
+        this[offset + 3] = value;
+        return offset + 4;
+    },
+};
+for (const name of Object.keys(intMethods)) {
+    Object.defineProperty(intMethods[name], 'length', { value: name.startsWith('read') ? 1 : 2, configurable: true });
+    proto[name] = intMethods[name];
+}
 defineRW('FloatLE', 4, 'getFloat32', 'setFloat32', true);
 defineRW('FloatBE', 4, 'getFloat32', 'setFloat32', false);
 defineRW('DoubleLE', 8, 'getFloat64', 'setFloat64', true);
