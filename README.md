@@ -227,8 +227,8 @@ of five runs against the registry). The fixtures and the method are in `bench/ex
 | `install`: empty cache | 0.73 to 0.99 s | 0.57 to 1.52 s |
 | `bun:sqlite`: select 100,000 rows | 10.4 ms | 9.7 ms |
 | `bun:sqlite`: a GROUP BY over 100 groups | **6.7 ms** | 13.4 ms |
-| `bun:sqlite`: 50,000 point queries | 20.8 ms | **16.8 ms** |
-| `bun:sqlite`: 100,000 inserts in a transaction | 33.9 ms | **27.0 ms** |
+| `bun:sqlite`: 50,000 point queries | 20.2 ms | **16.7 ms** |
+| `bun:sqlite`: 100,000 inserts in a transaction | 30.2 ms | **27.1 ms** |
 | `bun:sqlite`: peak memory of the whole run | **53 MB** | 87 MB |
 | `build`: ajv, rxjs, immutable, htmlparser2, yaml, date-fns (695 modules) | 19.5 ms, **37 MB**, 1.4 MB out | **13.4 ms**, 54 MB, 0.65 MB out |
 | `build`: TypeScript, Babel and chalk (257 modules), 11 MB out | 198 ms, 276 MB | **133 ms**, **173 MB** |
