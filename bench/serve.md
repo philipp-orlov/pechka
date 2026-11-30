@@ -1,7 +1,7 @@
 # Bun.serve under load
 
-2026-11-29, Linux arm64 (20 cores: Cortex-X925 at cpus 5-9 and 15-19, Cortex-A725 at the others), Release build,
-Bun 1.3.0. `bench/serve/run.sh` runs each server of `bench/serve/` under `bench/load.cpp` (keep-alive connections
+2026-11-30, Linux arm64 (20 cores: Cortex-X925 at cpus 5-9 and 15-19, Cortex-A725 at the others), Release build,
+Bun 1.4.5. `bench/serve/run.sh` runs each server of `bench/serve/` under `bench/load.cpp` (keep-alive connections
 that each send GET requests one after another) for 3 s. The server runs on cpus 15-19 and the load on cpus 0-14.
 "MB" is the peak resident size. "CPU" is the server's user and system time over the 3 s.
 
@@ -14,29 +14,31 @@ that each send GET requests one after another) for 3 s. The server runs on cpus 
 
 ## Results
 
+Bun 1.4.5, 2026-11-30. The tables of Bun 1.3.0 (2026-11-29) are in the History below.
+
 32 connections:
 
-| Server | pechka: requests/s, MB, CPU | Bun 1.3.0: requests/s, MB, CPU |
+| Server | pechka: requests/s, MB, CPU | Bun 1.4.5: requests/s, MB, CPU |
 |---|--:|--:|
-| `hello.mjs`: a fetch handler that answers with text | **508,000**, **21**, 10.2 s | 164,000, 42, 3.0 s |
-| `json.mjs`: `new URL(req.url)` and `Response.json` | **394,000**, **23**, 8.9 s | 155,000, 45, 3.0 s |
-| `static.mjs`: a static `Response` in `routes` | **1,013,000**, **20**, 15.0 s | 200,000, 35, 3.0 s |
+| `hello.mjs`: a fetch handler that answers with text | **507,000**, **21**, 10.4 s | 163,000, 41, 3.0 s |
+| `json.mjs`: `new URL(req.url)` and `Response.json` | **387,000**, **22**, 9.0 s | 152,000, 44, 3.0 s |
+| `static.mjs`: a static `Response` in `routes` | **992,000**, **19**, 15.0 s | 184,000, 25, 3.0 s |
 
 64 connections:
 
-| Server | pechka: requests/s, MB, CPU | Bun 1.3.0: requests/s, MB, CPU |
+| Server | pechka: requests/s, MB, CPU | Bun 1.4.5: requests/s, MB, CPU |
 |---|--:|--:|
-| `hello.mjs` | **741,000**, **22**, 14.2 s | 171,000, 42, 3.0 s |
-| `json.mjs` | **486,000**, **23**, 10.8 s | 167,000, 46, 3.0 s |
-| `static.mjs` | **1,035,000**, **20**, 14.9 s | 205,000, 35, 3.0 s |
+| `hello.mjs` | **735,000**, **21**, 14.2 s | 159,000, 41, 3.0 s |
+| `json.mjs` | **480,000**, **23**, 10.8 s | 150,000, 43, 3.0 s |
+| `static.mjs` | **1,018,000**, **20**, 14.9 s | 172,000, 25, 3.0 s |
 
 One core for the server (cpu 19), 32 connections:
 
-| Server | pechka: requests/s, MB | Bun 1.3.0: requests/s, MB |
+| Server | pechka: requests/s, MB | Bun 1.4.5: requests/s, MB |
 |---|--:|--:|
-| `hello.mjs` | 167,000, **20** | 185,000, 42 |
-| `json.mjs` | 150,000, **21** | 148,000, 45 |
-| `static.mjs` | 198,000, **18** | 204,000, 35 |
+| `hello.mjs` | 159,000, **19** | 166,000, 41 |
+| `json.mjs` | 146,000, **21** | 151,000, 44 |
+| `static.mjs` | **197,000**, **18** | 174,000, 25 |
 
 Memory over time: 22 million requests at 736,000 requests/s (64 connections, 30 s). The resident size stays at 22.8 MB
 from the first sample to the last.
@@ -71,3 +73,9 @@ from the first sample to the last.
 | 2026-11-28 | Lazy request head, URL and headers | 175,000 to 201,000 |
 | 2026-11-29 | Fewer allocations for each request | 168,000 to 177,000 on one core |
 | 2026-11-29 | Helper threads for the kernel's part | 508,000 |
+| 2026-11-30 | Measured again against Bun 1.4.5 (no change in pechka's server) | 507,000 |
+
+Bun 1.3.0 on 2026-11-29, requests/s and MB: 32 connections, hello 164,000 and 42, json 155,000 and 45, static 200,000 and
+35; 64 connections, hello 171,000 and 42, json 167,000 and 46, static 205,000 and 35; one core, hello 185,000 and 42,
+json 148,000 and 45, static 204,000 and 35. Bun 1.4.5 is level with it or up to 16% slower (static, 64 connections),
+and uses 10 MB less on the static route.
