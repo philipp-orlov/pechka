@@ -122,6 +122,7 @@ void Runtime::install()
     installUdpNatives(*this, native);
     installSqliteNatives(*this, native);
     installHashNatives(*this, native);
+    installProtoNatives(*this, native);
     installWorkerNatives(*this, native);
 
     // source(name): an embedded source as a string, made when the loader first asks for it.

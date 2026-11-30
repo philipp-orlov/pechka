@@ -1,0 +1,598 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// Wire protocols of the clients of outside services, in C++: Redis's RESP (Bun.redis) and PostgreSQL's frontend/backend
+// protocol (Bun.sql). The JavaScript of the clients keeps the state and the API; these encode a turn's commands into one
+// buffer and read whole replies, making their values here. What is rare (errors, pushes, dates, binary replies) goes
+// back to the JavaScript, which reads it with its own code.
+//   respEncode(list): [name, args, name, args, ...] to a Uint8Array of RESP arrays of bulk strings.
+//   respParse(bytes, at, queue, head): [at, head, more]: the replies from 'at', each settling the promise at queue[head]
+//     when that is a promise and the reply is a plain value; more 1: the reply at 'at' is the JavaScript's to read.
+//   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
+//     query) to a Uint8Array of the messages.
+//   pgParse(bytes, at, keys, oids, mode, rows): [at, status, command, count]: the messages of one query's result from
+//     'at'. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the JavaScript's.
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "rt/runtime.hpp"
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+/// A string value as UTF-8, a lone surrogate as U+FFFD.
+void appendUtf8(std::string& out, const Value& s)
+{
+    const std::string_view bytes = s.latin1();
+    if (bytes.data()) {
+        for (const char ch : bytes) {
+            const auto c = static_cast<unsigned char>(ch);
+            if (c < 0x80) {
+                out.push_back(char(c));
+            } else {
+                out.push_back(char(0xC0 | (c >> 6)));
+                out.push_back(char(0x80 | (c & 0x3F)));
+            }
+        }
+        return;
+    }
+    const std::u16string_view u = s.units();
+    for (std::size_t i = 0; i < u.size(); ++i) {
+        std::uint32_t c = u[i];
+        if (c < 0x80) {
+            out.push_back(char(c));
+            continue;
+        }
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < u.size() && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (u[i + 1] - 0xDC00);
+            ++i;
+        } else if (c >= 0xD800 && c <= 0xDFFF) {
+            c = 0xFFFD;
+        }
+        if (c < 0x800) {
+            out.push_back(char(0xC0 | (c >> 6)));
+        } else if (c < 0x10000) {
+            out.push_back(char(0xE0 | (c >> 12)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+        } else {
+            out.push_back(char(0xF0 | (c >> 18)));
+            out.push_back(char(0x80 | ((c >> 12) & 0x3F)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+        }
+        out.push_back(char(0x80 | (c & 0x3F)));
+    }
+}
+
+/// A number, a string, a boolean or a bigint as JavaScript's String() writes it, in UTF-8.
+void appendText(std::string& out, const Value& v)
+{
+    if (v.isString()) {
+        appendUtf8(out, v);
+    } else if (v.isInt()) {
+        char b[16];
+        const auto r = std::to_chars(b, b + sizeof b, v.toInt());
+        out.append(b, r.ptr);
+    } else {
+        out += v.toString();
+    }
+}
+
+Value bytesValue(script::Context& ctx, const std::string& s)
+{
+    Value u8 = ctx.newUint8Array(s.size());
+    if (!s.empty())
+        std::memcpy(u8.bytes().data, s.data(), s.size());
+    return u8;
+}
+
+void appendDecimal(std::string& out, std::size_t n)
+{
+    char b[24];
+    const auto r = std::to_chars(b, b + sizeof b, n);
+    out.append(b, r.ptr);
+}
+
+// ------------------------------------------------------------------------------------------------- RESP ---
+
+/// One RESP argument: a bulk string. Arrays are taken apart (one level, as the JavaScript client does).
+void respArg(std::string& out, std::string& scratch, const Value& a, std::size_t& count, bool nested)
+{
+    if (!nested && a.isArray()) {
+        const std::uint32_t n = a.length();
+        std::vector<Value> items(n);
+        a.elements(items.data(), n);
+        for (const Value& x : items)
+            respArg(out, scratch, x, count, true);
+        return;
+    }
+    ++count;
+    if (a.isArrayBuffer() || a.isTypedArray() || a.isDataView()) {
+        const Value::Bytes b = a.bytes();
+        out.push_back('$');
+        appendDecimal(out, b.size);
+        out += "\r\n";
+        out.append(reinterpret_cast<const char*>(b.data), b.size);
+        out += "\r\n";
+        return;
+    }
+    scratch.clear();
+    appendText(scratch, a);
+    out.push_back('$');
+    appendDecimal(out, scratch.size());
+    out += "\r\n";
+    out += scratch;
+    out += "\r\n";
+}
+
+Value respEncode(script::Context& ctx, const Value& list)
+{
+    const std::uint32_t n = list.length();
+    std::vector<Value> items(n);
+    list.elements(items.data(), n);
+    std::string out, scratch, body;
+    out.reserve(32 * n);
+    for (std::uint32_t i = 0; i + 1 < n; i += 2) {
+        body.clear();
+        std::size_t count = 0;
+        respArg(body, scratch, items[i], count, true);
+        const Value& args = items[i + 1];
+        const std::uint32_t na = args.length();
+        std::vector<Value> av(na);
+        args.elements(av.data(), na);
+        for (const Value& a : av)
+            respArg(body, scratch, a, count, false);
+        out.push_back('*');
+        appendDecimal(out, count);
+        out += "\r\n";
+        out += body;
+    }
+    return bytesValue(ctx, out);
+}
+
+/// Reads one reply. 1: a value in 'out'; 0: not all of it is here; -1: one the JavaScript reads (an error, a push, a
+/// big number, an attribute, text that is not ASCII where Latin-1 is meant, too deep).
+struct RespReader
+{
+    script::Context& ctx;
+    const std::uint8_t* b;
+    std::size_t n;
+    std::size_t p;
+
+    /// The CR that ends the line from 'from', with its LF here too; npos when not.
+    std::size_t lineEnd(std::size_t from) const
+    {
+        const void* cr = from < n ? std::memchr(b + from, '\r', n - from) : nullptr;
+        if (!cr)
+            return std::string::npos;
+        const std::size_t e = std::size_t(static_cast<const std::uint8_t*>(cr) - b);
+        return e + 1 < n ? e : std::string::npos;
+    }
+    bool integer(std::size_t from, std::size_t to, long long& v) const
+    {
+        const auto r = std::from_chars(reinterpret_cast<const char*>(b + from), reinterpret_cast<const char*>(b + to), v);
+        return r.ec == std::errc() && r.ptr == reinterpret_cast<const char*>(b + to);
+    }
+    std::string_view view(std::size_t from, std::size_t to) const
+    {
+        return std::string_view(reinterpret_cast<const char*>(b + from), to - from);
+    }
+
+    int read(Value& out, int depth)
+    {
+        if (p >= n)
+            return 0;
+        if (depth > 64)
+            return -1;
+        const std::uint8_t type = b[p];
+        const std::size_t end = lineEnd(p + 1);
+        if (end == std::string::npos)
+            return 0;
+        const std::size_t next = end + 2;
+        switch (type) {
+            case '+': {
+                for (std::size_t i = p + 1; i < end; ++i)
+                    if (b[i] >= 0x80)
+                        return -1;
+                out = ctx.text(view(p + 1, end));
+                p = next;
+                return 1;
+            }
+            case ':': {
+                long long v;
+                if (!integer(p + 1, end, v))
+                    return -1;
+                out = Value(double(v));
+                p = next;
+                return 1;
+            }
+            case '_':
+                out = Value::null();
+                p = next;
+                return 1;
+            case '#':
+                out = Value(end > p + 1 && b[end - 1] == 't');
+                p = next;
+                return 1;
+            case ',': {
+                const std::string t(view(p + 1, end));
+                double d;
+                if (t == "inf")
+                    d = INFINITY;
+                else if (t == "-inf")
+                    d = -INFINITY;
+                else if (t == "nan")
+                    d = NAN;
+                else {
+                    char* stop = nullptr;
+                    d = std::strtod(t.c_str(), &stop);
+                    if (t.empty() || *stop)
+                        return -1;
+                }
+                out = Value(d);
+                p = next;
+                return 1;
+            }
+            case '$':
+            case '=': {
+                long long len;
+                if (!integer(p + 1, end, len))
+                    return -1;
+                if (len < 0) {
+                    out = Value::null();
+                    p = next;
+                    return 1;
+                }
+                if (next + std::size_t(len) + 2 > n)
+                    return 0;
+                std::size_t from = next;
+                if (type == '=')
+                    from += len >= 4 ? 4 : std::size_t(len);  // "txt:"
+                out = ctx.text(view(from, next + std::size_t(len)));
+                p = next + std::size_t(len) + 2;
+                return 1;
+            }
+            case '*':
+            case '~': {
+                long long len;
+                if (!integer(p + 1, end, len))
+                    return -1;
+                const std::size_t start = p;
+                p = next;
+                if (len < 0) {
+                    out = Value::null();
+                    return 1;
+                }
+                std::vector<Value> items(static_cast<std::size_t>(len));
+                for (long long i = 0; i < len; ++i) {
+                    const int r = read(items[std::size_t(i)], depth + 1);
+                    if (r != 1) {
+                        p = start;
+                        return r;
+                    }
+                }
+                out = ctx.array(items.data(), items.size());
+                return 1;
+            }
+            case '%':  // a map: Bun's replies have no prototype; the JavaScript makes those
+            default:
+                return -1;  // '-', '!', '>', '(', '|' and anything unknown
+        }
+    }
+};
+
+/// The replies from 'at'; see the top of the file.
+Value respParse(script::Context& ctx, CallInfo& ci)
+{
+    const Value::Bytes bytes = ci.arg(0).bytes();
+    const Value queue = ci.arg(2);
+    std::uint32_t head = std::uint32_t(ci.arg(3).toInt());
+    const std::uint32_t queued = queue.length();
+    RespReader r{ctx, bytes.data, bytes.size, std::size_t(ci.arg(1).toInt())};
+    int more = 0;
+    while (r.p < r.n) {
+        const std::size_t start = r.p;
+        if (head >= queued) {
+            more = 1;  // a push, or a reply nobody waits for
+            break;
+        }
+        const Value waiting = queue.get(head);
+        if (!waiting.isPromise()) {
+            more = 1;
+            break;
+        }
+        Value v;
+        const int got = r.read(v, 0);
+        if (got == 0)
+            break;
+        if (got < 0) {
+            r.p = start;
+            more = 1;
+            break;
+        }
+        ctx.resolvePromise(waiting, v);
+        ++head;
+    }
+    const Value out[3] = {Value(double(r.p)), Value(double(head)), Value(more)};
+    return ctx.array(out, 3);
+}
+
+// --------------------------------------------------------------------------------------------- PostgreSQL ---
+
+struct PgOut
+{
+    std::string s;
+    std::size_t begin(char type)
+    {
+        s.push_back(type);
+        const std::size_t at = s.size();
+        s.append(4, '\0');
+        return at;
+    }
+    void end(std::size_t at)
+    {
+        const std::uint32_t len = std::uint32_t(s.size() - at);
+        s[at] = char(len >> 24);
+        s[at + 1] = char(len >> 16);
+        s[at + 2] = char(len >> 8);
+        s[at + 3] = char(len);
+    }
+    void i16(int v)
+    {
+        s.push_back(char((v >> 8) & 0xFF));
+        s.push_back(char(v & 0xFF));
+    }
+    void i32(std::int32_t v)
+    {
+        s.push_back(char((v >> 24) & 0xFF));
+        s.push_back(char((v >> 16) & 0xFF));
+        s.push_back(char((v >> 8) & 0xFF));
+        s.push_back(char(v & 0xFF));
+    }
+    void cstr(const Value& v)
+    {
+        if (!v.isNullish())
+            appendUtf8(s, v);
+        s.push_back('\0');
+    }
+};
+
+void pgBind(PgOut& o, std::string& scratch, const Value& name, const std::vector<Value>& params)
+{
+    const std::size_t at = o.begin('B');
+    o.s.push_back('\0');
+    o.cstr(name);
+    o.i16(0);
+    o.i16(int(params.size()));
+    for (const Value& v : params) {
+        if (v.isNullish()) {
+            o.i32(-1);
+            continue;
+        }
+        scratch.clear();
+        if (v.isBool())
+            scratch.push_back(v.toBool() ? 't' : 'f');
+        else
+            appendText(scratch, v);
+        o.i32(std::int32_t(scratch.size()));
+        o.s += scratch;
+    }
+    o.i16(0);
+    o.end(at);
+}
+
+void pgExecuteSync(PgOut& o)
+{
+    std::size_t at = o.begin('E');
+    o.s.push_back('\0');
+    o.i32(0);
+    o.end(at);
+    at = o.begin('S');
+    o.end(at);
+}
+
+Value pgEncode(script::Context& ctx, const Value& list)
+{
+    const std::uint32_t n = list.length();
+    std::vector<Value> items(n);
+    list.elements(items.data(), n);
+    PgOut o;
+    o.s.reserve(64 * (n / 5 + 1));
+    std::string scratch;
+    std::vector<Value> params, types;
+    for (std::uint32_t i = 0; i + 4 < n; i += 5) {
+        const int op = items[i].toInt();
+        const Value& name = items[i + 1];
+        const Value& text = items[i + 2];
+        if (op == 3) {
+            const std::size_t at = o.begin('Q');
+            o.cstr(text);
+            o.end(at);
+            continue;
+        }
+        const std::uint32_t np = items[i + 3].length();
+        params.assign(np, Value());
+        items[i + 3].elements(params.data(), np);
+        if (op == 1) {
+            std::size_t at = o.begin('P');
+            o.cstr(name);
+            o.cstr(text);
+            o.i16(int(np));
+            const Value& t = items[i + 4];
+            types.assign(np, Value());
+            if (t.isArray())
+                t.elements(types.data(), np);
+            for (std::uint32_t k = 0; k < np; ++k)
+                o.i32(types[k].isNumber() ? std::int32_t(types[k].toInt()) : 0);
+            o.end(at);
+            pgBind(o, scratch, name, params);
+            at = o.begin('D');
+            o.s.push_back('P');
+            o.s.push_back('\0');
+            o.end(at);
+        } else {
+            pgBind(o, scratch, name, params);
+        }
+        pgExecuteSync(o);
+    }
+    return bytesValue(ctx, o.s);
+}
+
+std::int32_t be32(const std::uint8_t* p)
+{
+    return std::int32_t((std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3]);
+}
+
+/// A column's text as Bun gives it, by type (the types the JavaScript decodes come as oid 0: text).
+Value pgValue(script::Context& ctx, std::int32_t oid, std::string_view t)
+{
+    switch (oid) {
+        case 16: return Value(t == "t");
+        case 21:
+        case 23:
+        case 26: {
+            long long v;
+            const auto r = std::from_chars(t.data(), t.data() + t.size(), v);
+            if (r.ec == std::errc() && r.ptr == t.data() + t.size())
+                return v >= INT32_MIN && v <= INT32_MAX ? Value(std::int32_t(v)) : Value(double(v));
+            break;
+        }
+        case 700:
+        case 701: {
+            if (t == "NaN")
+                return Value(double(NAN));
+            if (t == "Infinity")
+                return Value(double(INFINITY));
+            if (t == "-Infinity")
+                return Value(-double(INFINITY));
+            const std::string s(t);
+            char* stop = nullptr;
+            const double d = std::strtod(s.c_str(), &stop);
+            if (!s.empty() && !*stop)
+                return Value(d);
+            break;
+        }
+        case 114:
+        case 3802: return ctx.parseJson(t);
+        default: break;
+    }
+    return ctx.text(t);
+}
+
+/// The messages of one query's result from 'at'; see the top of the file.
+Value pgParse(script::Context& ctx, CallInfo& ci)
+{
+    const Value::Bytes bytes = ci.arg(0).bytes();
+    std::size_t at = std::size_t(ci.arg(1).toInt());
+    const Value keysArg = ci.arg(2), oidsArg = ci.arg(3);
+    const int mode = ci.arg(4).toInt();  // 0 objects, 1 arrays of values
+    Value rows = ci.arg(5);
+    std::vector<Value> keys, oidValues, cells;
+    std::vector<std::int32_t> oids;
+    bool fieldsKnown = keysArg.isArray();
+    if (fieldsKnown) {
+        const std::uint32_t nk = keysArg.length();
+        keys.resize(nk);
+        keysArg.elements(keys.data(), nk);
+        oidValues.resize(nk);
+        oidsArg.elements(oidValues.data(), nk);
+        oids.resize(nk);
+        for (std::uint32_t k = 0; k < nk; ++k)
+            oids[k] = oidValues[k].toInt();
+    }
+    Value command = Value::undefined(), count = Value::undefined();
+    int status = 0;
+    const std::uint8_t* b = bytes.data;
+    const std::size_t n = bytes.size;
+    while (n - at >= 5) {
+        const std::size_t len = std::size_t(be32(b + at + 1));
+        if (n - at < len + 1)
+            break;
+        const std::uint8_t type = b[at];
+        const std::size_t s = at + 5, e = at + 1 + len;
+        if (type == '1' || type == '2' || type == '3') {  // parse, bind, close complete
+            at = e;
+            continue;
+        }
+        if (type == 'D' && fieldsKnown && mode <= 1) {
+            const int cols = (b[s] << 8) | b[s + 1];
+            if (std::size_t(cols) != keys.size()) {
+                status = 2;
+                break;
+            }
+            cells.assign(std::size_t(cols), Value());
+            std::size_t i = s + 2;
+            for (int k = 0; k < cols; ++k) {
+                const std::int32_t cl = be32(b + i);
+                i += 4;
+                if (cl >= 0) {
+                    cells[std::size_t(k)] = pgValue(ctx, oids[std::size_t(k)],
+                                                    std::string_view(reinterpret_cast<const char*>(b + i), std::size_t(cl)));
+                    i += std::size_t(cl);
+                }
+            }
+            rows.push(mode == 0 ? ctx.object(keys.data(), cells.data(), cells.size()) : ctx.array(cells.data(), cells.size()));
+            at = e;
+            continue;
+        }
+        if (type == 'C') {
+            // "INSERT 0 1", "SELECT 3", "CREATE TABLE": the command (two words for CREATE, DROP, ALTER) and the last number.
+            std::string_view tag(reinterpret_cast<const char*>(b + s), e - 1 - s);
+            std::vector<std::string_view> parts;
+            std::size_t from = 0;
+            for (;;) {
+                const std::size_t sp = tag.find(' ', from);
+                parts.push_back(tag.substr(from, sp == std::string_view::npos ? std::string_view::npos : sp - from));
+                if (sp == std::string_view::npos)
+                    break;
+                from = sp + 1;
+            }
+            const bool two = parts.size() > 1 && (parts[0] == "CREATE" || parts[0] == "DROP" || parts[0] == "ALTER");
+            command = ctx.text(two ? tag.substr(0, parts[0].size() + 1 + parts[1].size()) : parts[0]);
+            long long c = 0;
+            const std::string_view last = parts.back();
+            const auto r = std::from_chars(last.data(), last.data() + last.size(), c);
+            count = Value(double(r.ec == std::errc() && r.ptr == last.data() + last.size() ? c : 0));
+            at = e;
+            continue;
+        }
+        if (type == 'Z') {
+            at = e;
+            status = 1;
+            break;
+        }
+        status = 2;  // the JavaScript's: row description, no data, an error, a notice, a row it decodes itself
+        break;
+    }
+    const Value out[4] = {Value(double(at)), Value(status), command, count};
+    return ctx.array(out, 4);
+}
+
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+}  // namespace
+
+void installProtoNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    Value p = ctx.object();
+    def(ctx, p, "respEncode", [&ctx](CallInfo& ci) -> Value { return respEncode(ctx, ci.arg(0)); }, 1);
+    def(ctx, p, "respParse", [&ctx](CallInfo& ci) -> Value { return respParse(ctx, ci); }, 4);
+    def(ctx, p, "pgEncode", [&ctx](CallInfo& ci) -> Value { return pgEncode(ctx, ci.arg(0)); }, 1);
+    def(ctx, p, "pgParse", [&ctx](CallInfo& ci) -> Value { return pgParse(ctx, ci); }, 6);
+    native.set("proto", p);
+}
+
+}  // namespace pechka

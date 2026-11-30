@@ -105,53 +105,15 @@ function read(asBuffer) {
     throw redisError('Invalid response from the server', 'ERR_REDIS_INVALID_RESPONSE');
 }
 
-// ---- commands to bytes ----
-function argBytes(a) {
-    if (typeof a === 'string') return a;
-    if (typeof a === 'number' || typeof a === 'bigint' || typeof a === 'boolean') return String(a);
-    if (a instanceof ArrayBuffer) return Buffer.from(a);
-    if (ArrayBuffer.isView(a)) return Buffer.from(a.buffer, a.byteOffset, a.byteLength);
-    if (a === null || a === undefined) throw redisError('Invalid argument: ' + a, 'ERR_INVALID_ARG_TYPE');
-    return String(a);
-}
-/// The bytes of a string in UTF-8: its length when it is all ASCII.
-function byteLength(s) {
-    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return Buffer.byteLength(s);
-    return s.length;
-}
-/// A command of strings and numbers (the usual one) as text; anything else as `encodeParts` makes it.
-function encode(name, args) {
-    let body = '$' + name.length + '\r\n' + name + '\r\n';
+// ---- commands to bytes: proto.respEncode, a turn's commands at once ----
+const proto = native.proto;
+/// An argument the server cannot be sent: null and undefined, as Bun.
+function checkArgs(args) {
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
-        let s;
-        if (typeof a === 'string') s = a;
-        else if (typeof a === 'number') s = String(a);
-        else return encodeParts(name, args);
-        body += '$' + byteLength(s) + '\r\n' + s + '\r\n';
+        if (a === null || a === undefined) throw redisError('Invalid argument: ' + a, 'ERR_INVALID_ARG_TYPE');
+        if (Array.isArray(a)) checkArgs(a);
     }
-    return '*' + (args.length + 1) + '\r\n' + body;
-}
-function encodeParts(name, args) {
-    const parts = [name];
-    for (const a of args) {
-        if (Array.isArray(a)) for (const x of a) parts.push(argBytes(x));
-        else parts.push(argBytes(a));
-    }
-    let text = '*' + parts.length + '\r\n';
-    let bytes = null;  // set once an argument is binary
-    for (const p of parts) {
-        if (typeof p === 'string') {
-            text += '$' + Buffer.byteLength(p) + '\r\n' + p + '\r\n';
-        } else {
-            if (bytes === null) bytes = [];
-            bytes.push(Buffer.from(text + '$' + p.length + '\r\n'), p);
-            text = '\r\n';
-        }
-    }
-    if (bytes === null) return text;
-    bytes.push(Buffer.from(text));
-    return Buffer.concat(bytes);
 }
 
 function parseUrl(url) {
@@ -181,10 +143,14 @@ class RedisClient {
         this._options = options || {};
         this._target = parseUrl(this._url);
         this._sock = null;
+        this._plain = false;
         this._state = 0;           // 0 not connected, 1 connecting, 2 open, 3 closed by the program
         this._connecting = null;   // the promise of connect() while it is under way
-        this._queue = [];          // commands waiting for their replies, in order: { promise, map, buffer, expect }
-        this._out = [];            // what this turn's commands write, sent together
+        // Commands waiting for their replies, in order, from _head: a promise (a plain reply settles it in
+        // proto.respParse) or { promise, map, buffer, expect } for one the JavaScript reads.
+        this._queue = [];
+        this._head = 0;
+        this._out = [];            // this turn's commands, [name, args, ...], encoded and sent together
         this._flushQueued = false;
         this._rest = null;         // bytes of a reply not complete yet
         this._channels = new Map();  // channel -> Set of listeners
@@ -234,7 +200,9 @@ class RedisClient {
                     reject(e);
                 });
             });
-            sock.on('data', (chunk) => this._data(chunk));
+            this._plain = !useTls;  // a plain TCP socket: reads and writes go around its stream
+            if (useTls) sock.on('data', (chunk) => this._data(chunk));
+            else sock._direct((chunk) => this._data(chunk));
             sock.on('error', () => {});
             sock.on('close', () => {
                 if (timer) clearTimeout(timer);
@@ -246,9 +214,10 @@ class RedisClient {
                 if (this._state !== 3) this._state = 0;
                 this._connecting = null;
                 this._out = [];
-                const waiting = this._queue;
+                const waiting = this._queue.slice(this._head);
                 this._queue = [];
-                for (const q of waiting) fail(q.promise, err);
+                this._head = 0;
+                for (const q of waiting) fail(q.promise || q, err);
                 if (!wasOpen) reject(err);
                 else if (typeof this.onclose === 'function') this.onclose(err);
             });
@@ -274,8 +243,8 @@ class RedisClient {
     /// A command of the handshake: written ahead of what waits.
     _internal(name, args) {
         const promise = newPromise();
-        this._queue.unshift({ promise, map: null, buffer: false, expect: 0 });
-        this._out.unshift(encode(name, args));
+        this._queue.splice(this._head, 0, promise);
+        this._out.unshift(name, args);
         return promise;
     }
 
@@ -284,11 +253,10 @@ class RedisClient {
         if ((this._channels.size || this._patterns.size) && !kSubscriberCommands.has(name))
             return Promise.reject(redisError('RedisClient.prototype.' + (method || name.toLowerCase()) + ' cannot be called while in subscriber mode.',
                 'ERR_REDIS_INVALID_STATE'));
-        let bytes;
-        try { bytes = encode(name, args); } catch (e) { return Promise.reject(e); }
+        try { checkArgs(args); } catch (e) { return Promise.reject(e); }
         const promise = newPromise();
-        this._queue.push({ promise, map, buffer, expect: 0 });
-        this._out.push(bytes);
+        this._queue.push(map === null && !buffer ? promise : { promise, map, buffer, expect: 0 });
+        this._out.push(name, args);
         this._schedule();
         return promise;
     }
@@ -306,28 +274,43 @@ class RedisClient {
         if (this._sock === null || this._out.length === 0) return;
         const out = this._out;
         this._out = [];
-        if (out.every((x) => typeof x === 'string')) this._sock.write(out.join(''));
-        else this._sock.write(Buffer.concat(out.map((x) => (typeof x === 'string' ? Buffer.from(x) : x))));
+        const bytes = proto.respEncode(out);
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+        if (this._plain) this._sock._writeDirect(data);
+        else this._sock.write(data);
     }
 
     _data(chunk) {
         B = this._rest === null ? chunk : Buffer.concat([this._rest, chunk]);
         P = 0;
         for (;;) {
-            const head = this._queue[0];
+            // The plain replies at once, in C++; the reply it stops at is read here.
+            const r = proto.respParse(B, P, this._queue, this._head);
+            P = r[0];
+            this._head = r[1];
+            if (r[2] === 0) break;
+            const q = this._queue[this._head];
             const start = P;
-            const v = read(head !== undefined && head.buffer);
+            const v = read(q !== undefined && q.buffer === true);
             if (v === kIncomplete) { P = start; break; }
             if (v instanceof Push) { this._push(v.items); continue; }
-            const q = this._queue.shift();
             if (q === undefined) continue;
-            if (v instanceof ServerError) fail(q.promise, v.toError());
-            else if (q.map === null) settle(q.promise, v);
+            this._queue[this._head++] = undefined;
+            const promise = q.promise || q;
+            if (v instanceof ServerError) fail(promise, v.toError());
+            else if (q.map == null) settle(promise, v);
             else {
                 let out;
-                try { out = q.map(v); } catch (e) { fail(q.promise, e); continue; }
-                settle(q.promise, out);
+                try { out = q.map(v); } catch (e) { fail(promise, e); continue; }
+                settle(promise, out);
             }
+        }
+        if (this._head === this._queue.length) {
+            this._queue = [];
+            this._head = 0;
+        } else if (this._head > 4096 && this._head * 2 > this._queue.length) {
+            this._queue = this._queue.slice(this._head);
+            this._head = 0;
         }
         this._rest = P < B.length ? Buffer.from(B.subarray(P)) : null;
         B = null;
@@ -346,10 +329,10 @@ class RedisClient {
             return;
         }
         // subscribe, unsubscribe, psubscribe, punsubscribe: one for each channel, the reply to the command.
-        const q = this._queue[0];
-        if (q === undefined || q.expect === 0) return;
+        const q = this._queue[this._head];
+        if (q === undefined || !q.expect) return;
         if (--q.expect === 0) {
-            this._queue.shift();
+            this._queue[this._head++] = undefined;
             settle(q.promise, items[2]);
         }
     }
@@ -366,7 +349,7 @@ class RedisClient {
         if (this._state === 3) return Promise.reject(closedError());
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
-        this._out.push(encode(name, list));
+        this._out.push(name, list);
         this._schedule();
         return promise;
     }
@@ -392,14 +375,14 @@ class RedisClient {
         if (list.length === 0 || this._sock === null) return Promise.resolve();
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
-        this._out.push(encode(name, list));
+        this._out.push(name, list);
         this._schedule();
         return promise;
     }
     unsubscribe(channels, listener) { return this._unsubscription('UNSUBSCRIBE', this._channels, channels, listener); }
     punsubscribe(patterns, listener) { return this._unsubscription('PUNSUBSCRIBE', this._patterns, patterns, listener); }
 
-    send(command, args) { return this._send(String(command).toUpperCase(), Array.isArray(args) ? args : [], null, false, 'send'); }
+    send(command, args) { return this._send(String(command).toUpperCase(), Array.isArray(args) ? args.slice() : [], null, false, 'send'); }
     getBuffer(key) { return this._send('GET', [key], null, true, 'getBuffer'); }
     ping(message) { return this._send('PING', message === undefined ? [] : [message], null, false, 'ping'); }
 }

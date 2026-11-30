@@ -86,11 +86,25 @@ class Socket extends Duplex {
         if (this.isPaused() && this.readableFlowing === false) nnet.pause(id);
         if (!this._refed) nnet.ref(id, false, false);
     }
+    /// pechka's clients (Bun.redis, Bun.sql): the bytes read go to fn(buffer), not through the stream. The end of the
+    /// stream and errors go as before.
+    _direct(fn) {
+        this._directFn = fn;
+        this._directDone = (err) => { if (err) this.destroy(errnoError(err, 'write')); };
+        this.resume();  // flowing, so that the end of the stream is seen and closes the socket
+    }
+    /// A write of theirs straight to the socket; through the stream while it still holds bytes, so that none overtakes.
+    _writeDirect(data) {
+        if (this._id === null || this.writableLength > 0 || this.destroyed) { this.write(data); return; }
+        this._bytesWritten += data.length;
+        nnet.write(this._id, data, this._directDone);
+    }
     _onData(data) {
         this._touch();
         if (data === null) { this.push(null); return; }
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
         this.bytesRead += data.length;
+        if (this._directFn !== undefined) { this._directFn(Buffer.from(data.buffer, data.byteOffset, data.byteLength)); return; }
         if (!this.push(Buffer.from(data.buffer, data.byteOffset, data.byteLength))) nnet.pause(this._id);
     }
     _read() { if (this._id !== null) nnet.resume(this._id); }

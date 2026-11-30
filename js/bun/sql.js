@@ -5,6 +5,8 @@
 // command. A pool of connections (max 10) serves the queries; begin, savepoint and reserve hold one.
 'use strict';
 
+const proto = native.proto;
+
 // ---- errors ----
 class SQLError extends Error {
     constructor(message) { super(message); Object.defineProperty(this, 'name', { value: 'SQLError', writable: true, configurable: true }); }
@@ -182,40 +184,6 @@ const cstr = (s) => Buffer.from(s + '\0');
 function int16(n) { const b = Buffer.alloc(2); b.writeInt16BE(n); return b; }
 function int32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; }
 
-/// Messages to the server, written into one buffer that is used again (each write takes a copy of its bytes).
-class Out {
-    constructor() { this.b = Buffer.allocUnsafe(1024); this.n = 0; }
-    room(k) {
-        if (this.n + k <= this.b.length) return;
-        const next = Buffer.allocUnsafe(Math.max(this.b.length * 2, this.n + k));
-        this.b.copy(next, 0, 0, this.n);
-        this.b = next;
-    }
-    u8(v) { this.room(1); this.b[this.n++] = v; }
-    i16(v) { this.room(2); this.b.writeInt16BE(v, this.n); this.n += 2; }
-    i32(v) { this.room(4); this.b.writeInt32BE(v, this.n); this.n += 4; }
-    cstr(s) {
-        const len = Buffer.byteLength(s);
-        this.room(len + 1);
-        this.b.write(s, this.n);
-        this.n += len;
-        this.b[this.n++] = 0;
-    }
-    /// A parameter's value: its length and bytes, or -1 for null.
-    value(v) {
-        if (v === null) return this.i32(-1);
-        const len = Buffer.byteLength(v);
-        this.i32(len);
-        this.room(len);
-        this.b.write(v, this.n);
-        this.n += len;
-    }
-    begin(type) { this.room(5); this.b[this.n++] = type.charCodeAt(0); const at = this.n; this.n += 4; return at; }
-    end(at) { this.b.writeInt32BE(this.n - at, at); }
-    take() { const out = Buffer.from(this.b.subarray(0, this.n)); this.n = 0; return out; }
-}
-const out = new Out();
-
 // ---- one connection ----
 class Connection {
     constructor(options) {
@@ -230,6 +198,10 @@ class Connection {
         // query run again sends only Bind, Execute and Sync (no parse and plan at the server).
         this.statements = new Map();
         this.nextStatement = 0;
+        this.head = 0;          // queue[head] is the query whose result comes next
+        this.pending = [];      // this turn's queries for proto.pgEncode: [op, name, text, params, types, ...]
+        this.flushQueued = false;
+        this.flushFn = () => this.flush();
     }
     open() {
         if (this.ready) return this.ready;
@@ -244,7 +216,7 @@ class Connection {
                 'ERR_POSTGRES_CONNECTION_TIMEOUT')), o.connectionTimeout * 1000) : null;
             sock.once('connect', () => {
                 if (!o.tls) {
-                    sock.on('data', (chunk) => this.data(chunk));
+                    sock._direct((chunk) => this.data(chunk));
                     this.startup();
                     return;
                 }
@@ -275,12 +247,17 @@ class Connection {
         this.closed = true;
         if (this.timer) clearTimeout(this.timer);
         if (this.startFail) { const f = this.startFail; this.startFail = null; f(error); }
-        for (const q of this.queue.splice(0)) q.query._reject(error);
+        const waiting = this.queue.slice(this.head);
+        this.queue = [];
+        this.head = 0;
+        this.pending = [];
+        for (const q of waiting) q.query._reject(error);
         if (this.sock) this.sock.destroy();
         if (this.onClose) this.onClose(this);
     }
     close() {
         if (this.closed) return;
+        this.flush();
         this.closed = true;
         if (this.timer) clearTimeout(this.timer);
         if (this.sock && !this.sock.destroyed) this.sock.end(frame('X', Buffer.alloc(0)));
@@ -289,13 +266,54 @@ class Connection {
     data(chunk) {
         const b = this.rest === null ? chunk : Buffer.concat([this.rest, chunk]);
         let at = 0;
-        while (b.length - at >= 5) {
+        for (;;) {
+            // A query's result in C++ (proto.pgParse): its rows made there; it stops at a message that is read here.
+            const q = this.queue[this.head];
+            if (q !== undefined && this.startDone === null) {
+                const st = q.stmt;
+                const mode = q.query._mode;
+                const known = mode !== 'raw' && st !== null && st.keys !== null;
+                const r = proto.pgParse(b, at, known ? st.keys : null, known ? st.oids : null, mode === 'values' ? 1 : 0, q.rows);
+                at = r[0];
+                if (r[2] !== undefined) { q.command = r[2]; q.count = r[3]; }
+                if (r[1] === 1) { this.finish(q); continue; }
+                if (r[1] === 0) break;
+            }
+            if (b.length - at < 5) break;
             const len = b.readInt32BE(at + 1);
             if (b.length - at < len + 1) break;
             this.message(b[at], b, at + 5, at + 1 + len);
             at += len + 1;
         }
         this.rest = at < b.length ? Buffer.from(b.subarray(at)) : null;
+    }
+    /// The query at the head has its result (ReadyForQuery).
+    finish(q) {
+        this.queue[this.head++] = undefined;
+        if (this.head === this.queue.length) {
+            this.queue = [];
+            this.head = 0;
+        } else if (this.head > 4096 && this.head * 2 > this.queue.length) {
+            this.queue = this.queue.slice(this.head);
+            this.head = 0;
+        }
+        const st = q.stmt;
+        if (q.error) {
+            // A statement that failed to prepare is not used again.
+            if (q.key !== null && st !== null && st.keys === null) this.statements.delete(q.key);
+            q.query._reject(q.error);
+            return;
+        }
+        if (st !== null && st.jsCols !== null && st.jsCols.length && q.query._mode !== 'raw') {
+            // The types whose values the JavaScript makes (dates, bytea, arrays) come from C++ as text.
+            const object = q.query._mode === 'object';
+            for (const row of q.rows)
+                for (const k of st.jsCols) {
+                    const at = object ? st.keys[k] : k;
+                    if (row[at] !== null) row[at] = decodeValue(st.fields[k][1], row[at]);
+                }
+        }
+        q.query._resolveRows(q);
     }
     /// One message: its type and its body, b[s..e) (no view made of it).
     message(type, b, s, e) {
@@ -311,8 +329,8 @@ class Connection {
                     done();
                     return;
                 }
-                const q = this.queue.shift();
-                if (q) q.finish();
+                const q = this.queue[this.head];
+                if (q) this.finish(q);
                 return;
             }
             case 0x45: {                                             // E error
@@ -332,11 +350,11 @@ class Connection {
                     this.close();
                     return;
                 }
-                if (this.queue[0]) this.queue[0].error = err;
+                if (this.queue[this.head]) this.queue[this.head].error = err;
                 return;
             }
         }
-        const q = this.queue[0];
+        const q = this.queue[this.head];
         if (!q) return;
         switch (type) {
             case 0x54: {                                             // T row description
@@ -351,13 +369,18 @@ class Connection {
                     i += 18;
                 }
                 q.described = true;
+                if (q.stmt !== null) describe(q.stmt, q.fields);
                 return;
             }
-            case 0x6e: q.described = true; return;                   // n no data
+            case 0x6e:                                               // n no data
+                q.described = true;
+                if (q.stmt !== null) describe(q.stmt, []);
+                return;
             case 0x44: {                                             // D data row
                 const n = b.readInt16BE(s);
                 let i = s + 2;
                 const mode = q.query._mode;
+                const fields = q.stmt !== null && q.stmt.fields !== null ? q.stmt.fields : q.fields;
                 const row = mode === 'object' ? {} : new Array(n);
                 for (let k = 0; k < n; k++) {
                     const len = b.readInt32BE(i);
@@ -365,10 +388,10 @@ class Connection {
                     let v = null;
                     if (len >= 0) {
                         v = mode === 'raw' ? Buffer.from(b.subarray(i, i + len))
-                            : decodeValue(q.fields[k][1], b.toString('utf8', i, i + len));
+                            : decodeValue(fields[k][1], b.toString('utf8', i, i + len));
                         i += len;
                     }
-                    if (mode === 'object') row[q.fields[k][0]] = v;
+                    if (mode === 'object') row[fields[k][0]] = v;
                     else row[k] = v;
                 }
                 q.rows.push(row);
@@ -425,70 +448,78 @@ class Connection {
         }
         this.fail(clientError('Unsupported authentication method ' + kind, 'ERR_POSTGRES_UNSUPPORTED_AUTHENTICATION_METHOD'));
     }
-    /// Sends a built query; it is settled when the server is ready again.
+    /// Sends a built query (with the others of this turn, in one write); it is settled when the server is ready again.
     run(query) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
-        const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, finish: null, described: false };
+        const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, described: false, stmt: null, key: null };
         const { text, params, simple } = query._built;
-        const encoded = simple ? null : params.map(param);
-        const key = simple ? null : text + '\0' + encoded.map((p) => p[0]).join(',');
-        const known = simple ? undefined : this.statements.get(key);
-        let fresh = null;  // a statement prepared by this query: kept once it ran and was described
-        entry.finish = () => {
-            if (fresh !== null && !entry.error && entry.described) {
-                fresh.fields = entry.fields;
-                this.statements.set(key, fresh);
-            }
-            if (entry.error) query._reject(entry.error);
-            else query._resolveRows(entry);
-        };
         this.queue.push(entry);
         if (simple) {
-            this.sock.write(frame('Q', cstr(text)));
+            this.pending.push(3, null, text, null, null);
+            this.schedule();
             return;
         }
-        const bind = (statement) => {
-            const at = out.begin('B');
-            out.cstr('');
-            out.cstr(statement);
-            out.i16(0);
-            out.i16(encoded.length);
-            for (const [, v] of encoded) out.value(v);
-            out.i16(0);
-            out.end(at);
-        };
-        const executeSync = () => {
-            let at = out.begin('E');
-            out.cstr('');
-            out.i32(0);
-            out.end(at);
-            at = out.begin('S');
-            out.end(at);
-        };
-        if (known !== undefined) {
-            entry.fields = known.fields;
-            bind(known.name);
-            executeSync();
-            this.sock.write(out.take());
-            return;
+        // Strings, finite numbers, booleans and null go to C++ as they are; anything else is text first, here.
+        let p = params, types = null;
+        for (let i = 0; i < p.length; i++) {
+            const v = p[i];
+            if (v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean' ||
+                (typeof v === 'number' && v - v === 0)) continue;
+            if (p === params) p = params.slice();
+            const encoded = param(v);
+            p[i] = encoded[1];
+            if (encoded[0] !== 0) {
+                if (types === null) types = new Array(p.length).fill(0);
+                types[i] = encoded[0];
+            }
         }
-        // Named (and kept) while the connection has fewer than 256; unnamed after.
-        const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
-        if (name) fresh = { name, fields: null };
-        let at = out.begin('P');
-        out.cstr(name);
-        out.cstr(text);
-        out.i16(encoded.length);
-        for (const [t] of encoded) out.i32(t);
-        out.end(at);
-        bind(name);
-        at = out.begin('D');
-        out.u8(0x50);
-        out.cstr('');
-        out.end(at);
-        executeSync();
-        this.sock.write(out.take());
+        const key = types === null ? text + '\0' + p.length : text + '\0' + types.join(',');
+        let st = this.statements.get(key);
+        if (st !== undefined) {
+            // Prepared, or being prepared by a query ahead of this one: the server reads the messages in order.
+            entry.stmt = st;
+            this.pending.push(2, st.name, null, p, null);
+        } else {
+            // Named (and kept) while the connection has fewer than 256; unnamed after.
+            const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
+            st = { name, fields: null, keys: null, oids: null, jsCols: null };
+            entry.stmt = st;
+            if (name) {
+                this.statements.set(key, st);
+                entry.key = key;
+            }
+            this.pending.push(1, name, text, p, types);
+        }
+        this.schedule();
     }
+    schedule() {
+        if (!this.flushQueued) {
+            this.flushQueued = true;
+            queueMicrotask(this.flushFn);
+        }
+    }
+    flush() {
+        this.flushQueued = false;
+        if (this.pending.length === 0 || this.closed || !this.sock) return;
+        const list = this.pending;
+        this.pending = [];
+        const bytes = proto.pgEncode(list);
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+        if (this.sock._writeDirect !== undefined && !this.options.tls) this.sock._writeDirect(data);
+        else this.sock.write(data);
+    }
+}
+
+/// A statement's columns as C++ reads its rows: the names, and the types it decodes (0: text, which the JavaScript
+/// decodes afterwards for jsCols, or passes on).
+const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
+const kJsTypes = new Set([1082, 1114, 1184, 17]);  // date, timestamp, timestamptz, bytea (and the arrays)
+function describe(st, fields) {
+    st.fields = fields;
+    st.keys = fields.map((f) => f[0]);
+    st.oids = fields.map((f) => (kNativeTypes.has(f[1]) ? f[1] : 0));
+    st.jsCols = [];
+    fields.forEach((f, k) => { if (kJsTypes.has(f[1]) || kArrayOf[f[1]] !== undefined) st.jsCols.push(k); });
 }
 
 // ---- queries ----
@@ -518,6 +549,8 @@ class Query extends Promise {
         rows.affectedRows = null;
         this._resolve(rows);
     }
+    _resolve(v) { this._settled = true; this._res(v); }
+    _reject(e) { this._settled = true; this._rej(e); }
     then(onFulfilled, onRejected) {
         this._start();
         return super.then(onFulfilled, onRejected);
@@ -533,8 +566,8 @@ class Query extends Promise {
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
     let resolve, reject;
     const q = new Query((a, b) => { resolve = a; reject = b; });
-    q._resolve = (v) => { q._settled = true; resolve(v); };
-    q._reject = (e) => { q._settled = true; reject(e); };
+    q._res = resolve;
+    q._rej = reject;
     q._target = target;
     q._mode = 'object';
     q._simple = false;
@@ -621,7 +654,7 @@ class Pool {
         if (!this.closed && this.idle.length === 0 && this.all.size >= this.options.max) {
             let best = null;
             for (const c of this.all)
-                if (!c.held && !c.closed && c.ready && !c.startDone && (best === null || c.queue.length < best.queue.length)) best = c;
+                if (!c.held && !c.closed && c.ready && !c.startDone && (best === null || c.queue.length - c.head < best.queue.length - best.head)) best = c;
             if (best !== null) {
                 best.run(query);
                 return;
