@@ -102,7 +102,7 @@ Runtime::~Runtime()
 void Runtime::install()
 {
     script::Value native = ctx_.object();
-    flagsArray_ = ctx_.eval("new Int32Array(8)", "<flags>");
+    flagsArray_ = ctx_.newUint8Array(32);  // the loader views it as an Int32Array of 8; no compile at the start
     flags = reinterpret_cast<std::int32_t*>(flagsArray_.bytes().data);
     native.set("flags", flagsArray_);
     installCoreNatives(*this, native);

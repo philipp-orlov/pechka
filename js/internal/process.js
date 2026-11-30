@@ -6,7 +6,7 @@ const asyncContext = require('internal/async_context');
 const EventEmitter = require('node/events');
 const timers = require('internal/timers');
 
-const flags = native.flags;  // [0]: nextTick callbacks are queued (read by C++ after each callback)
+const flags = new Int32Array(native.flags.buffer);  // [0]: nextTick callbacks are queued (read by C++ after each callback)
 
 const process = new EventEmitter();
 Object.defineProperty(process, Symbol.toStringTag, { value: 'process', configurable: true });
