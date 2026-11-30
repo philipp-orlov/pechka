@@ -26,22 +26,13 @@ function which(command, options = {}) {
     return null;
 }
 
-const htmlEscapes = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' };
-function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => htmlEscapes[c]); }
+function escapeHTML(s) { return native.text.escapeHtml(typeof s === 'string' ? s : String(s)); }
 
-function stringWidth(s, options = {}) {
-    s = String(s);
-    if (!options.countAnsiEscapeCodes) s = require('node/util').stripVTControlCharacters(s);
-    let w = 0;
-    for (const ch of s) {
-        const c = ch.codePointAt(0);
-        if (c < 0x20 || (c >= 0x7f && c < 0xa0) || (c >= 0x300 && c < 0x370) || c === 0x200b || (c >= 0xfe00 && c <= 0xfe0f)) continue;
-        if ((c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) ||
-            (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) ||
-            (c >= 0x20000 && c <= 0x3fffd)) w += 2;
-        else w += 1;
-    }
-    return w;
+/// Bun.stringWidth: the columns a text takes in a terminal, by clusters and Bun's width tables.
+function stringWidth(s, options) {
+    if (s === undefined) return 0;
+    const o = options === undefined || options === null ? undefined : options;
+    return require('bun/ansi_color').textWidth(String(s), o !== undefined && o.ambiguousIsNarrow === false, o !== undefined && !!o.countAnsiEscapeCodes);
 }
 
 let lastV7 = 0, seqV7 = 0;
@@ -211,6 +202,13 @@ const Bun = {
     get cron() { return require('bun/cron_csrf').cron; },
     get CSRF() { return require('bun/cron_csrf').CSRF; },
     get XML() { return require('bun/xml').XML; },
+    get markdown() { return require('bun/markdown').markdown; },
+    get sliceAnsi() { return require('bun/ansi_color').sliceAnsi; },
+    get wrapAnsi() { return require('bun/ansi_color').wrapAnsi; },
+    get color() { return require('bun/ansi_color').color; },
+    get JSONC() { return require('bun/json_formats').JSONC; },
+    get JSON5() { return require('bun/json_formats').JSON5; },
+    get JSONL() { return require('bun/json_formats').JSONL; },
     get TOML() { return require('bun/toml'); },
     get YAML() { return require('bun/yaml'); },
     get Transpiler() { return require('bun/build').Transpiler; },

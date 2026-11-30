@@ -1,0 +1,244 @@
+--- api
+typeof: "object"
+keys: ["html","ansi","render","react"]
+html: ["function",1,"html"]
+ansi: ["function",2,"ansi"]
+render: ["function",3,"render"]
+react: ["function",3,"react"]
+--- blocks
+b0: "<h1>One</h1>\n<h2>Two</h2>\n<h3>Three</h3>\n<h4>Four</h4>\n<h5>Five</h5>\n<h6>Six</h6>\n<p>####### seven\n#no space</p>\n<h1></h1>\n<h1></h1>\n<h1>indented</h1>\n<pre><code># code\n</code></pre>\n"
+b1: "<h1>Setext one</h1>\n<h2>Setext two\nmore</h2>\n<p>===</p>\n<p>a</p>\n<hr />\n"
+b2: "<p>para one\nstill one</p>\n<p>para two<br />\nhard break<br />\nagain</p>\n<p>three spaces</p>\n"
+b3: "<hr />\n<hr />\n<hr />\n<hr />\n<hr />\n<h2>**</h2>\n"
+b4: "<pre><code>indented code\n\nmore &lt;b&gt;\ntab code\n</code></pre>\n<p>not code</p>\n"
+b5: "<pre><code class=\"language-js\">const a = 1 &lt; 2 &amp;&amp; &quot;s&quot;;\n</code></pre>\n<pre><code>tilde\n```\n</code></pre>\n<pre><code>unclosed\n</code></pre>\n"
+b6: "<pre><code class=\"language-a*b&amp;c\">x\n</code></pre>\n<pre><code>a\nb\n  c\n</code></pre>\n"
+b7: "<blockquote>\n<p>quote\ncontinued</p>\n<blockquote>\n<p>nested</p>\n</blockquote>\n<h1>heading</h1>\n</blockquote>\n<blockquote>\n<p>no space</p>\n</blockquote>\n"
+b8: "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<ul>\n<li>\n<p>c</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n<ul>\n<li>\n<p>e\nf</p>\n<p>g</p>\n</li>\n<li>\n<p>h</p>\n</li>\n</ul>\n"
+b9: "<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n<ol start=\"7\">\n<li>seven</li>\n<li>eight</li>\n</ol>\n<ol start=\"0\">\n<li>\n<p>zero</p>\n</li>\n<li>\n<p>big\n1234567890. too big</p>\n</li>\n</ol>\n"
+b10: "<ul>\n<li>a\n<ul>\n<li>b\n<ul>\n<li>\n<p>c</p>\n<p>deep</p>\n</li>\n</ul>\n</li>\n<li>d</li>\n</ul>\n</li>\n<li>e</li>\n</ul>\n<ol>\n<li>x\n<ol>\n<li>\n<p>y</p>\n<p>z</p>\n</li>\n</ol>\n</li>\n</ol>\n"
+b11: "<ul>\n<li>later</li>\n<li></li>\n</ul>\n<h2>not in the item</h2>\n<ul>\n<li>x</li>\n</ul>\n"
+b12: "<ul>\n<li>a</li>\n<li></li>\n</ul>\n<p>x</p>\n<ol start=\"10\">\n<li></li>\n<li>\n<p>loose</p>\n</li>\n</ol>\n"
+b13: "<p>text</p>\n<ul>\n<li>interrupts</li>\n</ul>\n<ol>\n<li>also</li>\n<li>not this</li>\n<li>nor this</li>\n</ol>\n"
+b14: "<ul>\n<li>\n<p>a</p>\n<pre><code>code in item\n</code></pre>\n</li>\n</ul>\n<ol>\n<li>\n<p>b</p>\n<pre><code>code\n</code></pre>\n</li>\n</ol>\n"
+b15: "<div class=\"x\">\n*not emphasis*\n<p><em>emphasis</em></p>\n</div>\n<!-- comment\n\nstill -->\n<p>text</p>\n<?php\n\necho 1; ?>\n<pre>\n\nkeep\n</pre>\n<p><span>x</span></p>\n<b>\ntext\n"
+b16: "<p>[d]: /bad &quot;t&quot; x</p>\n<p><a href=\"/url\" title=\"title\">a</a> <a href=\"with%20space\" title=\"paren\">b</a> <a href=\"/multi\" title=\"line\">c</a> [d] <a href=\"/url\" title=\"title\">A</a> <a href=\"/url\" title=\"title\">text</a> [none]</p>\n"
+b17: "<p><a href=\"/first\">r</a></p>\n"
+b18: "<p>a\nb\nc</p>\n<h1>crlf</h1>\n<ul>\n<li>x</li>\n<li>y</li>\n</ul>\n"
+b19: "<p>tab\tin\ttext</p>\n<pre><code>code\ttab\n</code></pre>\n<ul>\n<li>item</li>\n</ul>\n<blockquote>\n<p>quote</p>\n</blockquote>\n"
+b20: "<p>nul � char � and � done</p>\n"
+b21: ""
+b22: ""
+b23: "<p>no trailing newline</p>\n"
+--- inlines
+i0: "<p><em>em</em> <em>em</em> <strong>strong</strong> <strong>strong</strong> <em><strong>both</strong></em> <em><strong>both</strong></em> <strong>a <em>b</em> c</strong> <em>a <strong>b</strong> c</em></p>\n"
+i1: "<p>a<em>b</em>c a_b_c a<strong>b</strong>c a__b__c <em>a b</em> * a* _a _ **a ** snake_case_word 2<em>3</em>4</p>\n"
+i2: "<p><em>(<em>a</em>)</em> <strong>(<strong>a</strong>)</strong> <em>(<em>a</em>)</em> <em>a<strong>b</strong>c</em> <strong>a<em>b</em>c</strong> <strong><strong>a</strong></strong> *a**b</p>\n"
+i3: "<p><code>code</code> <code>a ` b</code> <code>``</code> <code> two </code> `unclosed <code>x`` </code> y</p>\n"
+i4: "<p><code>a b</code> and *<code>*</code></p>\n"
+i5: "<p><a href=\"/u\">link</a> <a href=\"/u\" title=\"title\">t</a> <a href=\"\">e</a> <a href=\"a%20b\">s</a> <a href=\"a(b)c\">p</a> <a href=\"a)b\">q</a> <a href=\"u\" title=\"t\">n</a> <a href=\"u\" title=\"t\">m</a> [bad](a b)</p>\n"
+i6: "<p><a href=\"/u\"><em>em</em> <code>c</code> <img src=\"s\" alt=\"i\" /></a> [a <a href=\"c\">b</a> d](e) <a href=\"y\" title=\"a&quot;b\">x</a> <a href=\"/u\" title=\"t\">nl</a></p>\n"
+i7: "<p><img src=\"/img.png\" alt=\"alt\" /> <img src=\"s\" alt=\"a b c l\" title=\"t\" /> <img src=\"empty\" alt=\"\" /> <img src=\"s\" alt=\"a b\" /></p>\n"
+i8: "<p><a href=\"http://a.b/c?d=e&amp;f\">http://a.b/c?d=e&amp;f</a> <a href=\"mailto:x@y.z\">mailto:x@y.z</a> <a href=\"mailto:x@y.z\">x@y.z</a> <not a link> &lt;a.b&gt; <a href=\"ftp://x\">ftp://x</a></p>\n"
+i9: "<p>a <b>bold</b> <br/> <a href=\"x\">y</a> <!-- c --> <?p?> <![CDATA[x]]> <!DOCTYPE x> &lt;1&gt; &lt; b&gt; &lt;/ b&gt;</p>\n"
+i10: "<p>&amp; &lt; &gt; &quot; ©  | # A A &amp;bogus; &amp;amp ≧̸ � &amp;#12345678;</p>\n"
+i11: "<p>* _ \\ ` # [ ] ( ) ! &amp; &lt; \\a <br />\n\\</p>\n"
+i12: "<p>&lt; &gt; &amp; &quot; ' and &quot;quotes&quot; in text</p>\n"
+i13: "<p>line one\nline two<br />\nline three<br />\nline four<br />\nline five</p>\n"
+i14: "<p><del>del</del> <del>one</del> ~~~three~~~ a<del>b</del>c ~~a~ ~~ a ~~</p>\n"
+i15: "<p>[x] [ ] <a href=\"y\">x</a> [a][b] [[c]] ![ ] ] [</p>\n"
+i16: "<p><strong>bold <em>nested <em>deep</em></em> end</strong> and <strong>under <em>star</em> score</strong></p>\n"
+i17: "<p><em>a <code>*</code> b</em> <a href=\"u\">a<code>]</code></a> <b a=\"*\">*</b></p>\n"
+i18: "<p>emoji 😀 <em>é</em> <strong>ü</strong> <em>日本</em> “quotes” a b</p>\n"
+i19: "<p><a href=\"/path%20with%20space/%C3%A9\">link with ünï</a> <a href=\"/a?b=c&amp;d=e#f\">q</a> <a href=\"/a%20b%zz\">pct</a></p>\n"
+--- gfm
+g0: "<table>\n<thead>\n<tr><th align=\"left\">a</th><th align=\"center\">b</th><th align=\"right\">c</th></tr>\n</thead>\n<tbody>\n<tr><td align=\"left\">1</td><td align=\"center\">2</td><td align=\"right\">3</td></tr>\n<tr><td align=\"left\">4</td><td align=\"center\">5</td><td align=\"right\"></td></tr>\n<tr><td align=\"left\">6</td><td align=\"center\">7</td><td align=\"right\">8</td></tr>\n<tr><td align=\"left\">not a row</td><td align=\"center\"></td><td align=\"right\"></td></tr>\n</tbody>\n</table>\n<p>after</p>\n"
+g1: "<table>\n<thead>\n<tr><th>a</th><th>b</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td><td>2</td></tr>\n</tbody>\n</table>\n<table>\n<thead>\n<tr><th>x</th></tr>\n</thead>\n</table>\n<p>| h |\n| - - |</p>\n<p>|a|b|\n|-|</p>\n"
+g2: "<p>| <em>em</em> | <code>a|b</code> | a | b |\n|---|---|---|\n| <a href=\"u\">l</a> | <strong>s</strong> | <b>h</b> |</p>\n"
+g3: "<p>para</p>\n<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>b</td></tr>\n</tbody>\n</table>\n<blockquote>\n<p>quote</p>\n</blockquote>\n<ul>\n<li>\n<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>b</td></tr>\n</tbody>\n</table>\n</li>\n</ul>\n"
+g4: "<p>|\n|-|</p>\n<p>x</p>\n<ul>\n<li>| y</li>\n</ul>\n"
+g5: "<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>done</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>also</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled>todo</li>\n<li>[x]no space</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled></li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>spaces</li>\n</ul>\n<ol>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>ordered</li>\n</ol>\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>\n<p>loose</p>\n<p>para</p>\n</li>\n</ul>\n"
+g6: "<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled>a\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>b</li>\n</ul>\n</li>\n</ul>\n<blockquote>\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>quoted</li>\n</ul>\n</blockquote>\n<ul>\n<li>[x] escaped</li>\n<li>[xx] not</li>\n<li>[] not</li>\n</ul>\n"
+g7: "<p><del>strike</del> and <del>single</del></p>\n"
+g8: "<p>www.example.com https://example.com x@example.com</p>\n"
+--- options
+o0: "<p>| a |\n|---|</p>\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>t</li>\n</ul>\n<p><del>s</del></p>\n"
+o1: "<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n</table>\n<ul>\n<li>[x] t</li>\n</ul>\n<p><del>s</del></p>\n"
+o2: "<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n</table>\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>t</li>\n</ul>\n<p>~~s~~</p>\n"
+o3: "<p>Visit <a href=\"http://www.example.com\">www.example.com</a>, <a href=\"https://bun.sh/docs?x=1&amp;y=2\">https://bun.sh/docs?x=1&amp;y=2</a>. Mail <a href=\"mailto:a.b+c@example.org\">a.b+c@example.org</a>! <a href=\"ftp://f.tp/x\">ftp://f.tp/x</a> (<a href=\"http://in.paren/a_b\">http://in.paren/a_b</a>) <a href=\"HTTP://UP.PER\">HTTP://UP.PER</a></p>\n"
+o4: "<p>www.example.com <a href=\"https://example.com\">https://example.com</a> x@example.com</p>\n"
+o5: "<p><a href=\"http://www.example.com\">www.example.com</a> https://example.com x@example.com</p>\n"
+o6: "<p>www.example.com https://example.com <a href=\"mailto:x@example.com\">x@example.com</a></p>\n"
+o7: "<p>www.example.com https://example.com x@example.com</p>\n"
+o8: "<p>www.example.com https://example.com x@example.com</p>\n"
+o9: "<p>http://a <a href=\"http://a.b\">http://a.b</a>. <a href=\"http://www.x\">www.x</a> www. xwww.a.b &quot;www.a.b&quot; (<a href=\"http://www.a.b\">www.a.b</a>) [<a href=\"http://www.a.b\">www.a.b</a>] <em><a href=\"http://www.a.b\">www.a.b</a></em> <strong>x <a href=\"http://a.b/c\">http://a.b/c</a> y</strong> <a href=\"http://www.a.b/c?d=(e)&amp;f#g\">www.a.b/c?d=(e)&amp;f#g</a> <a href=\"http://www.a.b/c\">www.a.b/c</a>), a@b <a href=\"mailto:a@b.c\">a@b.c</a>, a_<a href=\"mailto:a_b@c.d\">a_b@c.d</a>.</p>\n"
+o10: "<p><a href=\"u\">www.a.b</a> <code>www.a.b</code> &lt;www.a.b&gt; <a href=\"http://www.a.b\">www.a.b</a>&amp;x <a href=\"http://www.a.b\">www.a.b</a><b> <a href=\"http://www.a.b/~x/%20/a*b\">www.a.b/~x/%20/a*b</a></p>\n"
+o11: "<h1 id=\"hello-world\"><a href=\"#hello-world\">Hello World!</a></h1>\n<h2 id=\"hello-world-1\"><a href=\"#hello-world-1\">Hello World!</a></h2>\n<h3 id=\"a-b-c-d-e-g\"><a href=\"#a-b-c-d-e-g\">a <em>b</em> <code>c d</code> <a href=\"f\">e</a> <img src=\"h\" alt=\"g\" /></a></h3>\n<h4 id=\"n-cdex-y-z\"><a href=\"#n-cdex-y-z\">Ünï côde_x-y  z</a></h4>\n<h1 id=\"\"><a href=\"#\"></a></h1>\n<h1 id=\"-1\"><a href=\"#-1\"></a></h1>\n<h1 id=\"setext-title\"><a href=\"#setext-title\">Setext Title</a></h1>\n<h2 id=\"two-lines\"><a href=\"#two-lines\">Two\nlines</a></h2>\n"
+o12: "<h1 id=\"hello-world\">Hello World!</h1>\n<h2 id=\"hello-world-1\">Hello World!</h2>\n<h1 id=\"x\">x</h1>\n<h1 id=\"x-1\">x</h1>\n<h1 id=\"x-1\">x-1</h1>\n"
+o13: "<h1>Hello World!</h1>\n"
+o14: "<h1 id=\"hello-world\"><a href=\"#hello-world\">Hello World!</a></h1>\n"
+o15: "<h1>Hello</h1>\n"
+o16: "<h1>Hello</h1>\n"
+o17: "<p><x-wikilink data-target=\"target\">target</x-wikilink> <x-wikilink data-target=\"target\">label <em>em</em></x-wikilink> <x-wikilink data-target=\" spaced \"> spaced </x-wikilink> [[a\nb]] <x-wikilink data-target=\"\"></x-wikilink> [[a]b]] !<x-wikilink data-target=\"img\">img</x-wikilink> <x-wikilink data-target=\"a\">b|c</x-wikilink> <x-wikilink data-target=\"[x|y]\">[x|y]</x-wikilink> <x-wikilink data-target=\"a\">a</x-wikilink>(u)</p>\n"
+o18: "<p>[[target]]</p>\n"
+o19: "<h1>tight</h1>\n<h2>also</h2>\n<h1></h1>\n<p>####### seven</p>\n"
+o20: "<p>not code</p>\n<ul>\n<li>\n<p>a</p>\n<p>still not</p>\n</li>\n</ul>\n<ul>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked>task</li>\n</ul>\n"
+o21: "<p><div>\n<em>a</em>\n</div></p>\n<p>x <b>y</b></p>\n"
+o22: "<div>\n*a*\n</div>\n<p>x &lt;b&gt;y&lt;/b&gt; &lt;!-- c --&gt; &lt;http://a.b&gt; &lt;x@y.z&gt;</p>\n"
+o23: "&lt;script>x&lt;/script>\n<div>&lt;title>a&lt;/title><b>&lt;iframe></div>\n<p>a &lt;style> &lt;XMP> &lt;/textarea> &lt;plaintext/> &lt;noembed> &lt;noframes> <b> <scripty></p>\n"
+o24: "<p><strong>u</strong> $x$ $$y$$ a\nb c   d</p>\n"
+o25: "<h1>a</h1>\n<p><x-wikilink data-target=\"w\">w</x-wikilink> www.a.b</p>\n"
+o26: "<p>a</p>\n"
+o27: "<p>a</p>\n"
+o28: "<p>a</p>\n"
+--- input
+uint8: "<h1>buf <em>x</em></h1>\n"
+buffer: "<p><strong>b</strong></p>\n"
+arraybuffer: "<h1>buf <em>x</em></h1>\n"
+dataview: "<p>buf <em>x</em></p>\n"
+subarray: "<p>buf</p>\n"
+uint16: "<h1>a</h1>\n"
+badutf8: "<p>a��(b</p>\n"
+lone surrogate: "<p>a�b</p>\n"
+String object: "<p><em>s</em></p>\n"
+undefined: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+null: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+number: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+object: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+array: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+render undefined: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+react undefined: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+ansi undefined: throws TypeError: Expected a string or buffer to render [ERR_INVALID_ARG_TYPE]
+--- render
+r none: "H epara s c  d d l i m <b>h</b> & a*\nbr\nsoftbqcode\n\n  two\nind\nabnmlooseitemsab12<div>\n  html\n</div>\nSetexthttps://x.y www.z.w e@f.g [[wiki|label]] http://auto m@x.y ref"
+r empty: "H epara s c  d d l i m <b>h</b> & a*\nbr\nsoftbqcode\n\n  two\nind\nabnmlooseitemsab12<div>\n  html\n</div>\nSetexthttps://x.y www.z.w e@f.g [[wiki|label]] http://auto m@x.y ref"
+  text 1 ["H "] undefined
+  text 1 ["e"] undefined
+  emphasis 1 ["{e}"] undefined
+  heading 2 ["{H }<emphasis>{e}</emphasis>",{"level":1}] undefined
+  text 1 ["para "] undefined
+  text 1 ["s"] undefined
+  strong 1 ["{s}"] undefined
+  text 1 [" "] undefined
+  text 1 ["c  d"] undefined
+  codespan 1 ["{c  d}"] undefined
+  text 1 [" "] undefined
+  text 1 ["d"] undefined
+  strikethrough 1 ["{d}"] undefined
+  text 1 [" "] undefined
+  text 1 ["l"] undefined
+  link 2 ["{l}",{"href":"u","title":"t"}] undefined
+  text 1 [" "] undefined
+  text 1 ["i "] undefined
+  text 1 ["m"] undefined
+  image 2 ["{i }{m}",{"src":"s","title":"t2"}] undefined
+  text 1 [" "] undefined
+  text 1 ["<b>"] undefined
+  text 1 ["h"] undefined
+  text 1 ["</b>"] undefined
+  text 1 [" "] undefined
+  text 1 ["&"] undefined
+  text 1 [" a"] undefined
+  text 1 ["*"] undefined
+  text 1 ["br"] undefined
+  text 1 ["soft"] undefined
+  paragraph 1 ["{para }<strong>{s}</strong>{ }<codespan>{c  d}</codespan>{ }<strikethrough>{d}</strikethrough>{ }<link {\"href\":\"u\",\"title\":\"t\"}>{l}</link>{ }<image {\"src\":\"s\",\"title\":\"t2\"}>{i }{m}</image>{ }{<b>}{h}{</b>}{ }{&}{ a}{*}\n{br}\n{soft}"] undefined
+  text 1 ["bq"] undefined
+  paragraph 1 ["{bq}"] undefined
+  blockquote 1 ["<paragraph>{bq}</paragraph>"] undefined
+  text 1 ["code"] undefined
+  text 1 ["\n"] undefined
+  text 1 [""] undefined
+  text 1 ["\n"] undefined
+  text 1 [" "] undefined
+  text 1 [" "] undefined
+  text 1 ["two"] undefined
+  text 1 ["\n"] undefined
+  code 2 ["{code}{\n}{}{\n}{ }{ }{two}{\n}",{"language":"js"}] undefined
+  text 1 ["ind"] undefined
+  text 1 ["\n"] undefined
+  code 1 ["{ind}{\n}"] undefined
+  text 1 ["a"] undefined
+  listItem 2 ["{a}",{"index":0,"depth":0,"ordered":true,"start":1}] undefined
+  text 1 ["b"] undefined
+  text 1 ["n"] undefined
+  listItem 2 ["{n}",{"index":0,"depth":1,"ordered":false,"checked":true}] undefined
+  text 1 ["m"] undefined
+  listItem 2 ["{m}",{"index":1,"depth":1,"ordered":false,"checked":false}] undefined
+  list 2 ["<listItem {\"index\":0,\"depth\":1,\"ordered\":false,\"checked\":true}>{n}</listItem><listItem {\"index\":1,\"depth\":1,\"ordered\":false,\"checked\":false}>{m}</listItem>",{"ordered":false,"depth":1}] undefined
+  listItem 2 ["{b}<list {\"ordered\":false,\"depth\":1}><listItem {\"index\":0,\"depth\":1,\"ordered\":false,\"checked\":true}>{n}</listItem><listItem {\"index\":1,\"depth\":1,\"ordered\":false,\"checked\":false}>{m}</listItem></list>",{"index":1,"depth":0,"ordered":true,"start":1}] undefined
+  list 2 ["<listItem {\"index\":0,\"depth\":0,\"ordered\":true,\"start\":1}>{a}</listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":true,\"start\":1}>{b}<list {\"ordered\":false,\"depth\":1}><listItem {\"index\":0,\"depth\":1,\"ordered\":false,\"checked\":true}>{n}</listItem><listItem {\"index\":1,\"depth\":1,\"ordered\":false,\"checked\":false}>{m}</listItem></list></listItem>",{"ordered":true,"start":1,"depth":0}] undefined
+  text 1 ["loose"] undefined
+  paragraph 1 ["{loose}"] undefined
+  listItem 2 ["<paragraph>{loose}</paragraph>",{"index":0,"depth":0,"ordered":false}] undefined
+  text 1 ["items"] undefined
+  paragraph 1 ["{items}"] undefined
+  listItem 2 ["<paragraph>{items}</paragraph>",{"index":1,"depth":0,"ordered":false}] undefined
+  list 2 ["<listItem {\"index\":0,\"depth\":0,\"ordered\":false}><paragraph>{loose}</paragraph></listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":false}><paragraph>{items}</paragraph></listItem>",{"ordered":false,"depth":0}] undefined
+  hr 1 [""] undefined
+  text 1 ["a"] undefined
+  th 2 ["{a}",{"align":"left"}] undefined
+  text 1 ["b"] undefined
+  th 2 ["{b}",{}] undefined
+  tr 1 ["<th {\"align\":\"left\"}>{a}</th><th {}>{b}</th>"] undefined
+  thead 1 ["<tr><th {\"align\":\"left\"}>{a}</th><th {}>{b}</th></tr>"] undefined
+  text 1 ["1"] undefined
+  td 2 ["{1}",{"align":"left"}] undefined
+  text 1 ["2"] undefined
+  td 2 ["{2}",{}] undefined
+  tr 1 ["<td {\"align\":\"left\"}>{1}</td><td {}>{2}</td>"] undefined
+  tbody 1 ["<tr><td {\"align\":\"left\"}>{1}</td><td {}>{2}</td></tr>"] undefined
+  table 1 ["<thead><tr><th {\"align\":\"left\"}>{a}</th><th {}>{b}</th></tr></thead><tbody><tr><td {\"align\":\"left\"}>{1}</td><td {}>{2}</td></tr></tbody>"] undefined
+  text 1 ["<div>"] undefined
+  text 1 ["\n"] undefined
+  text 1 [" "] undefined
+  text 1 [" "] undefined
+  text 1 ["html"] undefined
+  text 1 ["\n"] undefined
+  text 1 ["</div>"] undefined
+  text 1 ["\n"] undefined
+  html 1 ["{<div>}{\n}{ }{ }{html}{\n}{</div>}{\n}"] undefined
+  text 1 ["Setext"] undefined
+  heading 2 ["{Setext}",{"level":2}] undefined
+  text 1 ["https://x.y www.z.w e@f.g "] undefined
+  text 1 ["["] undefined
+  text 1 ["["] undefined
+  text 1 ["wiki|label]] "] undefined
+  text 1 ["http://auto"] undefined
+  link 2 ["{http://auto}",{"href":"http://auto"}] undefined
+  text 1 [" "] undefined
+  text 1 ["m@x.y"] undefined
+  link 2 ["{m@x.y}",{"href":"m@x.y"}] undefined
+  text 1 [" "] undefined
+  text 1 ["ref"] undefined
+  link 2 ["{ref}",{"href":"/r\\*&amp;","title":"T\\*"}] undefined
+  paragraph 1 ["{https://x.y www.z.w e@f.g }{[}{[}{wiki|label]] }<link {\"href\":\"http://auto\"}>{http://auto}</link>{ }<link {\"href\":\"m@x.y\"}>{m@x.y}</link>{ }<link {\"href\":\"/r\\\\*&amp;\",\"title\":\"T\\\\*\"}>{ref}</link>"] undefined
+r all: "<heading {\"level\":1}>{H }<emphasis>{e}</emphasis></heading><paragraph>{para }<strong>{s}</strong>{ }<codespan>{c  d}</codespan>{ }<strikethrough>{d}</strikethrough>{ }<link {\"href\":\"u\",\"title\":\"t\"}>{l}</link>{ }<image {\"src\":\"s\",\"title\":\"t2\"}>{i }{m}</image>{ }{<b>}{h}{</b>}{ }{&}{ a}{*}\n{br}\n{soft}</paragraph><blockquote><paragraph>{bq}</paragraph></blockquote><code {\"language\":\"js\"}>{code}{\n}{}{\n}{ }{ }{two}{\n}</code><code>{ind}{\n}</code><list {\"ordered\":true,\"start\":1,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":true,\"start\":1}>{a}</listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":true,\"start\":1}>{b}<list {\"ordered\":false,\"depth\":1}><listItem {\"index\":0,\"depth\":1,\"ordered\":false,\"checked\":true}>{n}</listItem><listItem {\"index\":1,\"depth\":1,\"ordered\":false,\"checked\":false}>{m}</listItem></list></listItem></list><list {\"ordered\":false,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":false}><paragraph>{loose}</paragraph></listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":false}><paragraph>{items}</paragraph></listItem></list><hr></hr><table><thead><tr><th {\"align\":\"left\"}>{a}</th><th {}>{b}</th></tr></thead><tbody><tr><td {\"align\":\"left\"}>{1}</td><td {}>{2}</td></tr></tbody></table><html>{<div>}{\n}{ }{ }{html}{\n}{</div>}{\n}</html><heading {\"level\":2}>{Setext}</heading><paragraph>{https://x.y www.z.w e@f.g }{[}{[}{wiki|label]] }<link {\"href\":\"http://auto\"}>{http://auto}</link>{ }<link {\"href\":\"m@x.y\"}>{m@x.y}</link>{ }<link {\"href\":\"/r\\\\*&amp;\",\"title\":\"T\\\\*\"}>{ref}</link></paragraph>"
+r all options: "<heading {\"level\":1,\"id\":\"h-e\"}>{H }<emphasis>{e}</emphasis></heading><paragraph>{para }<strong>{s}</strong>{ }<codespan>{c  d}</codespan>{ }<strikethrough>{d}</strikethrough>{ }<link {\"href\":\"u\",\"title\":\"t\"}>{l}</link>{ }<image {\"src\":\"s\",\"title\":\"t2\"}>{i }{m}</image>{ }{<b>}{h}{</b>}{ }{&}{ a}{*}\n{br}\n{soft}</paragraph><blockquote><paragraph>{bq}</paragraph></blockquote><code {\"language\":\"js\"}>{code}{\n}{}{\n}{ }{ }{two}{\n}</code><code>{ind}{\n}</code><list {\"ordered\":true,\"start\":1,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":true,\"start\":1}>{a}</listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":true,\"start\":1}>{b}<list {\"ordered\":false,\"depth\":1}><listItem {\"index\":0,\"depth\":1,\"ordered\":false,\"checked\":true}>{n}</listItem><listItem {\"index\":1,\"depth\":1,\"ordered\":false,\"checked\":false}>{m}</listItem></list></listItem></list><list {\"ordered\":false,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":false}><paragraph>{loose}</paragraph></listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":false}><paragraph>{items}</paragraph></listItem></list><hr></hr><table><thead><tr><th {\"align\":\"left\"}>{a}</th><th {}>{b}</th></tr></thead><tbody><tr><td {\"align\":\"left\"}>{1}</td><td {}>{2}</td></tr></tbody></table><html>{<div>}{\n}{ }{ }{html}{\n}{</div>}{\n}</html><heading {\"level\":2,\"id\":\"setext\"}>{Setext}</heading><paragraph><link {\"href\":\"https://x.y\"}>{https://x.y}</link>{ }<link {\"href\":\"www.z.w\"}>{www.z.w}</link>{ }<link {\"href\":\"e@f.g\"}>{e@f.g}</link>{ }{label}{ }<link {\"href\":\"http://auto\"}>{http://auto}</link>{ }<link {\"href\":\"m@x.y\"}>{m@x.y}</link>{ }<link {\"href\":\"/r\\\\*&amp;\",\"title\":\"T\\\\*\"}>{ref}</link></paragraph>"
+r text: "A B CD"
+r null: "[a  c][d]"
+r undefined: ""
+r types: "a 5 OBJ d,1!"
+r not functions: "a b"
+r bad callbacks: ["a b","a b","a b"]
+r docs: "<h1 class=\"title\">Title</h1><p>Hello <b>world</b></p>"
+r autolink: "Visit [www.example.com](www.example.com)"
+r throws: throws RangeError: boo
+r0: "<list {\"ordered\":false,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":false}>{a}</listItem><listItem {\"index\":1,\"depth\":0,\"ordered\":false}>{b}</listItem></list><list {\"ordered\":true,\"start\":3,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":true,\"start\":3}><paragraph>{x}</paragraph><paragraph>{y}</paragraph></listItem></list><blockquote><list {\"ordered\":false,\"depth\":0}><listItem {\"index\":0,\"depth\":0,\"ordered\":false}>{q}<list {\"ordered\":false,\"depth\":1}><listItem {\"index\":0,\"depth\":1,\"ordered\":false}>{r}<list {\"ordered\":true,\"start\":1,\"depth\":2}><listItem {\"index\":0,\"depth\":2,\"ordered\":true,\"start\":1}>{s}</listItem></list></listItem></list></listItem></list></blockquote>"
+r1: "<table><thead><tr><th {}>{a}{&}{b}</th><th {\"align\":\"center\"}>{c|d}</th></tr></thead><tbody><tr><td {}>{e  f}</td><td {\"align\":\"center\"}></td></tr></tbody></table>"
+r2: "<code>{ }{ }{ }{ }{a}{\n}{ }{ }{b}{\n}{}{\n}</code><code>{ind}{\n}</code><html>{<p>}{\n}{ }{ }{ }{ }{x}{\n}</html><heading {\"level\":1}>{h}</heading>"
+r3: "<paragraph><emphasis><strong>{a}</strong>{ b}</emphasis>{ }<link {\"href\":\"c\"}>{a }{*}{b}</link>{ d}{*}{ }<image {\"src\":\"y\"}>{x }{y}{ }{z}{ }{l}</image>{ }{*}{ }{©}{ a}�{b}</paragraph>"
+r4: "<paragraph>{a}\n{b}\n{c}\n{d }<codespan>{e\nf}</codespan></paragraph>"
+r5: "<paragraph><link {\"href\":\"/v\"}>{u}</link></paragraph><heading {\"level\":1}>{title}</heading>"
+--- react
+x keys: [["$$typeof","type","key","ref","props"],["children"],false,true]
+x doc: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"h1","key":null,"ref":null,"props":{"children":["H ",{"$$typeof":"Symbol(react.transitional.element)","type":"em","key":null,"ref":null,"props":{"children":["e"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["para ",{"$$typeof":"Symbol(react.transitional.element)","type":"strong","key":null,"ref":null,"props":{"children":["s"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"code","key":null,"ref":null,"props":{"children":["c  d"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"del","key":null,"ref":null,"props":{"children":["d"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"u","title":"t","children":["l"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"img","key":null,"ref":null,"props":{"src":"s","title":"t2","alt":"i m"}}," ","<b>","h","</b>"," ","&"," a","*",{"$$typeof":"Symbol(react.transitional.element)","type":"br","key":null,"ref":null,"props":{}},"br","\n","soft"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"blockquote","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["bq"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"pre","key":null,"ref":null,"props":{"language":"js","children":["code","\n","","\n"," "," ","two","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"pre","key":null,"ref":null,"props":{"children":["ind","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"ol","key":null,"ref":null,"props":{"start":1,"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":["a"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":["b",{"$$typeof":"Symbol(react.transitional.element)","type":"ul","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"checked":true,"children":["n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"checked":false,"children":["m"]}}]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"ul","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["loose"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["items"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"hr","key":null,"ref":null,"props":{}},{"$$typeof":"Symbol(react.transitional.element)","type":"table","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"thead","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"th","key":null,"ref":null,"props":{"align":"left","children":["a"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"th","key":null,"ref":null,"props":{"children":["b"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"tbody","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"td","key":null,"ref":null,"props":{"align":"left","children":["1"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"td","key":null,"ref":null,"props":{"children":["2"]}}]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"html","key":null,"ref":null,"props":{"children":["<div>","\n"," "," ","html","\n","</div>","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"h2","key":null,"ref":null,"props":{"children":["Setext"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["https://x.y www.z.w e@f.g ","[","[","wiki|label]] ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"http://auto","children":["http://auto"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"m@x.y","children":["m@x.y"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"/r\\*&amp;","title":"T\\*","children":["ref"]}}]}}]}}
+x options: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"h1","key":null,"ref":null,"props":{"id":"h-e","children":["H ",{"$$typeof":"Symbol(react.transitional.element)","type":"em","key":null,"ref":null,"props":{"children":["e"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["para ",{"$$typeof":"Symbol(react.transitional.element)","type":"strong","key":null,"ref":null,"props":{"children":["s"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"code","key":null,"ref":null,"props":{"children":["c  d"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"del","key":null,"ref":null,"props":{"children":["d"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"u","title":"t","children":["l"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"img","key":null,"ref":null,"props":{"src":"s","title":"t2","alt":"i m"}}," ","<b>","h","</b>"," ","&"," a","*",{"$$typeof":"Symbol(react.transitional.element)","type":"br","key":null,"ref":null,"props":{}},"br","\n","soft"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"blockquote","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["bq"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"pre","key":null,"ref":null,"props":{"language":"js","children":["code","\n","","\n"," "," ","two","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"pre","key":null,"ref":null,"props":{"children":["ind","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"ol","key":null,"ref":null,"props":{"start":1,"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":["a"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":["b",{"$$typeof":"Symbol(react.transitional.element)","type":"ul","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"checked":true,"children":["n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"checked":false,"children":["m"]}}]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"ul","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["loose"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["items"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"hr","key":null,"ref":null,"props":{}},{"$$typeof":"Symbol(react.transitional.element)","type":"table","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"thead","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"th","key":null,"ref":null,"props":{"align":"left","children":["a"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"th","key":null,"ref":null,"props":{"children":["b"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"tbody","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"td","key":null,"ref":null,"props":{"align":"left","children":["1"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"td","key":null,"ref":null,"props":{"children":["2"]}}]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"html","key":null,"ref":null,"props":{"children":["<div>","\n"," "," ","html","\n","</div>","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"h2","key":null,"ref":null,"props":{"id":"setext","children":["Setext"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"https://x.y","children":["https://x.y"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"www.z.w","children":["www.z.w"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"e@f.g","children":["e@f.g"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"target":"wiki","children":["label"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"http://auto","children":["http://auto"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"m@x.y","children":["m@x.y"]}}," ",{"$$typeof":"Symbol(react.transitional.element)","type":"a","key":null,"ref":null,"props":{"href":"/r\\*&amp;","title":"T\\*","children":["ref"]}}]}}]}}
+x 18: {"$$typeof":"Symbol(react.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.element)","type":"p","key":null,"ref":null,"props":{"children":["a ",{"$$typeof":"Symbol(react.element)","type":"em","key":null,"ref":null,"props":{"children":["b"]}}]}}]}}
+x 19: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["a"]}}]}}
+x 17: {"$$typeof":"Symbol(react.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.element)","type":"p","key":null,"ref":null,"props":{"children":["a"]}}]}}
+x empty: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[]}}
+x overrides: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"fn:P","key":null,"ref":null,"props":{"children":["a ",{"$$typeof":"Symbol(react.transitional.element)","type":"i","key":null,"ref":null,"props":{"children":["b"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"fn:H","key":null,"ref":null,"props":{"children":["h"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"fn:P","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"I","key":null,"ref":null,"props":{"src":"y","alt":"x"}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":5,"key":null,"ref":null,"props":{}},{"$$typeof":"Symbol(react.transitional.element)","type":"ul","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"checked":true,"children":["t"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"fn:P","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"strong","key":null,"ref":null,"props":{"children":["s"]}}]}}]}}
+x bad components: [{"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["a"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["a"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["a"]}}]}}]
+x more: {"$$typeof":"Symbol(react.transitional.element)","type":"Symbol(react.fragment)","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["a ","<b>","x","</b>"," ","&"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"html","key":null,"ref":null,"props":{"children":["<div>","\n","q","\n","</div>","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"ol","key":null,"ref":null,"props":{"start":3,"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["x"]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"li","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":["y"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"pre","key":null,"ref":null,"props":{"children":[" "," ","c","\n"]}},{"$$typeof":"Symbol(react.transitional.element)","type":"p","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"img","key":null,"ref":null,"props":{"src":"s","alt":"a\nb"}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"table","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"thead","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"th","key":null,"ref":null,"props":{"align":"center","children":["a"]}}]}}]}},{"$$typeof":"Symbol(react.transitional.element)","type":"tbody","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"tr","key":null,"ref":null,"props":{"children":[{"$$typeof":"Symbol(react.transitional.element)","type":"td","key":null,"ref":null,"props":{"align":"center","children":["b"]}}]}}]}}]}}]}}
+exit 0

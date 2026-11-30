@@ -1,0 +1,624 @@
+== shape
+JSONC object [object Object] parse/parse/1 true
+JSON5 object [object Object] parse/parse/1 stringify/stringify/3 true true
+JSONL object [object JSONL] parse/parse/1 parseChunk/parseChunk/1 false false
+{"value":"JSONL","writable":false,"enumerable":false,"configurable":true}
+== JSONC.parse
+jsonc "{\"a\":1}" => {"a":1}
+jsonc "{\"a\":1,}" => {"a":1}
+jsonc "[1,2,]" => [1,2]
+jsonc "// c\n{\"a\":/* x */1}" => {"a":1}
+jsonc "[\n1, // one\n2 /* two */,\n]" => [1,2]
+jsonc "null" => null
+jsonc "true" => true
+jsonc "-0" => "num:-0"
+jsonc "- 1" => -1
+jsonc "-.5" => -0.5
+jsonc "5." => 5
+jsonc ".5" => 0.5
+jsonc "0x10" => 16
+jsonc "0XfF" => 255
+jsonc "0b101" => 5
+jsonc "0o17" => 15
+jsonc "010" => 8
+jsonc "089" => 89
+jsonc "1_000" => 1000
+jsonc "1.5_5" => 1.55
+jsonc "1e3" => 1000
+jsonc "1E+2" => 100
+jsonc "1e999" => "num:Infinity"
+jsonc "12345678901234567890" => 12345678901234567000
+jsonc "'a'" => "a"
+jsonc "{'a':1}" => {"a":1}
+jsonc "\"\\x41\\u00e9\\v\\/\\8\"" => "Aé\u000b/8"
+jsonc "\"\\ud83d\\ude00\"" => "😀"
+jsonc "{\"a\":1} x" => {"a":1}
+jsonc "1 2" => 1
+jsonc "[1]]" => [1]
+jsonc "[1] @" => [1]
+jsonc "\"a\"@" => "a"
+jsonc "{\"a\":1}//x" => {"a":1}
+jsonc "{\"b\":2,\"a\":1,\"1\":0}" => {"1":0,"b":2,"a":1}
+jsonc "{\"a\":1,\"b\":2,\"a\":3}" => {"a":3,"b":2}
+jsonc "{\"__proto__\":1}" => {"__proto__":1}
+jsonc "\n\t\r 1" => 1
+jsonc " 1" => 1
+jsonc "[1 ]" => [1]
+jsonc "//\r1" => 1
+jsonc "/**/1" => 1
+jsonc "" THROW SyntaxError "JSONC Parse error: Unexpected end of input" 
+jsonc "   " THROW SyntaxError "JSONC Parse error: Unexpected end of file" 
+jsonc "//" THROW SyntaxError "JSONC Parse error: Unexpected end of file" 
+jsonc "{a:1}" THROW SyntaxError "JSONC Parse error: Expected string but found \"a\"" 
+jsonc "[1,,2]" THROW SyntaxError "JSONC Parse error: Unexpected ," 
+jsonc "[,]" THROW SyntaxError "JSONC Parse error: Unexpected ," 
+jsonc "{,}" THROW SyntaxError "JSONC Parse error: Expected string but found \",\"" 
+jsonc "tru" THROW SyntaxError "JSONC Parse error: Unexpected tru" 
+jsonc "truex" THROW SyntaxError "JSONC Parse error: Unexpected truex" 
+jsonc "true@" THROW SyntaxError "JSONC Parse error: Unexpected true@" 
+jsonc "NaN" THROW SyntaxError "JSONC Parse error: Unexpected NaN" 
+jsonc "Infinity" THROW SyntaxError "JSONC Parse error: Unexpected Infinity" 
+jsonc "undefined" THROW SyntaxError "JSONC Parse error: Unexpected undefined" 
+jsonc "+1" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "#c\n1" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Private identifiers are not allowed in JSON" 
+jsonc "@" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Decorators are not allowed in JSON" 
+jsonc ";" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Semicolons are not allowed in JSON" 
+jsonc "~" THROW SyntaxError "JSONC Parse error: Unsupported syntax: ~ is not allowed in JSON" 
+jsonc "`a`" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "{\"a\":" THROW SyntaxError "JSONC Parse error: Unexpected end of file" 
+jsonc "[" THROW SyntaxError "JSONC Parse error: Expected \"]\" but found end of file" 
+jsonc "{" THROW SyntaxError "JSONC Parse error: Expected \"}\" but found end of file" 
+jsonc "[1," THROW SyntaxError "JSONC Parse error: Unexpected end of file" 
+jsonc "[1,2" THROW SyntaxError "JSONC Parse error: Expected \"]\" but found end of file" 
+jsonc "{\"a\":1" THROW SyntaxError "JSONC Parse error: Expected \"}\" but found end of file" 
+jsonc "{\"a\"" THROW SyntaxError "JSONC Parse error: Expected \":\" but found end of file" 
+jsonc "{\"a\"}" THROW SyntaxError "JSONC Parse error: Expected \":\" but found \"}\"" 
+jsonc "{\"a\":1," THROW SyntaxError "JSONC Parse error: Expected string but found end of file" 
+jsonc "{\"a\":}" THROW SyntaxError "JSONC Parse error: Unexpected }" 
+jsonc "{\"a\":,}" THROW SyntaxError "JSONC Parse error: Unexpected ," 
+jsonc "{1:2}" THROW SyntaxError "JSONC Parse error: Expected string but found \"1\"" 
+jsonc "{\"a\" 1}" THROW SyntaxError "JSONC Parse error: Expected \":\" but found \"1\"" 
+jsonc "{\"a\":1 \"b\":2}" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"\"b\"\"" 
+jsonc "[1 2]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"2\"" 
+jsonc "[1 -2]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"-2\"" 
+jsonc "[1 - 2]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"-\"" 
+jsonc "[1 \"abc]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"\"\"" 
+jsonc "[1 0x]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"0x\"" 
+jsonc "[1 @]" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Decorators are not allowed in JSON" 
+jsonc "[1}" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"}\"" 
+jsonc "{\"a\":1]" THROW SyntaxError "JSONC Parse error: Expected \",\" but found \"]\"" 
+jsonc "[{]" THROW SyntaxError "JSONC Parse error: Expected string but found \"]\"" 
+jsonc "[}" THROW SyntaxError "JSONC Parse error: Unexpected }" 
+jsonc "{@}" THROW SyntaxError "JSONC Parse error: Expected string but found \"@\"" 
+jsonc "{\"a\"@}" THROW SyntaxError "JSONC Parse error: Expected \":\" but found \"@\"" 
+jsonc "{\"a\":@}" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Decorators are not allowed in JSON" 
+jsonc "\"abc" THROW SyntaxError "JSONC Parse error: Unterminated string literal" 
+jsonc "\"abc\\" THROW SyntaxError "JSONC Parse error: Unterminated string literal" 
+jsonc "\"nl\nhere\"" THROW SyntaxError "JSONC Parse error: Unterminated string literal" 
+jsonc "\"tab\there\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"\\q\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "'\\''" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"\\0\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"\\u{41}\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"\\u12\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"\\x4\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"a\\\nb\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "\"a\\\r\nb\"" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "/* unterminated" THROW SyntaxError "JSONC Parse error: Expected \"*/\" to terminate multi-line comment" 
+jsonc "/*/" THROW SyntaxError "JSONC Parse error: Expected \"*/\" to terminate multi-line comment" 
+jsonc "/" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "1/" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "[1] /" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "[a/b]" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "[a/**/b]" THROW SyntaxError "JSONC Parse error: Unexpected a/**/" 
+jsonc "[a//x\nb]" THROW SyntaxError "JSONC Parse error: Unexpected a//x" 
+jsonc "[true/**/]" => [true]
+jsonc "<!-- x\n1" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Operators are not allowed in JSON" 
+jsonc "0x" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "0b12" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "0_1" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1__0" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1_" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1n" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1a" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1$" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1e" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "1e+" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "." THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "00.5" THROW SyntaxError "JSONC Parse error: Unexpected 00.5" 
+jsonc "07.5" THROW SyntaxError "JSONC Parse error: Unexpected 07.5" 
+jsonc "1.2.3" THROW SyntaxError "JSONC Parse error: Unexpected 1.2.3" 
+jsonc "5.." THROW SyntaxError "JSONC Parse error: Unexpected 5.." 
+jsonc "1-" THROW SyntaxError "JSONC Parse error: Unexpected 1-" 
+jsonc "1-2" THROW SyntaxError "JSONC Parse error: Unexpected 1-2" 
+jsonc "1?" THROW SyntaxError "JSONC Parse error: Unexpected 1?" 
+jsonc "1(" THROW SyntaxError "JSONC Parse error: Unexpected 1(" 
+jsonc "1@" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Decorators are not allowed in JSON" 
+jsonc "1;" THROW SyntaxError "JSONC Parse error: Unsupported syntax: Semicolons are not allowed in JSON" 
+jsonc "1\u0000" THROW SyntaxError "JSONC Parse error: Unexpected 1\\x00" 
+jsonc "-" THROW SyntaxError "JSONC Parse error: Expected number but found end of file" 
+jsonc "--1" THROW SyntaxError "JSONC Parse error: Expected number but found \"--1\"" 
+jsonc "- -1" THROW SyntaxError "JSONC Parse error: Expected number but found \"-1\"" 
+jsonc "-true" THROW SyntaxError "JSONC Parse error: Expected number but found \"-true\"" 
+jsonc "- true" THROW SyntaxError "JSONC Parse error: Expected number but found \"true\"" 
+jsonc "-\"a\"" THROW SyntaxError "JSONC Parse error: Expected number but found \"\"a\"\"" 
+jsonc "-[1]" THROW SyntaxError "JSONC Parse error: Expected number but found \"[\"" 
+jsonc "-x" THROW SyntaxError "JSONC Parse error: Expected number but found \"-x\"" 
+jsonc "-@" THROW SyntaxError "JSONC Parse error: Expected number but found \"-@\"" 
+jsonc "- @" THROW SyntaxError "JSONC Parse error: Expected number but found \"@\"" 
+jsonc "-." THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "-1?" THROW SyntaxError "JSONC Parse error: Unexpected -1?" 
+jsonc "- 1?" THROW SyntaxError "JSONC Parse error: Unexpected 1?" 
+jsonc "[-]" THROW SyntaxError "JSONC Parse error: Expected number but found \"]\"" 
+jsonc "[a b]" THROW SyntaxError "JSONC Parse error: Unexpected a" 
+jsonc "[a.b]" THROW SyntaxError "JSONC Parse error: Unexpected a.b" 
+jsonc "[()=>1]" THROW SyntaxError "JSONC Parse error: Unexpected ()=>1" 
+jsonc "[x(y) z]" THROW SyntaxError "JSONC Parse error: Unexpected x(y)" 
+jsonc "[\\x]" THROW SyntaxError "JSONC Parse error: Syntax Error" 
+jsonc "[\\u0041]" THROW SyntaxError "JSONC Parse error: Unexpected \\u0041" 
+jsonc "\u0001" THROW SyntaxError "JSONC Parse error: Unexpected \\x01" 
+jsonc "1" THROW SyntaxError "JSONC Parse error: Unexpected 1\\x7f" 
+jsonc "" THROW SyntaxError "JSONC Parse error: Unexpected \\u0085" 
+jsonc "{a;b:1}" THROW SyntaxError "JSONC Parse error: Expected string but found \"a;b\"" 
+jsonc "{\"a\";}" THROW SyntaxError "JSONC Parse error: Expected \":\" but found \";\"" 
+jsonc "é1 x" THROW SyntaxError "JSONC Parse error: Unexpected é1" 
+jsonc "1é" THROW SyntaxError "JSONC Parse error: Unexpected 1é" 
+jsonc no argument THROW TypeError "input must be a string" ERR_INVALID_ARG_TYPE
+jsonc null THROW TypeError "input must be a string" ERR_INVALID_ARG_TYPE
+jsonc number => 123
+jsonc object THROW SyntaxError "JSONC Parse error: Unexpected object" 
+jsonc Buffer => {"a":1}
+jsonc Uint8Array => 91
+jsonc toString => [2]
+jsonc symbol THROW TypeError "Cannot convert a symbol to a string" 
+jsonc reviver ignored => [1]
+jsonc deep 1000 => 1000
+jsonc deep 200000 THROW RangeError "Maximum call stack size exceeded." 
+true __proto__,a undefined
+== JSON5.parse
+json5 "{a:1}" => {"a":1}
+json5 "{\"a\":1,}" => {"a":1}
+json5 "{'a':'b'}" => {"a":"b"}
+json5 "[1,2,]" => [1,2]
+json5 "null" => null
+json5 "+1" => 1
+json5 "-1" => -1
+json5 "+Infinity" => "num:Infinity"
+json5 "-Infinity" => "num:-Infinity"
+json5 "NaN" => "num:NaN"
+json5 "-NaN" => "num:NaN"
+json5 "Infinity" => "num:Infinity"
+json5 "0x1F" => 31
+json5 "-0x1f" => -31
+json5 "-0x0" => "num:-0"
+json5 ".5" => 0.5
+json5 "5." => 5
+json5 "+.5" => 0.5
+json5 "1e3" => 1000
+json5 "1E-3" => 0.001
+json5 "1.e5" => 100000
+json5 "-0" => "num:-0"
+json5 "0" => 0
+json5 "1e999" => "num:Infinity"
+json5 "0xffffffffffffffff" => 18446744073709552000
+json5 "0x0000000000000000000000001" => 1
+json5 "\"a\\\nb\"" => "ab"
+json5 "\"a\\\r\nb\"" => "ab"
+json5 "'it\\'s'" => "it's"
+json5 "\"\\x41\\u0041\\0\\v\\q\\a\"" => "AA\u0000\u000bqa"
+json5 "\"tab\there\"" => "tab\there"
+json5 "\"ls x\"" => "ls x"
+json5 "\"\\ud83d\\ude00\"" => "😀"
+json5 "\"\\0a\"" => "\u0000a"
+json5 "{a:1,a:2}" => {"a":2}
+json5 "{$a_1:1,_b:2,\\u0061b:3,ünï:4}" => {"$a_1":1,"_b":2,"ab":3,"ünï":4}
+json5 "{true:1,null:2,Infinity:3,NaN:4}" => {"true":1,"null":2,"Infinity":3,"NaN":4}
+json5 "{__proto__:1}" => {"__proto__":1}
+json5 "{a:Infinity,b:-NaN}" => {"a":"num:Infinity","b":"num:NaN"}
+json5 "/* x */ 1 // y" => 1
+json5 "1//x" => 1
+json5 "1/*x*/" => 1
+json5 "﻿1" => 1
+json5 " 1 " => 1
+json5 "　1" => 1
+json5 "\u000b\f1" => 1
+json5 "//c 1" => 1
+json5 "[/*c*/1/*d*/,/*e*/]" => [1]
+json5 "{/*c*/a/*d*/:/*e*/1/*f*/}" => {"a":1}
+json5 "{\"a\":{\"b\":[1,{c:2}]}}" => {"a":{"b":[1,{"c":2}]}}
+json5 "{a‌b:1}" => {"a‌b":1}
+json5 "" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "  " THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "// c" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "/**/" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "tru" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "nulll" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "Infinityx" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "undefined" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "true x" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "{a:1} x" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1 2" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "[1]]" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1a" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "0x1g" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1.5.5" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "[1,,2]" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "[,]" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "{,}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{a:1,,}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{1:2}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{.5:1}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{a-b:1}" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "{+a:1}" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "{\"a\" 1}" THROW SyntaxError "JSON5 Parse error: Expected ':' after object key" 
+json5 "{a 1}" THROW SyntaxError "JSON5 Parse error: Expected ':' after object key" 
+json5 "{a,}" THROW SyntaxError "JSON5 Parse error: Expected ':' after object key" 
+json5 "{a:}" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "{a" THROW SyntaxError "JSON5 Parse error: Expected ':' after object key" 
+json5 "{" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "[" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "[1" THROW SyntaxError "JSON5 Parse error: Unterminated array" 
+json5 "{a:1" THROW SyntaxError "JSON5 Parse error: Unterminated object" 
+json5 "{a:1," THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "[1," THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "[1 2]" THROW SyntaxError "JSON5 Parse error: Expected ','" 
+json5 "[1 \"a\"]" THROW SyntaxError "JSON5 Parse error: Expected ','" 
+json5 "{a:1 b:2}" THROW SyntaxError "JSON5 Parse error: Expected ','" 
+json5 "[1:2]" THROW SyntaxError "JSON5 Parse error: Expected ']'" 
+json5 "[1}" THROW SyntaxError "JSON5 Parse error: Expected ']'" 
+json5 "{a:1]" THROW SyntaxError "JSON5 Parse error: Expected '}'" 
+json5 "{a:1:}" THROW SyntaxError "JSON5 Parse error: Expected '}'" 
+json5 "}" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "]" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 ":" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "," THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "\"abc" THROW SyntaxError "JSON5 Parse error: Unterminated string" 
+json5 "'abc" THROW SyntaxError "JSON5 Parse error: Unterminated string" 
+json5 "\"nl\nhere\"" THROW SyntaxError "JSON5 Parse error: Unterminated string" 
+json5 "\"\\\n\rx\"" THROW SyntaxError "JSON5 Parse error: Unterminated string" 
+json5 "\"\\01\"" THROW SyntaxError "JSON5 Parse error: Octal escape sequences are not allowed in JSON5" 
+json5 "\"\\1\"" THROW SyntaxError "JSON5 Parse error: Octal escape sequences are not allowed in JSON5" 
+json5 "\"\\08\"" THROW SyntaxError "JSON5 Parse error: Octal escape sequences are not allowed in JSON5" 
+json5 "\"\\u{41}\"" THROW SyntaxError "JSON5 Parse error: Invalid unicode escape: expected 4 hex digits" 
+json5 "\"\\x4\"" THROW SyntaxError "JSON5 Parse error: Invalid hex escape" 
+json5 "\"\\u12\"" THROW SyntaxError "JSON5 Parse error: Invalid unicode escape: expected 4 hex digits" 
+json5 "{\\u{61}:1}" THROW SyntaxError "JSON5 Parse error: Invalid unicode escape: expected 4 hex digits" 
+json5 "{a\\u0020b:1}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{\\u0031:1}" THROW SyntaxError "JSON5 Parse error: Invalid identifier start character" 
+json5 "{a\\x:1}" THROW SyntaxError "JSON5 Parse error: Invalid unicode escape: expected 4 hex digits" 
+json5 "/* x" THROW SyntaxError "JSON5 Parse error: Unterminated multi-line comment" 
+json5 "1 /* x" THROW SyntaxError "JSON5 Parse error: Unterminated multi-line comment" 
+json5 "/*/" THROW SyntaxError "JSON5 Parse error: Unterminated multi-line comment" 
+json5 "/" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "/1" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "1/" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "#" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "@" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "`a`" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "(1)" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "{a:1;}" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "\u0000" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "1\u0000" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "{‌a:1}" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "0x" THROW SyntaxError "JSON5 Parse error: Invalid hex number" 
+json5 "0x10000000000000000" THROW SyntaxError "JSON5 Parse error: Invalid hex number" 
+json5 "01" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 
+json5 "00" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 
+json5 "-01" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 
+json5 "0b11" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1_0" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1n" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "1e" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "1e+" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "0e" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "." THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 ". 5" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 ".e1" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "1.e" THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "1.." THROW SyntaxError "JSON5 Parse error: Invalid number" 
+json5 "-" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "+" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 " +" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "\n-" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 "- 1" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "+ " THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "[+]" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "[-" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "1 +" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "1+" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "{a:+" THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 "++1" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "+-1" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "+Inf" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "-N" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "+Infinityx" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
+json5 "-Infinity x" THROW SyntaxError "JSON5 Parse error: Unexpected token after JSON5 value" 
+json5 "-\u0000 1" THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 no argument THROW TypeError "input must be a string, ArrayBuffer, ArrayBufferView or Blob" ERR_INVALID_ARG_TYPE
+json5 null THROW TypeError "input must be a string, ArrayBuffer, ArrayBufferView or Blob" ERR_INVALID_ARG_TYPE
+json5 number => 123
+json5 object THROW SyntaxError "JSON5 Parse error: Unexpected token" 
+json5 Buffer => {"a":"é"}
+json5 Uint8Array => []
+json5 BOM bytes => 1
+json5 bad bytes => "�"
+json5 Uint16Array => [1]
+json5 ArrayBuffer => [1]
+json5 DataView => [1]
+json5 empty bytes THROW SyntaxError "JSON5 Parse error: Unexpected end of input" 
+json5 symbol THROW TypeError "Cannot convert a symbol to a string" 
+json5 deep 1000 => 1000
+json5 deep 200000 THROW RangeError "Maximum call stack size exceeded." 
+true __proto__,a undefined
+== JSON5.stringify
+no argument => undefined
+undefined => undefined
+null => "null"
+function => undefined
+symbol => undefined
+bigint THROW Error "JSON5.stringify cannot serialize BigInt"
+boxed bigint THROW Error "JSON5.stringify cannot serialize BigInt"
+number 1 => "1"
+number 0 => "0"
+number NaN => "NaN"
+number Infinity => "Infinity"
+number -Infinity => "-Infinity"
+number 1e+21 => "1e+21"
+number 1e-7 => "1e-7"
+number -1e-7 => "-1e-7"
+number 0.1 => "0.1"
+number 5e-324 => "5e-324"
+number 123456789.12345679 => "123456789.12345679"
+number -1.5e+30 => "-1.5e+30"
+true => "true"
+false => "false"
+string "a" => "'a'"
+string "it's" => "'it\\'s'"
+string "q\"q" => "'q\"q'"
+string "'\"" => "'\\'\"'"
+string "a\nb\t\r\b\f\u000b\u0000\u0001\u001f  é\\" => "'a\\nb\\t\\r\\b\\f\\v\\0\\x01\\x7f\\x1f\\u2028\\u2029é\\\\'"
+string "\u00001\u0000a" => "'\\01\\0a'"
+string "😀" => "'😀'"
+string "a\ud83db" => "'a\ud83db'"
+string "" => "''"
+empty => "[{},[],[[]],[{}]]"
+keys => "{'1':3,a:1,'b-c':2,'':4,$x:5,_y:6,ü:7,'a b':8,true:9,null:1,class:2,'1a':3,a1:4,'q\\'':5,'q\"':6,'a.b':1,'‌':1,a‌b:1,'\\u2028':1,'𝒜':1,'😀':1,'-1':1,'1.5':1,Infinity:1,NaN:1}"
+skipped => "{d:null,e:NaN,f:{},g:{},h:{},i:{},j:{'0':1,'1':2},k:{},l:1,m:'s',n:true,o:NaN,p:{},q:0}"
+array holes => "[null,null,null,null,null,1,0,'x\\'']"
+toJSON not called => "{a:{},d:[{}]}"
+nested => "{a:{b:{c:[1,{d:2}]}}}"
+nested 2 => "{\n  a: {\n    b: {\n      c: [\n        1,\n        {\n          d: 2,\n        },\n      ],\n      e: [],\n      f: {},\n    },\n  },\n  g: 'x',\n}"
+nested tab => "{\n\ta: [\n\t\t1,\n\t\t[\n\t\t\t2,\n\t\t\t[\n\t\t\t\t3,\n\t\t\t],\n\t\t],\n\t],\n\tb: {},\n}"
+space 0 0 => "{a:[1]}"
+space -1 -1 => "{a:[1]}"
+space 1.9 1.9 => "{\n a: [\n  1,\n ],\n}"
+space 10.9 10.9 => "{\n          a: [\n                    1,\n          ],\n}"
+space 20 20 => "{\n          a: [\n                    1,\n          ],\n}"
+space null NaN => "{a:[1]}"
+space null Infinity => "{\n          a: [\n                    1,\n          ],\n}"
+space ""  => "{a:[1]}"
+space "--" -- => "{\n--a: [\n----1,\n--],\n}"
+space "12345678901234" 12345678901234 => "{\n1234567890a: [\n123456789012345678901,\n1234567890],\n}"
+space "\n\t" 
+	 => "{\n\n\ta: [\n\n\t\n\t1,\n\n\t],\n}"
+space true true => "{a:[1]}"
+space null null => "{a:[1]}"
+space Object [object Object] => "{a:[1]}"
+space Array  => "{a:[1]}"
+space bigint => "{a:[1]}"
+space Number 3 => "{\n   a: [\n      1,\n   ],\n}"
+space String x => "{\nxa: [\nxx1,\nx],\n}"
+scalar with space => "'a'"
+undefined replacer => "{\n a: 1,\n}"
+null with space => "null"
+replacer object 1 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer function 11 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer number 1 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer number 1 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer string 0 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer boolean 5 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer object 15 THROW Error "JSON5.stringify does not support the replacer argument"
+replacer object 0 THROW Error "JSON5.stringify does not support the replacer argument"
+circular object THROW Error "Converting circular structure to JSON5"
+circular array THROW Error "Converting circular structure to JSON5"
+circular deep THROW Error "Converting circular structure to JSON5"
+shared => "{a:{},b:[{},{}]}"
+array with property => "[1]"
+class instance => "{x:1}"
+inherited => "{own:2}"
+null prototype => "{a:1}"
+symbol key => "{a:2}"
+getter => "{a:5}"
+getter throws THROW RangeError "g"
+proxy => "{a:1}"
+array subclass => "[null,null,null]"
+bigint inside THROW Error "JSON5.stringify cannot serialize BigInt"
+deep 200000 THROW RangeError "Maximum call stack size exceeded."
+round trip => {"a":[1,"two",{"th-ree":null,"f":"num:-Infinity","n":"num:NaN"}],"q'":"\n\u0000"}
+== JSONL
+"" => [] | [] read=0 done=true error=null
+"\n" => [] | [] read=0 done=true error=null
+"   " => [] | [] read=0 done=true error=null
+"{\"a\":1}" => [{"a":1}] | [{"a":1}] read=7 done=true error=null
+"{\"a\":1}\n" => [{"a":1}] | [{"a":1}] read=7 done=true error=null
+"{\"a\":1}\n{\"b\":2}" => [{"a":1},{"b":2}] | [{"a":1},{"b":2}] read=15 done=true error=null
+"{\"a\":1}\n\n\n{\"b\":2}\n\n" => [{"a":1},{"b":2}] | [{"a":1},{"b":2}] read=17 done=true error=null
+"{\"a\":1}\r\n{\"b\":2}\r\n" => [{"a":1},{"b":2}] | [{"a":1},{"b":2}] read=16 done=true error=null
+"1\n\"s\"\nnull\ntrue\n[1]" => [1,"s",null,true,[1]] | [1,"s",null,true,[1]] read=19 done=true error=null
+"  {\"a\":1}  \n\t{\"b\":2}\t" => [{"a":1},{"b":2}] | [{"a":1},{"b":2}] read=20 done=true error=null
+"{\"a\":\n1}" => [{"a":1}] | [{"a":1}] read=8 done=true error=null
+"[1,\n2]" => [[1,2]] | [[1,2]] read=6 done=true error=null
+"1 \r \t\n2" => [1,2] | [1,2] read=7 done=true error=null
+"1\r\r\n2" => [1,2] | [1,2] read=5 done=true error=null
+"[]\t\n\t[]" => [[],[]] | [[],[]] read=7 done=true error=null
+"\"a\\nb\"\n\"c\"" => ["a\nb","c"] | ["a\nb","c"] read=10 done=true error=null
+"\"\\u00e9\\ud83d\\ude00\"" => ["é😀"] | ["é😀"] read=20 done=true error=null
+"\"é\"\n\"😀\"\n\"x" => ["é","😀"] | ["é","😀"] read=8 done=false error=null
+"{\"a\":1,\"a\":2}\n{\"__proto__\":{\"x\":1}}" => [{"a":2},{"__proto__":{"x":1}}] | [{"a":2},{"__proto__":{"x":1}}] read=35 done=true error=null
+"1e5\n1E+2\n1e-2\n-0.0\n123456789012345678901234567890" => [100000,100,0.01,0,1.2345678901234568e+29] | [100000,100,0.01,0,1.2345678901234568e+29] read=49 done=true error=null
+"-0" => [0] | [0] read=2 done=true error=null
+"1e999" => [null] | [null] read=5 done=true error=null
+"{\"a\":1}{\"b\":2}" => [{"a":1}] | [{"a":1}] read=7 done=false error=SyntaxError: Failed to parse JSONL
+"{\"a\":1} {\"b\":2}" => [{"a":1}] | [{"a":1}] read=7 done=false error=SyntaxError: Failed to parse JSONL
+"1 2" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1\r2" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1\f2" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1,2" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"\"a\"\"b\"" => ["a"] | ["a"] read=3 done=false error=SyntaxError: Failed to parse JSONL
+"truefalse" => [true] | [true] read=4 done=false error=SyntaxError: Failed to parse JSONL
+"nullx" => [null] | [null] read=4 done=false error=SyntaxError: Failed to parse JSONL
+"1true" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"{}x" => [{}] | [{}] read=2 done=false error=SyntaxError: Failed to parse JSONL
+"01" => [0] | [0] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1e" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1e+\n" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"123\n4.5e\n" => [123,4.5] | [123,4.5] read=7 done=false error=SyntaxError: Failed to parse JSONL
+"[1]\n[2" => [[1]] | [[1]] read=3 done=false error=null
+"{\"a\":1}\n{\"b\":" => [{"a":1}] | [{"a":1}] read=7 done=false error=null
+"{\"a\":1}\n{\"b\":2" => [{"a":1}] | [{"a":1}] read=7 done=false error=null
+"nul" => [] | [] read=0 done=false error=null
+"1\nnul" => [1] | [1] read=1 done=false error=null
+"1\ntru\n" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"xyz" => [] | [] read=0 done=false error=null
+"xy z" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"x1" => [] | [] read=0 done=false error=null
+"x-" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"\"abc" => [] | [] read=0 done=false error=null
+"\"abc\n" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"\"abc\t" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"\"\\q\"" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"\"\\" => [] | [] read=0 done=false error=null
+"\"\\u12" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"1." => [] | [] read=0 done=false error=null
+"1.\n" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"1.x" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"-" => [] | [] read=0 done=false error=null
+"-\n" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"-x" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"[1,]" => [] | [] read=0 done=false error=null
+"[1,] " => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"{\"a\":1,}" => [] | [] read=0 done=false error=null
+"{,}" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"{\"a\"}" => [] | [] read=0 done=false error=null
+"{\"a\":}" => [] | [] read=0 done=false error=null
+"{\"a\":1 \"b\"}" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"[1 2" => [] | [] read=0 done=false error=null
+"[1 2]" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"[1}" => [] | [] read=0 done=false error=null
+"{]" => [] | [] read=0 done=false error=null
+"[01]" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"[01" => [] | [] read=0 done=false error=null
+"[1e" => [] | [] read=0 done=false error=null
+"[1e]" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"[-" => [] | [] read=0 done=false error=null
+"[-]" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"{bad}" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"{bad" => [] | [] read=0 done=false error=null
+"{\"a\":1}\n{bad}\n{\"c\":3}" => [{"a":1}] | [{"a":1}] read=7 done=false error=SyntaxError: Failed to parse JSONL
+"{\"a\":1}\n{\"a\":2,}\n3" => [{"a":1}] | [{"a":1}] read=7 done=false error=SyntaxError: Failed to parse JSONL
+"'a'" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"NaN" => [] | [] read=0 done=false error=null
+"// c\n1" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"﻿{\"a\":1}" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+" 1" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"é" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"xé" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"(" => [] | [] read=0 done=false error=null
+")" => [] | [] read=0 done=false error=null
+"." => [] | [] read=0 done=false error=null
+";" => [] | [] read=0 done=false error=null
+"=" => [] | [] read=0 done=false error=null
+"@" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"+" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"1\n=" => [1] | [1] read=1 done=false error=null
+"1\n+" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"1(" => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+"\"\u001f\"" => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+"\"\"" => [""] | [""] read=3 done=true error=null
+-- arguments
+no argument => THROW TypeError "JSONL.parse requires a string argument" | THROW TypeError "JSONL.parseChunk requires a string argument"
+null => THROW TypeError "JSONL.parse requires a string argument" | THROW TypeError "JSONL.parseChunk requires a string argument"
+number => [123] | [123] read=3 done=true error=null
+true => [true] | [true] read=4 done=true error=null
+object => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+array => [1] | [1] read=1 done=true error=null
+toString => [7] | [7] read=1 done=true error=null
+symbol => THROW TypeError "Cannot convert a symbol to a string" | THROW TypeError "Cannot convert a symbol to a string"
+Buffer => [{"a":1},2] | [{"a":1},2] read=9 done=true error=null
+Uint8Array => [1,2] | [1,2] read=3 done=true error=null
+ArrayBuffer => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+DataView => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+Uint16Array => [1] | [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+Float64Array => THROW SyntaxError "Failed to parse JSONL" | [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+empty bytes => [] | [] read=0 done=true error=null
+subarray => [1,2] | [1,2] read=3 done=true error=null
+subarray from 2 => [1,2] | [2] read=3 done=true error=null
+-- start and end
+["0","0"] bytes [] read=0 done=true error=null | text [] read=0 done=true error=null
+["0","3"] bytes [] read=0 done=false error=null | text [] read=0 done=false error=null
+["0","7"] bytes [{"a":1}] read=7 done=true error=null | text [{"a":1}] read=7 done=true error=null
+["8"] bytes [{"b":2},{"c":3}] read=23 done=true error=null | text [{"b":2},{"c":3}] read=23 done=true error=null
+["8","16"] bytes [{"b":2}] read=15 done=true error=null | text [{"b":2}] read=15 done=true error=null
+["8","15"] bytes [{"b":2}] read=15 done=true error=null | text [{"b":2}] read=15 done=true error=null
+["8","8"] bytes [] read=8 done=true error=null | text [] read=8 done=true error=null
+["7"] bytes [{"b":2},{"c":3}] read=23 done=true error=null | text [{"b":2},{"c":3}] read=23 done=true error=null
+["7","8"] bytes [] read=7 done=true error=null | text [] read=7 done=true error=null
+["3"] bytes [] read=3 done=false error=SyntaxError: Failed to parse JSONL | text [] read=3 done=false error=SyntaxError: Failed to parse JSONL
+["1.5"] bytes ["a"] read=4 done=false error=SyntaxError: Failed to parse JSONL | text ["a"] read=4 done=false error=SyntaxError: Failed to parse JSONL
+["2.9"] bytes [] read=2 done=false error=SyntaxError: Failed to parse JSONL | text [] read=2 done=false error=SyntaxError: Failed to parse JSONL
+["23"] bytes [] read=23 done=true error=null | text [] read=23 done=true error=null
+["24"] bytes [] read=24 done=true error=null | text [] read=24 done=true error=null
+["25"] bytes [] read=24 done=true error=null | text [] read=24 done=true error=null
+["100"] bytes [] read=24 done=true error=null | text [] read=24 done=true error=null
+["10000000000"] bytes [] read=24 done=true error=null | text [] read=24 done=true error=null
+["Infinity"] bytes [] read=24 done=true error=null | text [] read=24 done=true error=null
+["-1"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["-5","10"] bytes [{"a":1}] read=7 done=false error=null | text [{"a":1}] read=7 done=false error=null
+["-Infinity"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["0","24"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["0","1000"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["0","-1"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["0","0.5"] bytes [] read=0 done=true error=null | text [] read=0 done=true error=null
+["0","7.9"] bytes [{"a":1}] read=7 done=true error=null | text [{"a":1}] read=7 done=true error=null
+["0","NaN"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["NaN"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["8","4"] bytes [] read=4 done=true error=null | text [] read=4 done=true error=null
+["16","8"] bytes [] read=8 done=true error=null | text [] read=8 done=true error=null
+["8"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+[true] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+[{}] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["undefined","8"] bytes [{"a":1}] read=7 done=true error=null | text [{"a":1}] read=7 done=true error=null
+[null,"8"] bytes [{"a":1}] read=7 done=true error=null | text [{"a":1}] read=7 done=true error=null
+["0","10"] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+["0",null] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+[8] bytes [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null | text [{"a":1},{"b":2},{"c":3}] read=23 done=true error=null
+parse ignores start => [{"a":1},{"b":2},{"c":3}]
+-- bytes
+BOM [1,2] read=6 done=true error=null
+BOM only [] read=3 done=true error=null
+BOM bad [] read=3 done=false error=null
+BOM cut [] read=3 done=false error=null
+BOM start 3 [1,2] read=6 done=true error=null
+BOM start 1 [] read=1 done=false error=SyntaxError: Failed to parse JSONL
+BOM inside [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+BOM end 2 [] read=0 done=false error=SyntaxError: Failed to parse JSONL
+BOM end 4 [1] read=4 done=true error=null
+utf8 ["é","😀"] read=11 done=false error=null
+utf8 then bad ["é",1] read=6 done=false error=SyntaxError: Failed to parse JSONL
+utf8 start 5 ["ü"] read=9 done=true error=null
+utf8 start inside [] read=2 done=false error=SyntaxError: Failed to parse JSONL
+utf8 end 7 ["é"] read=4 done=false error=null
+text start 4 ["ü"] read=7 done=true error=null
+utf8 cut in string [] read=0 done=false error=null
+utf8 outside string [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+bad byte [1] read=1 done=false error=SyntaxError: Failed to parse JSONL
+bad bytes in string [1,"��",2] read=12 done=true error=null
+utf8 trailing space ["é"] read=4 done=true error=null
+parse BOM bad => []
+parse bad byte THROW SyntaxError "Failed to parse JSONL" 
+-- result
+values,read,done,error true true 0 true true
+deep array 100000 => 99999
+deep object 100000 => [100000,2]
+chunked 50 true true
+exit 0

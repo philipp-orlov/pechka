@@ -467,7 +467,10 @@ function compileInto(m, source, filename) {
         if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
         if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
     }
-    const compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
+    let compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
+    // A .mjs or .mts file is an ES module (strict) with no import or export in it too.
+    if (!compiled.isModule && (ext === '.mjs' || ext === '.mts'))
+        compiled = native.compile(source + '\nexport {};', filename, kTsExtensions.has(ext), kScriptParams);
     m.info = compiled;
     m.kind = compiled.isModule ? 'esm' : 'cjs';
     if (m.kind === 'esm') link(m);
