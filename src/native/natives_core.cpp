@@ -190,11 +190,11 @@ void installCoreNatives(Runtime& rt, Value& native)
     native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
     native.set("printResult", Value(rt.options().printResult));
     native.set("command", ctx.str(rt.options().command));
-    // standalone: a standalone executable's program { name, source, info } (`pechka build --compile`), else undefined.
+    // standalone: a standalone executable's program { name, info } (`pechka build --compile`), else undefined. Its source
+    // is `standaloneSource()`: made a string only when there is no image to run.
     if (const auto& program = rt.options().program) {
         Value s = ctx.object();
-        s.set("name", ctx.str(standalone::kRoot + program->name));
-        s.set("source", ctx.str(program->source));
+        s.set("name", ctx.str(std::string(standalone::kRoot) + std::string(program->name)));
         s.set("info", program->info.empty() ? Value::undefined() : ctx.str(program->info));
         native.set("standalone", s);
     } else {
@@ -206,12 +206,18 @@ void installCoreNatives(Runtime& rt, Value& native)
         const auto& program = rt.options().program;
         if (!program || program->image.empty())
             return Value::undefined();
+        // The payload lives as long as the runtime (`Options::program`), so each function is read at its first call.
         const script::Assembly a = ctx.loadImage(program->image.data(), program->image.size(), program->source,
-                                                 standalone::kRoot + program->name);
+                                                 std::string(standalone::kRoot) + std::string(program->name),
+                                                 /*bytesStay=*/true);
         if (!a)
             return Value::undefined();
         return ctx.run(a);
     });
+    def(ctx, native, "standaloneSource", [&rt, &ctx](CallInfo&) -> Value {
+        const auto& program = rt.options().program;
+        return program ? ctx.str(program->source) : Value::undefined();
+    }, 0);
     // writeExecutable(outfile, name, source, bytecode, scriptParams) -> { bytes, bytecode } or { error }: a standalone
     // executable of the bundle `source`. With `bytecode`, the code image of the bundle goes in too, when the engine can
     // write one (not for a direct eval or a tagged template).

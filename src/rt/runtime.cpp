@@ -41,7 +41,7 @@ script::Value sourceFunction(script::Context& ctx, std::size_t index)
     const std::string name = embed::moduleName(s.name);
     const embed::Image& image = embed::kImages[index];
     if (image.size != 0)
-        if (script::Assembly a = ctx.loadImage(image.data, image.size, text, name))
+        if (script::Assembly a = ctx.loadImage(image.data, image.size, text, name, /*bytesStay=*/true))  // static data
             return ctx.run(a);
     script::ModuleInfo info;
     return ctx.run(ctx.compileModule(text, name, info, embed::moduleParams(s.name), script::Language::JavaScript));
@@ -72,10 +72,6 @@ Runtime::Runtime(Options options)
     : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),
       startNs_(monotonicNs())
 {
-    sched::ThreadPoolOptions po;
-    po.threads = 4;
-    po.namePrefix = "pechka";
-    pool_ = std::make_unique<sched::ThreadPool>(po);
     ctx_.setUnhandledRejectionHandler([this](const script::Value& reason) { rejections_.push_back(reason); });
     ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
     if (isWorker()) {
@@ -99,7 +95,8 @@ Runtime::~Runtime()
     flagsArray_ = script::Value();
     rejections_.clear();
     jobErrors_.clear();
-    pool_->shutdown();
+    if (pool_)
+        pool_->shutdown();
 }
 
 void Runtime::install()
@@ -289,6 +286,13 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
         owned->done();
         owned->rt->afterCallback();
     };
+    // The pool starts with the first work for it: most programs never ask, and four threads take a fifth of a start.
+    if (!pool_) {
+        sched::ThreadPoolOptions po;
+        po.threads = 4;
+        po.namePrefix = "pechka";
+        pool_ = std::make_unique<sched::ThreadPool>(po);
+    }
     const bool queued = pool_->tryEnqueue([op, finish] {
         op->work();
         op->rt->loop_->post(finish);

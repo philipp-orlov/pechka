@@ -38,7 +38,7 @@ public:
         int threadId = 0;
         std::string workerData;  ///< the serialized `workerData`; a worker made from source has it in `evalSource`
         /// A standalone executable's program (`pechka build --compile`): run it in place of a file; null otherwise.
-        std::shared_ptr<const standalone::Payload> program;
+        std::shared_ptr<const standalone::Program> program;
     };
 
     explicit Runtime(Options options);

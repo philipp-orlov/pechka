@@ -88,10 +88,10 @@ int main(int argc, char** argv)
     int i = 1;
     // A standalone executable (`pechka build --compile`) runs its program, and every argument is the program's. As in
     // Bun, BUN_BE_BUN=1 makes it the runtime again (a program that starts `process.execPath` as pechka).
-    auto program = std::make_shared<pechka::standalone::Payload>();
+    auto program = std::make_shared<pechka::standalone::Program>();
     const char* beRuntime = std::getenv("BUN_BE_BUN");
     if (!(beRuntime && *beRuntime && std::strcmp(beRuntime, "0") != 0) && pechka::standalone::read("/proc/self/exe", *program)) {
-        job.options.argv.push_back(pechka::standalone::kRoot + program->name);
+        job.options.argv.push_back(std::string(pechka::standalone::kRoot) + std::string(program->name));
         job.options.program = std::move(program);
         for (; i < argc; ++i)
             job.options.argv.push_back(argv[i]);

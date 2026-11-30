@@ -9,8 +9,10 @@
 // description as JSON (empty when there is no image).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace pechka {
 namespace standalone {
@@ -27,9 +29,24 @@ struct Payload
     std::string info;    ///< the bundle's ModuleInfo as the loader reads it, JSON; empty when `image` is empty
 };
 
+/// A payload as an executable holds it: views into the file, mapped read-only. Pages are read when they are touched,
+/// and the code image is read in place (`Context::loadImage` with `bytesStay`), so a program costs the memory of what
+/// it runs.
+struct Program
+{
+    std::string_view name, source, image, info;
+    Program() = default;
+    Program(const Program&) = delete;
+    Program& operator=(const Program&) = delete;
+    ~Program();
+
+    void* map = nullptr;
+    std::size_t mapBytes = 0;
+};
+
 /// Read the payload of the executable at `path`. False when it has none (a plain pechka) or cannot be read.
 /// `runnerBytes`, if given, receives the size of the runner (the whole file when there is no payload).
-bool read(const char* path, Payload& out, std::uint64_t* runnerBytes = nullptr);
+bool read(const char* path, Program& out, std::uint64_t* runnerBytes = nullptr);
 
 /// Write a copy of the running executable's runner with `payload` appended to `outfile`, mode 0755. The error text, or
 /// an empty string. `bytes` receives the size of the file.

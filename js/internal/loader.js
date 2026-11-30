@@ -846,7 +846,7 @@ function runStandalone(program) {
         m.kind = m.info.isModule ? 'esm' : 'cjs';
         if (m.kind === 'esm') link(m);
     } else {
-        compileInto(m, program.source, filename);
+        compileInto(m, native.standaloneSource(), filename);
     }
     const r = evaluate(m);
     if (r) r.catch((e) => internal.onUncaught(e));

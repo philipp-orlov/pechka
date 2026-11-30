@@ -4,6 +4,7 @@
 #include "pechka/rt/standalone.hpp"
 
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -78,7 +79,13 @@ struct Fd
 
 }  // namespace
 
-bool read(const char* path, Payload& out, std::uint64_t* runnerBytes)
+Program::~Program()
+{
+    if (map)
+        ::munmap(map, mapBytes);
+}
+
+bool read(const char* path, Program& out, std::uint64_t* runnerBytes)
 {
     Fd f{::open(path, O_RDONLY | O_CLOEXEC)};
     struct stat st;
@@ -101,12 +108,15 @@ bool read(const char* path, Payload& out, std::uint64_t* runnerBytes)
     }
     if (runner > size || total != size - kTrailerBytes - runner)
         return false;
-    std::string* parts[kParts] = {&out.name, &out.source, &out.image, &out.info};
+    void* map = ::mmap(nullptr, std::size_t(size), PROT_READ, MAP_PRIVATE, f.fd, 0);
+    if (map == MAP_FAILED)
+        return false;
+    out.map = map;
+    out.mapBytes = std::size_t(size);
+    std::string_view* parts[kParts] = {&out.name, &out.source, &out.image, &out.info};
     std::uint64_t at = runner;
     for (std::size_t i = 0; i < kParts; ++i) {
-        parts[i]->resize(std::size_t(sizes[i]));
-        if (sizes[i] != 0 && !preadAll(f.fd, &(*parts[i])[0], std::size_t(sizes[i]), at))
-            return false;
+        *parts[i] = std::string_view(static_cast<const char*>(map) + at, std::size_t(sizes[i]));
         at += sizes[i];
     }
     if (runnerBytes)
@@ -117,7 +127,7 @@ bool read(const char* path, Payload& out, std::uint64_t* runnerBytes)
 std::string write(const std::string& outfile, const Payload& payload, std::uint64_t& bytes)
 {
     // The runner is the running executable without a payload of its own.
-    Payload own;
+    Program own;
     std::uint64_t runner = 0;
     read("/proc/self/exe", own, &runner);
     Fd in{::open("/proc/self/exe", O_RDONLY | O_CLOEXEC)};

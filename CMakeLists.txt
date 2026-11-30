@@ -26,6 +26,15 @@ find_package(Threads REQUIRED)
 # OpenSSL, zlib and zstd built into the executable, as Bun has them: it then needs no shared library but the C and C++
 # runtimes. OFF links the system's shared libraries (a smaller executable; security updates of the system reach it).
 option(PECHKA_STATIC_DEPS "Link OpenSSL, zlib and zstd statically" ON)
+# The start: a position-independent executable that links the shared C++ runtime makes the dynamic linker resolve some
+# 26,000 relocations before main (40% of a start of 3 ms). As Bun's, pechka is then a position-dependent executable with
+# the C++ runtime inside: a few hundred relocations against libc. The price is that the executable's own code is not
+# placed at random addresses (shared libraries and the stack still are). OFF builds a position-independent executable.
+option(PECHKA_FAST_START "Link pechka position-dependent, with the C++ runtime inside" ON)
+if(PECHKA_FAST_START AND NOT MSVC)
+    add_compile_options(-fno-pie)
+    add_link_options(-no-pie -static-libstdc++ -static-libgcc)
+endif()
 # A build directory configured before with the other choice keeps the libraries it found in the cache: those of the
 # wrong kind are found again.
 foreach(var OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY ZLIB_LIBRARY ZLIB_LIBRARY_RELEASE ZSTD_LIBRARY)
