@@ -50,7 +50,8 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 | `Bun.sql` (PostgreSQL 15), 20,000 queries at once | **3.8 us a query**, **0.32 s CPU** | 5.5 us a query, 0.78 s CPU |
 | `Bun.sql`, one query at a time | **16 to 19 us**, **34 MB** | 20 to 33 us, 73 MB |
 | `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.40 to 0.42 us a command (level: the server is the limit), **0.15 s CPU**, **77 MB** | 0.40 to 0.47 us, 0.24 s CPU, 132 MB |
-| Promises: `await` of a value, `queueMicrotask`, `Promise.all` (1,000), `then` chains | **35, 29, 64, 291 ns** | 78, 86, 90, 345 ns |
+| Promises: `await` of a value, `queueMicrotask`, `Promise.all` (1,000), `then` chains | **35, 29, 61, 278 ns** | 77-99, 86, 92, 342-353 ns |
+| Promises: `new Promise` + resolve + `await`, async call chain (2 deep) | **65, 200 ns** | 93-96, 210 ns |
 | `Bun.redis`, one command at a time | **13 to 18 us**, **24 MB** | 17 to 22 us, 51 MB |
 
 | | pechka | Bun 1.3.0 |
@@ -78,9 +79,10 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer, and in some runs up t
 4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
    interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
    (`../match-bun.md` T0-42, T0-43, T13-03d).
-5. `new Promise` by itself: 60 ns (77 ns with two parameters), Bun 13 ns; with a resolve and an `await`: 141 ns, Bun 92 ns. JSC
-   compiles the constructor into its caller and leaves out what does not escape; libscript makes the promise and its
-   resolve function as cells (`../match-bun.md` T0-44).
+5. `new Promise` by itself: 17 to 19 ns, Bun 13 ns; `Promise.withResolvers()` by itself 31 ns, Bun 11 ns. libscript runs
+   the executor in place (no closure, no call), but makes the promise and its resolve function as cells and frees them by
+   count; JSC frees them in bulk. With a resolve and an `await` pechka is ahead (65 ns, Bun 93 to 96) or level (92 ns,
+   Bun 90 to 92, for `withResolvers`) (`../match-bun.md` T0-44).
 6. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
    `Bun.sql`, and Redis Cluster, are not there yet.
 
