@@ -112,9 +112,10 @@ pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>
 ## How it is made
 
 pechka is a facade. The engine (libscript), the loop, the file system and the allocator (libcore), HTTP and
-WebSockets (libhttp) and SQL (libsql) are sibling libraries, and pechka binds them to JavaScript. The C++ in `src/` is
-thin. The modules a program sees are JavaScript in `js/`, compiled when pechka is built and kept in the executable as
-code images. The plan is `../match-bun.md`; what is done is in `PROGRESS.md`.
+WebSockets (libhttp) and SQL (libsql) are sibling libraries, and pechka binds them to JavaScript. The C++ is
+thin: its headers are in `include/pechka/` and its sources in `src/`, one folder for each module (`rt` the runtime,
+`native` the bindings). The modules a program sees are JavaScript in `js/`, compiled when pechka is built and kept in
+the executable as code images. The plan is `../match-bun.md`; what is done is in `PROGRESS.md`.
 
 ## The numbers in detail
 

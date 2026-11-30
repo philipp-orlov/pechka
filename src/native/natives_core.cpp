@@ -24,8 +24,8 @@
 #include <thread>
 #include <vector>
 
-#include "native/bundle_graph.hpp"
-#include "rt/runtime.hpp"
+#include "pechka/native/bundle_graph.hpp"
+#include "pechka/rt/runtime.hpp"
 #include "json/json.hpp"
 #include "script/transpile.hpp"
 #include "sys/fs.hpp"

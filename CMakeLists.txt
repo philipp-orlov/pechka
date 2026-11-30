@@ -1,7 +1,7 @@
 # pechka: a Bun-class JavaScript runtime on libscript. See README.md and ../match-bun.md.
 #
 # The engine, the loop, the file system and the rest are the sibling libraries; pechka binds them to JavaScript
-# ("thin native, thick JavaScript"): src/ holds the bindings, js/ the modules a program sees.
+# ("thin native, thick JavaScript"): include/ holds the headers, src/ the bindings, js/ the modules a program sees.
 cmake_minimum_required(VERSION 3.16...3.28)
 project(pechka VERSION 0.1.0 LANGUAGES CXX)
 
@@ -103,10 +103,10 @@ add_custom_command(
 # run: its table is empty, and pechka compiles each source when it is first used.
 set(PECHKA_IMAGES_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_images.cpp")
 if(CMAKE_CROSSCOMPILING)
-    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\n}\n}\n")
+    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"pechka/rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\n}\n}\n")
 else()
     add_executable(pechka_mkimage tools/mkimage.cpp ${PECHKA_EMBED_CPP})
-    target_include_directories(pechka_mkimage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(pechka_mkimage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(pechka_mkimage PRIVATE script::script)
     add_custom_command(
         OUTPUT "${PECHKA_IMAGES_CPP}"
@@ -137,7 +137,7 @@ add_library(pechka_rt STATIC
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
-target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads resolv sql)
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 

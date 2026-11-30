@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Philipp Orlov
 // SPDX-License-Identifier: Apache-2.0
 
-#include "native/bundle_graph.hpp"
+#include "pechka/native/bundle_graph.hpp"
 
 #include <dirent.h>
 #include <sched.h>

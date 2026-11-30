@@ -13,7 +13,7 @@
 #include <string>
 
 #include "pass/pass.hpp"
-#include "rt/runtime.hpp"
+#include "pechka/rt/runtime.hpp"
 
 namespace pechka {
 

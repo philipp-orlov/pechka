@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "base/utf16.hpp"
-#include "rt/runtime.hpp"
+#include "pechka/rt/runtime.hpp"
 
 #include <unistd.h>
 
@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "rt/embed.hpp"
+#include "pechka/rt/embed.hpp"
 
 namespace pechka {
 
