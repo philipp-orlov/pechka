@@ -1,0 +1,1313 @@
+parse "<a/>"  =>  {"a":""}
+parse "<a></a>"  =>  {"a":""}
+parse "<a>text</a>"  =>  {"a":"text"}
+parse "<a b=\"1\"/>"  =>  {"a":{"@b":"1"}}
+parse "<a b=\"1\">t</a>"  =>  {"a":{"@b":"1","#text":"t"}}
+parse "<a><b>1</b><b>2</b></a>"  =>  {"a":{"b":["1","2"]}}
+parse "<a><b>1</b><c>2</c></a>"  =>  {"a":{"b":"1","c":"2"}}
+parse "<a>x<b>1</b>y</a>"  =>  {"a":{"#text":"xy","b":"1"}}
+parse "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><x>1</x></root>"  =>  {"root":{"x":"1"}}
+parse "<a> </a>"  =>  {"a":" "}
+parse "<a>\n  <b>1</b>\n</a>"  =>  {"a":{"b":"1"}}
+parse "<a><!-- c --></a>"  =>  {"a":""}
+parse "<a><![CDATA[<x>&]]></a>"  =>  {"a":"<x>&"}
+parse "<a>&lt;&amp;&gt;&quot;&apos;&#65;&#x42;</a>"  =>  {"a":"<&>\"'AB"}
+parse "<a>&nbsp;&foo;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'nbsp' is not declared
+parse "<a b=\"x&amp;y\"/>"  =>  {"a":{"@b":"x&y"}}
+parse "<ns:a xmlns:ns=\"u\"><ns:b/></ns:a>"  =>  {"ns:a":{"@xmlns:ns":"u","ns:b":""}}
+parse ""  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+parse "  "  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+parse "text"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'text'
+parse "<a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Missing closing tag for element 'a'
+parse "<a></b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </b>
+parse "<a/><b/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Only one root element is allowed
+parse "<a b=1/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '1'
+parse "<a b/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '=' after the attribute name but found '/>'
+parse "<a b=\"1\" b=\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Duplicate attribute 'b'
+parse "<!DOCTYPE html><a/>"  =>  {"a":""}
+parse "<a>1</a>"  =>  {"a":"1"}
+parse "<a>true</a>"  =>  {"a":"true"}
+parse "<a> x </a>"  =>  {"a":" x "}
+parse "<a><b/></a>"  =>  {"a":{"b":""}}
+parse "<a><b/><b/></a>"  =>  {"a":{"b":["",""]}}
+parse "<a><?pi x?></a>"  =>  {"a":""}
+parse "<a b='1' c=\"2\"><d e=\"3\">t</d></a>"  =>  {"a":{"@b":"1","@c":"2","d":{"@e":"3","#text":"t"}}}
+parse "<a>t<!--c-->u</a>"  =>  {"a":"tu"}
+parse "<a>t<![CDATA[u]]>v</a>"  =>  {"a":"tuv"}
+parse "<a xml:lang=\"en\">x</a>"  =>  {"a":{"@xml:lang":"en","#text":"x"}}
+parse "hello world"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'hello'
+parse "123 abc"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '123'
+parse "[x]"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '['
+parse "  x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'x'
+parse "\n\nfoo-bar.baz:q rest"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'foo-bar.baz:q'
+parse "é"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'é'
+parse "\u0001"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "\t"  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+parse "a<b/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'a'
+parse "&amp;<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '&'
+parse "<a/>text"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'text' after the root element
+parse "<a/>  \n"  =>  {"a":""}
+parse "<a/>&amp;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '&' after the root element
+parse "<a/><!-- c --><?pi?>"  =>  {"a":""}
+parse "<a/><![CDATA[x]]>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: CDATA sections are only allowed inside elements
+parse "<![CDATA[x]]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: CDATA sections are only allowed inside elements
+parse "<"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found end of input
+parse "<a"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found end of input
+parse "<a "  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found end of input
+parse "<a b"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '=' after the attribute name but found end of input
+parse "<a b="  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found end of input
+parse "<a b=\""  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated attribute value
+parse "<a b=\"1"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated attribute value
+parse "<a b=\"1\""  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found end of input
+parse "<a b=\"1\" "  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found end of input
+parse "<a/"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found end of input
+parse "<a/ >"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found space
+parse "< a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found space
+parse "<1a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '1'
+parse "<a$/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '$'
+parse "<a b=\"1\"c=\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'c'
+parse "<a b = \"1\" />"  =>  {"a":{"@b":"1"}}
+parse "<a\nb\n=\n\"1\"\n/>"  =>  {"a":{"@b":"1"}}
+parse "<a b=\"<\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<a b=\"&\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '"'
+parse "<a b=\"&lt\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '"'
+parse "<a b=\"&#;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found ';'
+parse "<a b=\"&#x;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found ';'
+parse "<a></a"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the closing tag but found end of input
+parse "<a></a >"  =>  {"a":""}
+parse "<a></ a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '</' but found space
+parse "<a></>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '</' but found '>'
+parse "<a></a b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the closing tag but found 'b'
+parse "<a><b></a></b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </b> but found </a>
+parse "<a><b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Missing closing tag for element 'b'
+parse "<a><b></b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Missing closing tag for element 'a'
+parse "</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '</a'
+parse "<a>]]></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: ']]>' is only allowed as the end of a CDATA section
+parse "<a>]]</a>"  =>  {"a":"]]"}
+parse "<a>></a>"  =>  {"a":">"}
+parse "<a><</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '<'
+parse "<a>&</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '<'
+parse "<a>&;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found ';'
+parse "<a>&amp</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '<'
+parse "<a>&#0;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#0;' is not a valid XML character
+parse "<a>&#1;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#1;' is not a valid XML character
+parse "<a>&#9;&#10;&#13;</a>"  =>  {"a":"\t\n\r"}
+parse "<a>&#xD800;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#xD800;' is not a valid XML character
+parse "<a>&#x10FFFF;</a>"  =>  {"a":"􏿿"}
+parse "<a>&#x110000;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#x110000;' is not a valid XML character
+parse "<a>&#xFFFE;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#xFFFE;' is not a valid XML character
+parse "<a>&#99999999999;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#99999999999;' is not a valid XML character
+parse "<a>&#x1F600;</a>"  =>  {"a":"😀"}
+parse "<a>&#-1;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found '-'
+parse "<a>&#X41;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found 'X'
+parse "<a>&# 65;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found space
+parse "<a>&#65</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found '<'
+parse "<a><!-- x -- y --></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '--' is not allowed inside a comment
+parse "<a><!-- x ---></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '--' is not allowed inside a comment
+parse "<a><!--></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<a><!---></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<a><!----></a>"  =>  {"a":""}
+parse "<a><!-- x </a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<a><!x></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><![CDATA[x</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated CDATA section
+parse "<a><![cdata[x]]></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><![CDATA[]]></a>"  =>  {"a":""}
+parse "<a><![CDATA[]]]]></a>"  =>  {"a":"]]"}
+parse "<a><![CDATA[a]]]]><![CDATA[>b]]></a>"  =>  {"a":"a]]>b"}
+parse "<a><?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found '>'
+parse "<a><?p</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found '<'
+parse "<a><?p?></a>"  =>  {"a":""}
+parse "<a><?p   x y  ?></a>"  =>  {"a":""}
+parse "<a><?xml x?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<a><?XML x?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<a><?xml-stylesheet x?></a>"  =>  {"a":""}
+parse "<a><?p+x?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found '+'
+parse "<?p x?><a/>"  =>  {"a":""}
+parse " <?xml version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<?xml version=\"1.0\"?>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+parse "<?xml version=\"1.0\"?>\n<a/>"  =>  {"a":""}
+parse "<a>\u0000</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x00
+parse "<a>\u0001</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a></a>"  =>  {"a":""}
+parse "<a></a>"  =>  {"a":""}
+parse "<a>￾</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: '￾' (U+FFFE)
+parse "<a>￿</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: '￿' (U+FFFF)
+parse "<a>\ud800</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: U+D800
+parse "<a>\udc00x</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: U+DC00
+parse "<a b=\"\u0001\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a b=\"\t\n\r x\"/>"  =>  {"a":{"@b":"    x"}}
+parse "<a>\r\n\r</a>"  =>  {"a":"\n\n"}
+parse "<a b=\"a\r\nb\rc\nd\te\"/>"  =>  {"a":{"@b":"a b c d e"}}
+parse "<a b=\"&#10;&#13;&#9;\"/>"  =>  {"a":{"@b":"\n\r\t"}}
+parse "<a b=\"  x  y  \"/>"  =>  {"a":{"@b":"  x  y  "}}
+parse "﻿<a/>"  =>  {"a":""}
+parse "﻿<?xml version=\"1.0\"?><a/>"  =>  {"a":""}
+parse "﻿ ﻿<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '﻿'
+parse "<?xml?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: The XML declaration must specify the version
+parse "<?xml ?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: The XML declaration must specify the version
+parse "<?xml version=\"1.0\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.1\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.01\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"2.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '2.0' (this is an XML 1.0 parser)
+parse "<?xml version=\"1\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '1' (this is an XML 1.0 parser)
+parse "<?xml version=\"\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '' (this is an XML 1.0 parser)
+parse "<?xml version='1.0'?><a/>"  =>  {"a":""}
+parse "<?xml version = \"1.0\" ?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\"encoding=\"UTF-8\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'encoding'
+parse "<?xml encoding=\"UTF-8\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: The XML declaration must start with version="1.0"
+parse "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" standalone=\"no\" encoding=\"UTF-8\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Misplaced 'encoding' in the XML declaration (the order is version, encoding, standalone)
+parse "<?xml version=\"1.0\" standalone=\"maybe\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid value 'maybe' for standalone in the XML declaration (expected yes or no)
+parse "<?xml version=\"1.0\" standalone=\"YES\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid value 'YES' for standalone in the XML declaration (expected yes or no)
+parse "<?xml version=\"1.0\" foo=\"x\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'foo' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\" encoding=\"\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name '' in the XML declaration
+parse "<?xml version=\"1.0\" encoding=\"1x\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name '1x' in the XML declaration
+parse "<?xml version=\"1.0\" encoding=\"x y\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name 'x y' in the XML declaration
+parse "<?xml version=\"1.0\" encoding=\"latin1\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>é</a>"  =>  {"a":"é"}
+parse "<?xml version=\"1.0\" encoding=\"utf-16\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"windows-1252\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"UTF-32\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\""  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated XML declaration: expected '?>'
+parse "<?xml version=\"1.0\"?"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found end of input
+parse "<?xml version=\"1.0\" ?x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found 'x'
+parse "<?xml version=\"1.0\" version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Misplaced 'version' in the XML declaration (the order is version, encoding, standalone)
+parse "<?xml version=\"1.0\" encoding=\"UTF-8\" encoding=\"UTF-8\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Misplaced 'encoding' in the XML declaration (the order is version, encoding, standalone)
+parse "<?xml version=1.0?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted value in the XML declaration but found '1.0'
+parse "<?xml version?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '=' after the name in the XML declaration but found '?'
+parse "<?xml version=\"1.0?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a quoted string: '>'
+parse "<?xml\tversion=\"1.0\"\n?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" standalone=\"yes\" ?>\n\n<a/>"  =>  {"a":""}
+parse "<?XML version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<?xmlx version=\"1.0\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"UTF-8\"standalone=\"yes\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'standalone'
+parse "<?xml version=\"1.0\" standalone=\"yes\" x?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'x' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\" standalone='no'?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0<\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a quoted string: '<'
+parse "<?xml version=\"1.0\" 1=\"2\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '1'
+parse "<?xml version=\"1.0\" encoding=\"UTF-8\" ?><?xml version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<?xml version=\"1.2\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.a\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '1.a' (this is an XML 1.0 parser)
+parse "<?xml version=\"1.\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '1.' (this is an XML 1.0 parser)
+parse "<?xml version=\" 1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version ' 1.0' (this is an XML 1.0 parser)
+parse "<!DOCTYPE a><a/>"  =>  {"a":""}
+parse "<!DOCTYPE b><a/>"  =>  {"a":""}
+parse "<!DOCTYPE><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the document type name but found '>'
+parse "<!DOCTYPE ><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the document type name but found '>'
+parse "<!DOCTYPEa><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'a'
+parse "<!doctype a><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!' must begin a comment, '<![CDATA[', or a DOCTYPE, ELEMENT, ATTLIST, ENTITY or NOTATION declaration
+parse "<!DOCTYPE a"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found end of input
+parse "<!DOCTYPE a "  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found end of input
+parse "<!DOCTYPE a x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found 'x'
+parse "<!DOCTYPE 1><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the document type name but found '1'
+parse "<a/><!DOCTYPE a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '<!DOCTYPE' after the root element
+parse "<!DOCTYPE a><!DOCTYPE a><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Only one document type declaration is allowed
+parse "<a><!DOCTYPE a></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<!DOCTYPE a SYSTEM \"x.dtd\"><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a SYSTEM><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted system identifier after SYSTEM but found '>'
+parse "<!DOCTYPE a SYSTEM x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted system identifier after SYSTEM but found 'x'
+parse "<!DOCTYPE a SYSTEM 'x.dtd'><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a SYSTEM \"x.dtd\" \"y\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found '"'
+parse "<!DOCTYPE a PUBLIC \"-//W3C//DTD\" \"x.dtd\"><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a PUBLIC \"-//W3C//DTD\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted system identifier after the public identifier but found '>'
+parse "<!DOCTYPE a PUBLIC \"{bad}\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: '{'
+parse "<!DOCTYPE a PUBLIC \"a\tb\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: tab
+parse "<!DOCTYPE a PUBLIC \"ok\" x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted system identifier after the public identifier but found 'x'
+parse "<!DOCTYPE a PUBLIC\"ok\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a PUBLIC \"ok\"\"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a SYSTEM\"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a system \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found 'system'
+parse "<!DOCTYPE a SYSTEM \"x\" [ ]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a SYSTEM \"x\"[]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a []><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [ ] ><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [ ] x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to close the document type declaration but found 'x'
+parse "<!DOCTYPE a [><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '>'
+parse "<!DOCTYPE a [ <!-- c --> <?pi x?> ]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<?xml version=\"1.0\"?>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<!DOCTYPE a [x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found 'x'
+parse "<!DOCTYPE a [<a/>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '<a'
+parse "<!DOCTYPE a [<!FOO x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!' must begin a comment, '<![CDATA[', or a DOCTYPE, ELEMENT, ATTLIST, ENTITY or NOTATION declaration
+parse "<!DOCTYPE a [<!--x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<!DOCTYPE a [<![CDATA[x]]>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: CDATA sections are only allowed inside elements
+parse "<!DOCTYPE a [<![INCLUDE[ ]]>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Conditional sections are only allowed in the external DTD subset
+parse "<!DOCTYPE a [<!DOCTYPE b>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!DOCTYPE' cannot appear inside the internal subset
+parse "<!DOCTYPE a [&x;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '&'
+parse "<!DOCTYPE a [%x;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [ %x ]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'x'
+parse "<!DOCTYPE a [% x;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '%'
+parse "<!DOCTYPE a [<!ENTITY e \"v\">]><a>&e;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [<!ENTITY e \"v\">]><a b=\"&e;\"/>"  =>  {"a":{"@b":"v"}}
+parse "<!DOCTYPE a [<!ENTITY e 'v\"w'>]><a>&e;</a>"  =>  {"a":"v\"w"}
+parse "<!DOCTYPE a [<!ENTITY e \"<b>x</b>\">]><a>&e;</a>"  =>  {"a":{"b":"x"}}
+parse "<!DOCTYPE a [<!ENTITY e \"<b>\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </b> but found </a>
+parse "<!DOCTYPE a [<!ENTITY e \"</a>\">]><a>&e;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'a' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"x</b>\">]><a><b>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'b' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"<b>x</b>\">]><a c=\"&e;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY e \"&#60;\">]><a c=\"&e;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY e \"&#38;#60;\">]><a c=\"&e;\"/>"  =>  {"a":{"@c":"<"}}
+parse "<!DOCTYPE a [<!ENTITY e \"&#38;#60;\">]><a>&e;</a>"  =>  {"a":"<"}
+parse "<!DOCTYPE a [<!ENTITY e \"&lt;\">]><a c=\"&e;\">&e;</a>"  =>  {"a":{"@c":"<","#text":"<"}}
+parse "<!DOCTYPE a [<!ENTITY e \"&amp;lt;\">]><a c=\"&e;\">&e;</a>"  =>  {"a":{"@c":"&lt;","#text":"&lt;"}}
+parse "<!DOCTYPE a [<!ENTITY e \"&e;\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' refers to itself
+parse "<!DOCTYPE a [<!ENTITY e \"&f;\"><!ENTITY f \"&e;\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' refers to itself
+parse "<!DOCTYPE a [<!ENTITY e \"&f;\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'f' is not declared
+parse "<!DOCTYPE a [<!ENTITY e \"&f;\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"&e;\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"1\"><!ENTITY e \"2\">]><a>&e;</a>"  =>  {"a":"1"}
+parse "<!DOCTYPE a [<!ENTITY lt \"x\"><!ENTITY amp \"y\">]><a>&lt;&amp;</a>"  =>  {"a":"<&"}
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\">]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\">]><a b=\"&e;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Attribute values cannot reference external entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e PUBLIC \"p\" \"x\">]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\" NDATA n>]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unparsed entity 'e' cannot be referenced
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\" NDATA n>]><a b=\"&e;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unparsed entity 'e' cannot be referenced
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\" NDATA>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name after NDATA but found '>'
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"x\"NDATA n>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'NDATA'
+parse "<!DOCTYPE a [<!ENTITY e \"v\" NDATA n>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the entity declaration but found 'NDATA'
+parse "<!DOCTYPE a [<!ENTITY>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name or '%' after '<!ENTITY' but found '>'
+parse "<!DOCTYPE a [<!ENTITY >]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name or '%' after '<!ENTITY' but found '>'
+parse "<!DOCTYPE a [<!ENTITY e>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted entity value, SYSTEM or PUBLIC but found '>'
+parse "<!DOCTYPE a [<!ENTITY e >]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted entity value, SYSTEM or PUBLIC but found '>'
+parse "<!DOCTYPE a [<!ENTITY e v>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted entity value, SYSTEM or PUBLIC but found 'v'
+parse "<!DOCTYPE a [<!ENTITY e \"v\"]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the entity declaration but found ']'
+parse "<!DOCTYPE a [<!ENTITY e \"v\" x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the entity declaration but found 'x'
+parse "<!DOCTYPE a [<!ENTITYe \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'e'
+parse "<!DOCTYPE a [<!ENTITY e\"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!ENTITY e \"v>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated entity value
+parse "<!DOCTYPE a [<!ENTITY e \"a%b\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '"'
+parse "<!DOCTYPE a [<!ENTITY e \"a&b\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '"'
+parse "<!DOCTYPE a [<!ENTITY e \"a&b;c\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"a&#x41;&#66;c\">]><a>&e;</a>"  =>  {"a":"aABc"}
+parse "<!DOCTYPE a [<!ENTITY e \"a&#0;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#0;' is not a valid XML character
+parse "<!DOCTYPE a [<!ENTITY e \"a<\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"a<\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"x&\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '"'
+parse "<!DOCTYPE a [<!ENTITY a:b \"v\">]><a>&a:b;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [<!ENTITY % p \"v\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY %p \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required between '%' and the name in a parameter entity declaration
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\" NDATA n>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entities cannot have NDATA
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'v'>\">%p;]><a>&e;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'v'>\"> %p; ]><a>&e;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [%p;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;<!ENTITY e \"v\">]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [<!ENTITY % p \"v\"><!ENTITY e \"x%p;y\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"v\"><!ENTITY e %p;>]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"]\"> %p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: ']' inside a parameter entity cannot close the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e\"> %p; \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!-- x\"> %p; -->]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<!DOCTYPE a [<!ENTITY % p \"%p;\"> %p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"<!DOCTYPE q>\"> %p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!DOCTYPE' cannot appear inside the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"<a/>\"> %p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '<a'
+parse "<!DOCTYPE a [<!ENTITY % p \"  \"> %p;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % p \"x\"> %p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found 'x'
+parse "<!DOCTYPE a [<!ENTITY % p \"&#37;q;\"><!ENTITY % q \"<!ENTITY e 'w'>\"> %p;]><a>&e;</a>"  =>  {"a":"w"}
+parse "<!DOCTYPE a [<!ENTITY % p \"v\"> %p]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'p'
+parse "<!DOCTYPE a [<!ENTITY % p \"v\"> %p x;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'p'
+parse "<!DOCTYPE a [<!ELEMENT a EMPTY>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a ANY>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA)>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA)*>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b|c)*>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b|c)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model with element names must end with ')*'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)+>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model may only be followed by '*'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA,b)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model is separated by '|', not ','
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b*)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Names in a mixed content model cannot have occurrence indicators
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|(b))*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Only element names may follow #PCDATA in a mixed content model
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|#x)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Only element names may follow #PCDATA in a mixed content model
+parse "<!DOCTYPE a [<!ELEMENT a (b|#PCDATA)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: #PCDATA must come first in a content model, as (#PCDATA|a|b)*
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA)?>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model may only be followed by '*'
+parse "<!DOCTYPE a [<!ELEMENT a ( #PCDATA | b )* >]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b) *>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model with element names must end with ')*'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA b)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the mixed content model but found 'b'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|)*>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '|' but found ')'
+parse "<!DOCTYPE a [<!ELEMENT a (#FOO)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '#FOO'
+parse "<!DOCTYPE a [<!ELEMENT a (#)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a keyword after '#' but found ')'
+parse "<!DOCTYPE a [<!ELEMENT a (b)>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b,c)>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b|c)>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b,c|d)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A content model group cannot mix ',' and '|'
+parse "<!DOCTYPE a [<!ELEMENT a (b|c,d)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A content model group cannot mix ',' and '|'
+parse "<!DOCTYPE a [<!ELEMENT a ((b,c)|d)*>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b?,c*,d+)?>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b ?)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: An occurrence indicator must directly follow the name or ')' it applies to
+parse "<!DOCTYPE a [<!ELEMENT a (b) ?>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: An occurrence indicator must directly follow the name or ')' it applies to
+parse "<!DOCTYPE a [<!ELEMENT a (b)??>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the element declaration but found '?'
+parse "<!DOCTYPE a [<!ELEMENT a (b**)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found '*'
+parse "<!DOCTYPE a [<!ELEMENT a ()>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found ')'
+parse "<!DOCTYPE a [<!ELEMENT a (b,)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found ')'
+parse "<!DOCTYPE a [<!ELEMENT a (,b)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found ','
+parse "<!DOCTYPE a [<!ELEMENT a (b c)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found 'c'
+parse "<!DOCTYPE a [<!ELEMENT a (b>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found '>'
+parse "<!DOCTYPE a [<!ELEMENT a b>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected EMPTY, ANY or '(' in the element declaration but found 'b'
+parse "<!DOCTYPE a [<!ELEMENT a>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected EMPTY, ANY or '(' in the element declaration but found '>'
+parse "<!DOCTYPE a [<!ELEMENT>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<!ELEMENT' but found '>'
+parse "<!DOCTYPE a [<!ELEMENT a EMPTY x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the element declaration but found 'x'
+parse "<!DOCTYPE a [<!ELEMENT a empty>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected EMPTY, ANY or '(' in the element declaration but found 'empty'
+parse "<!DOCTYPE a [<!ELEMENT a(b)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before '('
+parse "<!DOCTYPE a [<!ELEMENTa (b)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'a'
+parse "<!DOCTYPE a [<!ELEMENT a ( ( b ) , c ) >]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b)*>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (1)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '1'
+parse "<!DOCTYPE a [<!ELEMENT a (b|c|d)+>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a ANY><!ELEMENT a ANY>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b,(c|d)+,e?)>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ELEMENT a (b]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found ']'
+parse "<!DOCTYPE a [<!ELEMENT a ((b)]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found ']'
+parse "<!DOCTYPE a [<!ELEMENT a (b))>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the element declaration but found ')'
+parse "<!DOCTYPE a [<!ELEMENT a EMPTY]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the element declaration but found ']'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the mixed content model but found ']'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the mixed content model but found ']'
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A mixed content model with element names must end with ')*'
+parse "<!DOCTYPE a [<!ELEMENT a (b|#PCDATA)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: #PCDATA must come first in a content model, as (#PCDATA|a|b)*
+parse "<!DOCTYPE a [<!ELEMENT a (b,#PCDATA)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: #PCDATA must come first in a content model, as (#PCDATA|a|b)*
+parse "<!DOCTYPE a [<!ELEMENT a ((#PCDATA))>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: #PCDATA must come first in a content model, as (#PCDATA|a|b)*
+parse "<!DOCTYPE a [<!ELEMENT a (#PCDATA)>]><a><b/></a>"  =>  {"a":{"b":""}}
+parse "<!DOCTYPE a [<!ELEMENT a EMPTY>]><a>x</a>"  =>  {"a":"x"}
+parse "<!DOCTYPE a [<!ELEMENT a (b)>]><a>\n <b>t</b>\n</a>"  =>  {"a":{"b":"t"}}
+parse "<!DOCTYPE a [<!NOTATION n SYSTEM \"x\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!NOTATION n PUBLIC \"p\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!NOTATION n PUBLIC \"p\" \"s\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!NOTATION n>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM or PUBLIC in the notation declaration but found '>'
+parse "<!DOCTYPE a [<!NOTATION>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name after '<!NOTATION' but found '>'
+parse "<!DOCTYPE a [<!NOTATION n x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM or PUBLIC in the notation declaration but found 'x'
+parse "<!DOCTYPE a [<!NOTATION n SYSTEM>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted system identifier after SYSTEM but found '>'
+parse "<!DOCTYPE a [<!NOTATION n PUBLIC>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted public identifier after PUBLIC but found '>'
+parse "<!DOCTYPE a [<!NOTATION n SYSTEM \"x\" y>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the notation declaration but found 'y'
+parse "<!DOCTYPE a [<!NOTATION n PUBLIC \"p\" y>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the notation declaration but found 'y'
+parse "<!DOCTYPE a [<!NOTATIONn SYSTEM \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'n'
+parse "<!DOCTYPE a [<!NOTATION n PUBLIC \"p\"\"s\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!NOTATION n SYSTEM \"x\"]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the notation declaration but found ']'
+parse "<!DOCTYPE a [<!NOTATION 1 SYSTEM \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name after '<!NOTATION' but found '1'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #REQUIRED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\">]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FIXED \"d\">]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FIXED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted default value after #FIXED but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected #REQUIRED, #IMPLIED, #FIXED or a quoted default value but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a b>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute type (CDATA, ID, IDREF, IDREFS, ENTITY, ENTITIES, NMTOKEN, NMTOKENS, NOTATION or an enumeration) but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a >]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<!ATTLIST' but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLISTa b CDATA #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'a'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA#IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before '#IMPLIED'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #implied>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected #REQUIRED, #IMPLIED, #FIXED or a quoted default value but found '#implied'
+parse "<!DOCTYPE a [<!ATTLIST a b cdata #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute type (CDATA, ID, IDREF, IDREFS, ENTITY, ENTITIES, NMTOKEN, NMTOKENS, NOTATION or an enumeration) but found 'cdata'
+parse "<!DOCTYPE a [<!ATTLIST a b FOO #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute type (CDATA, ID, IDREF, IDREFS, ENTITY, ENTITIES, NMTOKEN, NMTOKENS, NOTATION or an enumeration) but found 'FOO'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\" c CDATA \"e\">]><a/>"  =>  {"a":{"@b":"d","@c":"e"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\"c CDATA \"e\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'c'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FIXED\"d\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA\"d\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!ATTLIST a b ID #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b IDREFS #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b ENTITIES #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKEN #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b (x|y) \"x\">]><a/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b (x|y|1z) #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b ( x | y ) \"x\">]><a/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b (x,y) \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the enumeration but found ','
+parse "<!DOCTYPE a [<!ATTLIST a b () \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a name token in the enumeration but found ')'
+parse "<!DOCTYPE a [<!ATTLIST a b (x|) \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a name token in the enumeration but found ')'
+parse "<!DOCTYPE a [<!ATTLIST a b (x \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the enumeration but found '"'
+parse "<!DOCTYPE a [<!ATTLIST a b(x|y) \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before '('
+parse "<!DOCTYPE a [<!ATTLIST a b (x|y)\"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION (n|m) #IMPLIED>]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION n #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '(' after NOTATION but found 'n'
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION(n) #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before '('
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION (1n) #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name but found '1n'
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION () #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name but found ')'
+parse "<!DOCTYPE a [<!ATTLIST a b NOTATION (n|) #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a notation name but found ')'
+parse "<!DOCTYPE a [<!ATTLIST a b (x y) \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '|' or ')' in the enumeration but found 'y'
+parse "<!DOCTYPE a [<!ATTLIST a b (x|y) z>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected #REQUIRED, #IMPLIED, #FIXED or a quoted default value but found 'z'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"<\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"&x;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'x' is not declared
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"&lt;&#65;\">]><a/>"  =>  {"a":{"@b":"<A"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"a&\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '"'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FIXED x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted default value after #FIXED but found 'x'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #IMPLIED x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute type (CDATA, ID, IDREF, IDREFS, ENTITY, ENTITIES, NMTOKEN, NMTOKENS, NOTATION or an enumeration) but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a 1b CDATA #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name or '>' in the ATTLIST declaration but found '1b'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a keyword after '#' but found '>'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FOO>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected #REQUIRED, #IMPLIED, #FIXED or a quoted default value but found '#FOO'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\">]><a b=\"x\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #FIXED \"d\">]><a b=\"x\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\" c CDATA \"e\">]><a c=\"1\"><a/></a>"  =>  {"a":{"@c":"1","@b":"d","a":{"@b":"d","@c":"e"}}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\">]><a x=\"1\" />"  =>  {"a":{"@x":"1","@b":"d"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"  x   y  \"/>"  =>  {"a":{"@b":"x y"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA #IMPLIED>]><a b=\"  x   y  \"/>"  =>  {"a":{"@b":"  x   y  "}}
+parse "<!DOCTYPE a [<!ATTLIST a b ID #IMPLIED>]><a b=\" x&#32;&#32;y \"/>"  =>  {"a":{"@b":"x y"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKEN \"  d  e \">]><a/>"  =>  {"a":{"@b":"d e"}}
+parse "<!DOCTYPE a [<!ATTLIST a b (x|y) \"x\">]><a b=\" z \"/>"  =>  {"a":{"@b":"z"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"x\n\ty&#10;z\"/>"  =>  {"a":{"@b":"x y\nz"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"1\"><!ATTLIST a b CDATA \"2\" c CDATA \"3\">]><a/>"  =>  {"a":{"@b":"1","@c":"3"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKEN #IMPLIED><!ATTLIST a b CDATA #IMPLIED>]><a b=\" x \"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"1\" b CDATA \"2\">]><a/>"  =>  {"a":{"@b":"1"}}
+parse "<!DOCTYPE a [<!ENTITY e \"v\"><!ATTLIST a b CDATA \"x&e;y\">]><a/>"  =>  {"a":{"@b":"xvy"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"x&e;y\"><!ENTITY e \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"x&e;y\">]><a b=\"1\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a [<!ENTITY e \"<\"><!ATTLIST a b CDATA \"x&e;y\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY e SYSTEM \"s\"><!ATTLIST a b CDATA \"x&e;y\">]><a b=\"1\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Attribute values cannot reference external entity 'e'
+parse "<!DOCTYPE a [<!ATTLIST a xmlns CDATA \"u\" xml:space (default|preserve) \"preserve\">]><a/>"  =>  {"a":{"@xmlns":"u","@xml:space":"preserve"}}
+parse "<!DOCTYPE a [<!ATTLIST b c CDATA \"d\">]><a><b/><b c=\"1\"/></a>"  =>  {"a":{"b":[{"@c":"d"},{"@c":"1"}]}}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [<!ATTLIST a b CDATA \"d\">]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a SYSTEM \"x\"><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a SYSTEM \"x\"><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a SYSTEM \"x\"><a b=\"&e;\"/>"  =>  {"a":{"@b":"&e;"}}
+parse "<!DOCTYPE a PUBLIC \"p\" \"x\" []><a b=\"&e;\">&e;</a>"  =>  {"a":{"@b":"&e;","#text":"&e;"}}
+parse "<?xml version=\"1.0\" standalone=\"no\"?><!DOCTYPE a [%x;]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [%x;]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity 'x' is not declared
+parse "<!DOCTYPE a [%x;]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [%x;]><a b=\"&e;\"/>"  =>  {"a":{"@b":"&e;"}}
+parse "<!DOCTYPE a [<!ENTITY % x \"\">%x;]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<!DOCTYPE a [%x;<!ATTLIST a b CDATA \"d\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ATTLIST a c CDATA \"1\">%x;<!ATTLIST a b CDATA \"d\"><!ENTITY f \"g\">]><a>&f;</a>"  =>  {"a":{"@c":"1","#text":"&f;"}}
+parse "<!DOCTYPE a [%x;<!ENTITY f>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted entity value, SYSTEM or PUBLIC but found '>'
+parse "<!DOCTYPE a><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a []><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a [<!ENTITY % x SYSTEM \"y\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<!DOCTYPE a [<!ENTITY % x SYSTEM \"y\"><!ENTITY % z \"%x;\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<a b=123abc/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '123abc'
+parse "<a b=1.0 />"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '1.0'
+parse "<a 1x=\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '1x'
+parse "<a></a 12>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the closing tag but found '12'
+parse "<12ab/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '1'
+parse "<a b=é/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found 'é'
+parse "<a b=×/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '×' (U+00D7)
+parse "<a ×/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '×' (U+00D7)
+parse "<a 😀/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '=' after the attribute name but found '/>'
+parse "<a  />"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found ' ' (U+2028)
+parse "<a></a×>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the closing tag but found '×' (U+00D7)
+parse "<×/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '×' (U+00D7)
+parse "<a b=\t\"1\"/>"  =>  {"a":{"@b":"1"}}
+parse "<a b=\"1\" />"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found ' ' (U+00A0)
+parse "<a b=>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '>'
+parse "<a b==>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '='
+parse "<a b=&>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '&'
+parse "<a b=<>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '>'
+parse "<a b=#x>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '#x'
+parse "<a b=/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '/>'
+parse "<a b=?>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '?'
+parse "<a b= />"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted attribute value but found '/>'
+parse "<a/a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found 'a'
+parse "<a/\n>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found newline
+parse "<a/\t>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found tab
+parse "<a/\r>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found newline
+parse "<a/\u000b>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found control character 0x0B
+parse "<a/é>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found 'é' (U+00E9)
+parse "<a/ >"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found ' ' (U+2028)
+parse "<a/😀>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found '😀' (U+1F600)
+parse "<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found U+0080
+parse "<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found control character 0x7F
+parse "<a/ >"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found ' ' (U+00A0)
+parse "<a>&\n;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found newline
+parse "<a>&\t;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found tab
+parse "<a>&1;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '1'
+parse "<a>&é;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'é' is not declared
+parse "<a>&×;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found '×' (U+00D7)
+parse "<a>&a×;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '×' (U+00D7)
+parse "<a>&a b;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found space
+parse "<a>&#xg;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found 'g'
+parse "<a>&#1g;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found 'g'
+parse "<a>&#x1g;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found 'g'
+parse "<a>&#"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found end of input
+parse "<a b='&"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found end of input
+parse "<a>&"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found end of input
+parse "<a>&a"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found end of input
+parse "<a>&#x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found end of input
+parse "<a>&#x4"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found end of input
+parse "<a><!"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><!-"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><!--"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<a><!["  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><![CDATA"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<a><![CDATA["  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated CDATA section
+parse "<a><?"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found end of input
+parse "<a><?p"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found end of input
+parse "<a><?p "  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated processing instruction
+parse "<a></"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '</' but found end of input
+parse "<a></a"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the closing tag but found end of input
+parse "<a><b"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found end of input
+parse "<!DOCTYPE a [<!-- x --> y]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found 'y'
+parse "<!DOCTYPE a [<a]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '<a'
+parse "<!DOCTYPE a [</a>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '</a'
+parse "<!DOCTYPE a [<]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found ']'
+parse "<!DOCTYPE a [< a]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found space
+parse "<!DOCTYPE a [<!]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!' must begin a comment, '<![CDATA[', or a DOCTYPE, ELEMENT, ATTLIST, ENTITY or NOTATION declaration
+parse "<!DOCTYPE a [<?]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found ']'
+parse "<!DOCTYPE a [\"x\"]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '"'
+parse "<!DOCTYPE a ['x']><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '''
+parse "<!DOCTYPE a [=]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '='
+parse "<!DOCTYPE a [(]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '('
+parse "<!DOCTYPE a [#x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '#x'
+parse "<!DOCTYPE a [#]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a keyword after '#' but found ']'
+parse "<!DOCTYPE a [/>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '/>'
+parse "<!DOCTYPE a [/]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found ']'
+parse "<!DOCTYPE a [é]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found 'é'
+parse "<!DOCTYPE a [×]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '×' (U+00D7)
+parse "<!DOCTYPE a [😀]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '😀'
+parse "<!DOCTYPE a [1.5-x:y z]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '1.5-x:y'
+parse "<!DOCTYPE a [-x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '-x'
+parse "<!DOCTYPE a [.x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '.x'
+parse "<!DOCTYPE a [:x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found ':x'
+parse "<!DOCTYPE a [\u0001]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a [;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found ';'
+parse "<!DOCTYPE a [!]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '!'
+parse "<!DOCTYPE a [$$]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '$'
+parse "<!DOCTYPE a [<!ELEMENT a (b,\"x\")>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '"'
+parse "<!DOCTYPE a [<!ELEMENT a (b,<!-- c -->)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found a comment
+parse "<!DOCTYPE a [<!ELEMENT a (b,<?p?>)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found a processing instruction
+parse "<!DOCTYPE a [<!ELEMENT a (b,<!ENTITY)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '<!ENTITY'
+parse "<!DOCTYPE a [<!ELEMENT a (b,<x)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '<x'
+parse "<!DOCTYPE a [<!ELEMENT a (b,%x;)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ELEMENT a (b,%)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '%'
+parse "<!DOCTYPE a [<!ELEMENT a (b,[)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '['
+parse "<!DOCTYPE a [<!ELEMENT a (b,=)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '='
+parse "<!DOCTYPE a [<!ELEMENT a (b,+)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '+'
+parse "<!DOCTYPE a [<!ELEMENT a (b,?)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '?'
+parse "<!DOCTYPE a [<!ELEMENT a (b,&)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '&'
+parse "<!DOCTYPE a \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found '"'
+parse "<!DOCTYPE a <!-- c -->><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected SYSTEM, PUBLIC, '[' or '>' in the document type declaration but found a comment
+parse "<!DOCTYPE \"a\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the document type name but found '"'
+parse "<!DOCTYPE a SYSTEM \"x\u0001\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a SYSTEM \"x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated quoted string
+parse "<!DOCTYPE a PUBLIC \"x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated quoted string
+parse "<!DOCTYPE a PUBLIC \"é\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: 'é' (U+00E9)
+parse "<!DOCTYPE a PUBLIC \"<\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: '<'
+parse "<!DOCTYPE a PUBLIC \"a-zA-Z0-9 \r\n'()+,./:=?;!*#@$_%\" \"x\"><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a PUBLIC '\"' 'x'><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: '"'
+parse "<!DOCTYPE a PUBLIC \"&\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: '&'
+parse "<!DOCTYPE a PUBLIC \"[\" \"x\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a public identifier: '['
+parse "<!DOCTYPE a SYSTEM \"<&>\"><a/>"  =>  {"a":""}
+parse "x<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'x'
+parse "<a/>x y"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'x' after the root element
+parse "<a/><b"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Only one root element is allowed
+parse "<a/></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '</a' after the root element
+parse "<a/><"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found end of input
+parse "<a/>×"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '×' (U+00D7) after the root element
+parse "<a/>\u0001"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a/>]]>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected ']' after the root element
+parse "<a/><!x>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<!' must begin a comment, '<![CDATA[', or a DOCTYPE, ELEMENT, ATTLIST, ENTITY or NOTATION declaration
+parse "<a/><!ELEMENT a ANY>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '<!ELEMENT' after the root element
+parse "<!ELEMENT a ANY><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Markup declarations and parameter-entity references are only allowed in the document type declaration
+parse "<!ENTITY e \"v\"><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Markup declarations and parameter-entity references are only allowed in the document type declaration
+parse "%x;<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Markup declarations and parameter-entity references are only allowed in the document type declaration
+parse "<a/>%x;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '%x;' after the root element
+parse "<a/>\"x\""  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '"' after the root element
+parse "\"x\"<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '"'
+parse "<a/>#x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '#x' after the root element
+parse "<a/>="  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '=' after the root element
+parse "=<a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '='
+parse "<a/><?xml version=\"1.0\"?>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<!-- c --><?xml version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<a/>("  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '(' after the root element
+parse "<a/>/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '/>' after the root element
+parse "/><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '/>'
+parse "<!---->x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'x'
+parse "<!-- -"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<!-- \u0001 --><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<?p \u0001?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<?p"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found end of input
+parse "<?p x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated processing instruction
+parse "<? p?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found space
+parse "<?1p?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found '1'
+parse "<?p:q r?><a/>"  =>  {"a":""}
+parse "<a><b/>x</a>"  =>  {"a":{"b":"","#text":"x"}}
+parse "<a> x <b/> y </a>"  =>  {"a":{"#text":" x  y ","b":""}}
+parse "<a> <b/> y </a>"  =>  {"a":{"b":"","#text":" y "}}
+parse "<a><b/> </a>"  =>  {"a":{"b":""}}
+parse "<a>\n</a>"  =>  {"a":"\n"}
+parse "<a> <!-- c --> </a>"  =>  {"a":"  "}
+parse "<a> <![CDATA[ ]]> </a>"  =>  {"a":"   "}
+parse "<a><![CDATA[ ]]><b/></a>"  =>  {"a":{"b":""}}
+parse "<a>&#32;<b/></a>"  =>  {"a":{"b":""}}
+parse "<a>&#10;<b/>&#9;</a>"  =>  {"a":{"b":""}}
+parse "<a> <b/></a>"  =>  {"a":{"#text":" ","b":""}}
+parse "<a b=\"1\"> </a>"  =>  {"a":{"@b":"1","#text":" "}}
+parse "<a b=\"1\">\n<c/>\n</a>"  =>  {"a":{"@b":"1","c":""}}
+parse "<a b=\"1\"><!-- --></a>"  =>  {"a":{"@b":"1"}}
+parse "<a b=\"1\"></a>"  =>  {"a":{"@b":"1"}}
+parse "<a><b>1</b><c>2</c><b>3</b></a>"  =>  {"a":{"b":["1","3"],"c":"2"}}
+parse "<a><b/><b x=\"1\"/><b>t</b><b><c/></b></a>"  =>  {"a":{"b":["",{"@x":"1"},"t",{"c":""}]}}
+parse "<a><__proto__>1</__proto__></a>"  =>  {"a":{"__proto__":"1"}}
+parse "<a __proto__=\"1\"/>"  =>  {"a":{"@__proto__":"1"}}
+parse "<a><constructor/><toString/></a>"  =>  {"a":{"constructor":"","toString":""}}
+parse "<a><b>x</b>y<b>z</b>w</a>"  =>  {"a":{"b":["x","z"],"#text":"yw"}}
+parse "<a x=\"1\"><x>2</x></a>"  =>  {"a":{"@x":"1","x":"2"}}
+parse "<a>x<?pi d?>y<!--c-->z</a>"  =>  {"a":"xyz"}
+parse "<a><b> </b><c>\n\t</c><d>  x  </d></a>"  =>  {"a":{"b":" ","c":"\n\t","d":"  x  "}}
+parse "<a>\n  text\n  <b/>\n  more\n</a>"  =>  {"a":{"#text":"\n  text\n  \n  more\n","b":""}}
+parse "<a>]]&gt;</a>"  =>  {"a":"]]>"}
+parse "<a><![CDATA[<![CDATA[]]]]><![CDATA[>]]></a>"  =>  {"a":"<![CDATA[]]>"}
+parse "<a><?p   x y  ?><?q?><?r ?><?s  ?><?t ? > ?></a>"  =>  {"a":""}
+parse "<?p d?><a/><!-- after -->"  =>  {"a":""}
+parse "<a><!-- - --><!---x---></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '--' is not allowed inside a comment
+parse "<a><!--\r\n\r--><?p \r\n\r?></a>"  =>  {"a":""}
+parse "<a>&#13;\r&#13;&#10;</a>"  =>  {"a":"\r\n\r\n"}
+parse "<a b=\"&#13;\r\n\"/>"  =>  {"a":{"@b":"\r "}}
+parse "<a b=\"x yz\"/>"  =>  {"a":{"@b":"x yz"}}
+parse "<a><b:c xmlns:b=\"u\" b:d=\"1\"/><b:c/></a>"  =>  {"a":{"b:c":[{"@xmlns:b":"u","@b:d":"1"},""]}}
+parse "<a.b-c_d:e/>"  =>  {"a.b-c_d:e":""}
+parse "<_/>"  =>  {"_":""}
+parse "<:/>"  =>  {":":""}
+parse "<a:b:c/>"  =>  {"a:b:c":""}
+parse "<élément attrü=\"1\"/>"  =>  {"élément":{"@attrü":"1"}}
+parse "<a·/>"  =>  {"a·":""}
+parse "<à/>"  =>  {"à":""}
+parse "<̀a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '̀' (U+0300)
+parse "<a>😀</a>"  =>  {"a":"😀"}
+parse "<😀/>"  =>  {"😀":""}
+parse "<!DOCTYPE a [<!ENTITY e \"x <b>y</b> z\">]><a>&e;&e;</a>"  =>  {"a":{"#text":"x  zx  z","b":["y","y"]}}
+parse "<!DOCTYPE a [<!ENTITY e \" \">]><a>&e;<b/></a>"  =>  {"a":{"b":""}}
+parse "<!DOCTYPE a [<!ENTITY e \"<!-- c -->t<?p d?>\">]><a>&e;</a>"  =>  {"a":"t"}
+parse "<!DOCTYPE a [<!ENTITY e \"<![CDATA[x]]>\">]><a>&e;</a>"  =>  {"a":"x"}
+parse "<!DOCTYPE a [<!ENTITY e \"<b\">]><a>&e;/></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"<!--\">]><a>&e;--></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<!DOCTYPE a [<!ENTITY e \"&#38;\">]><a>&e;amp;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"&#38;amp\">]><a>&e;;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"a]]\">]><a>&e;></a>"  =>  {"a":"a]]>"}
+parse "<!DOCTYPE a [<!ENTITY e \"]]&#62;\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: ']]>' is only allowed as the end of a CDATA section
+parse "<!DOCTYPE a [<!ENTITY e \"<![CDATA[x\">]><a>&e;]]></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated CDATA section
+parse "<!DOCTYPE a [<!ENTITY e \"<?p\">]><a>&e; ?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"&#x26;x\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found the end of entity 'e'
+parse "<!DOCTYPE a [<!ENTITY e \"\">]><a>&e;</a>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"\">]><a b=\"&e;\"/>"  =>  {"a":{"@b":""}}
+parse "<!DOCTYPE a [<!ENTITY e \"a\tb\nc\">]><a b=\"&e;\">&e;</a>"  =>  {"a":{"@b":"a b c","#text":"a\tb\nc"}}
+parse "<!DOCTYPE a [<!ENTITY e \"&#9;&#10;\">]><a b=\"&e;\">&e;</a>"  =>  {"a":{"@b":"  ","#text":"\t\n"}}
+parse "<!DOCTYPE a [<!ENTITY e \"&#38;#9;\">]><a b=\"&e;\">&e;</a>"  =>  {"a":{"@b":"\t","#text":"\t"}}
+parse "<!DOCTYPE a [<!ENTITY e '\"'>]><a b=\"&e;\" c='&e;'/>"  =>  {"a":{"@b":"\"","@c":"\""}}
+parse "<!DOCTYPE a [<!ENTITY e \"x\"><!ENTITY f \"&e;&e;\">]><a b=\"&f;\">&f;</a>"  =>  {"a":{"@b":"xx","#text":"xx"}}
+parse "<!DOCTYPE a [<!ENTITY e \"<b c='&f;'/>\"><!ENTITY f \"1\">]><a>&e;</a>"  =>  {"a":{"b":{"@c":"1"}}}
+parse "<!DOCTYPE a [<!ENTITY e \"<b>&e;</b>\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' refers to itself
+parse "<!DOCTYPE a [<!ENTITY e \"&f;\"><!ENTITY f \"&e;\">]><a b=\"&e;\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' refers to itself
+parse "<!DOCTYPE a [<!ENTITY e \"</b><b>\">]><a><b>&e;</b></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'b' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"\u0001\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a [<!ENTITY e \"x\r\ny\">]><a>&e;</a>"  =>  {"a":"x\ny"}
+parse "<!DOCTYPE a [<!ENTITY e \"&#13;\">]><a>&e;</a>"  =>  {"a":"\r"}
+parse "<!DOCTYPE a [<!ENTITY e \"<a/>\">]><a/>&e;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '&' after the root element
+parse "<!DOCTYPE a [<!ENTITY e \"<a/>\">]>&e;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '&'
+parse "<!DOCTYPE a [<!ENTITY e \"x\">]><a/>&e;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected '&' after the root element
+parse "<a> <!-- c -->x<b/></a>"  =>  {"a":{"#text":" x","b":""}}
+parse "<a>x <!-- --> <b/></a>"  =>  {"a":{"#text":"x  ","b":""}}
+parse "<a>x<b/> <c/>y</a>"  =>  {"a":{"#text":"xy","b":"","c":""}}
+parse "<a> <b/> <!-- --> </a>"  =>  {"a":{"b":""}}
+parse "<a><b/> x</a>"  =>  {"a":{"b":"","#text":" x"}}
+parse "<a> <b/>x <c/> </a>"  =>  {"a":{"b":"","#text":"x ","c":""}}
+parse "<a><![CDATA[ ]]>x<b/></a>"  =>  {"a":{"#text":" x","b":""}}
+parse "<a> &#32;<b/>x</a>"  =>  {"a":{"b":"","#text":"x"}}
+parse "<a>x<b/><b/> <![CDATA[y]]> </a>"  =>  {"a":{"#text":"x y ","b":["",""]}}
+parse "<a><b/>\r\n<b/>&#13;</a>"  =>  {"a":{"b":["",""]}}
+parse "<a><b/>&#13;</a>"  =>  {"a":{"b":""}}
+parse "<a>&#13;<b/>z</a>"  =>  {"a":{"b":"","#text":"z"}}
+parse "<!DOCTYPE a [<!ENTITY e \" \">]><a>&e;x<b/></a>"  =>  {"a":{"#text":" x","b":""}}
+parse "<!DOCTYPE a [<!ENTITY e \"x\">]><a> &e; <b/></a>"  =>  {"a":{"#text":" x ","b":""}}
+parse "<!DOCTYPE a [<!ENTITY e \"<b/>\">]><a> &e; </a>"  =>  {"a":{"b":""}}
+parse "<!DOCTYPE a [<!ENTITY e \" <b/> \">]><a>y&e;z</a>"  =>  {"a":{"#text":"y  z","b":""}}
+parse "<a \u0001>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a>&\u0001;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name after '&' but found control character 0x01
+parse "<a b=\"1\" \u0001/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a></a\u0001>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a><?p\u0001?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found control character 0x01
+parse "<a><?\u0001?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a processing instruction target after '<?' but found control character 0x01
+parse "<a><\u0001/></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found control character 0x01
+parse "<a></\u0001></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '</' but found control character 0x01
+parse "<a>&#\u0001;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character reference: expected a number followed by ';' but found control character 0x01
+parse "<a b=\"1\"\u0001/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a\u0001><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE \u0001><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<?xml version=\"1.0\"\u0001?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<?xml version=\"1.0\u0001\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a [<!ENTITY e \"￿\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: '￿' (U+FFFF)
+parse "<!DOCTYPE a [<!ENTITY \u0001 \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a\u0001/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<a b\u0001=\"1\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a [<!ENTITY %p; \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY %; \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the parameter entity name after '%' but found ';'
+parse "<!DOCTYPE a [<!ENTITY % \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the parameter entity name after '%' but found '"'
+parse "<!DOCTYPE a [<!ENTITY %>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the parameter entity name after '%' but found '>'
+parse "<!DOCTYPE a [<!ENTITY % 1 \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the parameter entity name after '%' but found '1'
+parse "<!DOCTYPE a [<!ENTITY%p \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required between '%' and the name in a parameter entity declaration
+parse "<!DOCTYPE a [<!ENTITY% p \"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before '%'
+parse "<!DOCTYPE a [<!ENTITY % p\"v\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before a quoted string
+parse "<!DOCTYPE a [<!ENTITY % p %q;>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY e \"%\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a parameter entity name after '%' but found '"'
+parse "<!DOCTYPE a [<!ENTITY e \"% x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a parameter entity name after '%' but found space
+parse "<!DOCTYPE a [<!ENTITY e \"%1;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a parameter entity name after '%' but found '1'
+parse "<!DOCTYPE a [<!ENTITY e \"%x;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY e \"&#37;x;\">]><a>&e;</a>"  =>  {"a":"%x;"}
+parse "<!DOCTYPE a [<!ENTITY % p \"a&#37;b\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found 'a'
+parse "<!DOCTYPE a [<!ENTITY % p \"&#60;!ENTITY e 'v'>\">%p;]><a>&e;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e '&#37;p;'>\">%p;]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'p' refers to itself
+parse "<!DOCTYPE a [<!ENTITY % p '<!ATTLIST a b CDATA \"v\">'>%p;]><a/>"  =>  {"a":{"@b":"v"}}
+parse "<!DOCTYPE a [<!ENTITY % p \"<!--\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an entity name or '%' after '<!ENTITY' but found ']'
+parse "<!DOCTYPE a [<!ENTITY % p \">\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '>'
+parse "<!DOCTYPE a [<!ENTITY % p \"<!-- x -->\"><!ENTITY e \"v\" %p;>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"x\">%p ;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'p'
+parse "<!DOCTYPE a [% p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '%'
+parse "<!DOCTYPE a [%1;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '%'
+parse "<!DOCTYPE a [%;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '%'
+parse "<!DOCTYPE a [%]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '%'
+parse "<!DOCTYPE a [<!ELEMENT a (%]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found '%'
+parse "<!DOCTYPE a [<!ELEMENT a (%x]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'x'
+parse "<!DOCTYPE a [<!ELEMENT % a ANY>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<!ELEMENT' but found '%'
+parse "<!DOCTYPE a [<!ELEMENT %a; ANY>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ELEMENT %a ANY>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' to end the parameter entity reference 'a'
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;]><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'e' is not declared
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;<!ATTLIST a b CDATA \"d\">]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [%p;<!ATTLIST a b CDATA \"d\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity 'p' is not declared
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a [<!ENTITY e SYSTEM \"x\">]><a>&e;</a>"  =>  {"a":"&e;"}
+parse "<?xml version=\"1.0\" standalone=\"no\"?><!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;<!ATTLIST a b CDATA \"d\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;<!ATTLIST a b CDATA \"&u;\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [%p;<!ATTLIST a b CDATA \"<\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [%p;<!ENTITY e \"&#0;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Character reference '&#0;' is not a valid XML character
+parse "<!DOCTYPE a [%p;<!ENTITY % q \"<!ENTITY z '1'>\">%q;]><a>&z;</a>"  =>  {"a":"&z;"}
+parse "<!DOCTYPE a [%p;<!ENTITY % q \"<x\">%q;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % p SYSTEM \"x\">%p;<!ENTITY % q \"<x\">%q;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % q \"<!ENTITY z '1'>\">%p;%q;]><a>&z;</a>"  =>  {"a":"&z;"}
+parse "<!DOCTYPE a [<!ENTITY e \"1\">%p;<!ENTITY f \"2\">]><a>&e;&f;</a>"  =>  {"a":"1&f;"}
+parse "<!DOCTYPE a [<!ENTITY e \"1\">%p;]><a b=\"&e;&lt;&g;\"/>"  =>  {"a":{"@b":"1<&g;"}}
+parse "<a></b x>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </b>
+parse "<a></b"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </b>
+parse "<a></b >"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </b>
+parse "<a><b></a x>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </b> but found </a>
+parse "<a></ab>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </ab>
+parse "<a></A>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </A>
+parse "<?xml version=\"1.0\" encoding='UTF-8'?><a/>"  =>  {"a":""}
+parse "<?xml  version=\"1.0\"  ?><a/>"  =>  {"a":""}
+parse "<?xml\n?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: The XML declaration must specify the version
+parse "<?xml\r\nversion=\"1.0\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\"?\n><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '>'
+parse "<?xml version=\"1.0\" ? ><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '>'
+parse "<?xMl version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<a><?xMl?></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<a><?xml:x?><?xmlx?></a>"  =>  {"a":""}
+parse "<?xml:x?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"a-_.9\"?><a/>"  =>  {"a":""}
+parse "<?xml version=\"1.0\" encoding=\"-a\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name '-a' in the XML declaration
+parse "<?xml version=\"1.0\" encoding=\"a:b\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name 'a:b' in the XML declaration
+parse "<?xml version=\"1.0\" Encoding=\"x\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'Encoding' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\" standalone?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '=' after the name in the XML declaration but found '?'
+parse "<?xml version=\"1.0\" standalone=yes?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a quoted value in the XML declaration but found 'yes'
+parse "<?xml version=\"1.0\" encoding=\"x\" standalone=\"yes\" version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Misplaced 'version' in the XML declaration (the order is version, encoding, standalone)
+parse "<?xml version=\"1.0\" standalone=\"yes\" standalone=\"yes\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Misplaced 'standalone' in the XML declaration (the order is version, encoding, standalone)
+parse "<?xml version=\"1.0\" =?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '='
+parse "<?xml version=\"1.0\" \"x\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '"'
+parse "<?xml version=\"1.0\" <a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found '<a'
+parse "<?xml \"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected version="1.0" in the XML declaration but found '"'
+parse "<?xml =?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected version="1.0" in the XML declaration but found '='
+parse "<?xml x?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected version="1.0" in the XML declaration but found 'x'
+parse "<?xml standalone=\"yes\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: The XML declaration must start with version="1.0"
+parse "<?xml Version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected version="1.0" in the XML declaration but found 'Version'
+parse "<?xml version=\"1.0\" encoding=\"UTF-8"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated quoted string
+parse "<?xml version='1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in a quoted string: '>'
+parse "<?xml version=\"1.0\"?><?xml version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<?xml version=\"1.0\"?>x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'x'
+parse "<?xml version=\"1.0\" encoding=\"é\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid encoding name 'é' in the XML declaration
+parse "<?xml version=\"é\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version 'é' (this is an XML 1.0 parser)
+parse "<?xml version=\"1.0&#48;\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '1.0&#48;' (this is an XML 1.0 parser)
+parse "<?xml version=\"1.0\" é=\"1\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'é' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\"é?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'é' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\"x?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unexpected 'x' in the XML declaration (expected version, encoding or standalone)
+parse "<?xml version=\"1.0\"?x><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '?>' to end the XML declaration but found 'x'
+parse "<?xmlversion=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected whitespace or '?>' after the processing instruction target but found '='
+parse "<?xml version=\"1.0\"?><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected version="1.0" in the XML declaration but found ' ' (U+00A0)
+parse "<!DOCTYPE a [<!ENTITY % q \"<x\">%p;%q;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a markup declaration or ']' in the internal subset but found '<x'
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'v'\"> %p; x>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' to end the entity declaration but found 'x'
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'v'\"> %p;>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'v'>\"><!ENTITY % q \"%p;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity references are not allowed inside markup declarations in the internal subset
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ELEMENT a (b\">%p;)>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA\">%p; \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY % p \"<?pi \"> %p; ?>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated processing instruction
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY % q '<!ENTITY z &#34;1&#34;>'>\">%p;%q;]><a>&z;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a parameter entity name after '%' but found space
+parse "<!DOCTYPE a SYSTEM \"x\" [<!ATTLIST a b CDATA \"d\"><!ENTITY e \"v\">]><a>&e;&f;</a>"  =>  {"a":{"@b":"d","#text":"v&f;"}}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a SYSTEM \"x\" [<!ENTITY e \"v\">]><a>&e;&f;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'f' is not declared
+parse "<!DOCTYPE a SYSTEM \"x\" [<!ATTLIST a b CDATA \"&u;\">]><a/>"  =>  {"a":{"@b":"&u;"}}
+parse "<!DOCTYPE a SYSTEM \"x\" [%p;<!ATTLIST a b CDATA \"&u;\">]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY e \"v\">%x;]><a b=\"&e;&z;\">&e;&z;<c d=\"&z;\"/></a>"  =>  {"a":{"@b":"v&z;","#text":"v&z;","c":{"@d":"&z;"}}}
+parse "<!DOCTYPE a [<!ENTITY e \"&z;\">%x;]><a b=\"&e;\">&e;</a>"  =>  {"a":{"@b":"&z;","#text":"&z;"}}
+parse "<!DOCTYPE a [<!ENTITY e \"v\" ><!ENTITY f SYSTEM \"s\">%x;]><a>&f;</a>"  =>  {"a":"&f;"}
+parse "<!DOCTYPE a [<!ENTITY e \"&#x3c;b>\">]><a>&e;</b></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'b' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;&e</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '<'
+parse "<!DOCTYPE a [<!ENTITY e \"<b>x\">]><a>&e;</b></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'b' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"<b></b></a><a>\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'a' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"<b>\"><!ENTITY f \"&e;</b>\">]><a>&f;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'b' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"<b/>x\">]><a><b>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </b> but found </a>
+parse "<!DOCTYPE a [<!ENTITY e \"x&#60;/a>\">]><a>&e;"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Element 'a' must start and end within the same entity
+parse "<!DOCTYPE a [<!ENTITY e \"<?xml version='1.0'?>x\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<?xml' is reserved for the XML declaration, which is only allowed at the very start of the document
+parse "<!DOCTYPE a [<!ENTITY e \"<!DOCTYPE x>\">]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected a comment or CDATA section after '<!'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"x\"]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name or '>' in the ATTLIST declaration but found ']'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"&#60;\">]><a/>"  =>  {"a":{"@b":"<"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"&#38;\">]><a/>"  =>  {"a":{"@b":"&"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"&#38;#60;\">]><a/>"  =>  {"a":{"@b":"&#60;"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA 'x\"y'>]><a/>"  =>  {"a":{"@b":"x\"y"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"a\tb\nc\">]><a/>"  =>  {"a":{"@b":"a b c"}}
+parse "<!DOCTYPE a [<!ATTLIST a b ID \"  x  \">]><a/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"\u0001\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x01
+parse "<!DOCTYPE a [<!ENTITY e \"x\"><!ATTLIST a b CDATA \"&e\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ';' after the entity name but found '"'
+parse "<!DOCTYPE a [<!ATTLIST a b CDATA \"x\" b CDATA \"<\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"\"/>"  =>  {"a":{"@b":""}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"   \"/>"  =>  {"a":{"@b":""}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"&#32;x&#32;\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"&#9;x&#9;&#9;y\"/>"  =>  {"a":{"@b":"x\t\ty"}}
+parse "<!DOCTYPE a [<!ENTITY e \" y \"><!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"x &e; z\"/>"  =>  {"a":{"@b":"x y z"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"x\" b=\"y\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Duplicate attribute 'b'
+parse "<a b=\"1\" c=\"2\" b=\"3\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Duplicate attribute 'b'
+parse "<a xmlns:x=\"1\" xmlns:y=\"1\" x:b=\"1\" y:b=\"2\"/>"  =>  {"a":{"@xmlns:x":"1","@xmlns:y":"1","@x:b":"1","@y:b":"2"}}
+parse "<a b=\"1\"/ >"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected '>' after '/' but found space
+parse "<a b=\"1\" >x</a >"  =>  {"a":{"@b":"1","#text":"x"}}
+parse "<a b=\"1\"\n>x</a\n>"  =>  {"a":{"@b":"1","#text":"x"}}
+parse "<a b=\"\"c/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'c'
+parse "<a b=\"1\"1x=\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '1x'
+parse "<a b=\"1\"=\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '='
+parse "<a b=\"1\"\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '"'
+parse "<a =\"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '='
+parse "<a \"2\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '"'
+parse "<a b=\"1\" c='2'd=\"3\"/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Whitespace is required before 'd'
+parse "<a b=\"1\"/><!-- x"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated comment
+parse "<a b=\"1\"?>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an attribute name, '>' or '/>' in the start tag but found '?'
+parse "<a b='1'>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Missing closing tag for element 'a'
+parse "<a b='<'/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<a b='&#60;&#38;'/>"  =>  {"a":{"@b":"<&"}}
+parse "<a b='x&#xa;y'/>"  =>  {"a":{"@b":"x\ny"}}
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA\">%p; 'x'>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA\">%p;\"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA \">%p;\"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA\">%p; #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b\">%p; CDATA #IMPLIED>]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA #FIXED\">%p; \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: '<' is not allowed in attribute values
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e\">%p; SYSTEM \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e SYSTEM\">%p; \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!NOTATION n SYSTEM\">%p; \"x\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ATTLIST a b CDATA 'x'\">%p; >]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: A markup declaration must begin and end in the same entity
+parse "<!DOCTYPE a [<!ENTITY % q \"b\"><!ENTITY % p \"<!ELEMENT a (&#37;q;)>\">%p;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % q \"v\"><!ENTITY % p \"<!ENTITY e 'x&#37;q;y'>\">%p;]><a>&e;</a>"  =>  {"a":"xvy"}
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e 'x&#37;z;y'>\">%p;]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Parameter entity 'z' is not declared
+parse "<!DOCTYPE a [<!ENTITY % p \"<!ELEMENT a (&#37;z;)>\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name or '(' in the content model but found ')'
+parse "<!DOCTYPE a [<!ENTITY % q \"CDATA\"><!ENTITY % p \"<!ATTLIST a b &#37;q; 'd'>\">%p;]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<!DOCTYPE a [<!ENTITY % q \"'d'\"><!ENTITY % p \"<!ATTLIST a b CDATA &#37;q;>\">%p;]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<!DOCTYPE a [<!ENTITY % q \"e 'v'\"><!ENTITY % p \"<!ENTITY &#37;q;>\">%p;]><a>&e;</a>"  =>  {"a":"v"}
+parse "<!DOCTYPE a [<!ENTITY % q \"&#60;b/>\"><!ENTITY % p \"<!ENTITY e 'x&#37;q;y'>\">%p;]><a>&e;</a>"  =>  {"a":{"#text":"xy","b":""}}
+parse "<!DOCTYPE a [<!ENTITY % q \"&#38;lt;\"><!ENTITY % p \"<!ENTITY e 'x&#37;q;y'>\">%p;]><a>&e;</a>"  =>  {"a":"x<y"}
+parse "<!DOCTYPE a [<!ENTITY % q SYSTEM \"s\"><!ENTITY % p \"<!ENTITY e 'x&#37;q;y'>\">%p;]><a>&e;</a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: External parameter entity 'q' cannot be included because external entities are not loaded
+parse "<!DOCTYPE a [<!ENTITY % q \"1\"><!ENTITY % r \"&#37;q;2\"><!ENTITY % p \"<!ENTITY e '&#37;r;'>\">%p;]><a>&e;</a>"  =>  {"a":"12"}
+parse "<!DOCTYPE a [<!ENTITY % q \"'\"><!ENTITY % p \"<!ENTITY e 'x&#37;q;y'>\">%p;]><a>&e;</a>"  =>  {"a":"x'y"}
+parse "<!DOCTYPE a [<!ENTITY % q \"b|c\"><!ENTITY % p \"<!ELEMENT a (x|&#37;q;)*>\">%p;]><a/>"  =>  {"a":""}
+parse "<!DOCTYPE a [<!ENTITY % q \"b\"><!ENTITY % p \"<!ELEMENT a (x&#37;q;)>\">%p;]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected ')', '|' or ',' in the content model but found 'b'
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"x &#9; y\"/>"  =>  {"a":{"@b":"x \t y"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"&#9; x\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"x &#10;\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"&#10;&#13;x&#13;\"/>"  =>  {"a":{"@b":"x"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\"&#9;\"/>"  =>  {"a":{"@b":""}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS \"&#9;d&#9;\">]><a/>"  =>  {"a":{"@b":"d"}}
+parse "<!DOCTYPE a [<!ATTLIST a b NMTOKENS #IMPLIED>]><a b=\" &#9; x  &#9;  y \"/>"  =>  {"a":{"@b":"x \t y"}}
+parse "<!DOCTYPE a SYSTEM \"x\" [<!ATTLIST a b CDATA \"&u;&lt;\"><!ENTITY e \"&v;\">]><a>&e;</a>"  =>  {"a":{"@b":"&u;<","#text":"&v;"}}
+parse "<!DOCTYPE a SYSTEM \"x\" [<!ENTITY e \"&v;\">]><a b=\"&e;\"/>"  =>  {"a":{"@b":"&v;"}}
+parse "<?xml version=\"1.0\" standalone=\"yes\"?><!DOCTYPE a SYSTEM \"x\" [<!ATTLIST a b CDATA \"&u;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Entity 'u' is not declared
+parse "<!DOCTYPE a SYSTEM \"x\" [<!ENTITY e SYSTEM \"s\"><!ATTLIST a b CDATA \"&e;\">]><a/>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Attribute values cannot reference external entity 'e'
+parse "<rss version=\"2.0\"><channel><title>T</title><item><title>A</title><link>http://x/?a=1&amp;b=2</link></item><item><title>B</title><link>http://y/</link></item></channel></rss>"  =>  {"rss":{"@version":"2.0","channel":{"title":"T","item":[{"title":"A","link":"http://x/?a=1&b=2"},{"title":"B","link":"http://y/"}]}}}
+parse "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><g id=\"g\"><path d=\"M0 0L1 1\"/><path d=\"M1 0L0 1\"/></g><text x=\"0\">hi <tspan>there</tspan>!</text></svg>"  =>  {"svg":{"@xmlns":"http://www.w3.org/2000/svg","@viewBox":"0 0 1 1","g":{"@id":"g","path":[{"@d":"M0 0L1 1"},{"@d":"M1 0L0 1"}]},"text":{"@x":"0","#text":"hi !","tspan":"there"}}}
+parse "<a>  <b>  <c>deep</c>  </b>  <b/>  </a>"  =>  {"a":{"b":[{"c":"deep"},""]}}
+parse "<a><b><b><b>x</b></b></b></a>"  =>  {"a":{"b":{"b":{"b":"x"}}}}
+parse "<a><#text>x</#text></a>"  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected an element name after '<' but found '#'
+parse "<a><b>1</b>t<b>2</b><c/>u<b>3</b></a>"  =>  {"a":{"b":["1","2","3"],"#text":"tu","c":""}}
+parse "<a x=\"1\" y=\"2\" z=\"3\"><x/><y/><z/></a>"  =>  {"a":{"@x":"1","@y":"2","@z":"3","x":"","y":"","z":""}}
+parse "<!DOCTYPE a [<!ENTITY a \"1\"><!ENTITY b \"&a;&a;\"><!ENTITY c \"&b;&b;\">]><r x=\"&c;\">&c;<i>&a;</i></r>"  =>  {"r":{"@x":"1111","#text":"1111","i":"1"}}
+parse "<!DOCTYPE a [<!ENTITY % a \"<!ENTITY x '1'>\"><!ENTITY % b \"<!ENTITY y '2'>\">%a;%b;]><r>&x;&y;</r>"  =>  {"r":"12"}
+nodes "<a b=\"1\">t<c/>u<!--x--><?pi d?></a>"  =>  {"name":"a","attributes":{"b":"1"},"children":["t",{"name":"c","attributes":{},"children":[]},"u",{"comment":"x"},{"target":"pi","data":"d"}]}
+nodes "<?xml version=\"1.0\"?><!--pre--><?p q?><!DOCTYPE a><a/><!--post-->"  =>  {"name":"a","attributes":{},"children":[]}
+nodes "<a>\n <b>1</b>\n</a>"  =>  {"name":"a","attributes":{},"children":["\n ",{"name":"b","attributes":{},"children":["1"]},"\n"]}
+nodes "<a/>"  =>  {"name":"a","attributes":{},"children":[]}
+nodes "<a><![CDATA[x]]>y</a>"  =>  {"name":"a","attributes":{},"children":["xy"]}
+nodes "<a> x <b/> y </a>"  =>  {"name":"a","attributes":{},"children":[" x ",{"name":"b","attributes":{},"children":[]}," y "]}
+nodes "<a> <!-- c --> </a>"  =>  {"name":"a","attributes":{},"children":[" ",{"comment":" c "}," "]}
+nodes "<a> <![CDATA[ ]]> </a>"  =>  {"name":"a","attributes":{},"children":["   "]}
+nodes "<a b=\"1\"><!-- --></a>"  =>  {"name":"a","attributes":{"b":"1"},"children":[{"comment":" "}]}
+nodes "<a><b>x</b>y<b>z</b>w</a>"  =>  {"name":"a","attributes":{},"children":[{"name":"b","attributes":{},"children":["x"]},"y",{"name":"b","attributes":{},"children":["z"]},"w"]}
+nodes "<a><?p   x y  ?><?q?><?r ?><?s  ?><?t ? > ?></a>"  =>  {"name":"a","attributes":{},"children":[{"target":"p","data":"x y  "},{"target":"q","data":""},{"target":"r","data":""},{"target":"s","data":""},{"target":"t","data":"? > "}]}
+nodes "<a><!--\r\n\r--><?p \r\n\r?></a>"  =>  {"name":"a","attributes":{},"children":[{"comment":"\n\n"},{"target":"p","data":""}]}
+nodes "<a __proto__=\"1\"><__proto__/></a>"  =>  {"name":"a","attributes":{"__proto__":"1"},"children":[{"name":"__proto__","attributes":{},"children":[]}]}
+nodes "<!DOCTYPE a [<!ATTLIST a b CDATA \"d\" c NMTOKENS #IMPLIED><!ENTITY e \"x<b>y</b>\">]><a c=\" 1  2 \">&e;&amp;</a>"  =>  {"name":"a","attributes":{"c":"1 2","b":"d"},"children":["x",{"name":"b","attributes":{},"children":["y"]},"&"]}
+X.parse('<a/>',null)  =>  {"a":""}
+X.parse('<a/>',1)  =>  THROW TypeError | TypeError | XML.parse options must be an object | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>','x')  =>  THROW TypeError | TypeError | XML.parse options must be an object | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>',{compact:0})  =>  THROW TypeError | TypeError | The "compact" property must be of type boolean, got number | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>',{compact:'no'})  =>  THROW TypeError | TypeError | The "compact" property must be of type boolean, got string | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>',[])  =>  {"a":""}
+X.parse('<a/>',()=>1)  =>  THROW TypeError | TypeError | XML.parse options must be an object | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>',{compact:true})  =>  {"a":""}
+X.parse('<a/>',{compact:undefined})  =>  {"a":""}
+X.parse('<a/>',{compact:null})  =>  THROW TypeError | TypeError | The "compact" property must be of type boolean, got object | code=ERR_INVALID_ARG_TYPE
+X.parse('<a/>',undefined)  =>  {"a":""}
+X.parse('<a/>',{get compact(){throw new Error('g')}})  =>  THROW Error | Error | g
+X.parse('<a>',{compact:1})  =>  THROW TypeError | TypeError | The "compact" property must be of type boolean, got number | code=ERR_INVALID_ARG_TYPE
+X.parse()  =>  THROW TypeError | TypeError | input must be a string, ArrayBuffer, ArrayBufferView or Blob | code=ERR_INVALID_ARG_TYPE
+X.parse(1)  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '1'
+X.parse(null)  =>  THROW TypeError | TypeError | input must be a string, ArrayBuffer, ArrayBufferView or Blob | code=ERR_INVALID_ARG_TYPE
+X.parse({})  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '['
+X.parse(Buffer.from('<a>x</a>'))  =>  {"a":"x"}
+X.parse(new Uint8Array([60,97,47,62]))  =>  {"a":""}
+X.parse(new TextEncoder().encode('<a>\xe9</a>').buffer)  =>  {"a":"é"}
+X.parse({toString(){return '<q/>'}})  =>  {"q":""}
+X.parse(new Blob(['<a/>']))  =>  {"a":""}
+X.parse(Symbol())  =>  THROW TypeError | TypeError | Cannot convert a symbol to a string
+X.parse(true)  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found 'true'
+X.parse(['<a/>'])  =>  {"a":""}
+Object.getPrototypeOf(X.parse('<a><b/></a>'))===Object.prototype  =>  true
+Object.getPrototypeOf(X.parse('<a><b c="1"/></a>').a)===Object.prototype  =>  true
+Object.keys(X.parse('<a><__proto__>1</__proto__></a>').a)  =>  ["__proto__"]
+Object.keys(X.parse('<a __proto__="1"/>',{compact:false}).attributes)  =>  ["__proto__"]
+Object.getPrototypeOf(X.parse('<a b="1"/>',{compact:false}).attributes)===Object.prototype  =>  true
+X.parse(Buffer.from('<a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><a>\xe9\x80\xff</a>','latin1'))  =>  {"a":"éÿ"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="latin1"?><a>\xe9</a>','latin1'))  =>  {"a":"é"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-8"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('\u{feff}<a>x\xe9</a>','utf16le'))  =>  {"a":"xé"}
+X.parse(Buffer.from('\u{feff}<a>x\xe9</a>','utf16le').swap16())  =>  {"a":"xé"}
+X.parse(Buffer.from('<a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf16le'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf16le').swap16())  =>  {"a":"x"}
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="UTF-8"?><a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is UTF-16 but declares encoding 'UTF-8'
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf16le'))  =>  {"a":"x"}
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="utf-16le"?><a>x</a>','utf16le'))  =>  {"a":"x"}
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf8'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is not UTF-16 but declares encoding 'UTF-16'
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="ISO-8859-1"?><a>x</a>','utf8'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document has a UTF-8 byte-order mark but declares encoding 'ISO-8859-1'
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf8'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is not UTF-16 but declares encoding 'UTF-16'
+X.parse(Buffer.concat([Buffer.from('\u{feff}<a>x</a>','utf16le'),Buffer.from([65])]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input has an odd number of bytes
+X.parse(Buffer.concat([Buffer.from('\u{feff}<a>x','utf16le'),Buffer.from([0,0xd8]),Buffer.from('</a>','utf16le')]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-16
+X.parse(Buffer.from([0x3c,0x61,0x3e,0xc0,0x80,0x3c,0x2f,0x61,0x3e]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from([0x3c,0x61,0x3e,0xed,0xa0,0x80,0x3c,0x2f,0x61,0x3e]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from([0x3c,0x61,0x3e,0xf0,0x9f,0x98,0x80,0x3c,0x2f,0x61,0x3e]))  =>  {"a":"😀"}
+X.parse(Buffer.from([0x3c,0x61,0x3e,0xf0,0x9f]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from([0xef,0xbb,0xbf,0x3c,0x61,0x2f,0x3e]))  =>  {"a":""}
+X.parse(Buffer.from([]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+X.parse(new Uint16Array([60,97,47,62]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(new DataView(new TextEncoder().encode('<a/>').buffer))  =>  {"a":""}
+X.parse('<?xml version="1.0" encoding="UTF-16"?><a>x</a>')  =>  {"a":"x"}
+X.parse('<?xml version="1.0" encoding="ISO-8859-1"?><a>\u{20ac}</a>')  =>  {"a":"€"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="US-ASCII"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('\u{feff}<a>\u{1f600}</a>','utf16le'))  =>  {"a":"😀"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf-16be"?><a>x</a>','utf16le').swap16())  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf-16le"?><a>x</a>','utf16le'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0"?><a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf-16le"?><a>x</a>','utf8'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is not UTF-16 but declares encoding 'utf-16le'
+X.parse(Buffer.from('<?xml version="1.0" encoding="windows-1252"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'windows-1252' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-32"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'UTF-32' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="ascii"?><a>x</a>','latin1'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf8"?><a>x</a>','latin1'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="Utf-8"?><a>x</a>','latin1'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="latin-1"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'latin-1' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="iso_8859-1"?><a>x</a>','latin1'))  =>  {"a":"x"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="ISO-8859-2"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'ISO-8859-2' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="l1"?><a>\xe9</a>','latin1'))  =>  {"a":"é"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="iso8859-1"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'iso8859-1' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="Latin1"?><a>\xe9</a>','latin1'))  =>  {"a":"é"}
+X.parse(Buffer.from('<?xml version="1.0" encoding="iso-8859-1"?><a>\x80\x9f</a>','latin1'))  =>  {"a":""}
+X.parse(Buffer.from('<?xml version="1.0" encoding="ucs-2"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'ucs-2' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf-16"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is not UTF-16 but declares encoding 'utf-16'
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="ucs-2"?><a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'ucs-2' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('\u{feff}<?xml version="1.0" encoding="latin1"?><a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is UTF-16 but declares encoding 'latin1'
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-8"?><a>x</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is UTF-16 but declares encoding 'UTF-8'
+X.parse(Buffer.from('<?xml version="1.0" encoding="UTF-16"?><a>x</a>','utf16le').subarray(0,61))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input has an odd number of bytes
+X.parse(Buffer.from('<a','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(Buffer.from([0x3c,0]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(Buffer.from([0,0x3c]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input must start with a byte-order mark or declare encoding="UTF-16"
+X.parse(Buffer.from([0xff,0xfe]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+X.parse(Buffer.from([0xfe,0xff]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+X.parse(Buffer.from([0xff,0xfe,0x3c]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: UTF-16 input has an odd number of bytes
+X.parse(Buffer.from([0xef,0xbb,0xbf]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: XML document must have a root element
+X.parse(Buffer.from([0xef,0xbb]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from([0xff]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from([0x3c,0x61,0x2f,0x3e,0]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x00
+X.parse(Buffer.from([0,0,0xfe,0xff,0,0,0,0x3c]))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from(' <a/>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: control character 0x00
+X.parse(Buffer.from('\u{feff}\u{feff}<a/>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected the root element but found '﻿'
+X.parse(Buffer.from('\u{feff}<a>\u{ffff}</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid character in XML: '￿' (U+FFFF)
+X.parse(Buffer.from('\u{feff}<a>\u{dc00}</a>','utf16le'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-16
+X.parse(Buffer.from('<?xml version="1.0" encoding="x-y"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported encoding 'x-y' (supported: UTF-8, UTF-16, ISO-8859-1)
+X.parse(Buffer.from('<?xml version="1.0" encoding="\xe9"?><a>x</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('<?xml version="2.0" encoding="latin1"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unsupported XML version '2.0' (this is an XML 1.0 parser)
+X.parse(Buffer.from('<?xml version="1.0" encoding="latin1" standalone="x"?><a>\xe9</a>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid value 'x' for standalone in the XML declaration (expected yes or no)
+X.parse(Buffer.from('<?xml version="1.0" encoding="latin1"?><a>\xe9</b>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Expected closing tag </a> but found </b>
+X.parse(Buffer.from('<?xml version="1.0" encoding="latin1"','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Unterminated XML declaration: expected '?>'
+X.parse(Buffer.from('<?xml version="1.0"?><a>\xe9</a><?x encoding="latin1"?>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('<?xml version="1.0" encoding="utf-16"?><a\xe9','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Document is not UTF-16 but declares encoding 'utf-16'
+X.parse(Buffer.from('<a\xe9','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('\xe9<a/>','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.parse(Buffer.from('</b>\xe9','latin1'))  =>  THROW SyntaxError | SyntaxError | XML Parse error: Invalid UTF-8
+X.stringify({a:1})  =>  STR "<a>1</a>"
+X.stringify({a:'x'})  =>  STR "<a>x</a>"
+X.stringify({a:{b:1,c:[1,2]}})  =>  STR "<a><b>1</b><c>1</c><c>2</c></a>"
+X.stringify({a:{'@b':'1','#text':'t'}})  =>  STR "<a b=\"1\">t</a>"
+X.stringify({a:{b:1}},null,2)  =>  STR "<a>\n  <b>1</b>\n</a>"
+X.stringify({a:{b:{c:1},d:[1,2]}},null,'\t')  =>  STR "<a>\n\t<b>\n\t\t<c>1</c>\n\t</b>\n\t<d>1</d>\n\t<d>2</d>\n</a>"
+X.stringify({a:1},()=>1)  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({a:1},[])  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({a:1},undefined,4)  =>  STR "<a>1</a>"
+X.stringify('x')  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(1)  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(null)  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(undefined)  =>  undefined
+X.stringify()  =>  undefined
+X.stringify([])  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify({})  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify({a:1,b:2})  =>  THROW Error | Error | XML.stringify: an XML document has exactly one root element, but the top-level object has more than one key
+X.stringify({a:[1,2]})  =>  THROW Error | Error | XML.stringify: the root element 'a' cannot be an array (an XML document has exactly one root element)
+X.stringify({a:{b:[[1]]}})  =>  THROW Error | Error | XML.stringify: nested arrays cannot be represented (element 'b')
+X.stringify({name:'a',attributes:{x:'1'},children:['t',{name:'b'},{comment:'c'},{target:'p',data:'d'}]})  =>  STR "<a x=\"1\">t<b/><!--c--><?p d?></a>"
+X.stringify({name:'a'})  =>  STR "<name>a</name>"
+X.stringify({name:'a',children:[]})  =>  STR "<a/>"
+X.stringify({name:'a',children:['x']},null,2)  =>  STR "<a>x</a>"
+X.stringify({name:'a',children:[{name:'b',children:['x']},{name:'c'}]},null,2)  =>  STR "<a>\n  <b>x</b>\n  <c/>\n</a>"
+X.stringify({a:null})  =>  STR "<a/>"
+X.stringify({a:undefined})  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify({a:true})  =>  STR "<a>true</a>"
+X.stringify({a:{b:null,c:undefined,d:false}})  =>  STR "<a><b/><d>false</d></a>"
+X.stringify({a:new Date(0)})  =>  STR "<a>1970-01-01T00:00:00.000Z</a>"
+X.stringify({a:new Date(NaN)})  =>  THROW Error | Error | XML.stringify cannot serialize an invalid Date
+X.stringify({a:10n})  =>  STR "<a>10</a>"
+X.stringify({a:Symbol()})  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify({a:()=>1})  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify({a:'<&>"\''})  =>  STR "<a>&lt;&amp;&gt;\"'</a>"
+X.stringify({a:{'@b':'<&>"\'\n\t\r'}})  =>  STR "<a b=\"&lt;&amp;&gt;&quot;'&#xA;&#x9;&#xD;\"/>"
+X.stringify({a:'\n\t\r'})  =>  STR "<a>\n\t&#xD;</a>"
+X.stringify({a:'\x01'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+0001
+X.stringify({a:{'#text':'x','b':1}})  =>  STR "<a>x<b>1</b></a>"
+X.stringify({a:{'b':1,'#text':'x'}})  =>  STR "<a><b>1</b>x</a>"
+X.stringify({a:{'#comment':'x'}})  =>  THROW Error | Error | XML.stringify: unknown key '#comment' (keys starting with '#' are reserved; text content is "#text")
+X.stringify({a:{'?pi':'x'}})  =>  THROW Error | Error | XML.stringify: '?pi' is not a valid XML element name
+X.stringify({a:{'#cdata':'x'}})  =>  THROW Error | Error | XML.stringify: unknown key '#cdata' (keys starting with '#' are reserved; text content is "#text")
+X.stringify({'1a':1})  =>  THROW Error | Error | XML.stringify: '1a' is not a valid XML element name
+X.stringify({'a b':1})  =>  THROW Error | Error | XML.stringify: 'a b' is not a valid XML element name
+X.stringify({a:{'@1':1}})  =>  THROW Error | Error | XML.stringify: '1' is not a valid XML attribute name
+(()=>{const o={};o.a=o;return X.stringify(o)})()  =>  THROW Error | Error | Converting circular structure to XML
+X.stringify({a:{toJSON(){return 'J'}}})  =>  STR "<a/>"
+X.stringify({a:NaN})  =>  STR "<a>NaN</a>"
+X.stringify({a:Infinity})  =>  STR "<a>Infinity</a>"
+X.stringify({a:-0})  =>  STR "<a>0</a>"
+X.stringify({a:1.5e300})  =>  STR "<a>1.5e+300</a>"
+X.stringify({a:''})  =>  STR "<a/>"
+X.stringify({a:{}})  =>  STR "<a/>"
+X.stringify({a:[]})  =>  THROW Error | Error | XML.stringify: the root element 'a' cannot be an array (an XML document has exactly one root element)
+X.stringify({a:{b:[]}})  =>  STR "<a/>"
+X.stringify({a:{b:''}},null,2)  =>  STR "<a>\n  <b/>\n</a>"
+X.stringify({a:{b:{}}},null,2)  =>  STR "<a>\n  <b/>\n</a>"
+X.stringify({name:'a',attributes:{},children:[]})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{}})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{x:1}})  =>  STR "<a x=\"1\"/>"
+X.stringify({name:'a',children:'x'})  =>  THROW Error | Error | XML.stringify: a node's children must be an array
+X.stringify({name:'a',children:[[]]})  =>  THROW Error | Error | XML.stringify: a node's children cannot contain arrays
+X.stringify({name:'a',children:[1]})  =>  STR "<a>1</a>"
+X.stringify({name:'a',children:[null]})  =>  STR "<a/>"
+X.stringify({name:'a',children:[undefined]})  =>  STR "<a/>"
+X.stringify({name:'a',children:[{}]})  =>  THROW Error | Error | XML.stringify: element children must be strings, { name, attributes, children } elements, { comment } or { target, data }
+X.stringify({name:'a',children:[{name:'b'}]})  =>  STR "<a><b/></a>"
+X.stringify({name:'a',children:[{name:1,children:[]}]})  =>  THROW Error | Error | XML.stringify: element children must be strings, { name, attributes, children } elements, { comment } or { target, data }
+X.stringify({name:1,children:[]})  =>  THROW Error | Error | XML.stringify: an XML document has exactly one root element, but the top-level object has more than one key
+X.stringify({name:'1a',children:[]})  =>  THROW Error | Error | XML.stringify: '1a' is not a valid XML element name
+X.stringify({name:'',children:[]})  =>  THROW Error | Error | XML.stringify: '' is not a valid XML element name
+X.stringify({name:'a',attributes:null,children:[]})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:[],children:[]})  =>  THROW Error | Error | XML.stringify: a node's attributes must be an object
+X.stringify({name:'a',attributes:'x',children:[]})  =>  THROW Error | Error | XML.stringify: a node's attributes must be an object
+X.stringify({name:'a',attributes:{b:null,c:undefined,d:true,e:1.5,f:{},g:[1,2],h:new Date(0),i:10n,j:()=>1,k:Symbol()},children:[]})  =>  THROW Error | Error | XML.stringify: an attribute value must be a string, number, boolean, bigint, Date, or null
+X.stringify({name:'a',attributes:{'1':'x'},children:[]})  =>  THROW Error | Error | XML.stringify: '1' is not a valid XML attribute name
+X.stringify({name:'a',attributes:{'a b':'x'},children:[]})  =>  THROW Error | Error | XML.stringify: 'a b' is not a valid XML attribute name
+X.stringify({name:'a',attributes:{'@b':'x'},children:[]})  =>  THROW Error | Error | XML.stringify: '@b' is not a valid XML attribute name
+X.stringify({name:'a',attributes:{b:'\x01'},children:[]})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+0001
+X.stringify({name:'a',children:[{comment:'x'}]})  =>  STR "<a><!--x--></a>"
+X.stringify({name:'a',children:[{comment:'x--y'}]})  =>  THROW Error | Error | XML.stringify: a comment cannot contain '--' or end with '-'
+X.stringify({name:'a',children:[{comment:'x-'}]})  =>  THROW Error | Error | XML.stringify: a comment cannot contain '--' or end with '-'
+X.stringify({name:'a',children:[{comment:'-x'}]})  =>  STR "<a><!---x--></a>"
+X.stringify({name:'a',children:[{comment:1}]})  =>  THROW Error | Error | XML.stringify: a comment node's 'comment' must be a string
+X.stringify({name:'a',children:[{comment:''}]})  =>  STR "<a><!----></a>"
+X.stringify({name:'a',children:[{comment:'c',target:'t'}]})  =>  THROW Error | Error | XML.stringify: a child with both 'comment' and 'target' is neither a comment nor a processing instruction
+X.stringify({name:'a',children:[{comment:'c',name:'t'}]})  =>  STR "<a><t/></a>"
+X.stringify({name:'a',children:[{comment:'<&>\n'}]})  =>  STR "<a><!--<&>\n--></a>"
+X.stringify({name:'a',children:[{comment:'\x01'}]})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+0001
+X.stringify({name:'a',children:[{comment:'-'}]})  =>  THROW Error | Error | XML.stringify: a comment cannot contain '--' or end with '-'
+X.stringify({name:'a',children:[{target:'t'}]})  =>  STR "<a><?t?></a>"
+X.stringify({name:'a',children:[{target:'t',data:''}]})  =>  STR "<a><?t?></a>"
+X.stringify({name:'a',children:[{target:'t',data:'d?>'}]})  =>  THROW Error | Error | XML.stringify: processing instruction data cannot contain '?>'
+X.stringify({name:'a',children:[{target:'t',data:1}]})  =>  THROW Error | Error | XML.stringify: a processing instruction's 'data' must be a string
+X.stringify({name:'a',children:[{target:1,data:'d'}]})  =>  THROW Error | Error | XML.stringify: a processing instruction's 'target' must be a string
+X.stringify({name:'a',children:[{target:'xml',data:'d'}]})  =>  THROW Error | Error | XML.stringify: 'xml' is reserved and cannot be a processing instruction target
+X.stringify({name:'a',children:[{target:'XmL',data:'d'}]})  =>  THROW Error | Error | XML.stringify: 'xml' is reserved and cannot be a processing instruction target
+X.stringify({name:'a',children:[{target:'1x',data:'d'}]})  =>  THROW Error | Error | XML.stringify: '1x' is not a valid XML processing instruction target name
+X.stringify({name:'a',children:[{target:'t',data:' d '}]})  =>  STR "<a><?t  d ?></a>"
+X.stringify({name:'a',children:[{target:'t',data:'<&>'}]})  =>  STR "<a><?t <&>?></a>"
+X.stringify({name:'a',children:[{data:'d'}]})  =>  THROW Error | Error | XML.stringify: element children must be strings, { name, attributes, children } elements, { comment } or { target, data }
+X.stringify({name:'a',children:[{target:'t',data:'\x01'}]})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+0001
+X.stringify({name:'a',children:[{target:'t',data:null}]})  =>  STR "<a><?t?></a>"
+X.stringify({name:'a',children:['x','y',{name:'b',children:[]},'z']},null,2)  =>  STR "<a>xy<b/>z</a>"
+X.stringify({name:'a',children:[{name:'b',children:[]},{comment:'c'},{target:'t',data:'d'}]},null,2)  =>  STR "<a>\n  <b/>\n  <!--c-->\n  <?t d?>\n</a>"
+X.stringify({name:'a',children:[{name:'b',children:['x',{name:'c',children:[]}]}]},null,2)  =>  STR "<a>\n  <b>x<c/></b>\n</a>"
+X.stringify({name:'a',children:['  ',{name:'b',children:[]}]},null,2)  =>  STR "<a>  <b/></a>"
+X.stringify({name:'a',children:['',{name:'b',children:[]}]},null,2)  =>  STR "<a><b/></a>"
+X.stringify({name:'a',children:['']},null,2)  =>  STR "<a></a>"
+X.stringify({name:'a',children:['','']})  =>  STR "<a></a>"
+X.stringify({a:{'#text':'x',b:1}},null,2)  =>  STR "<a>x<b>1</b></a>"
+X.stringify({a:{'@x':'1',b:{'@y':'2','#text':'t'},c:''}},null,2)  =>  STR "<a x=\"1\">\n  <b y=\"2\">t</b>\n  <c/>\n</a>"
+X.stringify({a:{b:[1,{c:2},null,'',[]]}} ,null,2)  =>  THROW Error | Error | XML.stringify: nested arrays cannot be represented (element 'b')
+X.stringify({a:{b:[1,2]}},null,2)  =>  STR "<a>\n  <b>1</b>\n  <b>2</b>\n</a>"
+X.stringify({a:{b:1}},null,0)  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,1)  =>  STR "<a>\n <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,10)  =>  STR "<a>\n          <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,11)  =>  STR "<a>\n          <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,-1)  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,2.9)  =>  STR "<a>\n  <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,'  ')  =>  STR "<a>\n  <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,'abcdefghijklmnop')  =>  STR "<a>\nabcdefghij<b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,'')  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,true)  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,{})  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,'-->')  =>  STR "<a>\n--><b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,new Number(3))  =>  STR "<a>\n   <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,new String('ab'))  =>  STR "<a>\nab<b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,NaN)  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},null,Infinity)  =>  STR "<a>\n          <b>1</b>\n</a>"
+X.stringify({a:{b:1}},null,'\n')  =>  STR "<a>\n\n<b>1</b>\n</a>"
+X.stringify({a:{b:1}},null)  =>  STR "<a><b>1</b></a>"
+X.stringify({a:{b:1}},0)  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({a:{b:1}},false)  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({a:{b:1}},'')  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({a:{b:1}},{})  =>  THROW Error | Error | XML.stringify does not support the replacer argument
+X.stringify({name:'a',attributes:undefined})  =>  STR "<a/>"
+X.stringify({name:'a',children:undefined})  =>  STR "<a/>"
+X.stringify({name:'a',children:null})  =>  STR "<a/>"
+X.stringify({name:'a',other:1,children:[]})  =>  STR "<a/>"
+X.stringify({children:[]})  =>  THROW Error | Error | XML.stringify: the root element 'children' cannot be an array (an XML document has exactly one root element)
+X.stringify({name:'a',children:[],attributes:{b:1}},null,2)  =>  STR "<a b=\"1\"/>"
+X.stringify({name:new String('a'),children:[]})  =>  STR "<a/>"
+X.stringify({name:'a',children:[true,false,10n,new Date(0),1.5,-0,NaN]})  =>  STR "<a>truefalse101970-01-01T00:00:00.000Z1.50NaN</a>"
+X.stringify({name:'a',children:[Symbol()]})  =>  STR "<a/>"
+X.stringify({name:'a',children:[()=>1]})  =>  STR "<a/>"
+X.stringify({name:'a',children:[new String('x')]})  =>  STR "<a>x</a>"
+X.stringify({name:'a',children:[new Date(NaN)]})  =>  THROW Error | Error | XML.stringify cannot serialize an invalid Date
+X.stringify({name:'a',children:[{name:'b',children:null}]})  =>  STR "<a><b/></a>"
+X.stringify({name:'a',children:[{name:'b',children:'x'}]})  =>  THROW Error | Error | XML.stringify: a node's children must be an array
+X.stringify({name:'a',children:[{comment:'c',data:'d'}]})  =>  STR "<a><!--c--></a>"
+X.stringify({name:'a',children:[{target:'t',data:'d',name:undefined}]})  =>  STR "<a><?t d?></a>"
+X.stringify({name:'a',children:[{target:'t',comment:undefined}]})  =>  STR "<a><?t?></a>"
+X.stringify({name:'a',children:[{comment:undefined}]})  =>  THROW Error | Error | XML.stringify: element children must be strings, { name, attributes, children } elements, { comment } or { target, data }
+X.stringify({name:'a',children:[{comment:null}]})  =>  THROW Error | Error | XML.stringify: a comment node's 'comment' must be a string
+X.stringify({name:'a',children:[{name:'',children:[]}]})  =>  THROW Error | Error | XML.stringify: '' is not a valid XML element name
+X.stringify({name:'a',children:[{name:'b c'}]})  =>  THROW Error | Error | XML.stringify: 'b c' is not a valid XML element name
+X.stringify({name:'a',attributes:{b:null}})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{b:true,c:1.5,d:10n,e:new Date(0),f:''}})  =>  STR "<a b=\"true\" c=\"1.5\" d=\"10\" e=\"1970-01-01T00:00:00.000Z\" f=\"\"/>"
+X.stringify({name:'a',attributes:{b:{}}})  =>  THROW Error | Error | XML.stringify: an attribute value must be a string, number, boolean, bigint, Date, or null
+X.stringify({name:'a',attributes:{b:[1]}})  =>  THROW Error | Error | XML.stringify: an attribute value must be a string, number, boolean, bigint, Date, or null
+X.stringify({name:'a',attributes:{b:()=>1}})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{b:Symbol()}})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{b:new Date(NaN)}})  =>  THROW Error | Error | XML.stringify cannot serialize an invalid Date
+X.stringify({name:'a',attributes:new Map([['b',1]])})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:{'x:y':1,'_z':2,':':3}})  =>  STR "<a x:y=\"1\" _z=\"2\" :=\"3\"/>"
+X.stringify({name:'a',attributes:()=>1})  =>  STR "<a/>"
+X.stringify({name:'a',attributes:new Date(0)})  =>  STR "<a/>"
+X.stringify({a:{'@b':null}})  =>  STR "<a/>"
+X.stringify({a:{'@b':{}}})  =>  THROW Error | Error | XML.stringify: an attribute value must be a string, number, boolean, bigint, Date, or null
+X.stringify({a:{'@b':[1]}})  =>  THROW Error | Error | XML.stringify: an attribute value must be a string, number, boolean, bigint, Date, or null
+X.stringify({a:{'@b':true,'@c':2n,'@d':new Date(0)}})  =>  STR "<a b=\"true\" c=\"2\" d=\"1970-01-01T00:00:00.000Z\"/>"
+X.stringify({a:{'@':1}})  =>  THROW Error | Error | XML.stringify: '' is not a valid XML attribute name
+X.stringify({a:{'#text':1}})  =>  STR "<a>1</a>"
+X.stringify({a:{'#text':null}})  =>  STR "<a/>"
+X.stringify({a:{'#text':''}})  =>  STR "<a/>"
+X.stringify({a:{'#text':{}}})  =>  THROW Error | Error | XML.stringify: #text must be a string, number, boolean, bigint, Date, or null
+X.stringify({a:{'#text':['x','y']}})  =>  THROW Error | Error | XML.stringify: #text must be a string, number, boolean, bigint, Date, or null
+X.stringify({a:{'#text':true}})  =>  STR "<a>true</a>"
+X.stringify({a:{'#text':new Date(0)}})  =>  STR "<a>1970-01-01T00:00:00.000Z</a>"
+X.stringify({a:{'#text':'x','@b':1}})  =>  STR "<a b=\"1\">x</a>"
+X.stringify({a:{b:1,'@c':2,d:3,'@e':4}})  =>  STR "<a c=\"2\" e=\"4\"><b>1</b><d>3</d></a>"
+X.stringify({a:{'#':1}})  =>  THROW Error | Error | XML.stringify: unknown key '#' (keys starting with '#' are reserved; text content is "#text")
+X.stringify({a:{'#TEXT':1}})  =>  THROW Error | Error | XML.stringify: unknown key '#TEXT' (keys starting with '#' are reserved; text content is "#text")
+X.stringify({a:{b:[null,undefined,'',1,true,{},{c:1},()=>1,Symbol(),new Date(0),2n]}})  =>  STR "<a><b/><b/><b>1</b><b>true</b><b/><b><c>1</c></b><b>1970-01-01T00:00:00.000Z</b><b>2</b></a>"
+X.stringify({a:{b:[undefined]}})  =>  STR "<a/>"
+X.stringify({a:{b:[null]}},null,2)  =>  STR "<a>\n  <b/>\n</a>"
+X.stringify({a:{b:undefined,c:()=>1,d:Symbol()}})  =>  STR "<a/>"
+X.stringify({a:undefined,b:1})  =>  STR "<b>1</b>"
+X.stringify({a:()=>1,b:Symbol(),c:1})  =>  STR "<c>1</c>"
+X.stringify({'#text':'x'})  =>  THROW Error | Error | XML.stringify: the top-level object is the document, so it can only contain the root element (found '#text')
+X.stringify({'@a':1})  =>  THROW Error | Error | XML.stringify: the top-level object is the document, so it can only contain the root element (found '@a')
+X.stringify({'@a':1,b:2})  =>  THROW Error | Error | XML.stringify: the top-level object is the document, so it can only contain the root element (found '@a')
+X.stringify({b:2,'#text':'x'})  =>  THROW Error | Error | XML.stringify: the top-level object is the document, so it can only contain the root element (found '#text')
+X.stringify({'':1})  =>  THROW Error | Error | XML.stringify: '' is not a valid XML element name
+X.stringify({'a:b':1})  =>  STR "<a:b>1</a:b>"
+X.stringify({'xml':1})  =>  STR "<xml>1</xml>"
+X.stringify({'\xe9':1})  =>  STR "<é>1</é>"
+X.stringify({'a\xb7':1})  =>  STR "<a·>1</a·>"
+X.stringify({'\xb7a':1})  =>  THROW Error | Error | XML.stringify: '·a' is not a valid XML element name
+X.stringify({'-a':1})  =>  THROW Error | Error | XML.stringify: '-a' is not a valid XML element name
+X.stringify({'\u{1f600}':1})  =>  STR "<😀>1</😀>"
+X.stringify({'a\u{d800}':1})  =>  THROW Error | Error | XML.stringify: 'a�' is not a valid XML element name
+X.stringify(new Date(0))  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify(new Map([['a',1]]))  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify(new Number(1))  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(()=>1)  =>  undefined
+X.stringify(Symbol())  =>  undefined
+X.stringify(10n)  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(true)  =>  THROW Error | Error | XML.stringify expects an object: a { name, attributes, children } node or an object with a single root element key
+X.stringify(/x/)  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify(Object.create({a:1}))  =>  THROW Error | Error | XML.stringify: the top-level object must have one key naming the root element
+X.stringify(Object.assign(Object.create({a:1}),{b:2}))  =>  STR "<b>2</b>"
+X.stringify(Object.create(null,{a:{value:1,enumerable:true}}))  =>  STR "<a>1</a>"
+X.stringify(new (class Q{constructor(){this.a=1}}))  =>  STR "<a>1</a>"
+X.stringify({a:new Map([['b',1]])})  =>  STR "<a/>"
+X.stringify({a:new Number(5)})  =>  STR "<a>5</a>"
+X.stringify({a:new String('s')})  =>  STR "<a>s</a>"
+X.stringify({a:new Boolean(false)})  =>  STR "<a>false</a>"
+X.stringify({a:/x/})  =>  STR "<a/>"
+X.stringify({a:new Error('x')})  =>  STR "<a/>"
+X.stringify({a:{toString(){return 'x'}}})  =>  STR "<a/>"
+X.stringify({a:new Uint8Array([1,2])})  =>  THROW Error | Error | XML.stringify: '0' is not a valid XML element name
+X.stringify({a:Object(1n)})  =>  STR "<a>1</a>"
+X.stringify({a:{get b(){return 1}}})  =>  STR "<a><b>1</b></a>"
+X.stringify({[Symbol('s')]:1,a:2})  =>  STR "<a>2</a>"
+X.stringify({a:{toJSON(){return 'J'},b:1}})  =>  STR "<a><b>1</b></a>"
+X.stringify({a:'\u{d800}'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+D800
+X.stringify({a:'\u{dc00}x'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+DC00
+X.stringify({a:'\u{fffe}'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+FFFE
+X.stringify({a:'\u{ffff}'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+FFFF
+X.stringify({a:'\x7f\x80\x9f\u{85}\u{2028}'})  =>  STR "<a> </a>"
+X.stringify({a:'\x00'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+0000
+X.stringify({a:'\x1f'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+001F
+X.stringify({a:'\x0b'})  =>  THROW Error | Error | XML.stringify: XML cannot represent the character U+000B
+X.stringify({a:'\u{1f600}\u{10ffff}'})  =>  STR "<a>😀􏿿</a>"
+X.stringify({a:{'@b':'\u{1f600}\x7f\xa0'}})  =>  STR "<a b=\"😀 \"/>"
+X.stringify({a:']]>'})  =>  STR "<a>]]&gt;</a>"
+X.stringify({a:' x '})  =>  STR "<a> x </a>"
+X.stringify({a:{'@b':' x  y '}})  =>  STR "<a b=\" x  y \"/>"
+X.stringify({name:'a',children:[' x ']},null,2)  =>  STR "<a> x </a>"
+X.stringify({name:'a',children:['x',{name:'b',children:[{name:'c',children:[]}]}]},null,2)  =>  STR "<a>x<b>\n  <c/>\n</b></a>"
+X.stringify({name:'a',children:[{name:'b',children:['x',{name:'c',children:[{name:'d'},{name:'e'}]}]}]},null,2)  =>  STR "<a>\n  <b>x<c>\n    <d/>\n    <e/>\n  </c></b>\n</a>"
+X.stringify({name:'a',children:[{name:'b'},null,{name:'c'}]},null,2)  =>  STR "<a>\n  <b/>\n  <c/>\n</a>"
+X.stringify({name:'a',children:[{name:'b'},1]},null,2)  =>  STR "<a><b/>1</a>"
+X.stringify({name:'a',children:[null]},null,2)  =>  STR "<a/>"
+X.stringify({name:'a',children:[{comment:'c'}]},null,2)  =>  STR "<a>\n  <!--c-->\n</a>"
+X.stringify({name:'a',children:[{name:'b',children:[{name:'c',children:[{name:'d'}]}]}]},null,'\t')  =>  STR "<a>\n\t<b>\n\t\t<c>\n\t\t\t<d/>\n\t\t</c>\n\t</b>\n</a>"
+X.stringify({a:{b:{c:{d:null}}}},null,3)  =>  STR "<a>\n   <b>\n      <c>\n         <d/>\n      </c>\n   </b>\n</a>"
+X.stringify({a:{b:{'#text':'x',c:{d:1}}}},null,2)  =>  STR "<a>\n  <b>x<c>\n    <d>1</d>\n  </c></b>\n</a>"
+X.stringify({a:{b:{'#text':'',c:{d:1}}}},null,2)  =>  STR "<a>\n  <b>\n    <c>\n      <d>1</d>\n    </c>\n  </b>\n</a>"
+X.stringify({a:{b:{'#text':null,c:{d:1}}}},null,2)  =>  STR "<a>\n  <b>\n    <c>\n      <d>1</d>\n    </c>\n  </b>\n</a>"
+X.stringify({a:{'@x':1}},null,2)  =>  STR "<a x=\"1\"/>"
+(()=>{const o={b:1};return X.stringify({a:{x:o,y:o}})})()  =>  STR "<a><x><b>1</b></x><y><b>1</b></y></a>"
+(()=>{const o={name:'a',children:[]};o.children.push(o);return X.stringify(o)})()  =>  THROW Error | Error | Converting circular structure to XML
+(()=>{const a=[];a.push(a);return X.stringify({r:{a}})})()  =>  THROW Error | Error | XML.stringify: nested arrays cannot be represented (element 'a')
+(()=>{const o={};o.r={o};try{X.stringify(o)}catch(e){return e.name+'/'+(e instanceof TypeError)}})()  =>  STR "Error/false"
+X.stringify.length+','+X.parse.length+','+X.stringify.name+','+X.parse.name  =>  STR "3,2,stringify,parse"
+Object.keys(X)  =>  ["parse","stringify"]
+typeof X  =>  STR "object"
+X.stringify(X.parse('<a x="1"><b>t</b><b/><c>u &amp; v</c></a>'),null,2)  =>  STR "<a x=\"1\">\n  <b>t</b>\n  <b/>\n  <c>u &amp; v</c>\n</a>"
+X.stringify(X.parse('<a x="1">m<b>t</b><!--c--><?p d?></a>',{compact:false}),null,2)  =>  STR "<a x=\"1\">m<b>t</b><!--c--><?p d?></a>"
+X.parse(X.stringify({r:{'@id':'1',item:['a','b',{'#text':'c','@k':'v'}]}}))  =>  {"r":{"@id":"1","item":["a","b",{"@k":"v","#text":"c"}]}}
+(()=>{const d=n=>'<!DOCTYPE a [<!ENTITY e "'+'x'.repeat(1000)+'">]><a>'+'&e;'.repeat(n)+'</a>';return [X.parse(d(1044)).a.length,(()=>{try{X.parse(d(1045))}catch(e){return e.message}})()]})()  =>  [1044000,"XML Parse error: Entity expansion exceeds the amplification limit"]
+(()=>{const d=n=>Buffer.from('<!DOCTYPE a [<!ENTITY e "'+'\xe9'.repeat(1000)+'">]><a>'+'&e;'.repeat(n)+'</a>');return [X.parse(d(522)).a.length,(()=>{try{X.parse(d(523))}catch(e){return e.message}})()]})()  =>  [522000,"XML Parse error: Entity expansion exceeds the amplification limit"]
+(()=>{const d=n=>'<!DOCTYPE a [<!ENTITY e "'+'x'.repeat(1000)+'">]><a b="'+'&e;'.repeat(n)+'"/>';return [X.parse(d(1044)).a['@b'].length,(()=>{try{X.parse(d(1045))}catch(e){return e.message}})()]})()  =>  [1044000,"XML Parse error: Entity expansion exceeds the amplification limit"]
+(()=>{const d=n=>'<!DOCTYPE a [<!ENTITY e "'+'x'.repeat(1000000)+'">]><a>'+'&e;'.repeat(n)+'</a>';return [X.parse(d(99)).a.length,(()=>{try{X.parse(d(100))}catch(e){return e.message}})()]})()  =>  [99000000,"XML Parse error: Entity expansion exceeds the amplification limit"]
+(()=>{const f=l=>{let d='<!ENTITY l0 "lol">';for(let i=1;i<=l;i++)d+='<!ENTITY l'+i+' "'+('&l'+(i-1)+';').repeat(10)+'">';return '<!DOCTYPE a ['+d+']><a>&l'+l+';</a>'};return [X.parse(f(5)).a.length,(()=>{try{X.parse(f(6))}catch(e){return e.message}})()]})()  =>  [300000,"XML Parse error: Entity expansion exceeds the amplification limit"]
+(()=>{const f=(n,q)=>{let d='';for(let i=0;i<n;i++)d+='<!ENTITY e'+i+' "'+(i?'&e'+(i-1)+';':'x')+'">';return '<!DOCTYPE a ['+d+']>'+(q?'<a b="&e'+(n-1)+';"/>':'<a>&e'+(n-1)+';</a>')};const t=s=>{try{return X.parse(s)}catch(e){return e.message}};return [t(f(256)),t(f(257)),t(f(256,1)),t(f(257,1))]})()  =>  [{"a":"x"},"XML Parse error: Entity references are nested too deeply",{"a":{"@b":"x"}},"XML Parse error: Entity references are nested too deeply"]
+(()=>{const f=n=>{let d='';for(let i=0;i<n;i++)d+='<!ENTITY % e'+i+' "'+(i?'&#37;e'+(i-1)+';':' ')+'">';return '<!DOCTYPE a ['+d+'%e'+(n-1)+';]><a/>'};const t=s=>{try{return X.parse(s)}catch(e){return e.message}};return [t(f(256)),t(f(257))]})()  =>  [{"a":""},"XML Parse error: Entity references are nested too deeply"]
+(()=>{const t=(n,o)=>{try{X.parse('<a>'.repeat(n)+'</a>'.repeat(n),o);return 'ok'}catch(e){return e.constructor.name+': '+e.message}};return [t(5000),t(5000,{compact:false}),t(40000),t(40000,{compact:false})]})()  =>  ["ok","ok","RangeError: Maximum call stack size exceeded.","RangeError: Maximum call stack size exceeded."]
+(()=>{const t=s=>{try{X.parse(s);return 'ok'}catch(e){return e.constructor.name+': '+e.message}};return [t('<a>'.repeat(100000)),t('<a>'.repeat(100001)),t('<!DOCTYPE a [<!ELEMENT a '+'('.repeat(20000)+'b'+')'.repeat(20000)+'>]><a/>')]})()  =>  ["SyntaxError: XML Parse error: Missing closing tag for element 'a'","RangeError: Maximum call stack size exceeded.","ok"]
+(()=>{let s='<r>';for(let i=0;i<2000;i++)s+='<item id="'+i+'" k="v&amp;'+i+'"><n>name '+i+'</n><v>'+(i*3)+'</v><t/>text &lt; '+i+'</item>\n';s+='</r>';const o=X.parse(s);const back=X.stringify(o);return [o.r.item.length,JSON.stringify(o).length,back.length,JSON.stringify(X.parse(back))===JSON.stringify(o),JSON.stringify(X.parse(s,{compact:false})).length]})()  =>  [2000,165204,161195,true,463229]
+exit 0

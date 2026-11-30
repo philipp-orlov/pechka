@@ -2,7 +2,7 @@
 'use strict';
 
 /// Bun.inspect: Bun's own formatter (console.log's), not node's util.inspect.
-function inspect(value) { return require('internal/bun_inspect').inspect(value); }
+function inspect(value, options) { return require('internal/bun_inspect').inspect(value, options); }
 const path = require('node/path');
 
 function sleep(ms) {
@@ -115,7 +115,7 @@ function zstd(compress, data, options) {
 const extras = () => require('bun/extras');
 
 const Bun = {
-    version: '1.3.0',
+    version: '1.4.5',
     revision: 'pechka-0.1.0',
     get env() { return process.env; },
     get argv() { return process.argv; },
@@ -206,6 +206,11 @@ const Bun = {
     get sql() { return require('bun/sql').sql; },
     get postgres() { return require('bun/sql').sql; },
     get redis() { return require('bun/redis').redis; },
+    get FileSystemRouter() { return require('bun/fs_router').FileSystemRouter; },
+    get Archive() { return require('bun/archive').Archive; },
+    get cron() { return require('bun/cron_csrf').cron; },
+    get CSRF() { return require('bun/cron_csrf').CSRF; },
+    get XML() { return require('bun/xml').XML; },
     get TOML() { return require('bun/toml'); },
     get YAML() { return require('bun/yaml'); },
     get Transpiler() { return require('bun/build').Transpiler; },

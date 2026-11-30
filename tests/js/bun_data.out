@@ -7,7 +7,7 @@
   port: 5432,
 } {
   list: [ "a", "b" ],
-  flag: true,
+  flag: "yes",
 }
 ynyyyynyyynynyyyyyyyyynnyynyyy
 [ "a.ts", "node_modules/m/i.ts", "src/deep/y.ts", "src/x.ts" ]
@@ -15,20 +15,20 @@ ynyyyynyyynynyyyyyyyyynnyynyyy
 [ "src/deep", "src/x.ts" ]
 [ "<root>/a.ts" ]
 [ "src/deep/y.ts", "src/deep/z.js", "src/x.ts" ]
-555 nan inf
+547 NaN Infinity
 {
   title: "TOML é \"x\"",
   lit: "C:\\path",
-  multi: "\nline1\n  line2   joined",
-  mlit: "\nraw \\n",
+  multi: "line1\n  line2 joined",
+  mlit: "raw \\n",
   int: 1000,
   hex: 255,
   oct: 15,
   bin: 5,
   neg: -3,
   flt: 6.02e+23,
-  pinf: "inf",
-  nan: "nan",
+  pinf: Infinity,
+  nan: NaN,
   yes: true,
   arr: [ 1, 2, [ 3, "a" ] ],
   inl: {
@@ -54,17 +54,14 @@ ynyyyynyyynynyyyyyyyyynnyynyyy
       name: "one",
     }, {
       name: "two",
-      sub: [
-        [Object ...]
-      ],
+      sub: [Array ...],
     }
   ],
 }
-BuildMessage Unexpected end of file
-BuildMessage Cannot redefine key 'a'
-ok? [x]
-[x]
-BuildMessage Unterminated basic string
+SyntaxError TOML Parse error: Missing value after '='
+SyntaxError TOML Parse error: Cannot redefine key 'a'
+SyntaxError TOML Parse error: Cannot redefine table 'x'
+SyntaxError TOML Parse error: Unterminated string
 [ "parse", "stringify" ]
 {
   name: "pechka",
@@ -76,9 +73,9 @@ BuildMessage Unterminated basic string
   float: 1500,
   inf: Infinity,
   nan: NaN,
-  true: true,
-  false: false,
-  also: true,
+  yes: true,
+  no: false,
+  also: "yes",
   nothing: null,
   tilde: null,
   empty: null,
@@ -128,7 +125,7 @@ SyntaxError YAML Parse error: Unexpected token
 SyntaxError YAML Parse error: Unexpected token
 SyntaxError YAML Parse error: Unexpected EOF
 a: 1
-b: 
+b:
   - 1
   - two
   - c: true
@@ -161,7 +158,7 @@ undefined
 "{\"1\": 8,\"y\": 1,\"n\": 2,\"yes\": 3,\"on\": 4,\"Off\": 5,\"\": 6,a b: 7,x:y: 9}"
 "a: 1"
 "[1,2]"
-"a: \n\t- 1"
+"a:\n\t- 1"
 "\"multi\\nline\\n\""
 "\"tab\\there\""
 "\"quote\\\"in\""
@@ -170,8 +167,8 @@ undefined
 "\"\\x01\""
 "{date: {},re: {}}"
 "{a: &a {x: 1},b: *a}"
-"a: 1\nb: \n  c: \n    - 1\n    - d: 2\n      e: \n        []\n  f: \n    {}\ng: \n  - - 1\n    - 2\n  - []\nh: x"
+"a: 1\nb:\n  c:\n    - 1\n    - d: 2\n      e: []\n  f: {}\ng:\n  - - 1\n    - 2\n  - []\nh: x"
 "- 1\n- - 2\n  - 3\n- a: 1\n  b: 2\n- x\n- []"
 "s: \"multi\\nline\"\nt: é\nu: \"a: b\""
-"a: \n   b: \n      c: 1"
+"a:\n   b:\n      c: 1"
 exit 0

@@ -1,0 +1,736 @@
+function cron 3 parse,remove
+parse 1 remove 1
+"* * * * *" OK 2025-01-01T00:01:00.000Z
+"*/15 * * * *" OK 2025-01-01T00:15:00.000Z
+"0 * * * *" OK 2025-01-01T01:00:00.000Z
+"0 0 * * *" OK 2025-01-02T00:00:00.000Z
+"0 0 1 * *" OK 2025-02-01T00:00:00.000Z
+"0 0 1 1 *" OK 2026-01-01T00:00:00.000Z
+"0 0 * * 0" OK 2025-01-05T00:00:00.000Z
+"0 0 * * 7" OK 2025-01-05T00:00:00.000Z
+"0 0 * * 8" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * * SUN" OK 2025-01-05T00:00:00.000Z
+"0 0 * * sun" OK 2025-01-05T00:00:00.000Z
+"0 0 * * Sunday" OK 2025-01-05T00:00:00.000Z
+"0 0 * * MON-FRI" OK 2025-01-02T00:00:00.000Z
+"0 0 * * 1-5" OK 2025-01-02T00:00:00.000Z
+"0 0 * * 5-1" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * FRI-MON" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * 6-7" OK 2025-01-04T00:00:00.000Z
+"0 0 * * 0-7" OK 2025-01-02T00:00:00.000Z
+"0 0 13 * 5" OK 2025-01-03T00:00:00.000Z
+"0 0 13 * *" OK 2025-01-13T00:00:00.000Z
+"0 0 * * 5" OK 2025-01-03T00:00:00.000Z
+"0 0 */2 * 5" OK 2025-01-03T00:00:00.000Z
+"0 0 * * */2" OK 2025-01-02T00:00:00.000Z
+"0 0 1-31 * 5" OK 2025-01-02T00:00:00.000Z
+"0 0 13 * 0-6" OK 2025-01-02T00:00:00.000Z
+"0 0 13 * 0-7" OK 2025-01-02T00:00:00.000Z
+"0 0 ? * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 L * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * * 5L" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * * 5#2" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 15W * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"@yearly" OK 2026-01-01T00:00:00.000Z
+"@annually" OK 2026-01-01T00:00:00.000Z
+"@monthly" OK 2025-02-01T00:00:00.000Z
+"@weekly" OK 2025-01-05T00:00:00.000Z
+"@daily" OK 2025-01-02T00:00:00.000Z
+"@midnight" OK 2025-01-02T00:00:00.000Z
+"@hourly" OK 2025-01-01T01:00:00.000Z
+"@reboot" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@every 5m" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@DAILY" OK 2025-01-02T00:00:00.000Z
+"@Daily" OK 2025-01-02T00:00:00.000Z
+"@foo" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"60 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* 24 * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * 0 * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * 32 * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * 0 *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * 13 *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * * -1" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"-1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1.5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"a * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"*/0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/60 * * * *" OK 2025-01-01T01:00:00.000Z
+"*/61 * * * *" OK 2025-01-01T01:00:00.000Z
+"*/127 * * * *" OK 2025-01-01T01:00:00.000Z
+"*/128 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"5/15 * * * *" OK 2025-01-01T00:05:00.000Z
+"5-10/2 * * * *" OK 2025-01-01T00:05:00.000Z
+"10-5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"5-5 * * * *" OK 2025-01-01T00:05:00.000Z
+"1,2,3 * * * *" OK 2025-01-01T00:01:00.000Z
+"1,,2 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+",1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"1, * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"1-2-3 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"*/5/2 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/ * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"/5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1- * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"-1-5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"** * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"*5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5* * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 1 JAN *" OK 2026-01-01T00:00:00.000Z
+"0 0 1 jan *" OK 2026-01-01T00:00:00.000Z
+"0 0 1 January *" OK 2026-01-01T00:00:00.000Z
+"0 0 1 JAN-MAR *" OK 2025-02-01T00:00:00.000Z
+"0 0 1 JAN,FEB *" OK 2025-02-01T00:00:00.000Z
+"0 0 1 jan/2 *" OK 2025-03-01T00:00:00.000Z
+"0 0 1 DEC-FEB *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * MON,WED" OK 2025-01-06T00:00:00.000Z
+"0 0 * * MON/2" OK 2025-01-03T00:00:00.000Z
+"0 0 * * mon-7" OK 2025-01-02T00:00:00.000Z
+"0 0 JAN * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"MON * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"  * * * * *  " OK 2025-01-01T00:01:00.000Z
+"*  *  *  *  *" OK 2025-01-01T00:01:00.000Z
+"*\t*\t*\t*\t*" OK 2025-01-01T00:01:00.000Z
+"*\n* * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"   " ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"* * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"* * * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+"* * * * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+"0 0 30 2 *" OK null
+"0 0 29 2 *" OK 2028-02-29T00:00:00.000Z
+"0 0 31 4,6,9,11 *" OK null
+"0 0 31 * *" OK 2025-01-31T00:00:00.000Z
+"59 23 31 12 *" OK 2025-12-31T23:59:00.000Z
+"0 0 29 2 1" OK 2025-02-03T00:00:00.000Z
+"0 12 * * *" OK 2025-01-01T12:00:00.000Z
+"30 2 * * *" OK 2025-01-01T02:30:00.000Z
+"0 0 1 1 1" OK 2025-01-06T00:00:00.000Z
+"00 00 01 01 *" OK 2026-01-01T00:00:00.000Z
+"007 * * * *" OK 2025-01-01T00:07:00.000Z
+"+5 * * * *" OK 2025-01-01T00:05:00.000Z
+"0x5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-59/100 * * * *" OK 2025-01-01T00:05:00.000Z
+"0-59/1 * * * *" OK 2025-01-01T00:01:00.000Z
+"*/1 * * * *" OK 2025-01-01T00:01:00.000Z
+"1-5/0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/-1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"0 0 * * 7-7" OK 2025-01-05T00:00:00.000Z
+"0 0 * * 7/2" OK 2025-01-05T00:00:00.000Z
+"0 0 * * 0,7" OK 2025-01-05T00:00:00.000Z
+"0 0 * * 1-7/2" OK 2025-01-03T00:00:00.000Z
+"0 0 * * SAT-SUN" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * SUN-SAT" OK 2025-01-02T00:00:00.000Z
+"* * * * *\u0000" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * * THU" OK 2025-01-02T00:00:00.000Z
+"0 0 * * TUES" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * SEPT *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 * 1-12 *" OK 2025-01-02T00:00:00.000Z
+"0 0 * 12-1 *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"99999999999999999999 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1e1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0 0 *,13 * 5" OK 2025-01-02T00:00:00.000Z
+"0 0 13,* * 5" OK 2025-01-02T00:00:00.000Z
+"0 0 13 * *,5" OK 2025-01-02T00:00:00.000Z
+"0 0 * * *,5" OK 2025-01-02T00:00:00.000Z
+"0 0 */1 * 5" OK 2025-01-02T00:00:00.000Z
+"0 0 13 * */1" OK 2025-01-02T00:00:00.000Z
+"0 0 *-5 * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1_0 * * * *" OK 2025-01-01T00:10:00.000Z
+"*/1_0 * * * *" OK 2025-01-01T00:10:00.000Z
+"* *\r* * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"*\u000b* * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"*\f* * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+"60 * * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+"60 24 * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * 13 8" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"a,60 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1,a * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-a * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-70 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"70-5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0-60 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"*/a * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/1.5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/+5 * * * *" OK 2025-01-01T00:05:00.000Z
+"*/ 5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+"*/9999999999999 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"*/5,*/7 * * * *" OK 2025-01-01T00:05:00.000Z
+"*,* * * * *" OK 2025-01-01T00:01:00.000Z
+"1-3,7-9/2,*/20 * * * *" OK 2025-01-01T00:01:00.000Z
+"* * * janu *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * JANUARY *" OK 2025-01-01T00:01:00.000Z
+"* * * * Mond" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * * MONDAY" OK 2025-01-06T00:00:00.000Z
+"* * * * mon-fri/2" OK 2025-01-01T00:01:00.000Z
+"* * * * sat,sun" OK 2025-01-04T00:00:00.000Z
+"* * * 1/3 *" OK 2025-01-01T00:01:00.000Z
+"* * 31/2 * *" OK 2025-01-31T00:00:00.000Z
+"* * * * 6/1" OK 2025-01-04T00:00:00.000Z
+"0 0 * * 7-0" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * 0-0" OK 2025-01-05T00:00:00.000Z
+"@yearly x" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@daily " OK 2025-01-02T00:00:00.000Z
+" @daily" OK 2025-01-02T00:00:00.000Z
+"@daily@" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@daily *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"0 0 * * sun-7" OK 2025-01-02T00:00:00.000Z
+"0 0 * * 7-sun" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * 6-sun" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"0 0 * * sunday-saturday" OK 2025-01-02T00:00:00.000Z
+"0 0 * * *\n" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"\n* * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"* * * * *\t" OK 2025-01-01T00:01:00.000Z
+"59-59/1 23 * * *" OK 2025-01-01T23:59:00.000Z
+"0 0 1 2-2 *" OK 2025-02-01T00:00:00.000Z
+"- * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1-/2 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"*-*/2 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-10/ * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"@ daily" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"@yearly\t" OK 2026-01-01T00:00:00.000Z
+"0 0 1 jan-december/5 *" OK 2025-06-01T00:00:00.000Z
+"0 0 1 Jan,feb,MAR *" OK 2025-02-01T00:00:00.000Z
+"-0-5 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0--0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"-0 * * * *" OK 2025-01-01T01:00:00.000Z
+"5--0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1-+5 * * * *" OK 2025-01-01T00:01:00.000Z
+"+1-+5 * * * *" OK 2025-01-01T00:01:00.000Z
+"* * * * -0" OK 2025-01-05T00:00:00.000Z
+"* * * * +7" OK 2025-01-05T00:00:00.000Z
+"* * * * 07" OK 2025-01-05T00:00:00.000Z
+"0-0_5 * * * *" OK 2025-01-01T00:01:00.000Z
+"* * * +1 *" OK 2025-01-01T00:01:00.000Z
+"* * * * 1-+7" OK 2025-01-01T00:01:00.000Z
+"*/+1_0 * * * *" OK 2025-01-01T00:10:00.000Z
+"0 0 * * 1,mon,MONDAY" OK 2025-01-06T00:00:00.000Z
+"0 0 31 2,4 *" OK null
+"0 0 30,31 2 *" OK null
+"0 0 29-31 2 *" OK 2028-02-29T00:00:00.000Z
+"0 0 31 2 1" OK 2025-02-03T00:00:00.000Z
+"0 0 31 4 *" OK null
+"0 0 30 2,3 *" OK 2025-03-30T00:00:00.000Z
+"*/0 60 * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"60 */0 * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-1 60 * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"60,,1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1,,60 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: unrecognized field syntax
+"a/0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"5-1/0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: step value must be a positive integer
+"60-1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"5-1,60 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: range must be ascending (use 'a,b' or 'a-max,0-b' for wrap-around)
+"* * * * * 60" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+"_0 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"0_ * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1__0 * * * *" OK 2025-01-01T00:10:00.000Z
+"+ * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"+-1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"1+ * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+"+_1 * * * *" ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: value out of range for field
+names OK ["sun:ok","SUNDAY:ok","sUnDaY:ok","sund:E","sundays:E","mon:ok","tue:ok","wed:ok","thu:ok","fri:ok","sat:ok","tuesday:ok","wednesday:ok","thursday:ok","friday:ok","saturday:ok","thur:E","tues:E","weds:E"]
+months OK ["jan:ok","feb:ok","mar:ok","apr:ok","may:ok","jun:ok","jul:ok","aug:ok","sep:ok","oct:ok","nov:ok","dec:ok","january:ok","february:ok","march:ok","april:ok","june:ok","july:ok","august:ok","september:ok","october:ok","november:ok","december:ok","sept:E","janu:E"]
+no args ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects a string cron expression as the first argument
+expr number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects a string cron expression as the first argument
+expr null ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects a string cron expression as the first argument
+expr String OK 1970-01-01T00:01:00.000Z
+from Date OK 1970-01-01T00:01:00.000Z
+from none OK number
+from null OK number
+from undefined OK number
+from string ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+from boolean ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+from object ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+from bigint ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+from NaN ERR TypeError ERR_INVALID_ARG_TYPE Invalid date value
+from bad Date ERR TypeError ERR_INVALID_ARG_TYPE Invalid date value
+from Infinity ERR TypeError ERR_INVALID_ARG_TYPE Invalid date value
+from 1e300 ERR TypeError ERR_INVALID_ARG_TYPE Invalid date value
+from 1.5 OK 1970-01-01T00:01:00.000Z
+result OK ["[object Date]",60000]
+options string ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options must be an object
+options number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options must be an object
+options null OK 1970-01-01T20:00:00.000Z
+options function OK 1970-01-01T20:00:00.000Z
+options other keys OK 1970-01-01T20:00:00.000Z
+tz null OK 1970-01-01T20:00:00.000Z
+tz number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options.tz must be a string
+tz String OK 1970-01-01T12:00:00.000Z
+order 1 ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+order 2 ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+order 3 ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+order 4 ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects a string cron expression as the first argument
+order 5 ERR TypeError ERR_INVALID_ARG_TYPE Invalid date value
+order 6 ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.parse() expects the second argument to be a Date or number (ms since epoch)
+order 7 ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+zone "UTC" OK 2025-01-01T12:00:00.000Z
+zone "utc" OK 2025-01-01T12:00:00.000Z
+zone "Etc/UTC" OK 2025-01-01T12:00:00.000Z
+zone "GMT" OK 2025-01-01T12:00:00.000Z
+zone "Zulu" OK 2025-01-01T12:00:00.000Z
+zone "Universal" OK 2025-01-01T12:00:00.000Z
+zone "GMT0" OK 2025-01-01T12:00:00.000Z
+zone "UCT" OK 2025-01-01T12:00:00.000Z
+zone "Asia/Tokyo" OK 2025-01-01T03:00:00.000Z
+zone "asia/tokyo" OK 2025-01-01T03:00:00.000Z
+zone "Japan" OK 2025-01-01T03:00:00.000Z
+zone "AMERICA/NEW_YORK" OK 2025-01-01T17:00:00.000Z
+zone "America/Indiana/Indianapolis" OK 2025-01-01T17:00:00.000Z
+zone "america/port-AU-prince" OK 2025-01-01T17:00:00.000Z
+zone "Asia/Kolkata" OK 2025-01-01T06:30:00.000Z
+zone "Asia/Calcutta" OK 2025-01-01T06:30:00.000Z
+zone "Australia/Lord_Howe" OK 2025-01-01T01:00:00.000Z
+zone "Pacific/Apia" OK 2025-01-01T23:00:00.000Z
+zone "Etc/GMT-14" OK 2025-01-01T22:00:00.000Z
+zone "Etc/GMT+12" OK 2025-01-02T00:00:00.000Z
+zone "EST" OK 2025-01-01T17:00:00.000Z
+zone "EST5EDT" OK 2025-01-01T17:00:00.000Z
+zone "CET" OK 2025-01-01T11:00:00.000Z
+zone "PST8PDT" OK 2025-01-01T20:00:00.000Z
+zone "NZ-CHAT" OK 2025-01-01T22:15:00.000Z
+zone "Europe/Kyiv" OK 2025-01-01T10:00:00.000Z
+zone "Antarctica/Troll" OK 2025-01-01T12:00:00.000Z
+zone "Nope/Zone" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Nope/Zone'
+zone "" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone ''
+zone " UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone ' UTC'
+zone "UTC " ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'UTC '
+zone "+05:00" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone '+05:00'
+zone "GMT+5" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'GMT+5'
+zone "UTC+5" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'UTC+5'
+zone "UTC0" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'UTC0'
+zone "Z" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Z'
+zone "local" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'local'
+zone "localtime" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'localtime'
+zone "posixrules" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'posixrules'
+zone "Factory" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Factory'
+zone "posix/UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'posix/UTC'
+zone "right/UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'right/UTC'
+zone "../UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone '../UTC'
+zone "Etc/../UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Etc/../UTC'
+zone "/usr/share/zoneinfo/UTC" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone '/usr/share/zoneinfo/UTC'
+zone "America" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'America'
+zone "America//New_York" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'America//New_York'
+zone "zone.tab" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'zone.tab'
+zone "tzdata.zi" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'tzdata.zi'
+zone "Etc/Unknown" ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Etc/Unknown'
+utc "*/20 * * * *" OK ["2025-01-01T00:40:00.000Z","2025-01-01T01:00:00.000Z","2025-01-01T01:20:00.000Z","2025-01-01T01:40:00.000Z"]
+utc "0 0 29 2 *" OK ["2028-02-29T00:00:00.000Z","2032-02-29T00:00:00.000Z","2036-02-29T00:00:00.000Z","2040-02-29T00:00:00.000Z"]
+utc "0 0 29 2 *" OK ["2104-02-29T00:00:00.000Z","2108-02-29T00:00:00.000Z","2112-02-29T00:00:00.000Z"]
+utc "0 0 31 * *" OK ["2025-01-31T00:00:00.000Z","2025-03-31T00:00:00.000Z","2025-05-31T00:00:00.000Z","2025-07-31T00:00:00.000Z","2025-08-31T00:00:00.000Z"]
+utc "0 0 13 * 5" OK ["2025-01-03T00:00:00.000Z","2025-01-10T00:00:00.000Z","2025-01-13T00:00:00.000Z","2025-01-17T00:00:00.000Z","2025-01-24T00:00:00.000Z","2025-01-31T00:00:00.000Z"]
+utc "0 0 29 2 1" OK ["2025-02-03T00:00:00.000Z","2025-02-10T00:00:00.000Z","2025-02-17T00:00:00.000Z","2025-02-24T00:00:00.000Z"]
+utc "* * * * *" OK ["2025-01-01T00:01:00.000Z","2025-01-01T00:02:00.000Z"]
+utc "* * * * *" OK ["2025-01-01T00:02:00.000Z","2025-01-01T00:03:00.000Z"]
+utc "* * * * *" OK ["1970-01-01T00:00:00.000Z","1970-01-01T00:01:00.000Z"]
+utc "* * * * *" OK ["1969-12-31T23:59:00.000Z","1970-01-01T00:00:00.000Z"]
+utc "*/5 * * * *" OK ["1969-12-29T00:05:00.000Z","1969-12-29T00:10:00.000Z"]
+utc "* * * * *" OK [null]
+utc "* * * * *" OK ["+275760-09-13T00:00:00.000Z",null]
+utc "* * * * *" OK ["-271821-04-20T00:01:00.000Z","-271821-04-20T00:02:00.000Z"]
+utc "0 0 1 1 *" OK ["+275760-01-01T00:00:00.000Z",null]
+utc "0 0 1 1 *" OK ["-271820-01-01T00:00:00.000Z","-271819-01-01T00:00:00.000Z"]
+utc "0 0 29 2 *" OK ["-000004-02-29T00:00:00.000Z","0000-02-29T00:00:00.000Z","0004-02-29T00:00:00.000Z"]
+default zone "0 0 * * *" OK ["2025-01-01T08:00:00.000Z","2025-01-02T08:00:00.000Z"]
+default zone "0 0 31 * *" OK ["2025-01-31T08:00:00.000Z","2025-03-31T07:00:00.000Z","2025-05-31T07:00:00.000Z","2025-07-31T07:00:00.000Z"]
+default zone "30 2 9 3 *" OK ["2025-03-09T10:30:00.000Z","2026-03-09T09:30:00.000Z","2027-03-09T10:30:00.000Z"]
+default zone "0 12 * * *" OK ["1883-11-17T19:52:58.000Z","1883-11-18T19:52:58.000Z","1883-11-19T20:00:00.000Z"]
+default zone "0 0 1 1 *" OK ["0000-01-01T07:52:58.000Z","0001-01-01T07:52:58.000Z","0002-01-01T07:52:58.000Z"]
+tokyo "0 0 * * *" OK ["2025-01-01T15:00:00.000Z","2025-01-02T15:00:00.000Z","2025-01-03T15:00:00.000Z"]
+lord howe "*/30 1-2 * * *" OK ["2025-04-05T14:30:00.000Z","2025-04-05T15:30:00.000Z","2025-04-05T16:00:00.000Z","2025-04-06T14:30:00.000Z","2025-04-06T15:00:00.000Z","2025-04-06T15:30:00.000Z"]
+lord howe "*/30 1-2 * * *" OK ["2025-10-04T14:30:00.000Z","2025-10-04T15:00:00.000Z","2025-10-04T15:30:00.000Z","2025-10-05T14:00:00.000Z","2025-10-05T14:30:00.000Z","2025-10-05T15:00:00.000Z"]
+apia "0 12 * * *" OK ["2011-12-29T22:00:00.000Z","2011-12-30T22:00:00.000Z","2011-12-31T22:00:00.000Z","2012-01-01T22:00:00.000Z"]
+kolkata "15 */6 * * *" OK ["2025-01-01T00:45:00.000Z","2025-01-01T06:45:00.000Z","2025-01-01T12:45:00.000Z","2025-01-01T18:45:00.000Z","2025-01-02T00:45:00.000Z"]
+london 2040 "30 1 * * *" OK ["2040-03-24T01:30:00.000Z","2040-03-25T01:30:00.000Z","2040-03-26T00:30:00.000Z"]
+london 2040 "30 1 * * *" OK ["2040-10-27T00:30:00.000Z","2040-10-28T00:30:00.000Z","2040-10-29T01:30:00.000Z"]
+sydney 2040 "30 2 * * *" OK ["2040-09-29T16:30:00.000Z","2040-09-30T16:30:00.000Z","2040-10-01T16:30:00.000Z","2040-10-02T16:30:00.000Z"]
+sydney 2040 "30 2 * * *" OK ["2040-03-30T15:30:00.000Z","2040-03-31T15:30:00.000Z","2040-04-01T16:30:00.000Z","2040-04-02T16:30:00.000Z"]
+la 2100 "30 1,2 * * *" OK ["2100-03-13T09:30:00.000Z","2100-03-13T10:30:00.000Z","2100-03-14T09:30:00.000Z","2100-03-14T10:30:00.000Z","2100-03-15T08:30:00.000Z"]
+la 2100 "30 1,2 * * *" OK ["2100-11-06T08:30:00.000Z","2100-11-06T09:30:00.000Z","2100-11-07T08:30:00.000Z","2100-11-07T10:30:00.000Z","2100-11-08T09:30:00.000Z"]
+gap "0 * * * *" OK ["03-09T01:00 PST","03-09T03:00 PDT","03-09T04:00 PDT","03-09T05:00 PDT","03-09T06:00 PDT","03-09T07:00 PDT"]
+gap "30 2 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-11T02:30 PDT","03-12T02:30 PDT","03-13T02:30 PDT","03-14T02:30 PDT"]
+gap "*/30 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:30 PDT","03-11T02:00 PDT","03-11T02:30 PDT","03-12T02:00 PDT"]
+gap "* 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:01 PDT","03-10T02:02 PDT","03-10T02:03 PDT","03-10T02:04 PDT"]
+gap "0 2,3 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T03:00 PDT","03-11T02:00 PDT","03-11T03:00 PDT","03-12T02:00 PDT"]
+gap "0 */2 * * *" OK ["03-09T03:00 PDT","03-09T04:00 PDT","03-09T06:00 PDT","03-09T08:00 PDT","03-09T10:00 PDT","03-09T12:00 PDT"]
+gap "0 0-23/2 * * *" OK ["03-09T03:00 PDT","03-09T04:00 PDT","03-09T06:00 PDT","03-09T08:00 PDT","03-09T10:00 PDT","03-09T12:00 PDT"]
+gap "0 */1 * * *" OK ["03-09T01:00 PST","03-09T03:00 PDT","03-09T04:00 PDT","03-09T05:00 PDT","03-09T06:00 PDT","03-09T07:00 PDT"]
+gap "30 2-3 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-10T03:30 PDT","03-11T02:30 PDT","03-11T03:30 PDT","03-12T02:30 PDT"]
+gap "0 2 * * 0" OK ["03-09T03:00 PDT","03-16T02:00 PDT","03-23T02:00 PDT","03-30T02:00 PDT","04-06T02:00 PDT","04-13T02:00 PDT"]
+gap "45 2 * * *" OK ["03-09T03:45 PDT","03-10T02:45 PDT","03-11T02:45 PDT","03-12T02:45 PDT","03-13T02:45 PDT","03-14T02:45 PDT"]
+gap "15 3 * * *" OK ["03-09T03:15 PDT","03-10T03:15 PDT","03-11T03:15 PDT","03-12T03:15 PDT","03-13T03:15 PDT","03-14T03:15 PDT"]
+gap "0 1/1 * * *" OK ["03-09T01:00 PST","03-09T03:00 PDT","03-09T04:00 PDT","03-09T05:00 PDT","03-09T06:00 PDT","03-09T07:00 PDT"]
+gap "0 3 * * *" OK ["03-09T03:00 PDT","03-10T03:00 PDT","03-11T03:00 PDT","03-12T03:00 PDT","03-13T03:00 PDT","03-14T03:00 PDT"]
+gap "59 2 * * *" OK ["03-09T03:59 PDT","03-10T02:59 PDT","03-11T02:59 PDT","03-12T02:59 PDT","03-13T02:59 PDT","03-14T02:59 PDT"]
+gap 01:58 "* * * * *" OK ["03-09T01:59 PST","03-09T03:00 PDT","03-09T03:01 PDT","03-09T03:02 PDT","03-09T03:03 PDT"]
+gap 01:58 "* 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:01 PDT","03-10T02:02 PDT","03-10T02:03 PDT"]
+gap 01:58 "* 2,3 * * *" OK ["03-09T03:00 PDT","03-09T03:01 PDT","03-09T03:02 PDT","03-09T03:03 PDT","03-09T03:04 PDT"]
+gap 01:58 "*/2 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:02 PDT","03-10T02:04 PDT","03-10T02:06 PDT"]
+gap 01:58 "1-59 2 * * *" OK ["03-09T03:01 PDT","03-10T02:01 PDT","03-10T02:02 PDT","03-10T02:03 PDT","03-10T02:04 PDT"]
+gap 01:58 "5 2 * * *" OK ["03-09T03:05 PDT","03-10T02:05 PDT","03-11T02:05 PDT","03-12T02:05 PDT","03-13T02:05 PDT"]
+gap 01:58 "* 3 * * *" OK ["03-09T03:00 PDT","03-09T03:01 PDT","03-09T03:02 PDT","03-09T03:03 PDT","03-09T03:04 PDT"]
+gap 01:58 "59 1,2 * * *" OK ["03-09T01:59 PST","03-09T03:59 PDT","03-10T01:59 PDT","03-10T02:59 PDT","03-11T01:59 PDT"]
+gap 01:58 "* 1-2 * * *" OK ["03-09T01:59 PST","03-09T03:00 PDT","03-10T01:00 PDT","03-10T01:01 PDT","03-10T01:02 PDT"]
+gap 01:58 "58,59 1-3 * * *" OK ["03-09T01:59 PST","03-09T03:58 PDT","03-09T03:59 PDT","03-10T01:58 PDT","03-10T01:59 PDT"]
+gap 01:58 "30 2 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-11T02:30 PDT","03-12T02:30 PDT","03-13T02:30 PDT"]
+gap 01:58 "30 * * * *" OK ["03-09T03:30 PDT","03-09T04:30 PDT","03-09T05:30 PDT","03-09T06:30 PDT","03-09T07:30 PDT"]
+gap 01:58 "0 0-23 * * *" OK ["03-09T03:00 PDT","03-09T04:00 PDT","03-09T05:00 PDT","03-09T06:00 PDT","03-09T07:00 PDT"]
+gap 01:58 "0 1-23 * * *" OK ["03-09T03:00 PDT","03-09T04:00 PDT","03-09T05:00 PDT","03-09T06:00 PDT","03-09T07:00 PDT"]
+gap 03:00 "* 2 * * *" OK ["03-10T02:00 PDT","03-10T02:01 PDT","03-10T02:02 PDT"]
+gap 03:10 "* 2 * * *" OK ["03-10T02:00 PDT","03-10T02:01 PDT","03-10T02:02 PDT"]
+gap 01:59:59 "* 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:01 PDT"]
+gap 03:00 "30 2 * * *" OK ["03-10T02:30 PDT","03-11T02:30 PDT","03-12T02:30 PDT"]
+gap 03:10 "30 2 * * *" OK ["03-10T02:30 PDT","03-11T02:30 PDT","03-12T02:30 PDT"]
+gap 01:59:59 "30 2 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-11T02:30 PDT"]
+gap 03:00 "30 2,3 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-10T03:30 PDT"]
+gap 03:10 "30 2,3 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-10T03:30 PDT"]
+gap 01:59:59 "30 2,3 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-10T03:30 PDT"]
+gap 03:00 "*/15 2 * * *" OK ["03-10T02:00 PDT","03-10T02:15 PDT","03-10T02:30 PDT"]
+gap 03:10 "*/15 2 * * *" OK ["03-10T02:00 PDT","03-10T02:15 PDT","03-10T02:30 PDT"]
+gap 01:59:59 "*/15 2 * * *" OK ["03-09T03:00 PDT","03-10T02:00 PDT","03-10T02:15 PDT"]
+gap default zone "30 2 * * *" OK ["03-09T03:30 PDT","03-10T02:30 PDT","03-11T02:30 PDT"]
+fold "0 * * * *" OK ["11-02T01:00 PDT","11-02T01:00 PST","11-02T02:00 PST","11-02T03:00 PST","11-02T04:00 PST","11-02T05:00 PST"]
+fold "0 */1 * * *" OK ["11-02T01:00 PDT","11-02T01:00 PST","11-02T02:00 PST","11-02T03:00 PST","11-02T04:00 PST","11-02T05:00 PST"]
+fold "0 0-23 * * *" OK ["11-02T01:00 PDT","11-02T01:00 PST","11-02T02:00 PST","11-02T03:00 PST","11-02T04:00 PST","11-02T05:00 PST"]
+fold "0 1,2 * * *" OK ["11-02T01:00 PDT","11-02T02:00 PST","11-03T01:00 PST","11-03T02:00 PST","11-04T01:00 PST","11-04T02:00 PST"]
+fold "0 1-2 * * *" OK ["11-02T01:00 PDT","11-02T02:00 PST","11-03T01:00 PST","11-03T02:00 PST","11-04T01:00 PST","11-04T02:00 PST"]
+fold "0 1/1 * * *" OK ["11-02T01:00 PDT","11-02T02:00 PST","11-02T03:00 PST","11-02T04:00 PST","11-02T05:00 PST","11-02T06:00 PST"]
+fold "0 *,1 * * *" OK ["11-02T01:00 PDT","11-02T01:00 PST","11-02T02:00 PST","11-02T03:00 PST","11-02T04:00 PST","11-02T05:00 PST"]
+fold "0 */2 * * *" OK ["11-02T02:00 PST","11-02T04:00 PST","11-02T06:00 PST","11-02T08:00 PST","11-02T10:00 PST","11-02T12:00 PST"]
+fold "* 1 * * *" OK ["11-02T01:00 PDT","11-02T01:01 PDT","11-02T01:02 PDT","11-02T01:03 PDT","11-02T01:04 PDT","11-02T01:05 PDT"]
+fold "30 1 * * 0" OK ["11-02T01:30 PDT","11-09T01:30 PST","11-16T01:30 PST","11-23T01:30 PST","11-30T01:30 PST","12-07T01:30 PST"]
+fold "*/30 1 * * *" OK ["11-02T01:00 PDT","11-02T01:30 PDT","11-03T01:00 PST","11-03T01:30 PST","11-04T01:00 PST","11-04T01:30 PST"]
+fold "*/30 0-3 * * *" OK ["11-02T01:00 PDT","11-02T01:30 PDT","11-02T02:00 PST","11-02T02:30 PST","11-02T03:00 PST","11-02T03:30 PST"]
+fold "0,30 * * * *" OK ["11-02T01:00 PDT","11-02T01:30 PDT","11-02T01:00 PST","11-02T01:30 PST","11-02T02:00 PST","11-02T02:30 PST"]
+fold "15 * 2 11 *" OK ["11-02T01:15 PDT","11-02T01:15 PST","11-02T02:15 PST","11-02T03:15 PST","11-02T04:15 PST","11-02T05:15 PST"]
+fold "0 1 * * *" OK ["11-02T01:00 PDT","11-03T01:00 PST","11-04T01:00 PST","11-05T01:00 PST","11-06T01:00 PST","11-07T01:00 PST"]
+fold "30 1 * * *" OK ["11-02T01:30 PDT","11-03T01:30 PST","11-04T01:30 PST","11-05T01:30 PST","11-06T01:30 PST","11-07T01:30 PST"]
+fold "0 2 * * *" OK ["11-02T02:00 PST","11-03T02:00 PST","11-04T02:00 PST","11-05T02:00 PST","11-06T02:00 PST","11-07T02:00 PST"]
+fold 01:57 "*/2 1 * * *" OK ["11-02T01:58 PDT","11-03T01:00 PST","11-03T01:02 PST","11-03T01:04 PST","11-03T01:06 PST"]
+fold 01:57 "*/5 1 * * *" OK ["11-03T01:00 PST","11-03T01:05 PST","11-03T01:10 PST","11-03T01:15 PST","11-03T01:20 PST"]
+fold 01:57 "0-59 1 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "0-58 1 * * *" OK ["11-02T01:58 PDT","11-03T01:00 PST","11-03T01:01 PST","11-03T01:02 PST","11-03T01:03 PST"]
+fold 01:57 "1-59 1 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-03T01:01 PST","11-03T01:02 PST","11-03T01:03 PST"]
+fold 01:57 "*/1 1 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "58,59,0,1 1 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-03T01:00 PST","11-03T01:01 PST","11-03T01:58 PST"]
+fold 01:57 "59,0 1 * * *" OK ["11-02T01:59 PDT","11-03T01:00 PST","11-03T01:59 PST","11-04T01:00 PST","11-04T01:59 PST"]
+fold 01:57 "*/2 1,3 * * *" OK ["11-02T01:58 PDT","11-02T03:00 PST","11-02T03:02 PST","11-02T03:04 PST","11-02T03:06 PST"]
+fold 01:57 "* 1,3 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "* 0-22 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "* 1-23 * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "59,0 1-23 * * *" OK ["11-02T01:59 PDT","11-02T02:00 PST","11-02T02:59 PST","11-02T03:00 PST","11-02T03:59 PST"]
+fold 01:57 "59,0 * * * *" OK ["11-02T01:59 PDT","11-02T01:00 PST","11-02T01:59 PST","11-02T02:00 PST","11-02T02:59 PST"]
+fold 01:57 "59,0 0-23 * * *" OK ["11-02T01:59 PDT","11-02T01:00 PST","11-02T01:59 PST","11-02T02:00 PST","11-02T02:59 PST"]
+fold 01:57 "59,0 */1 * * *" OK ["11-02T01:59 PDT","11-02T01:00 PST","11-02T01:59 PST","11-02T02:00 PST","11-02T02:59 PST"]
+fold 01:57 "* * * * *" OK ["11-02T01:58 PDT","11-02T01:59 PDT","11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:57 "59 */1 * * *" OK ["11-02T01:59 PDT","11-02T01:59 PST","11-02T02:59 PST","11-02T03:59 PST","11-02T04:59 PST"]
+fold 01:57 "30 1 * * *" OK ["11-03T01:30 PST","11-04T01:30 PST","11-05T01:30 PST","11-06T01:30 PST","11-07T01:30 PST"]
+fold second 01:10 "*/20 1 * * *" OK ["11-03T01:00 PST","11-03T01:20 PST","11-03T01:40 PST"]
+fold second 01:10 "30 1 * * *" OK ["11-03T01:30 PST","11-04T01:30 PST","11-05T01:30 PST"]
+fold second 01:10 "* 1 * * *" OK ["11-02T01:11 PST","11-02T01:12 PST","11-02T01:13 PST"]
+fold second 01:10 "30 * * * *" OK ["11-02T01:30 PST","11-02T02:30 PST","11-02T03:30 PST"]
+fold second 01:10 "30 1-2 * * *" OK ["11-02T02:30 PST","11-03T01:30 PST","11-03T02:30 PST"]
+fold second 01:10 "*/2 1 * * *" OK ["11-03T01:00 PST","11-03T01:02 PST","11-03T01:04 PST"]
+fold 01:59:30 "0 1 * * *" OK ["11-03T01:00 PST","11-04T01:00 PST","11-05T01:00 PST"]
+fold 01:59:30 "0 * * * *" OK ["11-02T01:00 PST","11-02T02:00 PST","11-02T03:00 PST"]
+fold 01:59:30 "* 1 * * *" OK ["11-02T01:00 PST","11-02T01:01 PST","11-02T01:02 PST"]
+fold 01:59:30 "0 1-2 * * *" OK ["11-02T02:00 PST","11-03T01:00 PST","11-03T02:00 PST"]
+fold default zone "0,30 * * * *" OK ["11-02T01:00 PDT","11-02T01:30 PDT","11-02T01:00 PST","11-02T01:30 PST","11-02T02:00 PST"]
+job OK * * * * *|
+job async OK * * * * *|
+job class OK * * * * *|
+job source kept OK   */5   *	* * *  |
+job nickname OK  @DAILY |
+job names OK 0 0 * jan mon|
+job String OK * * * * *|
+job bad ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+job 6 fields ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+job never ERR TypeError ERR_INVALID_ARG_TYPE Cron expression '0 0 30 2 *' has no future occurrences
+job never tz ERR TypeError ERR_INVALID_ARG_TYPE Cron expression '0 0 30 2 *' has no future occurrences
+job number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string cron expression
+job undefined ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string cron expression
+job tz OK 0 0 * * *|
+job tz lower OK 0 0 * * *|
+job tz bad ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Nope/Zone'
+job tz number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options.tz must be a string
+job tz null OK 0 0 * * *|
+job tz empty ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone ''
+job tz offset ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone '+05:00'
+job options null OK 0 0 * * *|
+job options number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options must be an object
+job options string ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options must be an object
+job options function OK 0 0 * * *|
+job options array OK 0 0 * * *|
+job 4 args OK * * * * *|
+job bad + tz bad ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Nope'
+job bad + options bad ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options must be an object
+job bad + tz number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: options.tz must be a string
+job number + tz bad ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Nope'
+job never + tz bad ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron: unknown time zone 'Nope'
+[object CronJob] [object CronJob] {} 0
+cron,ref,stop,unref true
+cron function undefined undefined undefined true false 
+ref undefined undefined function true true false ref/0
+stop undefined undefined function true true false stop/0
+unref undefined undefined function true true false unref/0
+Symbol(Symbol.dispose) undefined undefined function true false true [Symbol.dispose]/0
+Symbol(Symbol.toStringTag) undefined undefined string false false true 
+*/5 * * * * undefined undefined
+job chain OK [true,true,true,true,true,true,false,"*/5 * * * *"]
+job stop this OK TypeError ERR_INVALID_THIS
+job ref this OK TypeError ERR_INVALID_THIS
+() ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(5) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(5,5) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(5,5,5) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(s) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron(schedule, handler) expects a function handler as the second argument
+(s,s) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron(schedule, handler) expects a function handler as the second argument
+(s,null) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron(schedule, handler) expects a function handler as the second argument
+(s,5,5) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string schedule as the second argument
+(s,{},s) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string schedule as the second argument
+(s,undefined,s) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string schedule as the second argument
+(s,s,undefined) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron(schedule, handler) expects a function handler as the second argument
+(s,s,null) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string title as the third argument
+(s,s,5) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string title as the third argument
+(s,s,fn) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string title as the third argument
+(5,s,s) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(s,s,bad title) ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+(s,s,empty title) ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+(s,bad,title) ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: expected 5 space-separated fields (minute hour day month weekday)
+(s,bad,bad title) ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+(s,5,bad title) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string schedule as the second argument
+(5,5,bad title) ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+(s,6 fields,title) ERR TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+remove() ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.remove() expects a string title
+remove number ERR TypeError ERR_INVALID_ARG_TYPE Bun.cron.remove() expects a string title
+remove empty ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+remove bad ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+remove String bad ERR TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+object generate,verify generate 0 verify 1
+token OK ["string",86,true,true]
+layout OK [64,true,"5000",true]
+layout session OK true
+generate base64 sha256 OK 88 true
+generate base64 sha384 OK 108 true
+generate base64 sha512 OK 128 true
+generate base64 sha512-256 OK 88 true
+generate base64 blake2b256 OK 88 true
+generate base64 blake2b512 OK 128 true
+generate base64url sha256 OK 86 true
+generate base64url sha384 OK 107 true
+generate base64url sha512 OK 128 true
+generate base64url sha512-256 OK 86 true
+generate base64url blake2b256 OK 86 true
+generate base64url blake2b512 OK 128 true
+generate hex sha256 OK 128 true
+generate hex sha384 OK 160 true
+generate hex sha512 OK 192 true
+generate hex sha512-256 OK 128 true
+generate hex blake2b256 OK 128 true
+generate hex blake2b512 OK 192 true
+generate HEX sha256 OK 128 true
+generate HEX sha384 OK 160 true
+generate HEX sha512 OK 192 true
+generate HEX sha512-256 OK 128 true
+generate HEX blake2b256 OK 128 true
+generate HEX blake2b512 OK 192 true
+generate Base64URL sha256 OK 86 true
+generate Base64URL sha384 OK 107 true
+generate Base64URL sha512 OK 128 true
+generate Base64URL sha512-256 OK 86 true
+generate Base64URL blake2b256 OK 86 true
+generate Base64URL blake2b512 OK 128 true
+generate  sha256 OK 86 true
+generate  sha384 OK 107 true
+generate  sha512 OK 128 true
+generate  sha512-256 OK 86 true
+generate  blake2b256 OK 86 true
+generate  blake2b512 OK 128 true
+generate latin1 sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate latin1 sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate latin1 sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate latin1 sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate latin1 blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate latin1 blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate utf8 blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate base64-url blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate ucs2 blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate 5 blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null sha256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null sha384 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null sha512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null sha512-256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null blake2b256 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate null blake2b512 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate undefined sha256 OK 86 true
+generate undefined sha384 OK 107 true
+generate undefined sha512 OK 128 true
+generate undefined sha512-256 OK 86 true
+generate undefined blake2b256 OK 86 true
+generate undefined blake2b512 OK 128 true
+generate hex sha256 OK 128 true
+generate hex sha384 OK 160 true
+generate hex sha512 OK 192 true
+generate hex sha512-256 OK 128 true
+generate hex blake2b256 OK 128 true
+generate hex blake2b512 OK 192 true
+algorithms OK [128,128,128,128,160,192,128,128,"Algorithm not supported",128,128,"Algorithm not supported",192,"Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported","Algorithm not supported"]
+algorithm number ERR TypeError ERR_INVALID_ARG_TYPE CSRFGenerateOptions.algorithm must be a string
+algorithm null ERR TypeError ERR_INVALID_ARG_TYPE CSRFGenerateOptions.algorithm must be a string
+algorithm undefined OK 86
+algorithm String OK 192
+expiresIn default OK 0000000005265c00
+expiresIn undefined OK 0000000005265c00
+expiresIn 0 OK 0000000000000000
+expiresIn max OK 001fffffffffffff
+expiresIn -1 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+maxAge -1 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+expiresIn 1.5 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be an integer. Received 1.5
+maxAge 1.5 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be an integer. Received 1.5
+expiresIn 5 ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received type string ('5')
+maxAge 5 ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received type string ('5')
+expiresIn NaN ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be an integer. Received NaN
+maxAge NaN ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be an integer. Received NaN
+expiresIn Infinity ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be an integer. Received Infinity
+maxAge Infinity ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be an integer. Received Infinity
+expiresIn -Infinity ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be an integer. Received -Infinity
+maxAge -Infinity ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be an integer. Received -Infinity
+expiresIn 9007199254740992 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received 9_007_199_254_740_992
+maxAge 9007199254740992 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received 9_007_199_254_740_992
+expiresIn -1099511627776 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1_099_511_627_776
+maxAge -1099511627776 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1_099_511_627_776
+expiresIn -0.5 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be an integer. Received -0.5
+maxAge -0.5 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be an integer. Received -0.5
+expiresIn null ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received null
+maxAge null ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received null
+expiresIn true ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received type boolean (true)
+maxAge true ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received type boolean (true)
+expiresIn [object Object] ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received an instance of Object
+maxAge [object Object] ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received an instance of Object
+expiresIn  ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received an instance of Array
+maxAge  ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received an instance of Array
+expiresIn 5 ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received type bigint (5n)
+maxAge 5 ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received type bigint (5n)
+expiresIn () => {} ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received function 
+maxAge () => {} ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received function 
+expiresIn a long string that is more than twenty-eight characters ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received type string ('a long string that is mor...')
+maxAge a long string that is more than twenty-eight characters ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received type string ('a long string that is mor...')
+expiresIn Symbol(Symbol.iterator) ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFGenerateOptions.expiresIn" property must be of type number. Received type symbol (Symbol(Symbol.iterator))
+maxAge Symbol(Symbol.iterator) ERR TypeError ERR_INVALID_ARG_TYPE The "CSRFVerifyOptions.maxAge" property must be of type number. Received type symbol (Symbol(Symbol.iterator))
+secret empty ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+secret number ERR TypeError ERR_INVALID_ARG_TYPE secret must be a string
+secret null ERR TypeError ERR_INVALID_ARG_TYPE secret must be a string
+secret object ERR TypeError ERR_INVALID_ARG_TYPE secret must be a string
+secret Buffer ERR TypeError ERR_INVALID_ARG_TYPE secret must be a string
+secret undefined OK 86
+secret String OK 86
+secret String empty ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+options null OK 86
+options number OK 86
+options string OK 86
+sessionId number ERR TypeError ERR_INVALID_ARG_TYPE CSRFGenerateOptions.sessionId must be a string
+sessionId empty ERR TypeError ERR_INVALID_ARG_TYPE sessionId must be a non-empty string
+sessionId null OK 86
+sessionId String OK 86
+generate order 1 ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+generate order 2 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+generate order 3 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+generate order 4 ERR TypeError ERR_INVALID_ARG_TYPE CSRFGenerateOptions.sessionId must be a string
+generate order 5 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+generate order 6 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+generate order 7 ERR TypeError ERR_INVALID_ARG_TYPE CSRFGenerateOptions.sessionId must be a string
+generate order 8 ERR TypeError ERR_INVALID_ARG_TYPE sessionId must be a non-empty string
+generate order 9 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFGenerateOptions.expiresIn" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+generate order 10 ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+generate order 11 ERR TypeError ERR_INVALID_ARG_TYPE secret must be a string
+generate order 12 ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+expiresIn 2^32 OK 0000000100000000
+generate getters OK ["expiresIn","sessionId","encoding","algorithm"]
+verify OK [true,false,false,false,false,false,false,true]
+verify default secret OK [true,true,true,false,true]
+verify session OK [false,false,true,false,false,true]
+verify long secret OK [true,true,true,true,true]
+verify unicode OK true
+verify no args ERR TypeError ERR_INVALID_ARG_TYPE token must be a string
+verify number ERR TypeError ERR_INVALID_ARG_TYPE token must be a string
+verify empty ERR TypeError ERR_INVALID_ARG_TYPE Token must be a non-empty string
+verify empty + secret ERR TypeError ERR_INVALID_ARG_TYPE Token must be a non-empty string
+verify String OK [true,false]
+verify secret empty ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+verify secret number ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.secret must be a string
+verify secret object ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.secret must be a string
+verify sessionId number ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.sessionId must be a string
+verify sessionId empty ERR TypeError ERR_INVALID_ARG_TYPE sessionId must be a non-empty string
+verify algorithm wrong OK false
+verify algorithm bad ERR TypeError ERR_INVALID_ARG_TYPE Algorithm not supported
+verify algorithm null ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.algorithm must be a string
+verify algorithm number ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.algorithm must be a string
+verify encoding bad ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+verify encoding null ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+verify encoding number ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+verify maxAge OK [true,true,true]
+verify order 1 ERR TypeError ERR_INVALID_ARG_TYPE Token must be a non-empty string
+verify order 2 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+verify order 3 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+verify order 4 ERR TypeError ERR_INVALID_ARG_TYPE Invalid format: must be 'base64', 'base64url', or 'hex'
+verify order 5 ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.sessionId must be a string
+verify order 6 ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.secret must be a string
+verify order 7 ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+verify order 8 ERR TypeError ERR_INVALID_ARG_TYPE Secret must be a non-empty string
+verify order 9 ERR TypeError ERR_INVALID_ARG_TYPE sessionId must be a non-empty string
+verify order 10 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+verify order 11 ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.sessionId must be a string
+verify order 12 ERR TypeError ERR_INVALID_ARG_TYPE CSRFVerifyOptions.secret must be a string
+verify order 13 ERR TypeError ERR_INVALID_ARG_TYPE Token must be a non-empty string
+verify order 14 ERR RangeError ERR_OUT_OF_RANGE The value of "CSRFVerifyOptions.maxAge" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+verify order 15 ERR TypeError ERR_INVALID_ARG_TYPE Token must be a non-empty string
+verify getters OK ["secret","sessionId","maxAge","encoding","algorithm"]
+made fresh OK true
+made old, no lifetime OK false
+made old, maxAge 0 OK true
+made old, maxAge 1000 OK false
+made old, long lifetime, maxAge 0 OK true
+made time 0, maxAge 0 OK true
+made expired OK false
+made not expired OK true
+made not expired, maxAge small OK false
+made expired, maxAge big OK false
+made no lifetime, maxAge small OK false
+made no lifetime, maxAge big OK true
+made future OK true
+made future, maxAge OK true
+made time 2^63 OK true
+made time max OK false
+made lifetime max OK false
+made lifetime max, older OK false
+made sha384 OK true
+made sha512 OK true
+made sha512-256 OK true
+made sha256 as sha512-256 OK false
+blake2b256 vectors OK [[true,true,false],[true,true,false]]
+text encodings OK [true,true,true,true,true,false,false,true]
+text base64url OK [true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false]
+text base64 OK [true,true,true,true,true]
+text hex OK [true,false,false,false,false,false,false,false,false,false]
+text length OK [false,false,false,false,false]
+tampered OK [false,false,false,false,false,false,false,false]
+exit 0

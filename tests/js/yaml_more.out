@@ -1,0 +1,1088 @@
+# scalars
+"yes" => "yes"
+"no" => "no"
+"on" => "on"
+"off" => "off"
+"Yes" => "Yes"
+"NO" => "NO"
+"y" => "y"
+"n" => "n"
+"true" => true
+"True" => true
+"TRUE" => true
+"tRue" => "tRue"
+"false" => false
+"False" => false
+"FALSE" => false
+"null" => null
+"Null" => null
+"NULL" => null
+"~" => null
+"nUll" => "nUll"
+"" => null
+" " => null
+"\n" => null
+"#c" => null
+"1" => 1
+"-1" => -1
+"+1" => 1
+"0" => 0
+"-0" => "num:-0"
+"+0" => 0
+"007" => 7
+"0x1F" => 31
+"0X1F" => "0X1F"
+"0o17" => 15
+"0O17" => "0O17"
+"0b101" => "0b101"
+"017" => 17
+"1_000" => "1_000"
+"1.5" => 1.5
+"-1.5" => -1.5
+"+1.5" => 1.5
+".5" => 0.5
+"5." => 5
+"1e3" => 1000
+"1E3" => 1000
+"1e+3" => 1000
+"1e-3" => 0.001
+"1.5e3" => 1500
+".inf" => "num:Infinity"
+".Inf" => "num:Infinity"
+".INF" => "num:Infinity"
+"-.inf" => "num:-Infinity"
+"+.inf" => "num:Infinity"
+".nan" => "num:NaN"
+".NaN" => "num:NaN"
+".NAN" => "num:NaN"
+"-.nan" => "-.nan"
+"0x" => "0x"
+"0o" => "0o"
+"0xg" => "0xg"
+"0o8" => "0o8"
+"1.2.3" => "1.2.3"
+"1e" => "1e"
+"e1" => "e1"
+"--1" => "--1"
+"12abc" => "12abc"
+"0x1_F" => "0x1_F"
+"1__0" => "1__0"
+"_1" => "_1"
+"1." => 1
+"+.5" => 0.5
+"-.5" => -0.5
+"." => "."
+".." => ".."
+"+" => "+"
+"0xFFFFFFFFFFFFFFFF" => 18446744073709552000
+"9007199254740993" => 9007199254740992
+"123456789012345678901234567890" => 1.2345678901234568e+29
+"-0x1F" => -31
+"+0x1F" => 31
+"-0o17" => -15
+"1:30" => "1:30"
+"2001-01-01" => "2001-01-01"
+"2001-01-01T00:00:00Z" => "2001-01-01T00:00:00Z"
+"Infinity" => "Infinity"
+"NaN" => "NaN"
+".e3" => ".e3"
+"1.e3" => 1000
+"1e3.5" => "1e3.5"
+"0e0" => 0
+"1,000" => "1,000"
+"0." => 0
+".0" => 0
+"-.0" => "num:-0"
+"a: yes\nyes: 1\nno: off\ntrue: 1\nnull: 2\n~: 3\n1: x\n1.5: y\n0x10: z" => {"1":"x","16":"z","a":"yes","yes":1,"no":"off","true":1,"null":3,"1.5":"y"}
+"a: 1\nb: 2\na: 3" => {"a":3,"b":2}
+"__proto__: 1" => {"__proto__":1}
+"a: {__proto__: {x: 1}}" => {"a":{"__proto__":{"x":1}}}
+# block collections
+"a: 1\nb:\n  c: 2\n  d:\n    - 1\n    - 2" => {"a":1,"b":{"c":2,"d":[1,2]}}
+"- a\n- b:\n    c\n- - 1\n  - 2" => ["a",{"b":"c"},[1,2]]
+"a:\n- 1\n- 2\nb: 3" => {"a":[1,2],"b":3}
+"a:\n  b:\n    c: 1\n  d: 2\ne: 3" => {"a":{"b":{"c":1},"d":2},"e":3}
+"a:\n    b: 1\n    c: 2" => {"a":{"b":1,"c":2}}
+"  a: 1\n  b: 2" => {"a":1,"b":2}
+"a:\n  b: 1\n   c: 2" => SyntaxError: YAML Parse error: Unexpected token
+"a:\n   b: 1\n  c: 2" => SyntaxError: YAML Parse error: Unexpected token
+"a:\n  b: 1\n c: 2" => SyntaxError: YAML Parse error: Unexpected token
+"  a: 1\nb: 2" => SyntaxError: YAML Parse error: Unexpected token
+"- a\n - b" => ["a - b"]
+" - a\n - b" => ["a","b"]
+" - a\n- b" => SyntaxError: YAML Parse error: Unexpected token
+"- - a\n  - b\n- c" => [["a","b"],"c"]
+"- - a\n - b" => SyntaxError: YAML Parse error: Unexpected token
+"-  - a\n   - b" => [["a","b"]]
+"a:\n  - b\n  c: d" => SyntaxError: YAML Parse error: Unexpected token
+"a:\n  b: c\n  - d" => SyntaxError: YAML Parse error: Unexpected token
+"- a: b\n  c: d" => [{"a":"b","c":"d"}]
+"- a: b\n   c: d" => SyntaxError: YAML Parse error: Unexpected token
+"- a: b\n c: d" => SyntaxError: YAML Parse error: Unexpected token
+"- a:\n  - b" => [{"a":["b"]}]
+"- a:\n  b" => SyntaxError: YAML Parse error: Unexpected token
+"- a:\n   b" => [{"a":"b"}]
+"-\n  - a" => [["a"]]
+"-\n- a" => [null,"a"]
+"-\n a: 1\n b: 2" => [{"a":1,"b":2}]
+"- - - a" => [[["a"]]]
+"-" => [null]
+"- " => [null]
+"-a" => "-a"
+"- -" => [[null]]
+"-\n  a" => ["a"]
+"a: - b" => SyntaxError: YAML Parse error: Unexpected token
+"a: b: c" => SyntaxError: YAML Parse error: Unexpected token
+"a: 1\n- b" => SyntaxError: YAML Parse error: Unexpected token
+"- a\nb: 1" => SyntaxError: YAML Parse error: Unexpected token
+"a: 1\n b: 2" => SyntaxError: YAML Parse error: Unexpected token
+"a: 1\n  b: 2" => SyntaxError: YAML Parse error: Unexpected token
+"x: -1" => {"x":-1}
+"x: - 1" => SyntaxError: YAML Parse error: Unexpected token
+"x: -" => SyntaxError: YAML Parse error: Unexpected token
+"x: ?" => SyntaxError: YAML Parse error: Unexpected token
+"x: ?a" => {"x":"?a"}
+"?a: 1" => {"?a":1}
+"a:1" => "a:1"
+"a:\tb" => {"a":"b"}
+"a :b" => "a :b"
+"a : b" => {"a":"b"}
+":a" => ":a"
+": a" => {"null":"a"}
+":" => {"null":null}
+"a::b" => "a::b"
+"a:: b" => {"a:":"b"}
+"a: :b" => {"a":":b"}
+"a: ::" => SyntaxError: YAML Parse error: Unexpected token
+"http://x.y/z" => "http://x.y/z"
+"a: http://x.y/z" => {"a":"http://x.y/z"}
+"a: b,c" => {"a":"b,c"}
+"a,b: c" => {"a,b":"c"}
+"a\n- b" => "a - b"
+"a\nb: c" => SyntaxError: YAML Parse error: Multiline implicit key
+"a: b\nc" => SyntaxError: YAML Parse error: Unexpected token
+"a b c" => "a b c"
+"a\nb" => "a b"
+"a\n  b\nc" => "a b c"
+"a: b\n  c" => {"a":"b c"}
+"a: b\n c\nd: e" => {"a":"b c","d":"e"}
+"a: b\n\n  c" => {"a":"b\nc"}
+"a: b\n\n\n  c\n  d" => {"a":"b\n\nc d"}
+"a: b\n  # c\n  d" => SyntaxError: YAML Parse error: Unexpected token
+"a: b\n  c: d" => SyntaxError: YAML Parse error: Unexpected token
+"a: b\n  - c" => {"a":"b - c"}
+"key:\n  one\n  two\n\n  three\nk2: v" => {"key":"one two\nthree","k2":"v"}
+"a: 1\n  2" => {"a":"1 2"}
+"a: true\n  x" => {"a":"true x"}
+"a:\n  b c\n  d: e" => SyntaxError: YAML Parse error: Multiline implicit key
+"a:\n  b\n c: 1" => SyntaxError: YAML Parse error: Unexpected token
+"a: b # c" => {"a":"b"}
+"a: b#c" => {"a":"b#c"}
+"a: #c" => {"a":null}
+"a #b: c" => "a"
+"a: \"b\" # c" => {"a":"b"}
+"a: 1 # c\n# d\nb: 2" => {"a":1,"b":2}
+"a:\n  # c\n  b: 1" => {"a":{"b":1}}
+"a:    1   " => {"a":1}
+"a: 1\r\nb: 2\r\n" => {"a":1,"b":2}
+"a: 1\rb: 2" => {"a":1,"b":2}
+"﻿a: 1" => {"a":1}
+"\ta: 1" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"a:\n\tb: 1" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"\ta" => "a"
+"\t- a" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"-\ta" => ["a"]
+"-\t- a" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"- \ta" => ["a"]
+"a:\t1" => {"a":1}
+"a: b\tc" => {"a":"b\tc"}
+"a: b\t# c" => {"a":"b"}
+"a: 1\n\tb: 2" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"a: 1\n\t\nb: 2" => {"a":1,"b":2}
+"a: b\n\tc" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"a: b\n \tc" => {"a":"b c"}
+"a\t: 1" => {"a":1}
+"\t" => null
+" \ta" => "a"
+"? a\t\n:\tb" => {"a":"b"}
+"? a\n:\t- b" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"@a" => SyntaxError: YAML Parse error: Unexpected token
+"`a" => SyntaxError: YAML Parse error: Unexpected token
+"a: @b" => SyntaxError: YAML Parse error: Unexpected token
+"%a" => SyntaxError: YAML Parse error: Unexpected token
+"a: %b" => SyntaxError: YAML Parse error: Unexpected token
+"x: a*b" => {"x":"a*b"}
+"x: a&b" => {"x":"a&b"}
+"x: a!b" => {"x":"a!b"}
+"x: a|b" => {"x":"a|b"}
+"x: a>b" => {"x":"a>b"}
+"x: a%b" => {"x":"a%b"}
+"x: {" => SyntaxError: YAML Parse error: Unexpected token
+"x: }" => SyntaxError: YAML Parse error: Unexpected token
+"x: ]" => SyntaxError: YAML Parse error: Unexpected token
+"x: a]" => {"x":"a]"}
+"x: a{b" => {"x":"a{b"}
+"x: a,b" => {"x":"a,b"}
+"x: a\\nb" => {"x":"a\\nb"}
+# explicit keys
+"? a\n: b" => {"a":"b"}
+"? [1,2]\n: b" => {"1,2":"b"}
+"? a\n? b" => {"a":null,"b":null}
+"?" => {"null":null}
+"? a" => {"a":null}
+"? {a: 1}\n: 2" => {"[object Object]":2}
+"? - 1\n  - 2\n: 3" => {"1,2":3}
+"? a: 1\n: 2" => {"[object Object]":2}
+"? a\n: - 1\n  - 2" => {"a":[1,2]}
+"? a\n:\n  b: 1" => {"a":{"b":1}}
+"? a\n: b\n? c\n: d\ne: f" => {"a":"b","c":"d","e":"f"}
+"a: 1\n? b\n: 2" => {"a":1,"b":2}
+"? a\nb: 1" => {"a":null,"b":1}
+"? 1\n: 2\n? true\n: 3\n? null\n: 4\n? 1.5\n: 5\n? ~\n: 6" => {"1":2,"true":3,"null":6,"1.5":5}
+"?\n:" => {"null":null}
+"- ? a\n  : b" => [{"a":"b"}]
+"- ? a\n- : b" => [{"a":null},{"null":"b"}]
+"a:\n  ? b\n  : c" => {"a":{"b":"c"}}
+"? a\n :b" => {"a :b":null}
+"? a\n : b" => SyntaxError: YAML Parse error: Unexpected token
+"? |\n  x\n: y" => {"x\n":"y"}
+"? a\n  b\n: c" => {"a b":"c"}
+"? a\n: b: c" => {"a":{"b":"c"}}
+"? a\n: b\n: c" => {"a":"b","null":"c"}
+"?\n- a\n:\n- b" => {"a":["b"]}
+"? [~, a]\n: 1" => {",a":1}
+"? .inf\n: 1" => {"Infinity":1}
+"? 1e21\n: 1" => {"1e+21":1}
+"? -0\n: 1" => {"0":1}
+"? [1, [2, ~], {a: 1}]\n: 1" => {"1,2,,[object Object]":1}
+"? 1.0\n: 1" => {"1":1}
+"? .nan\n: 1" => {"NaN":1}
+"? 0o17\n: 1" => {"15":1}
+"? []\n: 1" => {"":1}
+"? {}\n: 1" => {"[object Object]":1}
+# flow collections
+"[1, 2, 3]" => [1,2,3]
+"[1, [2, 3], {a: 1}]" => [1,[2,3],{"a":1}]
+"{a: 1, b: [1,2]}" => {"a":1,"b":[1,2]}
+"{a, b}" => {"a":null,"b":null}
+"{a: , b: }" => {"a":null,"b":null}
+"[a: 1, b]" => [{"a":1},"b"]
+"[,]" => SyntaxError: YAML Parse error: Unexpected token
+"[1,,2]" => SyntaxError: YAML Parse error: Unexpected token
+"{,}" => SyntaxError: YAML Parse error: Unexpected token
+"[1, 2,]" => [1,2]
+"{a: 1,}" => {"a":1}
+"[" => SyntaxError: YAML Parse error: Unexpected token
+"{" => SyntaxError: YAML Parse error: Unexpected token
+"[1" => SyntaxError: YAML Parse error: Unexpected token
+"{a: 1" => SyntaxError: YAML Parse error: Unexpected token
+"[1 2]" => ["1 2"]
+"]" => SyntaxError: YAML Parse error: Unexpected token
+"}" => SyntaxError: YAML Parse error: Unexpected token
+"{a: 1 b: 2}" => SyntaxError: YAML Parse error: Unexpected token
+"[ a, b ]: c" => {"a,b":"c"}
+"{a: 1}: c" => {"[object Object]":"c"}
+"[a]: 1\n[b]: 2" => {"a":1,"b":2}
+"{a}: 1\n{b}: 2" => {"[object Object]":2}
+"[a]\n: 1" => SyntaxError: YAML Parse error: Multiline implicit key
+"a: [b]: c" => SyntaxError: YAML Parse error: Unexpected token
+"{a: 1} x" => SyntaxError: YAML Parse error: Unexpected token
+"[1] x" => SyntaxError: YAML Parse error: Unexpected token
+"{a: 1}\n{b: 2}" => SyntaxError: YAML Parse error: Unexpected token
+"{a: 1}\nb: 2" => SyntaxError: YAML Parse error: Unexpected token
+"a: {b: 1}\nc: 2" => {"a":{"b":1},"c":2}
+"a: [1]\n- 2" => SyntaxError: YAML Parse error: Unexpected token
+"{\na: 1\n}" => {"a":1}
+"[\n1\n]" => [1]
+"a: [\n1\n]" => SyntaxError: YAML Parse error: Unexpected token
+"a: [\n 1\n]\nb: 2" => {"a":[1],"b":2}
+"a:\n  - [1,\n  2]" => SyntaxError: YAML Parse error: Unexpected token
+"a:\n  - [1,\n   2]" => {"a":[[1,2]]}
+"a: {b:\n 1}" => {"a":{"b":1}}
+"a: {b\n : 1}" => {"a":{"b":1}}
+"a: [b\n c]" => {"a":["b c"]}
+"a: [b\n\n c]" => {"a":["b\nc"]}
+"key: [a,\nb]" => SyntaxError: YAML Parse error: Unexpected token
+"a: [1, # c\n 2]" => {"a":[1,2]}
+"[a,\n\tb]" => ["a","b"]
+"a: [a,\n\tb]" => SyntaxError: YAML Parse error: Unexpected token
+"[a: b: c]" => SyntaxError: YAML Parse error: Unexpected token
+"[a: [b: c]]" => [{"a":[{"b":"c"}]}]
+"{[a]: b}" => {"a":"b"}
+"{{a: 1}: b}" => {"[object Object]":"b"}
+"[[a]: b]" => [{"a":"b"}]
+"{? a : b}" => {"a":"b"}
+"[? a : b]" => [{"a":"b"}]
+"{? a}" => {"a":null}
+"[? a]" => [{"a":null}]
+"{?a: 1}" => {"?a":1}
+"{a: b, ? c : d, e}" => {"a":"b","c":"d","e":null}
+"{\"a\"}" => {"a":null}
+"{\"a\":1}" => {"a":1}
+"[\"a\":1]" => [{"a":1}]
+"[a:1]" => ["a:1"]
+"{a:b}" => {"a:b":null}
+"{a: b:c}" => {"a":"b:c"}
+"[::a]" => ["::a"]
+"{ \"a\":b }" => {"a":"b"}
+"[\"a\"\n:b]" => SyntaxError: YAML Parse error: Multiline implicit key
+"{: 1}" => {"null":1}
+"[: 1]" => [{"null":1}]
+"{:1}" => {":1":null}
+"[:]" => [{"null":null}]
+"{:}" => {"null":null}
+"[a, : 1]" => ["a",{"null":1}]
+"[a,,]" => SyntaxError: YAML Parse error: Unexpected token
+"[a b: c]" => [{"a b":"c"}]
+"{a b: c d}" => {"a b":"c d"}
+"[1, 2.5, true, null, ~, .inf, 0x10, \"s\", 't']" => [1,2.5,true,null,null,"num:Infinity",16,"s","t"]
+"[ - a]" => SyntaxError: YAML Parse error: Unexpected token
+"[-a]" => ["-a"]
+"[-]" => SyntaxError: YAML Parse error: Unexpected token
+"{-: 1}" => {"-":1}
+"[#]" => SyntaxError: YAML Parse error: Unexpected character
+"[a #b\n]" => ["a"]
+"[a#b]" => ["a#b"]
+"[\"a\"b]" => SyntaxError: YAML Parse error: Unexpected token
+"[a\"b\"]" => ["a\"b\""]
+"[%a]" => SyntaxError: YAML Parse error: Unexpected token
+"[|]" => SyntaxError: YAML Parse error: Unexpected token
+"[a|b]" => ["a|b"]
+"[http://x.y, b]" => ["http://x.y","b"]
+# quoted scalars
+"\"a\"" => "a"
+"'a'" => "a"
+"\"a\\nb\"" => "a\nb"
+"\"a\\x41\\u0041\\U00000041\"" => "aAAA"
+"\"\\q\"" => SyntaxError: YAML Parse error: Unexpected character
+"'it''s'" => "it's"
+"''''" => "'"
+"\"a\n  b\"" => "a b"
+"\"a\n\n  b\"" => "a\nb"
+"\"a\\\n  b\"" => "ab"
+"'a\n  b'" => "a b"
+"\"" => SyntaxError: YAML Parse error: Unexpected EOF
+"'" => SyntaxError: YAML Parse error: Unexpected EOF
+"\"a\" b" => SyntaxError: YAML Parse error: Unexpected token
+"\"a\": 1" => {"a":1}
+"'a': 1" => {"a":1}
+"\"a\":1" => SyntaxError: YAML Parse error: Unexpected token
+"\"a\" : 1" => {"a":1}
+"a: \"x\ny\"" => SyntaxError: YAML Parse error: Unexpected character
+"a: \"x\n y\"" => {"a":"x y"}
+"a:\n  \"x\n y\"" => {"a":"x y"}
+"- \"x\ny\"" => SyntaxError: YAML Parse error: Unexpected character
+"\"x\ny\"" => "x y"
+"a: 'x\ny'" => SyntaxError: YAML Parse error: Unexpected character
+"a: \"x  \n   y\"" => {"a":"x y"}
+"a: \"x\t\n\ty\"" => SyntaxError: YAML Parse error: Unexpected character
+"a: \"x\\n\n   y\"" => {"a":"x\n y"}
+"a: \"x \\\n   y\"" => {"a":"x y"}
+"a: \"\n  x\n  \"" => {"a":" x "}
+"a: \"\n\n  x\"" => {"a":"\nx"}
+"\"\n\"" => " "
+"\"a \t\n \t b\"" => "a b"
+"a: \"\\t\\e\\0\\a\\b\\v\\f\\r\\\"\\/\\\\\\N\\_\\L\\P\\ \"" => {"a":"\t\u001b\u0000\u0007\b\u000b\f\r\"/\\    "}
+"a: \"\\x4\"" => SyntaxError: YAML Parse error: Unexpected character
+"a: \"\\U0010FFFF\"" => {"a":"􏿿"}
+"a: \"\\U00110000\"" => SyntaxError: YAML Parse error: Unexpected character
+"a: \"\\uD800\"" => SyntaxError: YAML Parse error: Unexpected character
+"\"\\ud83d\\ude00\"" => "😀"
+"\"\\X41\"" => SyntaxError: YAML Parse error: Unexpected character
+"\"\\1\"" => SyntaxError: YAML Parse error: Unexpected character
+"x: \"a\\\"" => SyntaxError: YAML Parse error: Unexpected EOF
+"\"a\n---\nb\"" => SyntaxError: YAML Parse error: Unexpected document start
+"\"a\n...\nb\"" => SyntaxError: YAML Parse error: Unexpected document end
+"a: \"b\n---\nc\"" => SyntaxError: YAML Parse error: Unexpected character
+"\"a\"\n: 1" => SyntaxError: YAML Parse error: Multiline implicit key
+"\"a\n b\": 1" => SyntaxError: YAML Parse error: Multiline implicit key
+"\"a\"#c" => SyntaxError: YAML Parse error: Unexpected character
+"'a' :b" => SyntaxError: YAML Parse error: Unexpected token
+"a: \"b\" c" => SyntaxError: YAML Parse error: Unexpected token
+"\"a\" \"b\"" => SyntaxError: YAML Parse error: Unexpected token
+"x: 'a''" => SyntaxError: YAML Parse error: Unexpected EOF
+"é: ü" => {"é":"ü"}
+"😀: 😀" => {"😀":"😀"}
+# block scalars
+"a: |\n  x\n  y\n" => {"a":"x\ny\n"}
+"a: |-\n  x\n  y\n" => {"a":"x\ny"}
+"a: |+\n  x\n  y\n\n\n" => {"a":"x\ny\n\n\n"}
+"a: >\n  x\n  y\n\n  z\n" => {"a":"x y\nz\n"}
+"a: >-\n  x\n  y\n" => {"a":"x y"}
+"a: >+\n  x\n\n" => {"a":"x\n\n"}
+"a: |2\n    x\n   y\n" => {"a":"  x\n y\n"}
+"a: |\n  x\n   y\n  z\nb: 1" => {"a":"x\n y\nz\n","b":1}
+"a: >\n  x\n   y\n  z\n" => {"a":"x\n y\nz\n"}
+"a: |\n\n  x\n\n" => {"a":"\nx\n"}
+"a: |" => {"a":""}
+"a: | # c\n  x" => {"a":"x\n"}
+"|\n x\n" => "x\n"
+">\n x\n y\n" => "x y\n"
+"a: |1-\n  x" => {"a":" x"}
+"a: |-1\n  x" => {"a":" x"}
+"a: |\n\tx" => SyntaxError: YAML Parse error: Tab characters cannot be used as indentation
+"a: |\n x\ny" => SyntaxError: YAML Parse error: Unexpected token
+"a: |\n  x\n\n  y\n\n\nb: 1" => {"a":"x\n\ny\n","b":1}
+"a: |+\n  x\n\nb: 1" => {"a":"x\n\n","b":1}
+"a: |-\n  x\n\nb: 1" => {"a":"x","b":1}
+"a: |\n\n\n" => {"a":""}
+"a: |+\n\n\n" => {"a":"\n\n"}
+"a: >\n\n\n" => {"a":""}
+"a: |+" => {"a":""}
+"a: |\n    x\n  y" => SyntaxError: YAML Parse error: Unexpected token
+"a: |3\n  x" => SyntaxError: YAML Parse error: Unexpected token
+"a: |0\n  x" => SyntaxError: YAML Parse error: Unexpected character
+"a: |10\n  x" => SyntaxError: YAML Parse error: Unexpected character
+"a: |9\n          x" => {"a":" x\n"}
+"a: |++\n x" => SyntaxError: YAML Parse error: Unexpected character
+"a: |a\n x" => SyntaxError: YAML Parse error: Unexpected character
+"a: | x" => SyntaxError: YAML Parse error: Unexpected character
+"a: |\n  x\n  # not c\n" => {"a":"x\n# not c\n"}
+"a: |\n  x\n# c\n" => {"a":"x\n"}
+"a: |\n  x  \n  y\t\n" => {"a":"x  \ny\t\n"}
+"a: |\n   \n  x" => SyntaxError: YAML Parse error: Unexpected character
+"a: |#c\n  x" => SyntaxError: YAML Parse error: Unexpected character
+"a: >\n  a\n  b\n\n  c\n\n\n  d\n   e\n  f\n\n   g\n  h\n" => {"a":"a b\nc\n\nd\n e\nf\n\n g\nh\n"}
+"a: >\n\n  x\n\n\n  y\n   z\n\n  w\n" => {"a":"\nx\n\ny\n z\n\nw\n"}
+"a: >\n  a\n  \tb\n  c" => {"a":"a\n\tb\nc\n"}
+"a: >\n  a \n  b" => {"a":"a  b\n"}
+"a: >\n  a\n\n\n" => {"a":"a\n"}
+"a: >+\n  a\n\n\n" => {"a":"a\n\n\n"}
+"- |\n x\n- y" => ["x\n","y"]
+"- |\nx" => SyntaxError: YAML Parse error: Unexpected token
+"|\nx" => "x\n"
+"--- |\nx\n--- >\ny\n" => ["x\n","y\n"]
+"a:\n  b: |\n    x\n  c: 1" => {"a":{"b":"x\n","c":1}}
+"a:\n  b: |\n  x\n  c: 1" => SyntaxError: YAML Parse error: Unexpected token
+"a: |\r\n  x\r\n  y\r\n" => {"a":"x\ny\n"}
+"a: |\n  x\n---\ny" => [{"a":"x\n"},"y"]
+"|\n x\n...\n" => "x\n"
+"a: &a |\n  x\nb: *a" => {"a":"x\n","b":"x\n"}
+"- |1\n  x" => [" x\n"]
+"a: |\n  x\n    \n" => {"a":"x\n  \n"}
+"a: |-\n  x\n   " => {"a":"x\n "}
+"a: |\n  \tx" => {"a":"\tx\n"}
+"a: >\n \n\n  x\n   y\n\n\n  z\n" => {"a":"\n\nx\n y\n\n\nz\n"}
+"- a: |\n  x" => SyntaxError: YAML Parse error: Unexpected token
+"- a: |\n   x" => [{"a":"x\n"}]
+# anchors and merge keys
+"a: &x 1\nb: *x" => {"a":1,"b":1}
+"a: &x {b: 1}\nc: *x" => {"a":{"b":1},"c":{"b":1}}
+"a: &x [1,2]\nc: *x" => {"a":[1,2],"c":[1,2]}
+"a: *nope" => SyntaxError: YAML Parse error: Unresolved alias
+"*x" => SyntaxError: YAML Parse error: Unresolved alias
+"&a a: 1\nb: *a" => {"a":1,"b":"a"}
+"a: &a\nb: *a" => {"a":null,"b":null}
+"- &a x\n- *a\n- &a y\n- *a" => ["x","x","y","y"]
+"&x" => null
+"&x a" => "a"
+"a: &x" => {"a":null}
+"[&x a, *x]" => ["a","a"]
+"{a: &x 1, b: *x}" => {"a":1,"b":1}
+"[&x , 1]" => [null,1]
+"&a : 1" => {"null":1}
+"&a\na: 1" => {"a":1}
+"&a\n- 1" => [1]
+"a: &a\n  b: 1\nc: *a" => {"a":{"b":1},"c":{"b":1}}
+"a: &a\n- 1\nc: *a" => {"a":[1],"c":[1]}
+"&a a: &b b\n*a : *b" => {"a":"b"}
+"&a a: 1\n*a : 2" => {"a":2}
+"&a a: 1\n*a: 2" => SyntaxError: YAML Parse error: Unresolved alias
+"a: &a 1\nb: *a x" => SyntaxError: YAML Parse error: Unexpected token
+"a: &a.b-c_d 1\nb: *a.b-c_d" => {"a":1,"b":1}
+"a: &a,b 1" => SyntaxError: YAML Parse error: Unexpected character
+"[&a,b 1]" => [null,"b 1"]
+"a: & b" => SyntaxError: YAML Parse error: Unexpected character
+"x: &" => SyntaxError: YAML Parse error: Unexpected EOF
+"x: *" => SyntaxError: YAML Parse error: Unexpected EOF
+"a: &a &b c" => SyntaxError: YAML Parse error: Multiple anchors
+"a: &a *a" => SyntaxError: YAML Parse error: Unexpected token
+"a: &a\nb: &a 1\nc: *a" => {"a":null,"b":1,"c":1}
+"--- &a 1\n--- *a" => SyntaxError: YAML Parse error: Unresolved alias
+"a: *x\nx: &x 1" => SyntaxError: YAML Parse error: Unresolved alias
+"a:\n  &a\n  b: 1\nc: *a" => {"a":{"b":1},"c":{"b":1}}
+"a:\n  &a b: 1\nc: *a" => {"a":{"b":1},"c":"b"}
+"&a\n&b\nc" => SyntaxError: YAML Parse error: Multiple anchors
+"- &a - 1\n- *a" => SyntaxError: YAML Parse error: Unexpected token
+"- &a a: 1\n- *a" => [{"a":1},"a"]
+"- &a\n  a: 1\n- *a" => [{"a":1},{"a":1}]
+"&a \"k\": 1\nb: *a" => {"k":1,"b":"k"}
+"&a [k]: 1\nb: *a" => {"k":1,"b":["k"]}
+"a: &a [1, *a]" true
+"a: &a {b: *a}" true
+"&a\n- *a" true
+true true
+"base: &b\n  x: 1\n  y: 2\nd:\n  <<: *b\n  y: 3" => {"base":{"x":1,"y":2},"d":{"y":3,"x":1}}
+"d:\n  <<: [*a]\n" => SyntaxError: YAML Parse error: Unresolved alias
+"a: &a {x: 1}\nb: &b {y: 2}\nc:\n  <<: [*a, *b]\n  z: 3" => {"a":{"x":1},"b":{"y":2},"c":{"x":1,"y":2,"z":3}}
+"a: &a {x: 1}\nc:\n  z: 3\n  x: 9\n  <<: *a" => {"a":{"x":1},"c":{"z":3,"x":9}}
+"<<: 1" => {"<<":1}
+"<<: {a: 1}\nb: 2" => {"a":1,"b":2}
+"b: &b {x: 1, y: 2}\nd: {<<: *b, y: 3}" => {"b":{"x":1,"y":2},"d":{"y":3,"x":1}}
+"b: &b {x: 1, y: 2}\nd:\n  w: 0\n  <<: *b\n  z: 4" => {"b":{"x":1,"y":2},"d":{"w":0,"y":2,"x":1,"z":4}}
+"b: &b {x: 1, y: 2}\nc: &c {x: 7, q: 8}\nd:\n  <<: *b\n  <<: *c" => {"b":{"x":1,"y":2},"c":{"x":7,"q":8},"d":{"y":2,"x":1,"q":8}}
+"b: &b [1,2]\nd:\n  <<: *b" => {"b":[1,2],"d":{}}
+"b: &b x\nd:\n  <<: *b" => {"b":"x","d":{"<<":"x"}}
+"d:\n  <<: [{a: 1}, {b: 2, a: 3}]" => {"d":{"a":1,"b":2}}
+"d:\n  <<: [1, {b: 2}]" => {"d":{"b":2}}
+"d:\n  \"<<\": {a: 1}" => {"d":{"a":1}}
+"d:\n  <<: null" => {"d":{"<<":null}}
+"[<<: {a: 1}]" => [{"a":1}]
+"<<: [[1]]" => {}
+"<<: []" => {}
+"<<: {a: 1, b: 2, c: 3, d: 4}\ne: 5" => {"d":4,"c":3,"b":2,"a":1,"e":5}
+"<<: [{a: 1, b: 2, c: 3}, {d: 4, e: 5}]" => {"c":3,"b":2,"a":1,"e":5,"d":4}
+"x: 0\n<<: {a: 1, b: 2, c: 3}\nb: 9" => {"x":0,"c":3,"b":9,"a":1}
+"<<: {2: a, 1: b, z: c, y: d}" => {"1":"b","2":"a","y":"d","z":"c"}
+"<<: &a {x: 1}\ny: *a" => {"x":1,"y":{"x":1}}
+# tags
+"!!str 1" => "1"
+"!!int \"1\"" => "1"
+"!!float 1" => 1
+"!!bool yes" => "yes"
+"!!null x" => "x"
+"!!binary aGVsbG8=" => "aGVsbG8="
+"!!map {a: 1}" => {"a":1}
+"!!seq [1]" => [1]
+"!!set {a, b}" => {"a":null,"b":null}
+"!foo bar" => "bar"
+"!<tag:x> y" => "y"
+"a: !!str 1" => {"a":"1"}
+"a: !!str true" => {"a":"true"}
+"!!str" => ""
+"- !!str" => [""]
+"!!int abc" => "abc"
+"! a" => "a"
+"!!str\na: 1" => {"a":1}
+"a: !!int 0x10" => {"a":16}
+"!!null" => null
+"!!str null" => "null"
+"!!int 1.5" => 1.5
+"!!float .inf" => "num:Infinity"
+"!!bool true" => true
+"!!bool \"true\"" => "true"
+"!foo 1" => "1"
+"!foo true" => "true"
+"!foo null" => "null"
+"!foo" => null
+"! 1" => "1"
+"!!str [1]" => [1]
+"!!null \"\"" => ""
+"!!bool" => null
+"!!int" => null
+"!!str |\n 1" => "1\n"
+"!!str\n  1" => "1"
+"a: !!str\n  b: 1" => {"a":{"b":1}}
+"!!str ~" => "~"
+"!!int ~" => "~"
+"!!int true" => "true"
+"!!bool 1" => "1"
+"!!null null" => null
+"!!null ~" => null
+"!!x 1" => "1"
+"!!int null" => "null"
+"!!bool True" => true
+"!!float .nan" => "num:NaN"
+"!!int +1" => 1
+"!<tag:yaml.org,2002:int> 1" => "1"
+"!! x" => SyntaxError: YAML Parse error: Unexpected character
+"!!str: 1" => "1"
+"!foo: 1" => "1"
+"!: 1" => SyntaxError: YAML Parse error: Unexpected character
+"!!int 1 2" => "1 2"
+"!1 x" => "x"
+"!é x" => SyntaxError: YAML Parse error: Unexpected character
+"!e!tag x" => SyntaxError: YAML Parse error: Unresolved tag handle
+"!a!b!c x" => SyntaxError: YAML Parse error: Unresolved tag handle
+"!!str&a x" => "x"
+"&a !!str 1" => "1"
+"[!!str 1, !!str]" => ["1",""]
+"{!!str 1: !!str 2}" => {"1":"2"}
+"!!str a: b" => {"a":"b"}
+"!!str 1: 2" => {"1":2}
+"a: !\n b" => {"a":"b"}
+"x: !" => {"x":""}
+"!!" => SyntaxError: YAML Parse error: Unexpected EOF
+"!!x" => null
+"!<>" => SyntaxError: YAML Parse error: Unexpected character
+"!<a" => SyntaxError: YAML Parse error: Unexpected EOF
+"!a,b c" => ",b c"
+"[!a,b]" => [null,"b"]
+"{!!str}" => {"":null}
+"!!str : 1" => {"":1}
+"!!int : 1" => {"null":1}
+"!!str\n!!int\n1" => SyntaxError: YAML Parse error: Multiple tags
+"&a\n!!str\n1" => "1"
+"%TAG !e! tag:e,2000:\n--- !e!tag 1" => "1"
+"%TAG !e! tag:yaml.org,2002:\n--- !e!str 1" => "1"
+"%TAG !! tag:x,2000:\n--- !!str 1" => "1"
+"%TAG !e! tag:e,2000:\n--- !e!tag 1\n--- !e!tag 1" => SyntaxError: YAML Parse error: Unresolved tag handle
+"- !foo 1\n- !bar\n- !baz ~" => ["1",null,"~"]
+"- !!map\n  a: 1" => [{"a":1}]
+"- !!map a: 1" => [{"a":1}]
+# documents
+"---\na: 1" => {"a":1}
+"---\na: 1\n..." => {"a":1}
+"--- a" => "a"
+"--- |\n x" => "x\n"
+"---\n---" => [null,null]
+"---" => null
+"..." => null
+"a\n---\nb" => ["a","b"]
+"a: 1\n---\nb: 2\n---\n- 3" => [{"a":1},{"b":2},[3]]
+"%YAML 1.2\n---\na: 1" => {"a":1}
+"%TAG ! tag:x,2000:\n---\na: 1" => {"a":1}
+"--- a\n--- b\n" => ["a","b"]
+"a\n...\nb" => ["a","b"]
+"---\n...\n---\n..." => [null,null]
+"a: 1\n...\n" => {"a":1}
+"a: b\n---\nc" => [{"a":"b"},"c"]
+"a: b\n---c" => SyntaxError: YAML Parse error: Unexpected token
+"a: ---" => {"a":"---"}
+"---a" => "---a"
+"--- a: 1" => SyntaxError: YAML Parse error: Unexpected token
+"--- - 1" => SyntaxError: YAML Parse error: Unexpected token
+"---\t1" => 1
+"--- # c\na: 1" => {"a":1}
+"--- &a x" => "x"
+"--- !!str 1" => "1"
+"--- [1]" => [1]
+"--- \"a\"\n--- 'b'" => ["a","b"]
+"...\n..." => null
+"... a" => SyntaxError: YAML Parse error: Unexpected token
+"...\na" => [null,"a"]
+"a\n... # c\nb" => ["a","b"]
+"a\n...b" => "a ...b"
+"a\n... b" => SyntaxError: YAML Parse error: Unexpected token
+"%YAML 1.2\na: 1" => SyntaxError: YAML Parse error: Unexpected token
+"a: 1\n%YAML 1.2\n---\nb: 2" => SyntaxError: YAML Parse error: Unexpected token
+"%FOO bar\n--- 1" => 1
+"%YAML 1.1\n--- yes" => "yes"
+"--- 1\n...\n%YAML 1.2\n--- 2" => [1,2]
+"---\n# c\n---\n1" => [null,1]
+"- 1\n---\n- 2\n...\n---\n..." => [[1],[2],null]
+"a\n---" => ["a",null]
+"a: 1\n---\n---\nb: 2" => [{"a":1},null,{"b":2}]
+"[1]\n---\n[2]" => [[1],[2]]
+"a\n---\n...\nb" => ["a",null,"b"]
+"%YAML" => SyntaxError: YAML Parse error: Unexpected token
+"%\n--- 1" => SyntaxError: YAML Parse error: Unexpected character
+"a\n%b" => "a %b"
+"---#c" => "---#c"
+"--- ---" => "---"
+"--- ..." => "..."
+"- ---" => ["---"]
+"a: ..." => {"a":"..."}
+"[a,\n---\nb]" => SyntaxError: YAML Parse error: Unexpected token
+123 => 123
+null => null
+true => true
+["a: 1"] => {"a":1}
+"  - x\n - y" => SyntaxError: YAML Parse error: Unexpected token
+"key: \"unterminated" => SyntaxError: YAML Parse error: Unexpected EOF
+"a: [1, 2" => SyntaxError: YAML Parse error: Unexpected token
+# stringify: scalars
+"plain"
+"plain: plain"
+"\"yes\""
+"\"yes\": \"yes\""
+"\"no\""
+"\"no\": \"no\""
+"\"on\""
+"\"on\": \"on\""
+"\"off\""
+"\"off\": \"off\""
+"\"y\""
+"\"y\": \"y\""
+"\"n\""
+"\"n\": \"n\""
+"\"Y\""
+"\"Y\": \"Y\""
+"\"N\""
+"\"N\": \"N\""
+"\"Yes\""
+"\"Yes\": \"Yes\""
+"\"NO\""
+"\"NO\": \"NO\""
+"\"True\""
+"\"True\": \"True\""
+"\"TRUE\""
+"\"TRUE\": \"TRUE\""
+"\"true\""
+"\"true\": \"true\""
+"\"false\""
+"\"false\": \"false\""
+"\"null\""
+"\"null\": \"null\""
+"\"Null\""
+"\"Null\": \"Null\""
+"\"NULL\""
+"\"NULL\": \"NULL\""
+"\"~\""
+"\"~\": \"~\""
+"\"1.5\""
+"\"1.5\": \"1.5\""
+"\"1\""
+"\"1\": \"1\""
+"\"-1\""
+"\"-1\": \"-1\""
+"\"+1\""
+"\"+1\": \"+1\""
+"\"0x10\""
+"\"0x10\": \"0x10\""
+"\"0o7\""
+"\"0o7\": \"0o7\""
+"0b1"
+"0b1: 0b1"
+"\"1e3\""
+"\"1e3\": \"1e3\""
+"\".5\""
+"\".5\": \".5\""
+"\"5.\""
+"\"5.\": \"5.\""
+"1_000"
+"1_000: 1_000"
+"\".inf\""
+"\".inf\": \".inf\""
+"\"-.inf\""
+"\"-.inf\": \"-.inf\""
+"\"+.inf\""
+"\"+.inf\": \"+.inf\""
+"\".nan\""
+"\".nan\": \".nan\""
+"\".NaN\""
+"\".NaN\": \".NaN\""
+"Infinity"
+"Infinity: Infinity"
+"NaN"
+"NaN: NaN"
+"\"\""
+"\"\": \"\""
+"\" \""
+"\" \": \" \""
+"\" lead\""
+"\" lead\": \" lead\""
+"\"trail \""
+"\"trail \": \"trail \""
+"a b"
+"a b: a b"
+"\"a#b\""
+"\"a#b\": \"a#b\""
+"\"a #b\""
+"\"a #b\": \"a #b\""
+"\"#a\""
+"\"#a\": \"#a\""
+"\"- x\""
+"\"- x\": \"- x\""
+"\"-x\""
+"\"-x\": \"-x\""
+"\"-\""
+"\"-\": \"-\""
+"\"k: v\""
+"\"k: v\": \"k: v\""
+"k:v"
+"k:v: k:v"
+"\"k:\""
+"\"k:\": \"k:\""
+"k :v"
+"k :v: k :v"
+"\":k\""
+"\":k\": \":k\""
+"\"a,b\""
+"\"a,b\": \"a,b\""
+"\"[a]\""
+"\"[a]\": \"[a]\""
+"\"{a}\""
+"\"{a}\": \"{a}\""
+"\"a]\""
+"\"a]\": \"a]\""
+"\"&a\""
+"\"&a\": \"&a\""
+"\"*a\""
+"\"*a\": \"*a\""
+"\"!a\""
+"\"!a\": \"!a\""
+"\"|a\""
+"\"|a\": \"|a\""
+"\">a\""
+"\">a\": \">a\""
+"\"%a\""
+"\"%a\": \"%a\""
+"\"@a\""
+"\"@a\": \"@a\""
+"\"`a\""
+"\"`a\": \"`a\""
+"\"'a'\""
+"\"'a'\": \"'a'\""
+"\"\\\"a\\\"\""
+"\"\\\"a\\\"\": \"\\\"a\\\"\""
+"\"a'b\""
+"\"a'b\": \"a'b\""
+"a\\b"
+"a\\b: a\\b"
+"\"a\\nb\""
+"\"a\\nb\": \"a\\nb\""
+"\"a\\tb\""
+"\"a\\tb\": \"a\\tb\""
+"\"a\\rb\""
+"\"a\\rb\": \"a\\rb\""
+"\"---\""
+"\"---\": \"---\""
+"\"--- a\""
+"\"--- a\": \"--- a\""
+"\"a---\""
+"\"a---\": \"a---\""
+"\"a--- b\""
+"\"a--- b\": \"a--- b\""
+"\"...\""
+"\"...\": \"...\""
+".. ."
+".. .: .. ."
+"\"--\""
+"\"--\": \"--\""
+".."
+"..: .."
+"\"?\""
+"\"?\": \"?\""
+"\"?a\""
+"\"?a\": \"?a\""
+"a?"
+"a?: a?"
+"a::b"
+"a::b: a::b"
+"\"<<\""
+"\"<<\": \"<<\""
+"\"<a>\""
+"\"<a>\": \"<a>\""
+"="
+"=: ="
+"é"
+"é: é"
+"😀"
+"😀: 😀"
+"1:30"
+"1:30: 1:30"
+"2001-01-01"
+"2001-01-01: 2001-01-01"
+"\"0\""
+"\"0\": \"0\""
+"\"007\""
+"\"007\": \"007\""
+"\"-0\""
+"\"-0\": \"-0\""
+"\"1e\""
+"\"1e\": \"1e\""
+"e1"
+"e1: e1"
+"0x"
+"0x: 0x"
+"0xg"
+"0xg: 0xg"
+"\"0x-1\""
+"\"0x-1\": \"0x-1\""
+"0x1-2-3"
+"0x1-2-3: 0x1-2-3"
+"\"0o1e+\""
+"\"0o1e+\": \"0o1e+\""
+"12abc"
+"12abc: 12abc"
+"1.2.3"
+"1.2.3: 1.2.3"
+"\"1-1\""
+"\"1-1\": \"1-1\""
+"1--1"
+"1--1: 1--1"
+"1e1e"
+"1e1e: 1e1e"
+"+"
+"+: +"
+"\"++\""
+"\"++\": \"++\""
+"\"+e\""
+"\"+e\": \"+e\""
+"\"+.\""
+"\"+.\": \"+.\""
+"tRue"
+"tRue: tRue"
+"\".\""
+"\".\": \".\""
+"$a"
+"$a: $a"
+"a/b"
+"a/b: a/b"
+"~a"
+"~a: ~a"
+"\"x:\\ty\""
+"\"x:\\ty\": \"x:\\ty\""
+"\"x\\t#y\""
+"\"x\\t#y\": \"x\\t#y\""
+"\"1,2\""
+"\"1,2\": \"1,2\""
+"\"0O7\""
+"\"0O7\": \"0O7\""
+"\"0X1F\""
+"\"0X1F\": \"0X1F\""
+"\"1E5\""
+"\"1E5\": \"1E5\""
+"\"1e400\""
+"\"1e400\": \"1e400\""
+"\"a\\0b\""
+"\"a\\0b\": \"a\\0b\""
+"\"a\\a\\b\\v\\f\\e\\x01\\x1fb\""
+"\"a\\a\\b\\v\\f\\e\\x01\\x1fb\": \"a\\a\\b\\v\\f\\e\\x01\\x1fb\""
+"\"a\\x7fb\""
+"\"a\\x7fb\": \"a\\x7fb\""
+"\"a\\Nb\""
+"\"a\\Nb\": \"a\\Nb\""
+"\"a\\_b\""
+"\"a\\_b\": \"a\\_b\""
+"\"a\\Lb\""
+"\"a\\Lb\": \"a\\Lb\""
+"\"a\\Pb\""
+"\"a\\Pb\": \"a\\Pb\""
+"\"﻿a\""
+"\"﻿a\": \"﻿a\""
+"a﻿"
+"a﻿: a﻿"
+"　a"
+"　a: 　a"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"undef"
+"null"
+"true"
+"false"
+"1"
+"-0"
+"1.5"
+"1e+21"
+"1e-7"
+".nan"
+".inf"
+"-.inf"
+"undef"
+"undef"
+Error: YAML.stringify cannot serialize BigInt
+Error: YAML.stringify cannot serialize BigInt
+Error: YAML.stringify cannot serialize BigInt
+"{}"
+"{}"
+"{}"
+"{}"
+"{}"
+"{\"0\": 1,\"1\": 2}"
+"\"yes\""
+"5"
+"false"
+"{}"
+"{x: 1}"
+"{}"
+"[]"
+"{d: 1}"
+"{}"
+"[]"
+"{}"
+"{a: 2}"
+"[1]"
+"[1,2]"
+"a: {}\nb: {}\nc: {}\nd: {}"
+"a: s\nb: 1\nc: true"
+# stringify: collections
+"{a: 1,b: [1,two,{c: true}],s: \"needs: quoting\",\"n\": null,e: \"\",ml: \"x\\ny\"}"
+"a: 1\nb:\n  - 1\n  - two\n  - c: true\n    d:\n      - 1\n      - 2\n    e:\n      f: 1\ne: []\nf: {}\ng:\n  - - 1\n    - 2\n  - - 3\nh:\n  i:\n    j: {}"
+"- 1\n- - 2\n  - 3\n- a: 1\n- x\n- []\n- {}\n- - []\n- - {}\n- - a: 1\n    b: 2\n  - - 1\n    - - 2\n      - - 3"
+"[1,[2,3],{a: 1},x,[],{},[[]],[{}],[{a: 1,b: 2},[1,[2,[3]]]]]"
+"a:\n    b:\n        - 1\n        - c: 2"
+"a:\n\tb:\n\t\t- 1\n\t\t- c: 2"
+"a:\n--b:\n----- 1\n----- c: 2"
+"a:\nabb:\nabab- 1\nabab- c: 2"
+"{a: {b: [1,{c: 2}]}}"
+"a:\n b:\n  - 1\n  - c: 2"
+"a:\n          b:\n                    - 1\n                    - c: 2"
+"a:\n          b:\n                    - 1\n                    - c: 2"
+"{a: {b: [1,{c: 2}]}}"
+"a:\n1234567890b:\n12345678901234567890- 1\n12345678901234567890- c: 2"
+"{a: {b: [1,{c: 2}]}}"
+"{a: {b: [1,{c: 2}]}}"
+"{a: {b: [1,{c: 2}]}}"
+"{a: {b: [1,{c: 2}]}}"
+"a:\n2b:\n22- 1\n22- c: 2"
+"a:\n          b:\n                    - 1\n                    - c: 2"
+"a:\n   b:\n      - 1\n      - c: 2"
+"{a: {b: [1,{c: 2}]}}"
+"a:\n b:\n  - 1\n  - c: 2"
+Error: YAML.stringify does not support the replacer argument
+Error: YAML.stringify does not support the replacer argument
+Error: YAML.stringify does not support the replacer argument
+Error: YAML.stringify does not support the replacer argument
+Error: YAML.stringify does not support the replacer argument
+"a: 1"
+"a: 1"
+"a: \"x\\ny\"\nb: \"line1\\nline2\\n\"\nc: \"  x\\n y\"\ne: \"tab\\there\""
+"- \"x\\ny\""
+"\"multi\\nkey\": 1"
+"a:\n  b: []\nc:\n  - {}\nd:\n  - []\n  - {}\ne:\n  f: {}"
+"- - 1\n  - 2\n- - 3\n  - - 4\n    - 5"
+"- - - 1"
+"- a:\n    - b:\n        - c: 1"
+"- a: 1\n  b:\n    c: 2\n- d:\n    - 1\n    - 2"
+"a:\n  - - 1\n    - 2\n  - b: 1"
+"- - a: 1\n    b: 2\n- - - 1\n  - - 2"
+"a:\n b: 1\nc:\n - 1\n - 2"
+"- a:\n\t  b:\n\t\t  c:\n\t\t\t  - 1\n\t\t\t  - d: 2"
+"\"1\": a\nb: 2\nx y: 3\n\"\": 4\n\"-\": 5"
+"- true\n- false\n- null\n- 0\n- -1\n- 1.5\n- s"
+"[]"
+"{}"
+"[]"
+"{}"
+"[[]]"
+"[{}]"
+"{a: {}}"
+"{a: []}"
+"s"
+"5"
+"null"
+"a:\n  - 1\nb: {}\nd: []"
+"{a: [],b: {}}"
+# stringify: anchors
+"{a: &a {x: 1},b: *a}"
+"[&item0 [1],*item0,*item0]"
+"&root {self: *root}"
+"&root [*root]"
+"{\"1\": &1 {\"y\": &y {x: 1}},a b: *y,c: *1,d: [*y,*1]}"
+"[&item0 {},*item0]"
+"{a: &a [],b: *a}"
+"{a: {b: &b {x: 1}},b: *b,c: {b: *b}}"
+"{a: [&item0 {x: 1}],a2: [*item0]}"
+"{é: &value0 {x: 1},z: *value0}"
+"{a.b: &a.b {x: 1},z: *a.b}"
+"{a: &a1 {x: 1},b: {a: &a {x: 2}},c: *a,d: *a1}"
+"[{k: &k {x: 1}},{k: *k}]"
+"[s,s]"
+"[&item0 {},*item0]"
+"{root: &root1 {x: 1},r2: *root1,self: &self {self: *self}}"
+"[[&item0 {x: 1},&item1 {x: 2}],[*item0,*item1],{item0: *item1}]"
+"a:\n  &a\n  x: 1\nb:\n  *a"
+"- &item0\n  - 1\n- *item0\n- *item0"
+"&root\nself:\n  *root"
+"&root\n- *root"
+"\"1\":\n  &1\n  \"y\":\n    &y\n    x: 1\na b:\n  *y\nc:\n  *1\nd:\n  - *y\n  - *1"
+"- &item0\n  {}\n- *item0"
+"a:\n  &a\n  []\nb:\n  *a"
+"a:\n  b:\n    &b\n    x: 1\nb:\n  *b\nc:\n  b:\n    *b"
+"a:\n  - &item0\n    x: 1\na2:\n  - *item0"
+"é:\n  &value0\n  x: 1\nz:\n  *value0"
+"a.b:\n  &a.b\n  x: 1\nz:\n  *a.b"
+"a:\n  &a1\n  x: 1\nb:\n  a:\n    &a\n    x: 2\nc:\n  *a\nd:\n  *a1"
+"- k:\n    &k\n    x: 1\n- k:\n    *k"
+"- s\n- s"
+"- &item0\n  {}\n- *item0"
+"root:\n  &root1\n  x: 1\nr2:\n  *root1\nself:\n  &self\n  self:\n    *self"
+"- - &item0\n    x: 1\n  - &item1\n    x: 2\n- - *item0\n  - *item1\n- item0:\n    *item1"
+# round trip
+true
+true
+true
+parse,stringify function function 1 3
+exit 0
