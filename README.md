@@ -225,10 +225,10 @@ of five runs against the registry). The fixtures and the method are in `bench/ex
 | `install`: lockfile and cache, no node_modules | 23.3 ms, 20 MB | **13.8 ms**, **15 MB** |
 | `install`: from the cache, no lockfile | 41.7 ms, 31 MB | **17.9 ms**, **25 MB** |
 | `install`: empty cache | 0.73 to 0.99 s | 0.57 to 1.52 s |
-| `bun:sqlite`: select 100,000 rows | 10.9 ms | 9.7 ms |
+| `bun:sqlite`: select 100,000 rows | 10.4 ms | 9.7 ms |
 | `bun:sqlite`: a GROUP BY over 100 groups | **6.7 ms** | 13.4 ms |
-| `bun:sqlite`: 50,000 point queries | 22.7 ms | **16.8 ms** |
-| `bun:sqlite`: 100,000 inserts in a transaction | 41.8 ms | **26.9 ms** |
+| `bun:sqlite`: 50,000 point queries | 20.8 ms | **16.8 ms** |
+| `bun:sqlite`: 100,000 inserts in a transaction | 37.7 ms | **26.9 ms** |
 | `bun:sqlite`: peak memory of the whole run | **53 MB** | 87 MB |
 | `build`: ajv, rxjs, immutable, htmlparser2, yaml, date-fns (695 modules) | 19.5 ms, **37 MB**, 1.4 MB out | **13.4 ms**, 54 MB, 0.65 MB out |
 | `build`: TypeScript, Babel and chalk (257 modules), 11 MB out | 198 ms, 276 MB | **133 ms**, **173 MB** |
