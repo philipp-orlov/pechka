@@ -407,6 +407,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         for (const std::string& s : r.requireCalls)
             requireCalls.push(ctx.str(s));
         out.set("requires", requireCalls);
+        Value optional = ctx.array();
+        for (const std::string& s : r.optionalRequires)
+            optional.push(ctx.str(s));
+        out.set("optionalRequires", optional);
         Value dynamic = ctx.array();
         for (const std::string& s : r.dynamicImports)
             dynamic.push(ctx.str(s));
@@ -762,6 +766,10 @@ void installCoreNatives(Runtime& rt, Value& native)
             for (const std::string& s : r.requireCalls)
                 requireCalls.push(ctx.str(s));
             o.set("requires", requireCalls);
+            Value optional = ctx.array();
+            for (const std::string& s : r.optionalRequires)
+                optional.push(ctx.str(s));
+            o.set("optionalRequires", optional);
             Value dynamic = ctx.array();
             for (const std::string& s : r.dynamicImports)
                 dynamic.push(ctx.str(s));

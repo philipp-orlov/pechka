@@ -1,0 +1,7 @@
+tryBlock: caught
+catchBlock: caught
+tryFinally: caught
+finallyBlock: build failed: error: Could not resolve: "nope-d". Maybe you need to "bun install"?
+outside: build failed: error: Could not resolve: "nope-e". Maybe you need to "bun install"?
+both: build failed: error: Could not resolve: "nope-f". Maybe you need to "bun install"?
+exit 0

@@ -236,7 +236,8 @@ function bundleOne(entry, o, assets) {
     // What a specifier resolves to depends only on the directory it is written in, and on import or require: a
     // bundle asks the same of one directory many times (half of the 1,089 resolutions of a 373-module bundle).
     const resolved = new Map();
-    function resolveDep(spec, from, esm) {
+    // `optional`: a require() only inside try or catch blocks; one that does not resolve is left for the run, as Bun.
+    function resolveDep(spec, from, esm, optional) {
         if (isExternal(spec, o.external)) return spec;
         const key = (esm ? 'i' : 'r') + from.slice(0, from.lastIndexOf('/')) + '\0' + spec;
         let file = resolved.get(key);
@@ -245,6 +246,7 @@ function bundleOne(entry, o, assets) {
             file = loader.resolve(spec, from, esm, conditionsFor(esm));
             resolved.set(key, file);
         } catch {
+            if (optional) return spec;
             const pkg = !spec.startsWith('.') && !spec.startsWith('/');
             errors.push(new ResolveMessage(`Could not resolve: "${spec}"${pkg ? '. Maybe you need to "bun install"?' : ''}`, spec, from,
                 esm ? 'import-statement' : 'require-call'));
@@ -321,7 +323,7 @@ function bundleOne(entry, o, assets) {
             m.stars = t.stars;
             m.imports = t.imports.map((i) => i.request);
             m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true));
-            for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false);
+            for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false, t.optionalRequires.includes(spec));
             for (const spec of t.dynamicImports) m.map[spec] = resolveDep(spec, m.file, true);
         }
     }

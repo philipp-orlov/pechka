@@ -711,11 +711,19 @@ private:
         }
     }
 
-    Node::Edge edge(const std::string& spec, const std::string& from, bool esm)
+    /// `optional`: a `require` only inside `try` or `catch` blocks; one that does not resolve is left for the run (Bun).
+    Node::Edge edge(const std::string& spec, const std::string& from, bool esm, bool optional = false)
     {
         if (isExternal(spec))
             return {spec, true};
-        std::string file = resolve(spec, from, esm);
+        std::string file;
+        try {
+            file = resolve(spec, from, esm);
+        } catch (const Decline&) {
+            if (!optional)
+                throw;
+            return {spec, true};
+        }
         if (file.empty() || file[0] != '/')
             return {file, true};  // a builtin
         add(file);
@@ -738,8 +746,9 @@ private:
             throw Decline{error};
         for (const script::ModuleInfo::Request& r : n.m.result.info.requests)
             n.requests.push_back(edge(r.specifier, n.m.file, true));
+        const std::vector<std::string>& optional = n.m.result.optionalRequires;
         for (const std::string& s : n.m.result.requireCalls)
-            n.requireCalls.push_back(edge(s, n.m.file, false));
+            n.requireCalls.push_back(edge(s, n.m.file, false, std::find(optional.begin(), optional.end(), s) != optional.end()));
         for (const std::string& s : n.m.result.dynamicImports)
             n.dynamicImports.push_back(edge(s, n.m.file, true));
     }
