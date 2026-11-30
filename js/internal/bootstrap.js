@@ -111,6 +111,12 @@ return {
             }, (e) => internal.onUncaught(e));
             return;
         }
+        if (native.command === 'init') {
+            internalRequire('internal/init').cli(native.argv.slice(1)).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.command === 'x') {
             internalRequire('internal/scripts').runBinary(native.argv.slice(1)).then((code) => {
                 if (code) process.exitCode = code;

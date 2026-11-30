@@ -376,8 +376,10 @@ function dependenciesOf(pkg, isRoot, production) {
     add('dependencies', 'prod');
     add('optionalDependencies', 'optional');
     if (isRoot && !production) add('devDependencies', 'dev');
-    if (!isRoot) {
-        const optionalPeers = new Set(pkg.optionalPeers || []);
+    // Peers are installed, the root's too (as Bun: `bun init` puts typescript there), unless they are optional.
+    {
+        const meta = pkg.peerDependenciesMeta || {};
+        const optionalPeers = new Set(pkg.optionalPeers || Object.keys(meta).filter((n) => meta[n] && meta[n].optional));
         const peers = pkg.peerDependencies || {};
         for (const name of Object.keys(peers)) if (!optionalPeers.has(name) && !out.some((d) => d.name === name)) out.push({ name, range: String(peers[name]), kind: 'peer' });
     }
@@ -927,6 +929,7 @@ async function run(command, args) {
 }
 
 async function installFrom(root, pkg, registry, config, opts, changing) {
+    let savedLock = false;
     const lockFile = path.join(root, 'bun.lock');
     let lock = null;
     try { lock = parseJsonc(fs.readFileSync(lockFile, 'utf8')); } catch {}
@@ -949,7 +952,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         if (text !== lockBefore) {
             if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
             fs.writeFileSync(lockFile, text);
-            err('Saved lockfile\n');
+            savedLock = true;  // said after what was extracted, as Bun says it
         }
     }
 
@@ -991,8 +994,11 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
             if (typeof r === 'string') throw new InstallError(`error: installing ${todo[i].meta.realName}@${todo[i].meta.version}: ${r}`);
         });
         err(`Resolved, downloaded and extracted [${todo.length}]\n`);
+        if (savedLock) err('Saved lockfile\n');
+        savedLock = false;
         linkBins(root, todo);
     }
+    if (savedLock) err('Saved lockfile\n');
     linkBins(root, workspaceNodes);
     // Lifecycle scripts: those of trusted dependencies that have them, then the root's.
     let blocked = 0;

@@ -501,7 +501,11 @@ void installCoreNatives(Runtime& rt, Value& native)
     static const auto slimText = [](std::string_view text, std::string& out) -> bool {
         json::Json doc;
         std::string error;
-        if (!json::Json::parse(text, doc, error) || doc.type() != json::Json::Type::Object)
+        // A packument is trusted more than a request: typescript's is 9 MB of 400,000 values.
+        json::Json::Limits limits;
+        limits.maxBytes = std::size_t(256) << 20;
+        limits.maxValues = std::size_t(50) << 20;
+        if (!json::Json::parse(text, doc, error, limits) || doc.type() != json::Json::Type::Object)
             return false;
         json::Json head = json::Json::object();
         if (const json::Json* name = doc.find("name"))
