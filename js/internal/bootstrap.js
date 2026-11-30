@@ -16,6 +16,8 @@ const internal = {
 function internalRequire(id) {
     let m = internalCache.get(id);
     if (m) return m.exports;
+    // 'node:fs' is 'node/fs' here: a module written against the public names loads as an internal one.
+    if (id.charCodeAt(4) === 58 && id.startsWith('node:')) return internalRequire('node/' + id.slice(5));
     const file = id.endsWith('.js') ? id : id + '.js';
     // The function of the source, from its image in the binary (no parse) or compiled.
     const fn = native.sourceFunction(file);

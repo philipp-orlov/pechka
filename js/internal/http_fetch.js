@@ -8,13 +8,13 @@ const nclient = native.client;
 const kRedirects = new Set([301, 302, 303, 307, 308]);
 const kNoExtra = Object.freeze({});
 
-/// The request's headers as Bun 1.3.0 sends them: the caller's, names in lower case, then the defaults it left out
+/// The request's headers as Bun 1.4.5 sends them: the caller's, names in lower case, then the defaults it left out
 /// (connection, user-agent, accept, host, and accept-encoding for fetch), then content-length. Also whether the
-/// connection is kept.
-function outgoingHeaders(user, host, encoding, bodyLength) {
-    if (user.length === 0) {
+/// connection is kept. node:http (`agent` false) sends no user-agent and no accept of its own.
+function outgoingHeaders(user, host, encoding, bodyLength, agent = true) {
+    if (user.length === 0 && agent) {
         // None of the caller's (most fetches): the defaults, with no set of names.
-        const out = ['connection', 'keep-alive', 'user-agent', 'Bun/1.3.0', 'accept', '*/*', 'host', host];
+        const out = ['connection', 'keep-alive', 'user-agent', 'Bun/1.4.5', 'accept', '*/*', 'host', host];
         if (encoding !== null) out.push('accept-encoding', encoding);
         if (bodyLength !== null) out.push('content-length', String(bodyLength));
         return [out, true];
@@ -32,8 +32,8 @@ function outgoingHeaders(user, host, encoding, bodyLength) {
         out.push(k, v);
     }
     if (!have.has('connection')) out.push('connection', 'keep-alive');
-    if (!have.has('user-agent')) out.push('user-agent', 'Bun/1.3.0');
-    if (!have.has('accept')) out.push('accept', '*/*');
+    if (agent && !have.has('user-agent')) out.push('user-agent', 'Bun/1.4.5');
+    if (agent && !have.has('accept')) out.push('accept', '*/*');
     if (!have.has('host')) out.push('host', host);
     if (encoding !== null && !have.has('accept-encoding')) out.push('accept-encoding', encoding);
     if (length !== null) out.push('content-length', length);
@@ -47,13 +47,31 @@ function hostHeader(hostname, port, defaultPort) {
 
 function fetchError(code, message, url) {
     // Bun's wording and codes.
-    const names = { 111: 'ConnectionRefused', 110: 'ETIMEDOUT', 104: 'ECONNRESET', 113: 'FailedToOpenSocket', 71: 'BadResponse' };
-    let e;
-    if (code === 111) e = new Error(`Unable to connect. Is the computer able to access the url?`);
-    else if (code === 110) e = new Error('The operation timed out.');
-    else e = new Error(message || 'fetch failed');
-    e.code = names[code] || 'ConnectionClosed';
     const tls = /^certificate verify failed: (.*)$/.exec(message || '');
+    let e;
+    if (code === 113 && /^Unable to resolve the host/.test(message || '')) {
+        let hostname = '';
+        try { hostname = new URL(url).hostname; } catch {}
+        e = new TypeError(`getaddrinfo ENOTFOUND ${hostname}`);
+        e.code = 'ENOTFOUND';
+        e.path = url;
+        e.syscall = 'getaddrinfo';
+        e.hostname = hostname;
+        e.errno = 4;
+        return e;
+    }
+    if (code === 111) {
+        e = new TypeError('ECONNREFUSED: Unable to connect. Is the computer able to access the url?');
+        e.code = 'ECONNREFUSED';
+    } else if (code === 110) {
+        e = new Error('The operation timed out.');
+        e.code = 'ETIMEDOUT';
+    } else if (tls) {
+        e = new Error(message);
+    } else {
+        e = new TypeError('ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()');
+        e.code = 'ECONNRESET';
+    }
     if (tls) {
         // OpenSSL's reason, as Bun names it.
         const reason = tls[1];
@@ -66,7 +84,7 @@ function fetchError(code, message, url) {
         e.message = reason;
     }
     e.path = url;
-    e.errno = code;
+    e.errno = e instanceof TypeError ? 0 : code;
     return e;
 }
 

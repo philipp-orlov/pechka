@@ -20,7 +20,7 @@
 namespace {
 
 constexpr const char* kVersion = "0.1.0";
-constexpr const char* kBunVersion = "1.3.0";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
+constexpr const char* kBunVersion = "1.4.5";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
 
 /// Whether the program was started under the name `name` (the last part of argv[0]).
 bool calledAs(const char* argv0, const char* name)

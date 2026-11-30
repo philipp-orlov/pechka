@@ -133,7 +133,7 @@ function reportError(e) {
 }
 
 const navigator = {
-    userAgent: `Bun/1.3.0 (pechka/0.1.0)`,
+    userAgent: 'Bun/1.4.5',
     hardwareConcurrency: native.osInfo().cpus,
     platform: native.platform,
     language: 'en-US',

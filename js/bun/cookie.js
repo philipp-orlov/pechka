@@ -7,12 +7,11 @@ const kNameRe = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const kDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const kMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/// An Expires date as Bun writes it: `Fri, 1 Jan 1970 00:00:00 -0000`. (Bun 1.3 names the weekday one day late: 1 Jan
-/// 1970 was a Thursday. Copied, so that the headers are Bun's.)
+/// An Expires date as Bun 1.4 writes it: `Thu, 01 Jan 1970 00:00:00 GMT`.
 function httpDate(d) {
     const p = (n) => String(n).padStart(2, '0');
-    return `${kDays[(d.getUTCDay() + 1) % 7]}, ${d.getUTCDate()} ${kMonths[d.getUTCMonth()]} ${d.getUTCFullYear()} ` +
-        `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} -0000`;
+    return `${kDays[d.getUTCDay()]}, ${p(d.getUTCDate())} ${kMonths[d.getUTCMonth()]} ${d.getUTCFullYear()} ` +
+        `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} GMT`;
 }
 
 function decode(s) { try { return decodeURIComponent(s); } catch { return s; } }

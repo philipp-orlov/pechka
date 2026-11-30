@@ -67,7 +67,15 @@ function serve(options) {
     // A unix domain socket: its path is where libhttp listens (sys::resolveListenAddress takes a path).
     const unixPath = options.unix ? require('node/path').resolve(String(options.unix)) : null;
     // As Bun: a file left at the path (a socket from an earlier run) is replaced.
-    if (unixPath) { try { require('node/fs').unlinkSync(unixPath); } catch {} }
+    // As Bun 1.4: a path that exists is in use, whatever is there (no file is taken away to listen).
+    if (unixPath && require('node/fs').existsSync(unixPath)) {
+        const e = new Error(`EADDRINUSE: address already in use, listen '${unixPath}'`);
+        e.code = 'EADDRINUSE';
+        e.path = unixPath;
+        e.syscall = 'listen';
+        e.errno = -98;
+        throw e;
+    }
     const tls = tlsOptions(options.tls);
     const scheme = tls ? 'https' : 'http';
     let compiled = [];
@@ -399,6 +407,12 @@ function serve(options) {
         nserve.staticRoutes(id, statics);
         compiled.sort((a, b) => a.rank - b.rank);
     }
+    /// A static Response's headers; a string body has Bun 1.4's type, as a handler's response has.
+    function staticHeaders(response) {
+        const flat = flatHeaders(response.headers);
+        if (response._textBody && !response.headers.has('content-type')) flat.push('content-type', 'text/plain;charset=utf-8');
+        return flat;
+    }
     function addRoutes(r, statics) {
         for (const path of Object.keys(r)) {
             let value = r[path];
@@ -418,12 +432,12 @@ function serve(options) {
             // A static Response at a plain path: answered by the server itself.
             if (value instanceof Response && c.rank === 0) {
                 const bytes = bodyBytesNow(value);
-                if (bytes !== undefined) statics.push('*', path, value.status, flatHeaders(value.headers), bytes);
+                if (bytes !== undefined) statics.push('*', path, value.status, staticHeaders(value), bytes);
             } else if (value && typeof value === 'object' && !(value instanceof Response) && c.rank === 0) {
                 for (const m of Object.keys(value)) {
                     if (value[m] instanceof Response) {
                         const bytes = bodyBytesNow(value[m]);
-                        if (bytes !== undefined) statics.push(m, path, value[m].status, flatHeaders(value[m].headers), bytes);
+                        if (bytes !== undefined) statics.push(m, path, value[m].status, staticHeaders(value[m]), bytes);
                     }
                 }
             }

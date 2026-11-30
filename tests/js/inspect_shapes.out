@@ -17,7 +17,7 @@
     b: 4,
   }
 ] [
-  [ 1, [ 2, [ 3, [ 4 ] ] ] ]
+  [ 1, [ 2, [Array ...] ] ]
 ]
 {
   root: "/",
@@ -48,9 +48,7 @@ Foo {
   valid_id: 2,
 } [Object: null prototype] {}
 boom Uint8Array(2) [ 1, 2 ] Promise { <resolved> } Promise { <pending> }
-Bob is 42 years and 42, %j {
-  a: 1,
-} [ 1 ]
+Bob is 42 years and 42, {"a":1} [ 1 ]
 [ "item0", "item1", "item2", "item3", "item4", "item5", "item6", "item7" ]
 {
   longPropertyName1: "some long value here",

@@ -54,7 +54,7 @@ function zlibError(r, k, max) {
         // As node: the decoder's error name in the code, its number in errno.
         const e = new Error('Decompression failed');
         e.errno = constants['BROTLI_DECODER' + r[1]];
-        e.code = 'ERR_BROTLI_DECODER' + r[1];
+        e.code = 'ERR_' + r[1];  // Bun's spelling: ERR__ERROR_FORMAT_PADDING_1
         return e;
     }
     const tooLarge = r[0] === -2;

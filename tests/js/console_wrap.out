@@ -56,7 +56,7 @@
       k0: undefined,
       k1: 123456,
       k2: undefined,
-    }, {}, [ 1, 123456, null, [], [ undefined, undefined, -2.5, -2.5 ] ] ],
+    }, {}, [ 1, 123456, null, [], [Array ...] ] ],
 }
 [ 1, {
     k2: 1,

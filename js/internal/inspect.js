@@ -498,7 +498,7 @@ function formatWithOptions(opts, ...args) {
                 case 's': {
                     const a = args[i];
                     s = typeof a === 'string' ? a : typeof a === 'bigint' ? `${a}n` :
-                        typeof a === 'object' && a !== null ? inspect(a, Object.assign({}, opts, { depth: 1 })) : String(a);
+                        typeof a === 'object' && a !== null ? inspect(a, Object.assign({}, opts, { depth: 0 })) : String(a);
                     break;
                 }
                 case 'd': case 'i': {

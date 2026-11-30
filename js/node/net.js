@@ -101,7 +101,13 @@ class Socket extends Duplex {
     }
     _onData(data) {
         this._touch();
-        if (data === null) { this.push(null); return; }
+        if (data === null) {
+            this.push(null);
+            this.read(0);  // the end is seen with no reader too (as Node)
+            // Both sides ended, and bytes nobody read hold back 'end': the socket does not keep the process (as Bun).
+            if (!this.readableEnded && this.writableFinished && !this.allowHalfOpen && this._id !== null) nnet.ref(this._id, false, false);
+            return;
+        }
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
         this.bytesRead += data.length;
         if (this._directFn !== undefined) { this._directFn(Buffer.from(data.buffer, data.byteOffset, data.byteLength)); return; }

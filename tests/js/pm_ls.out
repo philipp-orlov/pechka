@@ -1,5 +1,5 @@
 > pm ls | exit 0
-<dir> node_modules (6)
+<dir> node_modules (6 installed)
 ├── @types/bun@1.4.5
 └── typescript@5.9.3
 > pm ls --all | exit 0

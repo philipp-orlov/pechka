@@ -33,7 +33,7 @@ function start(input, init) {
             return Promise.resolve(new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }));
         }
     }
-    throw new TypeError(`fetch failed: the scheme ${url.protocol} is not supported`);
+    throw Object.assign(new TypeError('protocol must be http:, https: or s3:'), { code: 'ERR_INVALID_ARG_VALUE' });
 }
 
 function fetchData(url) {

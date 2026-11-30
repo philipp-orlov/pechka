@@ -71,7 +71,7 @@ function ls(args) {
     if (!args.includes('--all')) {
         const { pkg } = install.readPackageJson(root);
         const direct = directOf(pkg).map((d) => d.name).filter((n) => lock.packages[n]).sort();
-        out(`${root} node_modules (${names.length})\n`);
+        out(`${root} node_modules (${names.length} installed)\n`);
         direct.forEach((n, i) => out(`${i + 1 === direct.length ? '└──' : '├──'} ${n}@${versionOf(lock.packages[n])}\n`));
         return 0;
     }

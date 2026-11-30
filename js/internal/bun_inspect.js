@@ -10,7 +10,8 @@ const hasOwn = Object.prototype.hasOwnProperty;
 const fnToString = Function.prototype.toString;
 const identRe = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const kMaxArray = 100;
-const kObjectDepth = 2;  // an object deeper than this is [Object ...]; arrays have no limit
+const kObjectDepth = 2;  // console.log: an object deeper than this is [Object ...], an array [Array ...]
+const kInspectDepth = 8;  // Bun.inspect with no depth given
 
 function quoteString(s) {
     let out = '"';
@@ -52,22 +53,46 @@ function isBoxed(v) {
 }
 
 /// Whether an array is laid out over several lines from the start: its first element is an object (not a boxed
-/// primitive, Date or RegExp), a function or an array.
+/// primitive or RegExp), a function or an array.
 function startsComplex(arr) {
     for (let i = 0; i < arr.length; i++) {
         if (!(i in arr)) continue;
         const v = arr[i];
         if (typeof v === 'function') return true;
         if (v === null || typeof v !== 'object') return false;
-        return !(isBoxed(v) || v instanceof Date || v instanceof RegExp);
+        return !(isBoxed(v) || v instanceof RegExp);  // a Date opens the lines too (Bun 1.4)
     }
     return false;
 }
 
 // Line breaks follow Bun's formatter (ConsoleObject.zig): one estimate of the line's length runs through the whole
 // print; each value adds what Bun adds for it, and a list breaks before an element once the estimate passes 80.
+/// A byte count as Bun writes it: 511 bytes, 0.51 KB, 4.1 KB, 10.24 KB. One decimal when the fraction is under 0.1.
+function sizeText(n) {
+    if (n === 0) return '0 KB';
+    if (n < 512) return `${n} bytes`;
+    const magnitude = Math.min(Math.floor(Math.floor(Math.log2(n)) / 9), 8);
+    const v = n / 1000 ** magnitude;
+    return `${v.toFixed(v - Math.floor(v) < 0.1 ? 1 : 2)} ${' KMGTPEZY'[magnitude]}B`;
+}
+
+/// A Blob, a File or a Bun.file: its size or path, then its name, type and time on lines of their own.
+function blobText(v, indent) {
+    const pad = ' '.repeat(indent + 2);
+    const lines = [];
+    let head;
+    if (v._path !== undefined) head = `FileRef (${v._path !== null ? JSON.stringify(v._path) : 'fd: ' + v._fd})`;
+    else head = `${typeof File === 'function' && v instanceof File ? 'File' : 'Blob'} (${sizeText(v.size)})`;
+    if (v._name !== undefined) lines.push(`name: ${JSON.stringify(v._name)}`);
+    if (v.type) lines.push(`type: ${JSON.stringify(v.type)}`);
+    if (v._lastModified !== undefined) lines.push(`lastModified: ${v._lastModified}`);
+    if (lines.length === 0) return head;
+    return `${head} {\n${pad}${lines.join(',\n' + pad)}\n${' '.repeat(indent)}}`;
+}
+
 class Formatter {
-    constructor() {
+    constructor(maxDepth = kObjectDepth) {
+        this.maxDepth = maxDepth;
         this.seen = [];
         this.est = 0;    // Bun's estimated_line_length
         this.level = 0;  // Bun's indent (two spaces each)
@@ -101,11 +126,12 @@ class Formatter {
             this.seen.push(v);
             try { return this.entries('URL', list, depth, indent); } finally { this.seen.pop(); }
         }
+        if (typeof Blob === 'function' && v instanceof Blob) return blobText(v, indent);
         const custom = v[Symbol.for('nodejs.util.inspect.custom')];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||
             (typeof URLSearchParams === 'function' && v instanceof URLSearchParams);
         if (typeof custom === 'function' && !(v instanceof Error) && !builtIn) {
-            const r = custom.call(v, kObjectDepth - depth, { depth: kObjectDepth - depth }, require('internal/inspect').inspect);
+            const r = custom.call(v, this.maxDepth - depth, { depth: this.maxDepth - depth }, require('internal/inspect').inspect);
             if (r !== v) return typeof r === 'string' ? r : this.value(r, depth, indent, false);
         }
         if (v instanceof Date) return Number.isNaN(v.getTime()) ? 'Invalid Date' : v.toISOString();
@@ -133,11 +159,12 @@ class Formatter {
             if (Object.prototype.toString.call(v) === '[object Arguments]') return this.array(Array.prototype.slice.call(v), '', depth, indent);
             if (ArrayBuffer.isView(v) && !(v instanceof DataView)) return this.array(v, `${v.constructor.name}(${v.length}) `, depth, indent);
             if (v instanceof ArrayBuffer) return this.array(new Uint8Array(v), `ArrayBuffer(${v.byteLength}) `, depth, indent);
-            if (depth > kObjectDepth) {
+            if (depth > this.maxDepth) {
                 // Bun's object case asks goodTimeForANewLine before it sees the depth (which starts the estimate again
                 // when it is over 80); the placeholder itself counts nothing.
                 this.goodTime();
-                return '[Object ...]';
+                if ((v instanceof Map || v instanceof Set) && v.size === 0) return v instanceof Map ? 'Map {}' : 'Set {}';
+                return v instanceof Map ? '[Map ...]' : v instanceof Set ? '[Set ...]' : '[Object ...]';
             }
             if (v instanceof Map) {
                 const name = v.size ? `Map(${v.size})` : 'Map';
@@ -226,6 +253,7 @@ class Formatter {
             return `${prefix}[]`;
         }
         if (prefix) return this.typedArray(arr, prefix, depth, indent);
+        if (depth > this.maxDepth) return '[Array ...]';  // Bun 1.4: arrays have the objects' limit
         // As Bun's .Array case: more than 10 elements, or a first one that is not a primitive, opens over lines.
         let multi = length > 10;
         this.level++;
@@ -316,7 +344,15 @@ class Formatter {
 }
 
 /// One value as console.log shows it alone.
-function inspect(value) { return new Formatter().value(value, 0, 0, false); }
+/// Bun.inspect(value, { depth }): 8 levels when no depth is given (console.log shows 2).
+function inspect(value, options) {
+    const d = options && typeof options === 'object' ? options.depth : undefined;
+    if (typeof d === 'number' && d < 0) {
+        throw Object.assign(new TypeError(`expected depth to be greater than or equal to 0, got ${d}`), { code: 'ERR_INVALID_ARG_TYPE' });
+    }
+    const depth = d === Infinity || d === null ? 1e9 : typeof d === 'number' && d >= 0 ? Math.floor(d) : kInspectDepth;
+    return new Formatter(depth).value(value, 0, 0, false);
+}
 
 /// console.log's arguments: a format string's %s, %d, %i, %f, %o, %O, %c, %%; the rest joined by spaces, strings as
 /// they are.
@@ -345,7 +381,7 @@ function formatArgs(args) {
                 p++;
                 continue;
             }
-            if (i >= args.length || !'sdifoOcj'.includes(c) || c === 'j') continue;
+            if (i >= args.length || !'sdifoOcj'.includes(c)) continue;
             const a = args[i];
             let s;
             switch (c) {
@@ -358,6 +394,7 @@ function formatArgs(args) {
                 case 'f': s = String(Number(a)); break;
                 case 'o': case 'O': s = show(a); break;
                 case 'c': s = ''; break;
+                case 'j': s = JSON.stringify(a) ?? ''; break;  // throws for a cycle or a BigInt, as Bun does
             }
             out += first.slice(last, p) + s;
             last = p + 2;

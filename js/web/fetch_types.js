@@ -25,6 +25,15 @@ function concat(parts, total) {
     return out;
 }
 
+/// The types Bun gives a charset to, when written exactly so.
+const kCanonicalType = {
+    __proto__: null,
+    'text/plain': 'text/plain;charset=utf-8', 'text/html': 'text/html;charset=utf-8', 'text/css': 'text/css;charset=utf-8',
+    'text/javascript': 'text/javascript;charset=utf-8', 'application/javascript': 'text/javascript;charset=utf-8',
+    'text/jsx': 'text/javascript;charset=utf-8', 'application/json': 'application/json;charset=utf-8',
+    'application/x-www-form-urlencoded': 'application/x-www-form-urlencoded;charset=UTF-8',
+};
+
 class Blob {
     constructor(parts = [], options = {}) {
         if (parts === null || typeof parts !== 'object' || typeof parts[Symbol.iterator] !== 'function')
@@ -43,7 +52,7 @@ class Blob {
         this[kParts] = list;
         this._size = size;
         const type = options && options.type !== undefined ? String(options.type) : '';
-        this._type = /[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase();
+        this._type = kCanonicalType[type] || (/[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase());
     }
     _bytesList() { return this[kParts]; }
     _bytes() {
@@ -425,7 +434,7 @@ const bodyMixin = {
 async function consumeBody(obj) {
     const b = obj._bodyState;
     if (!b || b.source === null) return new Uint8Array(0);
-    if (obj.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
+    if (obj.bodyUsed) throw Object.assign(new TypeError('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
     if (b.stream !== null && b.stream.locked) throw new TypeError('ReadableStream is locked');
     b.used = true;
     if (b.stream !== null) return readAll(b.stream);
@@ -581,7 +590,7 @@ class Request {
     get destination() { return ''; }
     get duplex() { return 'half'; }
     clone() {
-        if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
+        if (this.bodyUsed) throw Object.assign(new TypeError('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
         const out = new Request(this, { body: null });
         out._bodyState = cloneBody(this);
         return out;
@@ -729,7 +738,7 @@ class Response {
         return this._headers;
     }
     clone() {
-        if (this.bodyUsed) throw Object.assign(new Error('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
+        if (this.bodyUsed) throw Object.assign(new TypeError('Body already used'), { code: 'ERR_BODY_ALREADY_USED' });
         const out = new Response(null, { status: this._status === 0 ? 200 : this._status, statusText: this._statusText, headers: this.headers });
         out._status = this._status;
         out._type = this._type;

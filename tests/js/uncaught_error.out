@@ -4,5 +4,5 @@ TypeError: bad thing
       at f (/home/philipp/develop/pechka/tests/js/uncaught_error.js:1:26)
       at /home/philipp/develop/pechka/tests/js/uncaught_error.js:2:1
 
-Bun v1.3.0 (Linux arm64)
+Bun v1.4.5 (Linux arm64)
 exit 1

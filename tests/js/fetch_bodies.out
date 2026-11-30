@@ -1,5 +1,5 @@
 text 200 true OK false hello /x true
-second read: Error
+second read: TypeError
 headers 1 two text/plain;charset=utf-8 ["a=1"] x-a,x-b,set-cookie
 bytes 320000
 arrayBuffer 320000

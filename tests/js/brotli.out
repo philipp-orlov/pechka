@@ -1,5 +1,5 @@
 18 hello hello hello
-Error Decompression failed ERR_BROTLI_DECODER_ERROR_FORMAT_PADDING_1 -14
+Error Decompression failed ERR__ERROR_FORMAT_PADDING_1 -14
 Error unexpected end of file Z_BUF_ERROR -5
 true true
 RangeError Cannot create a Buffer larger than 100 bytes ERR_BUFFER_TOO_LARGE

@@ -1,4 +1,4 @@
-200 true null hello from serve true
+200 true text/plain;charset=utf-8 hello from serve true
 {
   ok: true,
   list: [ 1, 2 ],
@@ -10,6 +10,6 @@ PUT yes {"a":1}
 streamed 1048576
 404 
 aborted AbortError
-refused ConnectionRefused
+refused ECONNREFUSED
 parallel 50 true
 exit 0

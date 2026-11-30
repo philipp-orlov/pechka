@@ -417,7 +417,7 @@ class ClientRequest extends OutgoingMessage {
         const body = this._chunks.length ? this._body() : null;
         const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
         const outgoing = outgoingHeaders(this._flatHeaders(), hostHeader(this.host, this.port, this._tls ? 443 : 80), null,
-            body === null ? (this.method === 'GET' || this.method === 'HEAD' ? null : 0) : body.length);
+            body === null ? (this.method === 'GET' || this.method === 'HEAD' ? null : 0) : body.length, false);
         const res = new IncomingMessage(this.socket);
         let done = false;
         this._id = nclient.request(

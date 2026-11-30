@@ -97,7 +97,13 @@ function listen(options = {}) {
     let error = null;
     server.on('error', (e) => { error = e; });
     // Bun binds before listen returns: the port is known at once.
-    if (options.unix !== undefined) server.listen(options.unix);
+    if (options.unix !== undefined) {
+        // As Bun 1.4: a path that exists is in use.
+        if (require('node/fs').existsSync(String(options.unix))) {
+            throw Object.assign(new Error(`Failed to listen at ${options.unix}`), { code: 'EADDRINUSE', syscall: 'listen', errno: -98 });
+        }
+        server.listen(options.unix);
+    }
     else server.listen(Number(options.port) || 0, options.hostname || '0.0.0.0');
     if (error) throw error;
     return new (class TCPSocketListener {

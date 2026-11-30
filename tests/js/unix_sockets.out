@@ -1,6 +1,7 @@
 listening on a path: true true
 server got hello
 closed; file gone: true
+leftover file: EADDRINUSE listen true
 HTTP/1.1 200 OK true
 stopped; file gone: true
 exit 0

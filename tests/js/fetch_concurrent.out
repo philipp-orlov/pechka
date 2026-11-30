@@ -22,7 +22,7 @@ big 3145728 341327
 streamed 3145728 true
 echo 100000
 aborted AbortError
-refused ConnectionRefused
+refused ECONNREFUSED
 timeout TimeoutError
 n=last
 exit 0

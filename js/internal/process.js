@@ -12,11 +12,11 @@ const process = new EventEmitter();
 Object.defineProperty(process, Symbol.toStringTag, { value: 'process', configurable: true });
 
 // ---- fields ----
-const kVersion = 'v24.3.0';  // the Node version Bun 1.3 reports
+const kVersion = 'v26.3.0';  // the Node version Bun 1.4.5 reports
 process.title = 'pechka';
 process.version = kVersion;
 process.versions = {
-    node: kVersion.slice(1), bun: '1.3.0', pechka: '0.1.0', libscript: '0.1.0',
+    node: kVersion.slice(1), bun: '1.4.5', pechka: '0.1.0', libscript: '0.1.0',
     uv: '1.48.0', modules: '137', napi: '10',
 };
 process.arch = native.arch;

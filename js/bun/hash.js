@@ -1,5 +1,5 @@
 // Bun.CryptoHasher, Bun.SHA1 .. Bun.SHA512_256, Bun.MD4, Bun.MD5 and Bun.sha on OpenSSL through node:crypto; Bun.hash
-// and its members on libcore's libhash (the same values as Bun 1.3.0) (match-bun.md T13-06).
+// and its members on libcore's libhash (the same values as Bun 1.4.5) (match-bun.md T13-06).
 'use strict';
 
 const crypto = require('node/crypto');
@@ -100,17 +100,18 @@ function adler32(data) {
     }
     return ((b << 16) | a) >>> 0;
 }
-// As Bun: crc32, adler32 and cityHash32 take no seed.
-const crc32 = (data) => native.zip.crc32(typeof data === 'string' ? Buffer.from(data) : bytesOf(data), 0);
 
-/// A seed as Bun 1.3.0 reads it, as two 32-bit halves: a BigInt's low 64 bits; a number only when it is an integer
-/// strictly between -2^51 and 2^51 (a negative one wraps), else 0; anything else 0. xxHash3 keeps the low 32 bits.
+/// A seed as Bun 1.4.5 reads it, as two 32-bit halves: a BigInt's low 64 bits; a number cut toward zero, a negative
+/// one wrapped, 2^64 and above the largest, NaN and below -2^63 zero; anything else 0. xxHash3 keeps the low 32 bits.
 const kNoSeed = [0, 0];
 function seedHalves(seed, bits) {
     if (seed === undefined) return kNoSeed;  // the common case, without BigInt arithmetic
     let big = 0n;
     if (typeof seed === 'bigint') big = BigInt.asUintN(64, seed);
-    else if (typeof seed === 'number' && Number.isInteger(seed) && Math.abs(seed) < 2 ** 51) big = BigInt.asUintN(64, BigInt(seed));
+    else if (typeof seed === 'number' && seed === seed) {
+        if (seed >= 18446744073709551616) big = 0xffffffffffffffffn;
+        else if (seed >= -9223372036854775808) big = BigInt.asUintN(64, BigInt(Math.trunc(seed)));
+    }
     if (bits === 32) big &= 0xffffffffn;
     return [Number(big & 0xffffffffn), Number(big >> 32n)];
 }
@@ -120,8 +121,12 @@ function hashFn(kind, name, seedBits) {
         return native.hash(kind, typeof data === 'string' || ArrayBuffer.isView(data) ? data : bytesOf(data), halves[0], halves[1]);  // the native reads a view in place
     };
     Object.defineProperty(f, 'name', { value: name });
+    Object.defineProperty(f, 'length', { value: 1 });
     return f;
 }
+
+// As Bun 1.4.5: crc32 goes on from a seed (the crc of what came before); adler32 and cityHash32 take none.
+const crc32 = (data, seed = undefined) => native.zip.crc32(typeof data === 'string' ? Buffer.from(data) : bytesOf(data), seedHalves(seed, 32)[0]);
 
 const wyhash = hashFn(0, 'wyhash');
 const hash = function hash(data, seed) { return wyhash(data, seed); };

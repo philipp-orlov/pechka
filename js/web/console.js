@@ -118,36 +118,49 @@ function elapsed(start) {
     return `${ms.toFixed(2)}ms`;
 }
 
+/// console.table as Bun 1.4 draws it: cells on one line, text from the left, widths by display columns; a Map has
+/// the columns Key and Values under row numbers, a Set and plain values the column Values.
 function renderTable(data, properties) {
     const rows = [];
     const columns = [];
-    let hasValues = false;
-    const entries = data instanceof Map ? [...data.entries()] : Array.isArray(data) ? data.map((v, i) => [i, v]) : Object.entries(data);
-    for (const [k, v] of entries) {
+    let hasValues = false, hasKeys = false;
+    const show = (v) => typeof v === 'string' ? v : inspect(v, { depth: 8, breakLength: Infinity });
+    let entries;
+    if (data instanceof Map) {
+        hasKeys = true;
+        entries = [...data.entries()].map(([k, v], i) => [i, v, k]);
+    } else if (data instanceof Set) entries = [...data].map((v, i) => [i, v]);
+    else if (Array.isArray(data)) entries = data.map((v, i) => [i, v]);
+    else entries = Object.entries(data);
+    for (const [k, v, mapKey] of entries) {
         const row = { key: String(k), cells: new Map() };
-        if (v !== null && typeof v === 'object') {
+        if (hasKeys) {
+            row.mapKey = show(mapKey);
+            hasValues = true;
+            row.value = show(v);
+        } else if (v !== null && typeof v === 'object') {
             for (const c of properties || Object.keys(v)) {
                 if (!columns.includes(c)) columns.push(c);
-                if (c in v) row.cells.set(c, inspect(v[c], { depth: 0 }));
+                if (c in v) row.cells.set(c, show(v[c]));
             }
         } else {
             hasValues = true;
-            row.value = inspect(v);
+            row.value = show(v);
         }
         rows.push(row);
     }
     const head = ['', ...columns.map(String)];
+    if (hasKeys) head.push('Key');
     if (hasValues) head.push('Values');
     const body = rows.map((r) => {
         const line = [r.key, ...columns.map((c) => r.cells.get(c) || '')];
+        if (hasKeys) line.push(r.mapKey);
         if (hasValues) line.push(r.value === undefined ? '' : r.value);
         return line;
     });
-    const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)) + 2);
-    const cell = (s, w) => {
-        const left = Math.floor((w - s.length) / 2);
-        return ' '.repeat(left) + s + ' '.repeat(w - s.length - left);
-    };
+    const wide = (s) => Bun.stringWidth(s);
+    const widths = head.map((h, i) => Math.max(wide(h), i === 0 ? 1 : 0, ...body.map((b) => wide(b[i]))) + 2);
+    const cell = (s, w) => ' ' + s + ' '.repeat(w - wide(s) - 1);
     const line = (l, m, r) => l + widths.map((w) => '─'.repeat(w)).join(m) + r;
     const out = [line('┌', '┬', '┐'), '│' + head.map((h, i) => cell(h, widths[i])).join('│') + '│', line('├', '┼', '┤')];
     for (const b of body) out.push('│' + b.map((s, i) => cell(s, widths[i])).join('│') + '│');

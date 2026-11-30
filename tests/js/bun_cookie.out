@@ -12,7 +12,7 @@ TypeError Invalid cookie name: contains invalid characters
   b: "2",
   c: "hello world",
 } [ "d=4; Path=/; SameSite=Lax", "e=5; Path=/; HttpOnly; SameSite=Lax",
-  "a=; Path=/; Expires=Fri, 1 Jan 1970 00:00:00 -0000; SameSite=Lax"
+  "a=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax"
 ]
 [] v
 exit 0

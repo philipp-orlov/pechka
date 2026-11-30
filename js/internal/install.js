@@ -303,9 +303,16 @@ function metaOf(packument, version) {
         for (const k of Object.keys(deps.peerDependencies)) if (!(deps.dependencies && k in deps.dependencies)) peers[k] = deps.peerDependencies[k];
         if (Object.keys(peers).length) deps.peerDependencies = peers; else delete deps.peerDependencies;
     }
-    if (v.peerDependenciesMeta && deps.peerDependencies) {
-        const optional = Object.keys(v.peerDependenciesMeta).filter((k) => v.peerDependenciesMeta[k].optional && k in deps.peerDependencies);
-        if (optional.length) deps.optionalPeers = optional.sort();
+    if (v.peerDependenciesMeta) {
+        // As Bun 1.4 writes them: an optional peer named only in peerDependenciesMeta is a peer of any version.
+        const meta = v.peerDependenciesMeta;
+        const optional = Object.keys(meta).filter((k) => meta[k] && meta[k].optional && !(deps.dependencies && k in deps.dependencies));
+        if (optional.length) {
+            const peers = Object.assign({}, deps.peerDependencies);
+            for (const k of optional) if (!(k in peers)) peers[k] = '*';
+            deps.peerDependencies = peers;
+            deps.optionalPeers = optional.sort();
+        }
     }
     if (v.bin) deps.bin = typeof v.bin === 'string' ? { [packument.name.replace(/^@[^/]+\//, '')]: v.bin } : v.bin;
     if (v.os) deps.os = v.os;
@@ -552,7 +559,22 @@ async function resolveTree(rootPkg, registry, production, workspaces, rootDir) {
                 if (!platformOk(meta.info)) continue;
                 // As high as it goes: the top, when the top has no package of that name; else under the one that needs it.
                 const top = root.children.get(d.name);
-                const home = !top ? root : node;
+                let home = !top ? root : node;
+                if (home === root && node !== root && meta.info.peerDependencies) {
+                    // As Bun: a package stays under the one that needs it when a peer of it is met there and not
+                    // at the top (the top has another version of the peer).
+                    const optional = meta.info.optionalPeers || [];
+                    for (const p of Object.keys(meta.info.peerDependencies)) {
+                        if (optional.includes(p)) continue;
+                        const r = String(meta.info.peerDependencies[p]);
+                        const atTop = root.children.get(p), here = node.visible(p);
+                        if (atTop && here && here !== atTop && atTop.meta && here.meta && semver.validRange(r) !== null &&
+                            !semver.satisfies(atTop.meta.version, r) && semver.satisfies(here.meta.version, r)) {
+                            home = node;
+                            break;
+                        }
+                    }
+                }
                 if (home.children.has(d.name)) continue;  // two ranges of one package wanted here: the first stays
                 const child = new Node(d.name, home, meta);
                 home.children.set(d.name, child);
@@ -594,7 +616,7 @@ function lockText(rootPkg, root, workspaces) {
         if (!keys.length) return '{}';
         return '{\n' + keys.map((k) => `${indent}  ${j(k)}: ${j(o[k])},\n`).join('') + `${indent}}`;
     };
-    let s = '{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n';
+    let s = '{\n  "lockfileVersion": 2,\n  "configVersion": 1,\n  "workspaces": {\n    "": {\n';
     if (rootPkg.name) s += `      "name": ${j(rootPkg.name)},\n`;
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
         if (rootPkg[field] && Object.keys(rootPkg[field]).length) s += `      ${j(field)}: ${object(sortKeys(rootPkg[field]), '      ')},\n`;
@@ -661,7 +683,7 @@ function inline(v) {
 /// The tree a lockfile describes, when it still fits package.json; null otherwise.
 function treeFromLock(lock, rootPkg, production, config, workspaces, rootDir) {
     const ws = lock.workspaces && lock.workspaces[''];
-    if (!ws || lock.lockfileVersion !== 1) return null;
+    if (!ws || (lock.lockfileVersion !== 1 && lock.lockfileVersion !== 2)) return null;
     const sameDeps = (pkg, entry) => ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].every((field) => {
         const a = pkg[field] || {}, b = entry[field] || {};
         const ka = Object.keys(a), kb = Object.keys(b);
