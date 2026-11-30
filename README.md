@@ -1,12 +1,37 @@
 # pechka
 
-**A JavaScript and TypeScript runtime that runs programs written for Bun. Its server answers 3 to 6 times as many
-requests as Bun's, in half the memory, from one 18 MB executable (stripped).**
+**A drop-in replacement for Bun: the runtime, the package manager, the test runner, the bundler and the script
+runner in one 18 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
+server answers 3 to 6 times as many requests as Bun's, in half the memory.**
 
 Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
 
-pechka runs your `Bun.serve` servers, your `bun:test` suites, Express, Koa and React on the server, and your `bun.lock`.
-It is built on the libscript engine, which is made to hold its memory flat for months of uptime.
+pechka runs your `Bun.serve` servers, your `bun:test` suites, Express, Koa and React on the server. It installs from
+your `package.json` and writes your `bun.lock` as Bun does, runs your `package.json` scripts, bundles, and compiles
+programs to one executable. It is built on the libscript engine, which is made to hold its memory flat for months of
+uptime.
+
+## Use it in place of Bun
+
+1. Build pechka (see [Build](#build)).
+2. Put a link named `bun` (and one named `bunx`) to it ahead of Bun on your PATH:
+   `ln -s /path/to/pechka ~/.local/bin/bun && ln -s /path/to/pechka ~/.local/bin/bunx`.
+3. Run your project as before: `bun install`, `bun run dev`, `bun test`, `bun build`, `bunx <tool>`.
+
+| Bun | pechka | Status |
+|---|---|---|
+| `bun file.ts`, `bun run file.ts` | the same | done: JavaScript, TypeScript, JSX, ES modules and CommonJS |
+| `bun run <script>`, `bun <script>` | the same | done: pre and post scripts, arguments, `node_modules/.bin` on PATH, Bun's messages |
+| `bun install`, `bun add`, `bun remove` | the same | done: `bun.lock` of Bun 1.3, workspaces, overrides, `file:` and `link:` |
+| `bun test` | the same | done: `bun:test` with Bun's output, snapshots, mocks |
+| `bun build`, `bun build --compile` | the same | done: one entry point for `--compile`, no embedded files yet |
+| `bunx <bin>`, `bun x <bin>` | the same | done: a binary of `node_modules/.bin`, else the package installed into the cache |
+| `bun --version` | `1.3.0` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
+| `bun -e`, `bun -p` | the same | done |
+| `bun init`, `bun create`, `bun update`, `bun outdated`, `bun pm`, `bun link`, `bun publish`, `bun upgrade` | | not yet |
+
+What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's modules) is listed under
+[What works](#what-works-m1-in-progress).
 
 ## Why pechka
 
@@ -118,6 +143,8 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
 ```
 pechka file.js [args...]      # also .mjs, .cjs, .ts, .mts
 pechka run file.ts
+pechka run dev [args...]        # a script of package.json (also: pechka dev)
+pechka x prettier --check .     # a package's binary (as bunx)
 pechka -e 'console.log(1 + 1)'
 pechka -p '[1, 2].map((x) => x * 2)'
 pechka test                     # *.test.ts and the others, with bun:test
