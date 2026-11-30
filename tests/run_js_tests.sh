@@ -3,6 +3,10 @@
 # usage: tests/run_js_tests.sh path/to/pechka
 PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
+# A folder of its own for the files the tests make, removed at the end.
+TMPDIR=$(mktemp -d) || exit 1
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 fail=0
 n=0
 for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
@@ -23,6 +27,12 @@ actual=$(cd ../bun_test && "$PECHKA" test 2>&1 | sed -E 's/ \[[0-9.]+ms\]//'; ec
 if [ "$actual" != "$(cat ../bun_test/expected.out)" ]; then
     echo "FAIL pechka test"
     printf '%s\n' "$actual" | diff ../bun_test/expected.out - | head -20
+    fail=$((fail + 1))
+fi
+# An in-memory database left open at exit leaves no file.
+n=$((n + 1))
+if ls "$TMPDIR" | grep -q '^pechka-sqlite-[0-9]'; then
+    echo "FAIL files of in-memory databases left in TMPDIR"
     fail=$((fail + 1))
 fi
 echo "$((n - fail))/$n passed"

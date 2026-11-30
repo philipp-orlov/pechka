@@ -293,6 +293,9 @@ void installSqliteNatives(Runtime& rt, Value& native)
                     if (entry.users == 0)
                         entry.base = options.open(path);
                     d->db = ci.arg(1).toBool() ? entry.base.openReader() : entry.base.openHandle();
+                    // The open file keeps the data; without a name, no exit (a signal too) leaves the file behind.
+                    if (!d->temp.empty())
+                        ::unlink(d->temp.c_str());
                 } catch (...) {
                     if (entry.users == 0)
                         all.files.erase(d->file);

@@ -14,7 +14,7 @@ const s2 = new Bun.ArrayBufferSink(); s2.write('xy'); const e2 = s2.end(); conso
 const s3 = new Bun.ArrayBufferSink(); s3.start({ stream: true, asUint8Array: true }); s3.write('1'); console.log(s3.flush()); s3.write('23'); console.log(s3.flush(), s3.end());
 console.log(Bun.deepMatch({ a: 1 }, { a: 1, b: 2 }), Bun.deepMatch({ a: 1, b: 2 }, { a: 1 }), Bun.deepMatch([1], [1, 2]), Bun.deepMatch({ a: { b: 1 } }, { a: { b: 1, c: 2 } }));
 console.log(Bun.indexOfLine(Buffer.from('ab\ncd\n'), 0), Bun.indexOfLine(Buffer.from('ab\ncd\n'), 3), Bun.indexOfLine(Buffer.from('ab'), 0), Bun.indexOfLine(new Uint8Array([10]), 1));
-require('fs').writeFileSync('/tmp/mm.txt', 'mapped'); const mm = Bun.mmap('/tmp/mm.txt'); console.log(mm.constructor.name, new TextDecoder().decode(mm));
+const mmPath = require('os').tmpdir() + '/mm.txt'; require('fs').writeFileSync(mmPath, 'mapped'); const mm = Bun.mmap(mmPath); console.log(mm.constructor.name, new TextDecoder().decode(mm));
 console.log(Bun.randomUUIDv5('hello', 'dns'), Bun.randomUUIDv5('hello', '6ba7b811-9dad-11d1-80b4-00c04fd430c8'), Bun.randomUUIDv5('x', 'url', 'base64'), Bun.randomUUIDv5('x', 'url', 'buffer').length);
 console.log(typeof Bun.enableANSIColors, Bun.version_with_sha.startsWith(Bun.version), Bun.embeddedFiles, Bun.origin, Bun.fetch === fetch, typeof Bun.jest);
 console.log(Object.keys(Bun.dns).sort(), (await Bun.dns.lookup('localhost', { family: 4 })).map((a) => [a.address, a.family, typeof a.ttl]));
