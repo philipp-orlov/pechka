@@ -90,9 +90,11 @@ struct State
 {
     std::map<double, std::shared_ptr<Db>> dbs;
     std::map<double, std::shared_ptr<Stmt>> stmts;
+    std::vector<Stmt*> stmtById;  ///< the statements of `stmts` by id, for the calls of each step (no tree to walk)
     double next = 1;
     std::vector<Value> cells;  ///< the values of the row being made
     Value counts;  ///< 16 bytes: the changes and the last insert rowid of the last `step` in mode 0
+    unsigned char* countsData = nullptr;  ///< where `counts` keeps them (its buffer lives as long as `counts`)
     bool readsOpen = false;  ///< some Db has a read transaction, and the end-of-turn hook is set
 };
 
@@ -260,10 +262,12 @@ void installSqliteNatives(Runtime& rt, Value& native)
     };
     // A raw pointer: the map keeps the statement alive for the call (no reference count touched per row or call).
     auto stmtOf = [st](CallInfo& ci) -> Stmt* {
-        const auto it = st->stmts.find(ci.arg(0).toDouble());
-        if (it == st->stmts.end())
-            ci.fail(script::ErrorCode::Exception, "Statement has finalized");
-        return it->second.get();
+        const std::vector<Value>& args = ci.args();
+        const double id = args.empty() ? -1 : args[0].toDouble();
+        if (id >= 0 && id < double(st->stmtById.size()))
+            if (Stmt* s = st->stmtById[std::size_t(id)])
+                return s;
+        ci.fail(script::ErrorCode::Exception, "Statement has finalized");
     };
 
     def(ctx, n, "open", [st](CallInfo& ci) -> Value {
@@ -315,8 +319,15 @@ void installSqliteNatives(Runtime& rt, Value& native)
         const auto it = st->dbs.find(id);
         if (it == st->dbs.end())
             return Value::undefined();
-        for (auto s = st->stmts.begin(); s != st->stmts.end();)
-            s = s->second->db == id ? st->stmts.erase(s) : std::next(s);
+        for (auto s = st->stmts.begin(); s != st->stmts.end();) {
+            if (s->second->db != id) {
+                ++s;
+                continue;
+            }
+            if (std::size_t(s->first) < st->stmtById.size())
+                st->stmtById[std::size_t(s->first)] = nullptr;
+            s = st->stmts.erase(s);
+        }
         std::shared_ptr<Db> d = it->second;
         st->dbs.erase(it);
         dropRead(*d);
@@ -370,11 +381,17 @@ void installSqliteNatives(Runtime& rt, Value& native)
             s->parameters = s->st.parameters();
             const double id = st->next++;
             st->stmts[id] = s;
+            if (st->stmtById.size() <= std::size_t(id))
+                st->stmtById.resize(std::size_t(id) + 1, nullptr);
+            st->stmtById[std::size_t(id)] = s.get();
             return ctx.array({Value(id), Value(double(s->st.parameters()))});
         });
     }, 2);
     def(ctx, n, "finalize", [st](CallInfo& ci) -> Value {
-        st->stmts.erase(ci.arg(0).toDouble());
+        const double id = ci.arg(0).toDouble();
+        if (id >= 0 && id < double(st->stmtById.size()))
+            st->stmtById[std::size_t(id)] = nullptr;
+        st->stmts.erase(id);
         return Value::undefined();
     }, 1);
     auto columnsOf = [&ctx](Stmt& s) {
@@ -394,12 +411,15 @@ void installSqliteNatives(Runtime& rt, Value& native)
         });
     }, 1);
     def(ctx, n, "counts", [&ctx, st](CallInfo&) -> Value {
-        if (!st->counts.isObject())
+        if (!st->counts.isObject()) {
             st->counts = ctx.newUint8Array(16);
+            st->countsData = static_cast<unsigned char*>(st->counts.bytes().data);
+        }
         return st->counts;
     }, 0);
     rt.atShutdown([st] {
         st->counts = Value();
+        st->countsData = nullptr;
         st->cells.clear();
         for (auto& [id, s] : st->stmts)
             s->keys.clear();
@@ -423,8 +443,8 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 dropRead(d);
                 s->st.each([](const sql::RowView&) { return false; });  // no Result is made for rows nobody reads
                 const double counts[2] = {double(d.db.changes()), double(d.db.lastInsertRowid())};
-                if (st->counts.isObject())
-                    std::memcpy(st->counts.bytes().data, counts, sizeof counts);
+                if (st->countsData)
+                    std::memcpy(st->countsData, counts, sizeof counts);
                 return Value::undefined();
             }
             sql::Transaction* txn = nullptr;
@@ -479,7 +499,8 @@ void installSqliteNatives(Runtime& rt, Value& native)
     // stepArgs(stmt, mode + 8 * safeIntegers, ...values): as step, the parameters by position as the arguments that
     // follow (the call gives as many as the statement gets).
     def(ctx, n, "stepArgs", [stmtOf, run](CallInfo& ci) -> Value {
-        const int bits = ci.arg(1).toInt();
+        const std::vector<Value>& args = ci.args();
+        const int bits = args.size() > 1 ? args[1].toInt() : 0;
         return run(ci, stmtOf(ci), bits & 7, (bits & 8) != 0, true);
     }, 6);
 }

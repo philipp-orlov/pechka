@@ -1,0 +1,28 @@
+> run hello a b c | exit 0
+pre
+hello a b c
+post posthello
+$ echo pre
+$ echo hello a "b c"
+$ echo post $npm_lifecycle_event
+> hello | exit 0
+pre
+hello
+post posthello
+$ echo pre
+$ echo hello
+$ echo post $npm_lifecycle_event
+> run tool | exit 0
+mytool: from-script
+$ mytool from-script
+> run name | exit 0
+scripts-test 1.2.3
+$ echo $npm_package_name $npm_package_version
+> run fail | exit 3
+$ exit 3
+error: script "fail" exited with code 3
+> run nope | exit 1
+error: Script not found "nope"
+> x mytool 1 2 | exit 0
+mytool: 1 2
+exit 0

@@ -18,8 +18,10 @@ const kConcurrency = 64;
 const kUnsupported = /^(file|link|workspace|git|github|https?):|^[^@/]+\/[^/]+$/;
 const kLocal = /^(file|link):/;
 
-function out(text) { native.write(1, text); }
-function err(text) { native.write(2, text); }
+// --silent: nothing on stdout or stderr but errors (`pechka x` installs this way before it runs a binary).
+let silent = false;
+function out(text) { if (!silent) native.write(1, text); }
+function err(text) { if (!silent || text.startsWith('error')) native.write(2, text); }
 
 class InstallError extends Error {}
 
@@ -828,7 +830,8 @@ function parseArgs(args) {
             case '--exact': case '-E': o.exact = true; break;
             case '--force': case '-f': o.force = true; break;
             case '--ignore-scripts': o.ignoreScripts = true; break;
-            case '--save': case '--no-save': case '--no-progress': case '--silent': case '--verbose': break;
+            case '--silent': silent = true; break;
+            case '--save': case '--no-save': case '--no-progress': case '--verbose': break;
             default:
                 if (a.startsWith('-')) throw new InstallError(`error: unknown option ${a}`);
                 o.packages.push(a);

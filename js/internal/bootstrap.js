@@ -111,6 +111,12 @@ return {
             }, (e) => internal.onUncaught(e));
             return;
         }
+        if (native.command === 'x') {
+            internalRequire('internal/scripts').runBinary(native.argv.slice(1)).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.evalSource !== undefined) {
             const value = loader.runEval(native.evalSource);
             if (native.printResult) {
@@ -123,6 +129,21 @@ return {
             // "pechka page.html": the dev server for the pages named.
             internalRequire('bun/html_bundle').cli(native.argv.slice(1));
             return;
+        }
+        // "pechka run build" and "pechka build-docs": a script of package.json when no file has that name, as Bun.
+        const scripts = internalRequire('internal/scripts');
+        if (!scripts.isFile(native.argv[1])) {
+            const code = scripts.runScript(native.argv[1], native.argv.slice(2));
+            if (code !== undefined) {
+                process.exitCode = code;
+                return;
+            }
+            // A bare name (no directory, no extension) that is neither a file nor a script: Bun's words for it.
+            if (native.argv[1] && !/[\/.]/.test(native.argv[1])) {
+                native.write(2, `error: Script not found "${native.argv[1]}"\n`);
+                process.exitCode = 1;
+                return;
+            }
         }
         loader.runMain(native.argv[1]);
     },

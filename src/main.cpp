@@ -20,13 +20,22 @@
 namespace {
 
 constexpr const char* kVersion = "0.1.0";
+constexpr const char* kBunVersion = "1.3.0";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
+
+/// Whether the program was started under the name `name` (the last part of argv[0]).
+bool calledAs(const char* argv0, const char* name)
+{
+    const char* slash = std::strrchr(argv0, '/');
+    return std::strcmp(slash ? slash + 1 : argv0, name) == 0;
+}
 
 void usage(std::FILE* out)
 {
     std::fprintf(out,
-                 "pechka %s: a JavaScript and TypeScript runtime\n\n"
+                 "pechka %s: a drop-in replacement for Bun (runtime, package manager, test runner, bundler)\n\n"
                  "usage: pechka [options] <file> [args...]\n"
-                 "       pechka run <file> [args...]\n"
+                 "       pechka run <file or script> [args...]   a file, or a script of package.json\n"
+                 "       pechka x <package> [args...]   run a package's binary (as bunx; installed into the cache when missing)\n"
                  "       pechka test [filters...]  run *.test.{js,ts} files with bun:test\n"
                  "       pechka build <entry...>   bundle the entry points (--outdir, --outfile, --minify, --target, --format)\n"
                  "       pechka build --compile <entry> --outfile <file>   make a standalone executable (--no-bytecode)\n"
@@ -34,7 +43,8 @@ void usage(std::FILE* out)
                  "       pechka -e <code>     run the code\n"
                  "       pechka -p <code>     run the code and print its value\n\n"
                  "  -v, --version   print the version\n"
-                 "  -h, --help      print this text\n",
+                 "  -h, --help      print this text\n\n"
+                 "A link named bun (and bunx) makes pechka answer to Bun's name: `bun --version` gives the Bun version it matches.\n",
                  kVersion);
 }
 
@@ -98,10 +108,18 @@ int main(int argc, char** argv)
     } else {
         program.reset();
     }
+    // Called as `bunx`: `pechka x`.
+    if (!job.options.program && calledAs(argv[0], "bunx")) {
+        job.options.command = "x";
+        for (; i < argc; ++i)
+            job.options.argv.push_back(argv[i]);
+        i = argc;
+    }
     for (; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "-v") == 0 || std::strcmp(a, "--version") == 0) {
-            std::printf("%s\n", kVersion);
+            // Called as `bun` (a drop-in replacement: a link named bun), the Bun version it answers as; else its own.
+            std::printf("%s\n", calledAs(argv[0], "bun") ? kBunVersion : kVersion);
             return 0;
         }
         if (std::strcmp(a, "-h") == 0 || std::strcmp(a, "--help") == 0) {
@@ -123,7 +141,7 @@ int main(int argc, char** argv)
             continue;
         static const char* const kCommands[][2] = {
             {"test", "test"}, {"build", "build"}, {"install", "install"}, {"i", "install"}, {"add", "add"}, {"a", "add"},
-            {"remove", "remove"}, {"rm", "remove"},
+            {"remove", "remove"}, {"rm", "remove"}, {"x", "x"},
         };
         const char* command = nullptr;
         for (const auto& c : kCommands)
