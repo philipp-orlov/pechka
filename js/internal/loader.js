@@ -829,6 +829,29 @@ function runMain(file) {
     if (r) r.catch((e) => internal.onUncaught(e));
 }
 
+/// A standalone executable's program (pechka build --compile): the bundle, an ES module named under /$bunfs/root/. Its
+/// code image, when it has one, spares the parse and the compile.
+function runStandalone(program) {
+    const filename = program.name;
+    const m = new Module(filename, null);
+    m.isMain = true;
+    mainModule = m;
+    registry.set(filename, m);
+    Module._cache[filename] = m;
+    process.mainModule = m;
+    const fn = program.info !== undefined ? native.standaloneFunction() : undefined;
+    if (fn !== undefined) {
+        m.info = JSON.parse(program.info);
+        m.info.fn = fn;
+        m.kind = m.info.isModule ? 'esm' : 'cjs';
+        if (m.kind === 'esm') link(m);
+    } else {
+        compileInto(m, program.source, filename);
+    }
+    const r = evaluate(m);
+    if (r) r.catch((e) => internal.onUncaught(e));
+}
+
 /// For the test runner: load and run one file as a module of its own; a promise when it is an async ES module.
 function loadFile(filename) {
     const m = new Module(filename, null);
@@ -861,5 +884,5 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
+module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
     conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };

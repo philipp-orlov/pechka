@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <string>
 
 #include "pechka/rt/runtime.hpp"
@@ -28,6 +29,7 @@ void usage(std::FILE* out)
                  "       pechka run <file> [args...]\n"
                  "       pechka test [filters...]  run *.test.{js,ts} files with bun:test\n"
                  "       pechka build <entry...>   bundle the entry points (--outdir, --outfile, --minify, --target, --format)\n"
+                 "       pechka build --compile <entry> --outfile <file>   make a standalone executable (--no-bytecode)\n"
                  "       pechka install            install the dependencies of package.json (also: add <pkg>, remove <pkg>)\n"
                  "       pechka -e <code>     run the code\n"
                  "       pechka -p <code>     run the code and print its value\n\n"
@@ -84,6 +86,18 @@ int main(int argc, char** argv)
     Job job;
     job.options.argv.push_back(argv[0]);
     int i = 1;
+    // A standalone executable (`pechka build --compile`) runs its program, and every argument is the program's. As in
+    // Bun, BUN_BE_BUN=1 makes it the runtime again (a program that starts `process.execPath` as pechka).
+    auto program = std::make_shared<pechka::standalone::Payload>();
+    const char* beRuntime = std::getenv("BUN_BE_BUN");
+    if (!(beRuntime && *beRuntime && std::strcmp(beRuntime, "0") != 0) && pechka::standalone::read("/proc/self/exe", *program)) {
+        job.options.argv.push_back(pechka::standalone::kRoot + program->name);
+        job.options.program = std::move(program);
+        for (; i < argc; ++i)
+            job.options.argv.push_back(argv[i]);
+    } else {
+        program.reset();
+    }
     for (; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "-v") == 0 || std::strcmp(a, "--version") == 0) {
@@ -130,7 +144,7 @@ int main(int argc, char** argv)
         }
         break;
     }
-    if (job.options.evalSource.empty() && job.options.command.empty() && i >= argc) {
+    if (!job.options.program && job.options.evalSource.empty() && job.options.command.empty() && i >= argc) {
         usage(stderr);
         return 2;
     }

@@ -26,6 +26,7 @@
 
 #include "pechka/native/bundle_graph.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "pechka/rt/standalone.hpp"
 #include "json/json.hpp"
 #include "script/transpile.hpp"
 #include "sys/fs.hpp"
@@ -189,6 +190,66 @@ void installCoreNatives(Runtime& rt, Value& native)
     native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
     native.set("printResult", Value(rt.options().printResult));
     native.set("command", ctx.str(rt.options().command));
+    // standalone: a standalone executable's program { name, source, info } (`pechka build --compile`), else undefined.
+    if (const auto& program = rt.options().program) {
+        Value s = ctx.object();
+        s.set("name", ctx.str(standalone::kRoot + program->name));
+        s.set("source", ctx.str(program->source));
+        s.set("info", program->info.empty() ? Value::undefined() : ctx.str(program->info));
+        native.set("standalone", s);
+    } else {
+        native.set("standalone", Value::undefined());
+    }
+    // standaloneFunction(): the module function of the standalone program from its code image; undefined when there is
+    // no image or it does not load (the loader then compiles the source).
+    def(ctx, native, "standaloneFunction", [&rt, &ctx](CallInfo&) -> Value {
+        const auto& program = rt.options().program;
+        if (!program || program->image.empty())
+            return Value::undefined();
+        const script::Assembly a = ctx.loadImage(program->image.data(), program->image.size(), program->source,
+                                                 standalone::kRoot + program->name);
+        if (!a)
+            return Value::undefined();
+        return ctx.run(a);
+    });
+    // writeExecutable(outfile, name, source, bytecode, scriptParams) -> { bytes, bytecode } or { error }: a standalone
+    // executable of the bundle `source`. With `bytecode`, the code image of the bundle goes in too, when the engine can
+    // write one (not for a direct eval or a tagged template).
+    def(ctx, native, "writeExecutable", [&ctx](CallInfo& ci) -> Value {
+        standalone::Payload p;
+        const std::string outfile = ci.arg(0).toString();
+        p.name = ci.arg(1).toString();
+        std::string scratch;
+        p.source = std::string(bytesOf(ci.arg(2), scratch));
+        Value out = ctx.object();
+        if (ci.arg(3).toBool()) {
+            std::vector<std::string> params;
+            const Value list = ci.arg(4);
+            for (std::uint32_t i = 0, n = list.isNullish() ? 0 : list.length(); i < n; ++i)
+                params.push_back(list.get(i).toString());
+            try {
+                script::ModuleInfo info;
+                // Every function compiled now: the image then holds the whole program, and it starts with no parse.
+                const script::Assembly a = ctx.compileModule(p.source, standalone::kRoot + p.name, info, params,
+                                                             script::Language::JavaScript, /*lazy=*/false);
+                std::vector<std::uint8_t> image = a.serialize();
+                p.image.assign(image.begin(), image.end());
+                p.info = ctx.global().get("JSON").get("stringify").call({moduleInfoObject(ctx, info)}).toString();
+            } catch (const std::exception&) {
+                p.image.clear();  // no image of this program: it is compiled at its start, which reports an error
+                p.info.clear();
+            }
+        }
+        std::uint64_t bytes = 0;
+        const std::string error = standalone::write(outfile, p, bytes);
+        if (!error.empty()) {
+            out.set("error", ctx.str(error));
+            return out;
+        }
+        out.set("bytes", Value(double(bytes)));
+        out.set("bytecode", Value(!p.image.empty()));
+        return out;
+    }, 5);
     native.set("pid", Value(std::int32_t(::getpid())));
     native.set("ppid", Value(std::int32_t(::getppid())));
 #if defined(__aarch64__)

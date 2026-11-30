@@ -118,6 +118,7 @@ endif()
 # --- the runtime -------------------------------------------------------------------------------------------
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
+    src/rt/standalone.cpp
     src/native/natives_core.cpp
     src/native/bundle_graph.cpp
     src/native/natives_fs.cpp
@@ -148,4 +149,5 @@ target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wext
 if(PECHKA_BUILD_TESTS)
     add_test(NAME pechka.js COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_js_tests.sh $<TARGET_FILE:pechka>)
     add_test(NAME pechka.serve COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_serve_test.sh $<TARGET_FILE:pechka>)
+    add_test(NAME pechka.compile COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_compile_test.sh $<TARGET_FILE:pechka>)
 endif()

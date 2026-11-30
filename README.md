@@ -24,6 +24,9 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
   to 380 MB.
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22
   million requests at 736,000 requests/s: the resident size stays at 22.8 MB.
+- **Programs compiled to one executable start faster and are 5 times smaller.** `pechka build --compile` puts the
+  compiled code of the whole program in the file. TypeScript's compiler starts in 78 ms (Bun 130 ms, 80 ms with
+  `--bytecode`). A hello world is 19.7 MB (Bun 97.5 MB). See [examples](examples/README.md).
 - **One 17 MB executable (stripped) with nothing to install beside it** (Bun: 97.5 MB). OpenSSL, zlib, zstd, brotli and the
   libsql engine are built in, as Bun has them.
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. What works
@@ -53,10 +56,12 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 | Promises: `await` of a value, `queueMicrotask`, `Promise.all` (1,000), `then` chains | **35, 29, 61, 278 ns** | 77-99, 86, 92, 342-353 ns |
 | Promises: `new Promise` + resolve + `await`, async call chain (2 deep) | **65, 200 ns** | 93-96, 210 ns |
 | `Bun.redis`, one command at a time | **13 to 18 us**, **24 MB** | 17 to 22 us, 51 MB |
+| `build --compile` executable, start: hello, lodash, TypeScript `transpileModule` (median) | **5.0, 8.7, 78 ms**; **21, 30** MB, 166 MB | 5.5, 11.9, 130 ms; 29, 39, **98 MB** (`--bytecode`: 5.9, 9.8, 80 ms; 175 MB for TypeScript) |
 
 | | pechka | Bun 1.3.0 |
 |---|---|---|
 | Executable | **19.4 MB** (16.7 MB stripped; OpenSSL, zlib, zstd, brotli, libdeflate, the libsql engine and the images of its own modules built in) | 97.5 MB |
+| `build --compile` of hello world, of TypeScript's compiler | **19.7 MB**, **36.6 MB** | 97.5 MB, 106 MB (146 MB with `--bytecode`) |
 | Shared libraries it needs | the C and C++ runtimes only: libc, libm, libresolv, libstdc++, libgcc_s (with `-DPECHKA_STATIC_DEPS=OFF`: also the system's OpenSSL, zlib and zstd, and a 13.5 MB executable) | the C runtime only: libc, libm, libpthread, libdl |
 
 `taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of five runs and its peak resident
@@ -83,7 +88,11 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer, and in some runs up t
    the executor in place (no closure, no call), but makes the promise and its resolve function as cells and frees them by
    count; JSC frees them in bulk. With a resolve and an `await` pechka is ahead (65 ns, Bun 93 to 96) or level (92 ns,
    Bun 90 to 92, for `withResolvers`) (`../match-bun.md` T0-44).
-6. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
+6. A compiled TypeScript compiler (9 MB of JavaScript) runs in 166 MB, Bun's in 98 MB (175 MB with `--bytecode`):
+   pechka's executable holds the compiled code of every function, and loads all of it. Without it
+   (`--no-bytecode`) the start is 0.74 s against Bun's 0.13 s: libscript's front end parses 23 MB/s, and JSC parses
+   lazily (`../match-bun.md` T0-33). `--compile` does not embed files beside the code yet (T14-05).
+7. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
    `Bun.sql`, and Redis Cluster, are not there yet.
 
 ## Build
@@ -94,7 +103,7 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer, and in some runs up t
 3. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`. Add `-DPECHKA_STATIC_DEPS=OFF` to link the system's shared
    OpenSSL, zlib and zstd instead: a smaller executable that gets the system's security updates of those libraries.
 4. Run `cmake --build build -j`.
-5. Run `tests/run_js_tests.sh build/pechka`.
+5. Run `tests/run_js_tests.sh build/pechka` and `tests/run_compile_test.sh build/pechka`.
 6. Run `tests/services/run.sh build/pechka` to test the Redis, PostgreSQL and S3 clients. It needs Docker and the
    images `redis:7-alpine`, `postgres:15-alpine` and `minio/minio:RELEASE.2023-03-20T20-16-18Z`; it starts their
    containers (ports 56379, 55432, 59000 on 127.0.0.1) and leaves them running.
@@ -108,8 +117,12 @@ pechka -e 'console.log(1 + 1)'
 pechka -p '[1, 2].map((x) => x * 2)'
 pechka test                     # *.test.ts and the others, with bun:test
 pechka build src/index.ts --outdir out [--minify] [--target bun|node|browser] [--format esm|cjs|iife]
+pechka build --compile src/server.ts --outfile server   # one executable, see examples/
 pechka install                  # also: add <pkg> [-d] [--exact], remove <pkg>
 ```
+
+[examples/](examples/README.md) has small programs: hello, a todo web API on `bun:sqlite` compiled to one
+executable, a command line tool, and a WebSocket chat.
 
 ## How it is made
 
@@ -243,6 +256,9 @@ How these got here, and what is left:
   printed by the engine (`script::transpile`) as the one function it runs, on all cores. `Bun.Transpiler`
   (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
   source maps, plugins, CSS and HTML entries.
+- `pechka build --compile`: one executable with the program and the compiled code of all of it (`--no-bytecode`: the
+  source only), `process.argv`, `Bun.main` and `import.meta.url` as in Bun's executables, `BUN_BE_BUN=1`. Not yet:
+  embedded files, other targets, `--compile-exec-argv`.
 - `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
   semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
   (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,

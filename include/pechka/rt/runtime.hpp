@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "net/io_loop.hpp"
+#include "pechka/rt/standalone.hpp"
 #include "script/script.hpp"
 #include "sched/thread_pool.hpp"
 
@@ -36,6 +37,8 @@ public:
         std::shared_ptr<WorkerLink> worker;
         int threadId = 0;
         std::string workerData;  ///< the serialized `workerData`; a worker made from source has it in `evalSource`
+        /// A standalone executable's program (`pechka build --compile`): run it in place of a file; null otherwise.
+        std::shared_ptr<const standalone::Payload> program;
     };
 
     explicit Runtime(Options options);

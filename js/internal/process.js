@@ -29,7 +29,8 @@ process.ppid = native.ppid;
 process.execPath = native.execPath;
 process.execArgv = [];
 process.argv0 = native.argv[0];
-process.argv = [native.execPath, ...native.argv.slice(1)];
+// A standalone executable's argv starts as Bun's: "bun", then the program's name under /$bunfs/root/.
+process.argv = [native.standalone ? 'bun' : native.execPath, ...native.argv.slice(1)];
 process.exitCode = undefined;
 process.isBun = true;
 process.browser = false;

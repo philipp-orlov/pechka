@@ -90,6 +90,10 @@ return {
     runMain() {
         // A worker sets up its side (parentPort, self.onmessage) before its program runs.
         if (native.worker.isWorker) internalRequire('internal/worker_scope');
+        if (native.standalone !== undefined) {
+            loader.runStandalone(native.standalone);
+            return;
+        }
         if (native.command === 'test') {
             internalRequire('internal/test_runner').run(native.argv.slice(1));
             return;
