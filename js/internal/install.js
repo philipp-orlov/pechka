@@ -158,8 +158,10 @@ class Registry {
     }
     /// The same, started while resolution goes on.
     warm(name, version, meta) { this.ensure(name, version, meta).catch(() => {}); }
+    /// Where the cache keeps a package's files.
+    cacheDir(name, version) { return path.join(this.config.cache, `${name.replace('/', '+')}@${version}`); }
     async fetchAndUnpack(name, version, meta) {
-        const dir = path.join(this.config.cache, `${name.replace('/', '+')}@${version}`);
+        const dir = this.cacheDir(name, version);
         if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
         const url = meta.tarball;
         const headers = {};
@@ -927,6 +929,8 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     try { lock = parseJsonc(fs.readFileSync(lockFile, 'utf8')); } catch {}
     const workspaces = findWorkspaces(root, pkg);
     let tree = lock && !opts.force ? treeFromLock(lock, pkg, opts.production, config, workspaces, root) : null;
+    // A tree read from the lockfile writes that lockfile again: no new text to make and compare.
+    const fromLock = tree !== null && !changing;
     const lockBefore = lock ? fs.readFileSync(lockFile, 'utf8') : null;
     if (!tree) {
         if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
@@ -937,7 +941,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     const nodes = allNodes(tree);
     // The lockfile keeps every dependency, dev ones too, even for --production.
     const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces, root) : opts.production ? null : tree;
-    if (lockTree) {
+    if (lockTree && !fromLock) {
         const text = lockText(pkg, lockTree, workspaces);
         if (text !== lockBefore) {
             if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
@@ -973,7 +977,10 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     } catch {}
     if (todo.length) {
         // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads.
-        const dirs = await Promise.all(todo.map((n) => (n.meta.local ? n.meta.dir : registry.ensure(n.meta.realName, n.meta.version, n.meta))));
+        // What the cache has already is found in one native call; only the rest is fetched (as `ensure` would).
+        const cached = todo.map((n) => (n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version)));
+        const present = native.zip.filesExist(cached.map((d) => path.join(d, 'package.json')));
+        const dirs = await Promise.all(todo.map((n, i) => (n.meta.local || present[i] ? cached[i] : registry.ensure(n.meta.realName, n.meta.version, n.meta))));
         for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
         // A `file:` directory is copied, as Bun does; the cache's files are linked.
         const results = native.zip.linkTrees(todo.map((n, i) => [dirs[i], n.dir(root), Boolean(n.meta.local)]));
@@ -988,8 +995,11 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     let blocked = 0;
     if (!opts.ignoreScripts) {
         const trusted = new Set(pkg.trustedDependencies || []);
-        for (const n of todo) {
-            if (!n.meta.hasInstallScript && !hasScripts(n.dir(root))) continue;
+        // Which packages may have an install script, from their package.json texts in one native call.
+        const maybe = native.zip.installScripts(todo.map((n) => path.join(n.dir(root), 'package.json')));
+        for (let i = 0; i < todo.length; i++) {
+            const n = todo[i];
+            if (!n.meta.hasInstallScript && (!maybe[i] || !hasScripts(n.dir(root)))) continue;
             if (!trusted.has(n.meta.realName)) {
                 blocked++;
                 continue;

@@ -74,6 +74,25 @@ peek.status = (p) => {
 };
 
 function plainBytes(b) { return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); }
+/// The one-shot gzip and raw deflate of Bun.gzipSync and the others (libzip: libdeflate in one call, as Bun). Undefined
+/// when an option other than `level` is given, or the data does not decode: node:zlib then does it, with its errors.
+function oneShot(format, compress, data, options) {
+    if (options !== undefined && options !== null) {
+        for (const k in options) if (k !== 'level') return undefined;
+    }
+    let bytes;
+    if (typeof data === 'string') bytes = Buffer.from(data);
+    else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+    else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    else return undefined;
+    if (compress) {
+        const level = options && options.level !== undefined ? options.level : -1;
+        if (typeof level !== 'number' || !(level === -1 || (level >= 0 && level <= 9))) return undefined;
+        return native.zip.deflate(format, bytes, level);
+    }
+    const r = native.zip.inflate(format, bytes);
+    return Array.isArray(r) ? undefined : r;
+}
 /// Bun.zstdCompressSync and zstdDecompressSync: a Buffer; Bun's error on bad data.
 function zstd(compress, data, options) {
     const bytes = typeof data === 'string' ? Buffer.from(data) : data instanceof ArrayBuffer ? new Uint8Array(data)
@@ -143,10 +162,10 @@ const Bun = {
     get password() { return require('bun/password').password; },
     get $() { return require('bun/shell').$; },
     // Bun gives these as Uint8Array, not Buffer.
-    gzipSync: (data, options) => plainBytes(require('node/zlib').gzipSync(data, options)),
-    gunzipSync: (data, options) => plainBytes(require('node/zlib').gunzipSync(data, options)),
-    deflateSync: (data, options) => plainBytes(require('node/zlib').deflateRawSync(data, options)),
-    inflateSync: (data, options) => plainBytes(require('node/zlib').inflateRawSync(data, options)),
+    gzipSync: (data, options) => oneShot(1, true, data, options) ?? plainBytes(require('node/zlib').gzipSync(data, options)),
+    gunzipSync: (data, options) => oneShot(1, false, data, options) ?? plainBytes(require('node/zlib').gunzipSync(data, options)),
+    deflateSync: (data, options) => oneShot(2, true, data, options) ?? plainBytes(require('node/zlib').deflateRawSync(data, options)),
+    inflateSync: (data, options) => oneShot(2, false, data, options) ?? plainBytes(require('node/zlib').inflateRawSync(data, options)),
     zstdCompressSync: (data, options) => zstd(true, data, options),
     zstdDecompressSync: (data) => zstd(false, data),
     zstdCompress: (data, options) => new Promise((resolve, reject) => setImmediate(() => { try { resolve(zstd(true, data, options)); } catch (e) { reject(e); } })),

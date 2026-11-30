@@ -17,7 +17,9 @@
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
 #include <dirent.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -224,87 +226,103 @@ std::string copyFile(const std::string& from, const std::string& to, mode_t mode
     return {};
 }
 
-/// The directory `fromName` under the open directory `fromDir` made again as `toName` under `toDir`: directories
-/// made, files hard-linked (or copied), symbolic links made again. Every call is relative to a descriptor and the
-/// kind of an entry comes from the directory itself, so a file costs one `linkat` with two short names; the paths
-/// `from` and `to` are kept only for the copy and for messages.
-std::string linkTreeAt(int fromDir, const char* fromName, int toDir, const char* toName, std::string& from, std::string& to,
-                       std::size_t& files, bool copy)
+/// The open source directory `in` made again at `rel` under the open destination root `toRoot` (`rel` empty: the root
+/// itself, already made): directories made, files hard-linked (or copied), symbolic links made again. The source is
+/// read with getdents64 (no fdopendir: no fcntl, fstat or allocation); the destination is never opened, each call
+/// names its place relative to the root. The kind of an entry comes from the directory itself, so a file costs one
+/// `linkat`. The paths `from` and `to` are kept only for the copy and for messages.
+std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std::string& to, std::size_t& files, bool copy)
 {
-    const int in = ::openat(fromDir, fromName, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (in < 0)
-        return "cannot read " + from + ": " + std::strerror(errno);
-    DIR* dir = ::fdopendir(in);
-    if (!dir) {
-        ::close(in);
-        return "cannot read " + from + ": " + std::strerror(errno);
-    }
-    ::mkdirat(toDir, toName, 0755);
-    const int out = ::openat(toDir, toName, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (out < 0) {
-        const std::string error = "cannot make " + to + ": " + std::strerror(errno);
-        ::closedir(dir);
-        return error;
-    }
+    struct Dirent64
+    {
+        std::uint64_t ino;
+        std::int64_t off;
+        unsigned short reclen;
+        unsigned char type;
+        char name[1];
+    };
+    alignas(8) char buf[8192];
     std::string error;
-    const std::size_t fromSize = from.size(), toSize = to.size();
-    while (dirent* e = ::readdir(dir)) {
-        const char* name = e->d_name;
-        if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0)))
-            continue;
-        if (copy && (std::strcmp(name, "node_modules") == 0 || std::strcmp(name, ".git") == 0))
-            continue;
-        unsigned char type = e->d_type;
-        struct stat st;
-        st.st_mode = 0644;
-        if (type == DT_UNKNOWN || (copy && type == DT_REG)) {  // a file system that does not say; or the mode, for a copy
-            if (::fstatat(in, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
-                continue;
-            type = S_ISDIR(st.st_mode) ? DT_DIR : S_ISLNK(st.st_mode) ? DT_LNK : S_ISREG(st.st_mode) ? DT_REG : DT_UNKNOWN;
+    const std::size_t fromSize = from.size(), toSize = to.size(), relSize = rel.size();
+    for (;;) {
+        const long got = ::syscall(SYS_getdents64, in, buf, sizeof buf);
+        if (got <= 0) {
+            if (got < 0)
+                error = "cannot read " + from + ": " + std::strerror(errno);
+            break;
         }
-        from.resize(fromSize);
-        to.resize(toSize);
-        ((from += '/') += name);
-        ((to += '/') += name);
-        if (type == DT_DIR) {
-            error = linkTreeAt(in, name, out, name, from, to, files, copy);
-        } else if (type == DT_LNK) {
-            char target[4096];
-            const ssize_t n = ::readlinkat(in, name, target, sizeof target - 1);
-            if (n > 0) {
-                target[n] = 0;
-                if (::symlinkat(target, out, name) != 0 && errno != EEXIST)
-                    error = "cannot link " + to + ": " + std::strerror(errno);
+        for (long at = 0; at < got && error.empty();) {
+            const auto* e = reinterpret_cast<const Dirent64*>(buf + at);
+            at += e->reclen;
+            const char* name = e->name;
+            if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0)))
+                continue;
+            if (copy && (std::strcmp(name, "node_modules") == 0 || std::strcmp(name, ".git") == 0))
+                continue;
+            unsigned char type = e->type;
+            struct stat st;
+            st.st_mode = 0644;
+            if (type == DT_UNKNOWN || (copy && type == DT_REG)) {  // a file system that does not say; or the mode, for a copy
+                if (::fstatat(in, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+                    continue;
+                type = S_ISDIR(st.st_mode) ? DT_DIR : S_ISLNK(st.st_mode) ? DT_LNK : S_ISREG(st.st_mode) ? DT_REG : DT_UNKNOWN;
             }
-        } else if (type == DT_REG) {
-            if (copy) {
-                error = copyFile(from, to, st.st_mode & 0777);
-            } else if (::linkat(in, name, out, name, 0) != 0) {
-                if (errno == EEXIST) {
-                    ::unlinkat(out, name, 0);
-                    if (::linkat(in, name, out, name, 0) == 0) {
-                        ++files;
-                        continue;
-                    }
+            from.resize(fromSize);
+            to.resize(toSize);
+            rel.resize(relSize);
+            ((from += '/') += name);
+            ((to += '/') += name);
+            if (relSize)
+                rel += '/';
+            rel += name;
+            if (type == DT_DIR) {
+                const int sub = ::openat(in, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+                if (sub < 0) {
+                    error = "cannot read " + from + ": " + std::strerror(errno);
+                } else {
+                    if (::mkdirat(toRoot, rel.c_str(), 0755) != 0 && errno != EEXIST)
+                        error = "cannot make " + to + ": " + std::strerror(errno);
+                    else
+                        error = linkDir(sub, toRoot, rel, from, to, files, copy);
+                    ::close(sub);
                 }
-                // Another file system, or too many links: a copy, with the file's mode.
-                if (::fstatat(in, name, &st, 0) != 0)
-                    st.st_mode = 0644;
-                error = copyFile(from, to, st.st_mode & 0777);
+            } else if (type == DT_LNK) {
+                char target[4096];
+                const ssize_t n = ::readlinkat(in, name, target, sizeof target - 1);
+                if (n > 0) {
+                    target[n] = 0;
+                    if (::symlinkat(target, toRoot, rel.c_str()) != 0 && errno != EEXIST)
+                        error = "cannot link " + to + ": " + std::strerror(errno);
+                }
+            } else if (type == DT_REG) {
+                if (copy) {
+                    error = copyFile(from, to, st.st_mode & 0777);
+                } else if (::linkat(in, name, toRoot, rel.c_str(), 0) != 0) {
+                    if (errno == EEXIST) {
+                        ::unlinkat(toRoot, rel.c_str(), 0);
+                        if (::linkat(in, name, toRoot, rel.c_str(), 0) == 0) {
+                            ++files;
+                            continue;
+                        }
+                    }
+                    // Another file system, or too many links: a copy, with the file's mode.
+                    if (::fstatat(in, name, &st, 0) != 0)
+                        st.st_mode = 0644;
+                    error = copyFile(from, to, st.st_mode & 0777);
+                }
+                ++files;
             }
-            ++files;
         }
         if (!error.empty())
             break;
     }
     from.resize(fromSize);
     to.resize(toSize);
-    ::close(out);
-    ::closedir(dir);  // closes `in`
+    rel.resize(relSize);
     return error;
 }
 
-/// `to` made again as `from` (see linkTreeAt). The directories above `to` are made when they are not there.
+/// `to` made again as `from` (see linkDir). The directories above `to` are made when they are not there.
 std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
 {
     if (::mkdir(to.c_str(), 0755) != 0 && errno == ENOENT) {
@@ -312,9 +330,22 @@ std::string linkTree(const std::string& from, const std::string& to, std::size_t
         const std::size_t slash = to.rfind('/');
         if (slash != std::string::npos && slash > 0)
             makeDirs(to.substr(0, slash), made);
+        ::mkdir(to.c_str(), 0755);
     }
-    std::string fromPath = from, toPath = to;
-    return linkTreeAt(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), fromPath, toPath, files, copy);
+    const int in = ::open(from.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (in < 0)
+        return "cannot read " + from + ": " + std::strerror(errno);
+    const int root = ::open(to.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (root < 0) {
+        const std::string error = "cannot make " + to + ": " + std::strerror(errno);
+        ::close(in);
+        return error;
+    }
+    std::string fromPath = from, toPath = to, rel;
+    std::string error = linkDir(in, root, rel, fromPath, toPath, files, copy);
+    ::close(root);
+    ::close(in);
+    return error;
 }
 
 /// The string that the top-level key "version" of the JSON object `t` holds, or empty: when there is none, when it
@@ -521,7 +552,13 @@ void installZipNatives(Runtime& rt, Value& native)
                 for (std::size_t i = next++; i < jobs.size(); i = next++)
                     jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
             };
-            const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
+            // As many threads as the cores this process may use (not the machine's: pinned to five of twenty, twenty threads
+        // only take turns on the directory locks of the kernel).
+        cpu_set_t usable;
+        CPU_ZERO(&usable);
+        const std::size_t cores = ::sched_getaffinity(0, sizeof usable, &usable) == 0 ? std::size_t(CPU_COUNT(&usable))
+                                                                                        : std::thread::hardware_concurrency();
+        const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max<std::size_t>(1, cores));
             std::vector<std::thread> pool;
             for (std::size_t t = 1; t < threads; ++t)
                 pool.emplace_back(work);
@@ -605,6 +642,37 @@ void installZipNatives(Runtime& rt, Value& native)
                 version = topLevelVersion(text);
             }
             out.push(version.empty() ? Value::null() : ctx.str(version));
+        }
+        return out;
+    }, 1);
+    // filesExist(paths) -> for each path whether it is there: `install` asks it of every package of the cache at once.
+    def(ctx, n, "filesExist", [&ctx](CallInfo& ci) -> Value {
+        const Value list = ci.arg(0);
+        const std::uint32_t count = list.length();
+        Value out = ctx.array(count);
+        for (std::uint32_t i = 0; i < count; ++i)
+            out.push(Value(::access(list.get(i).toString().c_str(), F_OK) == 0));
+        return out;
+    }, 1);
+    // installScripts(files) -> for each package.json whether it may have an install script: its text names
+    // "preinstall", "install" or "postinstall" (the caller parses those few to be sure). No file: false.
+    def(ctx, n, "installScripts", [&ctx](CallInfo& ci) -> Value {
+        const Value list = ci.arg(0);
+        const std::uint32_t count = list.length();
+        Value out = ctx.array(count);
+        std::string text;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            text.clear();
+            bool maybe = false;
+            if (FILE* f = std::fopen(list.get(i).toString().c_str(), "rb")) {
+                char chunk[8192];
+                for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+                    text.append(chunk, got);
+                std::fclose(f);
+                // "preinstall" and "postinstall" end in install": one search finds all three.
+                maybe = text.find("install\"") != std::string::npos;
+            }
+            out.push(Value(maybe));
         }
         return out;
     }, 1);
