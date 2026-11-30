@@ -49,7 +49,8 @@ Measured against Bun 1.3.0 on the same machine (Linux arm64, 2026-11-29; both on
 | `Bun.serve` static route, 32 connections | **1,013,000 requests/s**, **20 MB** | 200,000 requests/s, 35 MB |
 | `Bun.sql` (PostgreSQL 15), 20,000 queries at once | **3.8 us a query**, **0.32 s CPU** | 5.5 us a query, 0.78 s CPU |
 | `Bun.sql`, one query at a time | **16 to 19 us**, **34 MB** | 20 to 33 us, 73 MB |
-| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.45 us a command (level), **0.17 s CPU**, **77 MB** | 0.40 to 0.62 us, 0.25 s CPU, 132 MB |
+| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.40 to 0.42 us a command (level: the server is the limit), **0.15 s CPU**, **77 MB** | 0.40 to 0.47 us, 0.24 s CPU, 132 MB |
+| Promises: `await` of a value, `queueMicrotask`, `Promise.all` (1,000), `then` chains | **35, 29, 64, 291 ns** | 78, 86, 90, 345 ns |
 | `Bun.redis`, one command at a time | **13 to 18 us**, **24 MB** | 17 to 22 us, 51 MB |
 
 | | pechka | Bun 1.3.0 |
@@ -77,7 +78,10 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer, and in some runs up t
 4. The engine, where pechka's JavaScript meets it: regular expressions 1.5 to 9 times slower than JSC, short strings
    interned when made, `JSON.stringify` 1.7 times slower, structured clone (workers' messages) 2.8 times slower
    (`../match-bun.md` T0-42, T0-43, T13-03d).
-5. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
+5. `new Promise` by itself: 60 ns (77 ns with two parameters), Bun 13 ns; with a resolve and an `await`: 141 ns, Bun 92 ns. JSC
+   compiles the constructor into its caller and leaves out what does not escape; libscript makes the promise and its
+   resolve function as cells (`../match-bun.md` T0-44).
+6. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL and SQLite through
    `Bun.sql`, and Redis Cluster, are not there yet.
 
 ## Build
