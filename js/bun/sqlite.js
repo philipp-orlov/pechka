@@ -73,33 +73,13 @@ class Statement {
         if (row === null || this._class === null) return row;
         return Object.assign(Object.create(this._class.prototype), row);
     }
-    /// A function that makes a row's object from its values: made once per statement, so every row has one shape and
-    /// no key is looked up per row.
-    _maker() {
-        if (this._make === undefined) {
-            const names = this.columnNames;
-            const body = 'return {' + names.map((n, i) => `${JSON.stringify(n)}: v[${i}]`).join(', ') + '};';
-            this._make = names.length && new Set(names).size === names.length ? new Function('v', body) : null;
-        }
-        return this._make;
-    }
+    // The native makes each row's object with the shape of the statement's first row (Context::objectLike): one
+    // shape for all rows, and no key looked up per row.
     all(...args) {
-        const make = this._maker();
-        let rows;
-        if (make) {
-            rows = this._step(args, 2);
-            for (let i = 0; i < rows.length; i++) rows[i] = make(rows[i]);
-        } else {
-            rows = this._step(args, 1);
-        }
+        const rows = this._step(args, 1);
         return this._class === null ? rows : rows.map((r) => this._wrap(r));
     }
-    get(...args) {
-        const make = this._maker();
-        if (!make) return this._wrap(this._step(args, 3));
-        const v = this._step(args, 4);
-        return this._wrap(v === null ? null : make(v));
-    }
+    get(...args) { return this._wrap(this._step(args, 3)); }
     values(...args) { return this._step(args, 2); }
     run(...args) {
         this._step(args, 0);
@@ -147,19 +127,14 @@ class FewParameters extends Statement {
     all(a, b, c, d, e) {
         if (e !== undefined) return super.all(a, b, c, d, e);
         if (a !== null && typeof a === 'object') return super.all(a);
-        const make = this._maker();
-        const rows = this._direct(a, b, c, d, make ? 2 : 1);
-        if (make) for (let i = 0; i < rows.length; i++) rows[i] = make(rows[i]);
+        const rows = this._direct(a, b, c, d, 1);
         return this._class === null ? rows : rows.map((r) => this._wrap(r));
     }
     get(a, b, c, d, e) {
         if (e !== undefined) return super.get(a, b, c, d, e);
         if (a !== null && typeof a === 'object') return super.get(a);
-        const make = this._maker();
-        if (!make) return this._wrap(this._direct(a, b, c, d, 3));
-        const v = this._direct(a, b, c, d, 4);
-        if (v === null) return null;
-        return this._class === null ? make(v) : this._wrap(make(v));
+        const row = this._direct(a, b, c, d, 3);
+        return this._class === null ? row : this._wrap(row);
     }
     run(a, b, c, d, e) {
         if (e !== undefined) return super.run(a, b, c, d, e);

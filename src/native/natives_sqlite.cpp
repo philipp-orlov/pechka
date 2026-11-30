@@ -83,6 +83,8 @@ struct Stmt
     bool writes = false;
     std::vector<std::string> columns;
     std::vector<Value> keys;  ///< the column names as strings of the engine, made once
+    Value like;  ///< an object with these names: the next rows take its shape (Context::objectLike)
+    std::size_t likeWidth = 0;  ///< the columns `like` was made for; 0: none
     bool haveColumns = false;
 };
 
@@ -93,6 +95,7 @@ struct State
     std::vector<Stmt*> stmtById;  ///< the statements of `stmts` by id, for the calls of each step (no tree to walk)
     double next = 1;
     std::vector<Value> cells;  ///< the values of the row being made
+    std::vector<Value> blank;  ///< undefined values, for the object that gives rows their shape
     Value counts;  ///< 16 bytes: the changes and the last insert rowid of the last `step` in mode 0
     unsigned char* countsData = nullptr;  ///< where `counts` keeps them (its buffer lives as long as `counts`)
     bool readsOpen = false;  ///< some Db has a read transaction, and the end-of-turn hook is set
@@ -221,6 +224,47 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
         case sql::Type::Datetime: return ctx.str(v.toText());
     }
     return Value::null();
+}
+
+/// Binds positional parameter `i` (0-based) in its cell: a number or a short ASCII string goes in with no value made
+/// on the way.
+void bindArg(sql::Statement& st, std::size_t i, const Value& v)
+{
+    if (v.isNumber()) {
+        sql::Value& cell = st.parameter(i + 1);
+        const double d = v.toDouble();
+        if (std::floor(d) == d && std::fabs(d) <= 9007199254740991.0)
+            cell.setInteger(std::int64_t(d));
+        else
+            cell.setReal(d);
+        return;
+    }
+    if (v.isString()) {
+        // Bytes the engine keeps (base64, hex and the like) are read as they are; text is UTF-16 units.
+        if (const std::string_view bytes = v.latin1(); bytes.data()) {
+            bool ascii = true;
+            for (const char c : bytes)
+                ascii = ascii && static_cast<unsigned char>(c) < 0x80;
+            if (ascii) {
+                st.parameter(i + 1).setText(bytes);
+                return;
+            }
+        }
+        const std::u16string_view units = v.units();
+        char text[128];
+        if (units.size() <= sizeof text) {
+            std::size_t n = 0;
+            while (n < units.size() && units[n] < 0x80) {
+                text[n] = char(units[n]);
+                ++n;
+            }
+            if (n == units.size()) {
+                st.parameter(i + 1).setText(std::string_view(text, n));
+                return;
+            }
+        }
+    }
+    st.bind(i + 1, toSql(v));
 }
 
 void bindParams(sql::Statement& st, const Value& params, std::size_t parameters)
@@ -399,6 +443,8 @@ void installSqliteNatives(Runtime& rt, Value& native)
             return;
         s.columns = s.st.columnNames();
         s.keys.clear();
+        s.like = Value();
+        s.likeWidth = 0;
         for (const std::string& c : s.columns)
             s.keys.push_back(ctx.str(c));
         s.haveColumns = true;
@@ -421,8 +467,12 @@ void installSqliteNatives(Runtime& rt, Value& native)
         st->counts = Value();
         st->countsData = nullptr;
         st->cells.clear();
-        for (auto& [id, s] : st->stmts)
+        st->blank.clear();
+        for (auto& [id, s] : st->stmts) {
             s->keys.clear();
+            s->like = Value();
+            s->likeWidth = 0;
+        }
     });
     // The statement runs with the parameters bound already.
     auto run = [&ctx, &rt, st, columnsOf](CallInfo& ci, Stmt* s, int mode, bool safe, bool bindArgs) -> Value {
@@ -434,7 +484,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 if (given < s->parameters)
                     s->st.clear();
                 for (std::size_t i = 0; i < given; ++i)
-                    s->st.bind(i + 1, toSql(args[2 + i]));
+                    bindArg(s->st, i, args[2 + i]);
             } else {
                 bindParams(s->st, ci.arg(1), s->parameters);
             }
@@ -464,6 +514,8 @@ void installSqliteNatives(Runtime& rt, Value& native)
                     if (!s->haveColumns) {
                         s->columns = row.columns();
                         s->keys.clear();
+                        s->like = Value();
+                        s->likeWidth = 0;
                         for (const std::string& c : s->columns)
                             s->keys.push_back(ctx.str(c));
                         s->haveColumns = true;
@@ -477,7 +529,22 @@ void installSqliteNatives(Runtime& rt, Value& native)
                     cells[i] = toJs(ctx, row[i], safe);
                 while (objects && s->keys.size() < width)
                     s->keys.push_back(ctx.str(std::to_string(s->keys.size())));
-                Value r = objects ? ctx.object(s->keys.data(), cells.data(), width) : ctx.array(cells.data(), width);
+                Value r = Value::undefined();
+                if (objects) {
+                    // The shape of the statement's first row, when the names are as then; else by the names.
+                    if (s->likeWidth == width)
+                        r = ctx.objectLike(s->like, cells.data(), width);
+                    if (r.isUndefined()) {
+                        r = ctx.object(s->keys.data(), cells.data(), width);
+                        if (s->likeWidth != width) {
+                            st->blank.assign(width, Value::undefined());
+                            s->like = ctx.object(s->keys.data(), st->blank.data(), width);
+                            s->likeWidth = width;
+                        }
+                    }
+                } else {
+                    r = ctx.array(cells.data(), width);
+                }
                 if (first) {
                     one = r;
                     return false;
