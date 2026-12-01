@@ -133,7 +133,16 @@ const Bun = {
     stripANSI: (s) => require('node/util').stripVTControlCharacters(s),
     peek,
     randomUUIDv7,
-    resolveSync: (specifier, from) => require('internal/loader').resolve(specifier, from && from.endsWith('/') ? from + 'index.js' : from ? path.join(from, 'index.js') : null, true),
+    resolveSync: (specifier, from) => {
+        const loader = require('internal/loader');
+        try {
+            return loader.resolve(specifier, from && from.endsWith('/') ? from + 'index.js' : from ? path.join(from, 'index.js') : null, true);
+        } catch (e) {
+            // The error names the directory that was given.
+            if (e instanceof loader.ResolveMessage && from) throw loader.notFound(String(specifier), from, true);
+            throw e;
+        }
+    },
     resolve: async (specifier, from) => Bun.resolveSync(specifier, from),
     openInEditor() {},
     file: (target, options) => require('bun/file').file(target, options),
@@ -205,6 +214,7 @@ const Bun = {
     get CSRF() { return require('bun/cron_csrf').CSRF; },
     get XML() { return require('bun/xml').XML; },
     get markdown() { return require('bun/markdown').markdown; },
+    get plugin() { return require('internal/loader').plugin; },
     get sliceAnsi() { return require('bun/ansi_color').sliceAnsi; },
     get wrapAnsi() { return require('bun/ansi_color').wrapAnsi; },
     get color() { return require('bun/ansi_color').color; },

@@ -289,10 +289,27 @@ function resolveMap(map, subpath, conditions) {
     return undefined;
 }
 
-function notFound(specifier, from, esm) {
-    const e = new Error(`Cannot find ${specifier.startsWith('.') || specifier.startsWith('/') ? 'module' : 'package'} '${specifier}' from '${from}'`);
-    e.code = esm ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
-    e.specifier = specifier;
+/// The error of a specifier that names nothing, as Bun makes it: a ResolveMessage with Node's codes.
+class ResolveMessage extends Error {}
+Object.defineProperty(ResolveMessage.prototype, 'name', { value: 'ResolveMessage', writable: true, configurable: true });
+
+function notFound(specifier, from, esm, kind) {
+    const pathLike = specifier.startsWith('.') || specifier.startsWith('/');
+    let message, code = esm ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
+    if (specifier.startsWith('node:') && kind !== 'require-resolve') {
+        message = `No such built-in module: ${specifier}`;
+        code = 'ERR_UNKNOWN_BUILTIN_MODULE';
+    } else if (esm) {
+        // A package is named without the path inside it.
+        const parts = specifier.split('/');
+        const name = pathLike ? specifier : specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+        message = `Cannot find ${pathLike ? 'module' : 'package'} '${name}' imported from ${from}`;
+    } else {
+        message = `Cannot find module '${specifier}'\nRequire stack:\n- ${from}`;
+    }
+    const e = new ResolveMessage(message);
+    const hidden = { code, specifier, referrer: from, importKind: kind || (esm ? 'import-statement' : 'require-call'), level: 'error', position: null };
+    for (const k of Object.keys(hidden)) Object.defineProperty(e, k, { value: hidden[k], writable: true, enumerable: false, configurable: true });
     return e;
 }
 
@@ -450,9 +467,10 @@ function readSource(filename) {
     return text;
 }
 
-/// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs.
-function compileInto(m, source, filename) {
-    const ext = path.extname(filename);
+/// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs. `as`: the extension
+/// to read it by, when it is not the file's (a plugin names a loader).
+function compileInto(m, source, filename, as) {
+    const ext = as || path.extname(filename);
     if (ext === '.json' || ext === '.toml' || ext === '.yaml' || ext === '.yml' || ext === '.html') {
         // Data files, as Bun imports them: the parsed value is the default export (and module.exports).
         m.kind = 'json';
@@ -528,11 +546,96 @@ function jsxPragmaFor(dir) {
 }
 
 /// The record for `filename`, compiled and (ES) linked; made on first use.
+// ---- Bun.plugin (run time): modules by name, files loaded by a callback, path specifiers resolved by one ----
+const pluginModules = new Map();  // specifier -> callback
+const pluginLoads = [];           // [filter, callback]: files
+const pluginResolves = [];        // [filter, callback]: specifiers that are paths
+const kPluginExtensions = { js: '.js', jsx: '.jsx', ts: '.ts', tsx: '.tsx', json: '.json', toml: '.toml', yaml: '.yaml' };
+
+/// What a plugin's callback gave, now: a promise is run to its end here (the jobs it waits for run now). A module is
+/// linked in one step, so a callback cannot wait for the event loop.
+function pluginResult(r) {
+    let s = native.promiseState(r);
+    if (s === undefined) return r;
+    r.then(undefined, () => {});
+    for (let turn = 0; s[0] === 0 && turn < 64; turn++) {
+        native.drainJobs();
+        native.runJobs();
+        s = native.promiseState(r);
+    }
+    if (s[0] === 0) throw new Error('pechka: a plugin callback cannot wait for the event loop yet (read the file with node:fs, not with Bun.file)');
+    if (s[0] === 2) throw s[1];
+    return s[1];
+}
+
+/// The module record of what a plugin's callback returned for `id`.
+function pluginRecord(id, result, parent) {
+    if (result === null || typeof result !== 'object') throw new TypeError('onLoad() expects an object returned');
+    const loader = result.loader === undefined ? 'js' : result.loader;
+    let m;
+    if (loader === 'object') {
+        m = mockRecord(id, result.exports);
+        m.mock = false;
+        m.objectLoader = true;  // its `default` key is the default export
+    } else {
+        if (!Object.prototype.hasOwnProperty.call(kPluginExtensions, loader))
+            throw new Error('Expected loader to be one of "js", "jsx", "object", "ts", "tsx", "toml", "yaml", "json", "xml", or "md"');
+        const contents = result.contents;
+        m = new Module(id, parent || null);
+        compileInto(m, typeof contents === 'string' ? contents : Buffer.from(contents.buffer || contents, contents.byteOffset, contents.byteLength).toString(), id, kPluginExtensions[loader]);
+    }
+    registry.set(id, m);
+    return m;
+}
+
+function plugin(options) {
+    if (options === null || typeof options !== 'object') throw new TypeError('plugin needs an object as first argument');
+    if (typeof options.setup !== 'function') throw new TypeError('plugin needs a setup() function');
+    const filterOf = (name, constraints) => {
+        if (constraints === null || typeof constraints !== 'object' || !(constraints.filter instanceof RegExp))
+            throw new TypeError(`${name}() expects first argument to be an object with a filter RegExp`);
+        return constraints.filter;
+    };
+    const build = {
+        target: 'bun',
+        module(specifier, callback) {
+            if (typeof callback !== 'function') throw new TypeError('module() expects second argument to be a function');
+            pluginModules.set(String(specifier), callback);
+            return this;
+        },
+        onLoad(constraints, callback) {
+            const filter = filterOf('onLoad', constraints);
+            if (typeof callback !== 'function') throw new TypeError('onLoad() expects second argument to be a function');
+            if (constraints.namespace === undefined || constraints.namespace === 'file') pluginLoads.push([filter, callback]);
+            return this;
+        },
+        onResolve(constraints, callback) {
+            const filter = filterOf('onResolve', constraints);
+            if (typeof callback !== 'function') throw new TypeError('onResolve() expects second argument to be a function');
+            if (constraints.namespace === undefined || constraints.namespace === 'file') pluginResolves.push([filter, callback]);
+            return this;
+        },
+    };
+    const r = options.setup(build);
+    return r !== null && typeof r === 'object' && typeof r.then === 'function' ? r.then(() => undefined) : undefined;
+}
+plugin.clearAll = function clearAll() {
+    pluginModules.clear();
+    pluginLoads.length = 0;
+    pluginResolves.length = 0;
+};
+
 function load(filename, parent) {
     const mocked = mocks.get(filename);
     if (mocked) return mocked;
     let m = registry.get(filename);
     if (m) return m;
+    for (let i = 0; i < pluginLoads.length; i++) {
+        if (!pluginLoads[i][0].test(filename)) continue;
+        m = pluginRecord(filename, pluginResult(pluginLoads[i][1]({ path: filename })), parent);
+        Module._cache[filename] = m;
+        return m;
+    }
     m = new Module(filename, parent);
     registry.set(filename, m);
     Module._cache[filename] = m;
@@ -548,6 +651,19 @@ function load(filename, parent) {
 }
 
 function moduleFor(specifier, parent, esm) {
+    if (pluginModules.size !== 0 && pluginModules.has(specifier))
+        return registry.get(specifier) || pluginRecord(specifier, pluginResult(pluginModules.get(specifier)()), parent);
+    if (pluginResolves.length !== 0 && (specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/'))) {
+        // A specifier that is a path may be sent elsewhere (Bun asks its run time plugins about these only).
+        for (let i = 0; i < pluginResolves.length; i++) {
+            if (!pluginResolves[i][0].test(specifier)) continue;
+            const r = pluginResult(pluginResolves[i][1]({ path: specifier, importer: parent ? parent.filename : '' }));
+            if (r !== null && typeof r === 'object' && typeof r.path === 'string') {
+                specifier = r.path;
+                break;
+            }
+        }
+    }
     const id = resolve(specifier, parent && parent.filename, esm);
     if (!id.startsWith('/')) return loadBuiltin(id);
     return load(id, parent);
@@ -585,7 +701,16 @@ class ModuleHost {
             filename: m.filename,
             main: m.isMain,
             resolve: (s) => {
-                const r = resolve(String(s), m.filename, true);
+                s = String(s);
+                let r;
+                try {
+                    r = resolve(s, m.filename, true);
+                } catch (e) {
+                    // A path that names no file is still a URL, as in Bun.
+                    if (s.startsWith('node:') || s.startsWith('bun:')) return s;
+                    if (!(s.startsWith('./') || s.startsWith('../') || s.startsWith('/'))) throw e;
+                    r = path.resolve(m.path, s);
+                }
                 return r.startsWith('/') ? 'file://' + r : r;
             },
             require: makeRequire(m),
@@ -676,7 +801,7 @@ function namespaceOf(m) {
     if (m.state !== kEvaluated && m.state !== kEvaluating) evaluate(m);
     const ns = emptyNamespace();
     const ex = m.exports;
-    const interop = ex && (ex.__esModule || m.mock) && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
+    const interop = ex && (ex.__esModule || m.mock || m.objectLoader) && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
     Object.defineProperty(ns, 'default', { get: () => (interop ? m.exports.default : m.exports), enumerable: true });
     if (ex !== null && (typeof ex === 'object' || typeof ex === 'function')) {
         for (const k of Object.keys(ex)) {
@@ -793,7 +918,12 @@ function makeRequire(m) {
                 try { return resolve(specifier, path.join(path.resolve(p), 'index.js'), false); } catch {}
             }
         }
-        return resolve(specifier, m.filename, false);
+        try {
+            return resolve(specifier, m.filename, false);
+        } catch (e) {
+            if (e instanceof ResolveMessage) throw notFound(String(specifier), m.filename, false, 'require-resolve');
+            throw e;
+        }
     };
     require.resolve.paths = (s) => (builtinId(s) ? null : nodeModulePaths(m.path));
     require.cache = Module._cache;
@@ -887,5 +1017,5 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
+module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, ResolveMessage, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
     conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };

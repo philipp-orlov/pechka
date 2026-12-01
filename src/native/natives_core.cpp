@@ -171,6 +171,12 @@ void installCoreNatives(Runtime& rt, Value& native)
         rt.afterCallback();
         return Value::undefined();
     });
+    // runJobs(): the promise jobs alone, now, also from inside a job (a plugin's async callback is run to its end
+    // while a module loads).
+    def(ctx, native, "runJobs", [&ctx](CallInfo&) -> Value {
+        ctx.runJobs();
+        return Value::undefined();
+    });
     def(ctx, native, "exit", [&rt](CallInfo& ci) -> Value {
         rt.exit(ci.arg(0).toInt());
         return Value::undefined();  // a worker's: the program stops at the next interrupt check

@@ -132,9 +132,10 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
    pechka's own functions go around these where they can: `buf.readUInt32LE` 6.9 ns (Bun 3.9), `Buffer.write` of
    1 KB 71 ns (48), `crypto.randomUUID` 53 ns (42), `Bun.escapeHTML` of 1 KB 105 ns (Bun 159),
    `crypto.randomBytes(16)` 189 ns (Bun 305). `createHash('sha256')` with a hex digest is 440 ns (224).
-10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `plugin`, `secrets`, `Terminal`, `WebView`, `Image`,
+10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
     `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
-    and `Temporal` (TOML dates are strings).
+    and `Temporal` (TOML dates are strings). A `Bun.plugin` callback cannot wait for the event loop while a module
+    loads (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
 11. `--compile` does not embed files beside the code yet (T14-05). The dev server reloads the page on a change; Bun's
     hot module replacement keeps it. MySQL and SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
 
@@ -292,7 +293,8 @@ How these got here, and what is left:
   `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML` and `Bun.YAML` (parse and stringify), `Bun.XML`,
   `Bun.JSONC`, `Bun.JSON5`, `Bun.JSONL`, `Bun.markdown` (html, render, react), `Bun.Archive` (tar and tar.gz),
   `Bun.cron` (in-process jobs and `cron.parse`), `Bun.CSRF`, `Bun.FileSystemRouter`, `Bun.color`, `Bun.sliceAnsi`,
-  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.Cookie`, `Bun.CookieMap`,
+  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve` for path specifiers),
+  `Bun.Cookie`, `Bun.CookieMap`,
   `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
 - `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
   pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.

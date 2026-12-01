@@ -1,0 +1,34 @@
+setup module,onLoad,onResolve,target
+plugin returned undefined
+dflt 42 default,named
+1 code
+load data.custom path
+custom "HELLO CUSTOM" default
+obj {"d":2} a,default
+later "hello later\n" default
+bad ERR Error Expected loader to be one of "js", "jsx", "object", "ts", "tsx", "toml", "yaml", "json", "xml", or "md" undefined
+tt 10 default,n
+none ERR TypeError onLoad() expects an object returned undefined
+thrower ERR Error boom undefined
+resolve ./nothing.alias path,importer plugin.mjs
+alias "target module" default
+bare ERR ResolveMessage Cannot find package 'bare:thing' ERR_MODULE_NOT_FOUND
+missing ERR ResolveMessage Cannot find package 'virt:none' ERR_MODULE_NOT_FOUND
+42 {"a":1,"default":{"d":2}}
+TypeError plugin needs a setup() function
+TypeError plugin needs a setup() function
+TypeError plugin needs an object as first argument
+function true
+import nope-pkg | ResolveMessage ERR_MODULE_NOT_FOUND "Cannot find package 'nope-pkg'" 0 nope-pkg import-statement error null
+require nope-pkg | ResolveMessage MODULE_NOT_FOUND "Cannot find module 'nope-pkg'\nRequire stack:\n" 0 nope-pkg require-call error null
+require.resolve nope-pkg | ResolveMessage MODULE_NOT_FOUND "Cannot find module 'nope-pkg'\nRequire stack:\n" 0 nope-pkg require-resolve error null
+import ./nope.js | ResolveMessage ERR_MODULE_NOT_FOUND "Cannot find module './nope.js'" 0 ./nope.js import-statement error null
+require ./nope.js | ResolveMessage MODULE_NOT_FOUND "Cannot find module './nope.js'\nRequire stack:\n" 0 ./nope.js require-call error null
+require.resolve ./nope.js | ResolveMessage MODULE_NOT_FOUND "Cannot find module './nope.js'\nRequire stack:\n" 0 ./nope.js require-resolve error null
+import @scope/nope/deep | ResolveMessage ERR_MODULE_NOT_FOUND "Cannot find package '@scope/nope'" 0 @scope/nope/deep import-statement error null
+require @scope/nope/deep | ResolveMessage MODULE_NOT_FOUND "Cannot find module '@scope/nope/deep'\nRequire stack:\n" 0 @scope/nope/deep require-call error null
+require.resolve @scope/nope/deep | ResolveMessage MODULE_NOT_FOUND "Cannot find module '@scope/nope/deep'\nRequire stack:\n" 0 @scope/nope/deep require-resolve error null
+import node:nope | ResolveMessage ERR_UNKNOWN_BUILTIN_MODULE "No such built-in module: node:nope" 0 node:nope import-statement error null
+require node:nope | ResolveMessage ERR_UNKNOWN_BUILTIN_MODULE "No such built-in module: node:nope" 0 node:nope require-call error null
+require.resolve node:nope | ResolveMessage MODULE_NOT_FOUND "Cannot find module 'node:nope'\nRequire stack:\n" 0 node:nope require-resolve error null
+exit 0
