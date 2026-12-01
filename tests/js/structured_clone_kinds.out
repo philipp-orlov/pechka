@@ -1,0 +1,86 @@
+tag obj ok object [object Object] {"a":1} keys=a protoObj=true
+tag getter obj ok object [object Object] {"a":1} keys=a protoObj=true
+sym key ok object [object Object] {"a":1} keys=a protoObj=true
+arguments THROW DataCloneError DOMException 25 | The object can not be cloned.
+proxy obj THROW DataCloneError DOMException 25 | The object can not be cloned.
+proxy arr THROW DataCloneError DOMException 25 | The object can not be cloned.
+proxy nested THROW DataCloneError DOMException 25 | The object can not be cloned.
+proxy fn THROW DataCloneError DOMException 25 | The object can not be cloned.
+Math THROW DataCloneError DOMException 25 | The object can not be cloned.
+JSON THROW DataCloneError DOMException 25 | The object can not be cloned.
+Atomics THROW DataCloneError DOMException 25 | The object can not be cloned.
+Reflect THROW DataCloneError DOMException 25 | The object can not be cloned.
+globalThis THROW DataCloneError DOMException 25 | The object can not be cloned.
+class instance ok object [object Object] {"p":1} keys=p protoObj=true
+null proto ok object [object Object] {"k":1} keys=k protoObj=true
+getter ok object [object Object] {"g":7} keys=g,s protoObj=true
+nonenum ok object [object Object] {"a":1} keys=a protoObj=true
+frozen ok string false,false,{"value":1,"writable":true,"enumerable":true,"configurable":true}
+readonly prop ok string {"value":1,"writable":true,"enumerable":true,"configurable":true}
+int keys order ok string 1,2,b,a
+holes ok string 0,2,x/3/false
+arr extra ok string 0,1,x{"y":1}
+sparse ok string 3/0
+undefined vals ok string true{"a":[null,null]}true
+symbol val THROW DataCloneError DOMException 25 | The object can not be cloned.
+fn val THROW DataCloneError DOMException 25 | The object can not be cloned.
+fn top THROW DataCloneError DOMException 25 | The object can not be cloned.
+symbol top THROW DataCloneError DOMException 25 | The object can not be cloned.
+bigint ok bigint 11
+shared ok string true,true,true,true
+cycle ok string true,true,true
+shared arr ok string true,true,true
+same string ok string {"a":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","n":0,"f":1.5,"t":true,"z":null}true
+wrappers ok string [object Number]3,[object String]s,[object Boolean]false,[object BigInt]7
+date/regexp ok string 5 a+gi true
+regexp lastIndex ok number 0
+map/set ok string {"k":1}2[1,[2]]
+error ok string true,RangeError,bad,,,string
+error custom name ok string Error true false
+typed ok string 2,3 1 4 true Uint8Array
+buffer ok string Uint8Array 2 true
+dataview ok string DataView248
+two views one buffer ok boolean true
+transfer ok string 0 8
+weakmap THROW DataCloneError DOMException 25 | The object can not be cloned.
+promise THROW DataCloneError DOMException 25 | The object can not be cloned.
+no args THROW TypeError TypeError undefined | structuredClone requires 1 argument
+deep ok string 3000 1
+big array objs ok string 1000,999,-999,a,b,true,true,true
+getter in array obj ok string [{"a":1,"b":{"deep":1},"c":3},{"a":1,"b":{"deep":1},"c":3}]1true
+clone mutation safe ok string {"a":{"b":[1,2]}}{"a":{"b":[1,2,3],"z":1}}
+nums array kinds ok string [[1,2,3,"x"],[1.5,2.5,1],[1,"a",null]]
+string object keys ok string ["a"]
+Blob ok number 2
+URL THROW DataCloneError DOMException 25 | The object can not be cloned.
+Headers THROW DataCloneError DOMException 25 | The object can not be cloned.
+generator THROW DataCloneError DOMException 25 | The object can not be cloned.
+iterator THROW DataCloneError DOMException 25 | The object can not be cloned.
+weakref THROW DataCloneError DOMException 25 | The object can not be cloned.
+process.env ok string string true true
+Blob type ok string Blob x/y 3 true
+subclass typed ok string Float32Array2
+subclass map ok string Map1true
+subclass array ok string Array1
+subclass date ok string Date
+subclass error ok string Error Error x
+error name TypeError on Error ok string TypeError TypeError
+error no stack ok string undefined
+error message nonstring ok string string5
+obj create plain ok string {"own":2}true
+array w/ getter idx ok string [1,9]
+arguments nested THROW DataCloneError DOMException 25 | The object can not be cloned.
+DOMException ok string DOMExceptionAbortErrorm
+Number obj -0 ok boolean true
+invalid date ok string NaN
+transfer non-buffer THROW DataCloneError DOMException 25 | The object can not be cloned.
+transfer twice THROW DataCloneError DOMException 25 | Transfer list contains duplicate ArrayBuffer
+options null ok number 1
+detached THROW DataCloneError DOMException 25 | The object can not be cloned.
+typed over detached THROW DataCloneError DOMException 25 | The object can not be cloned.
+getter throws THROW RangeError RangeError undefined | g
+big keys ok string 1000 999
+string keys numeric big ok string 9,10,b,4294967295,-1
+File ok string n.txt text/plain;charset=utf-8 3 5 true
+true true true true true true true 7
+exit 0

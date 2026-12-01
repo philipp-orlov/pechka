@@ -57,27 +57,49 @@ function removeEntries(type, name) {
 }
 
 // ---- structuredClone ----
-function dataCloneError(what) {
+function dataCloneError() {
     const { DOMException } = require('web/events');
-    return new DOMException(`${what} could not be cloned.`, 'DataCloneError');
+    return new DOMException('The object can not be cloned.', 'DataCloneError');
 }
 
+// What has the prototype of a plain object and is none: not cloned.
+const notPlain = new Set([Math, JSON, Reflect, Atomics, globalThis]);
+const errorKinds = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+const typedKinds = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
+
 function structuredClone(value, options) {
+    if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
     const transfer = options && options.transfer ? Array.from(options.transfer) : [];
+    if (transfer.length === 0) {
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+            if (typeof value === 'symbol') throw dataCloneError();
+            return value;
+        }
+        // Plain data all the way down (the usual case) is copied by the engine in one walk.
+        const copy = native.cloneData(value);
+        if (copy !== undefined) return copy;
+    }
     const memory = new Map();
     const moved = new Map();
     for (const t of transfer) {
-        if (!(t instanceof ArrayBuffer)) throw dataCloneError('Value');
-        moved.set(t, t.transfer());
+        if (!(t instanceof ArrayBuffer)) throw dataCloneError();
+        if (moved.has(t)) {
+            const { DOMException } = require('web/events');
+            throw new DOMException('Transfer list contains duplicate ArrayBuffer', 'DataCloneError');
+        }
+        moved.set(t, null);
     }
+    for (const t of transfer) moved.set(t, t.transfer());
     const clone = (v) => {
         if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
-            if (typeof v === 'symbol') throw dataCloneError(String(v));
+            if (typeof v === 'symbol') throw dataCloneError();
             return v;
         }
-        if (typeof v === 'function') throw dataCloneError(`${Function.prototype.toString.call(v).slice(0, 40)}`);
+        if (typeof v === 'function') throw dataCloneError();
         if (memory.has(v)) return memory.get(v);
         if (moved.has(v)) return moved.get(v);
+        // (process.env is a Proxy here and a plain object to a program: its variables are copied.)
+        if (native.isProxy(v) && !(typeof process === 'object' && v === process.env)) throw dataCloneError();
         let out;
         if (Array.isArray(v)) {
             out = new Array(v.length);
@@ -88,8 +110,8 @@ function structuredClone(value, options) {
             else for (const k of keys) out[k] = clone(v[k]);
             return out;
         }
-        if (Object.getPrototypeOf(v) === Object.prototype && v[Symbol.toStringTag] === undefined) {
-            // A plain object, the usual case: none of the classes below, and not Math or JSON, which have a tag.
+        if (Object.getPrototypeOf(v) === Object.prototype && !notPlain.has(v) && Object.prototype.toString.call(v) !== '[object Arguments]') {
+            // A plain object, the usual case: none of the classes below.
             out = {};
             memory.set(v, out);
             for (const k of Object.keys(v)) out[k] = clone(v[k]);
@@ -97,10 +119,13 @@ function structuredClone(value, options) {
         }
         if (v instanceof Date) out = new Date(v.getTime());
         else if (v instanceof RegExp) out = new RegExp(v.source, v.flags);
-        else if (v instanceof ArrayBuffer) out = v.slice(0);
-        else if (ArrayBuffer.isView(v)) {
+        else if (v instanceof ArrayBuffer) {
+            if (v.detached) throw dataCloneError();
+            out = v.slice(0);
+        } else if (ArrayBuffer.isView(v)) {
             const buf = clone(v.buffer);
-            out = v instanceof DataView ? new DataView(buf, v.byteOffset, v.byteLength) : new v.constructor(buf, v.byteOffset, v.length);
+            // (The kind of the view, not its class: a Buffer comes out a Uint8Array.)
+            out = v instanceof DataView ? new DataView(buf, v.byteOffset, v.byteLength) : new typedKinds[v[Symbol.toStringTag]](buf, v.byteOffset, v.length);
         } else if (v instanceof Map) {
             out = new Map();
             memory.set(v, out);
@@ -112,20 +137,19 @@ function structuredClone(value, options) {
             for (const x of v) out.add(clone(x));
             return out;
         } else if (v instanceof Error) {
-            const C = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError }[v.name] || Error;
-            out = new C(v.message);
-            memory.set(v, out);
-            if (v.stack !== undefined) out.stack = v.stack;
-            if ('cause' in v) out.cause = clone(v.cause);
-            return out;
+            const { DOMException } = require('web/events');
+            if (v instanceof DOMException) out = new DOMException(v.message, v.name);
+            else {
+                out = new (errorKinds[v.name] || Error)(v.message);
+                out.stack = v.stack;
+            }
         } else if (v instanceof Boolean || v instanceof Number || v instanceof String || (typeof BigInt === 'function' && v instanceof BigInt)) {
             out = Object(v.valueOf());
-        } else if (v instanceof WeakMap || v instanceof WeakSet || v instanceof Promise || (typeof WeakRef === 'function' && v instanceof WeakRef)) {
-            throw dataCloneError(Object.prototype.toString.call(v));
+        } else if (typeof Blob === 'function' && v instanceof Blob) {
+            out = typeof File === 'function' && v instanceof File ? new File([v], v.name, { type: v.type, lastModified: v.lastModified }) : v.slice(0, v.size, v.type);
         } else {
-            const tag = Object.prototype.toString.call(v);
-            if (tag !== '[object Object]' && tag !== '[object Arguments]' && !(typeof Blob === 'function' && v instanceof Blob))
-                throw dataCloneError(tag);
+            // An object of a class of the program is copied as a plain object; one of any other built-in kind is not.
+            if (notPlain.has(v) || Object.prototype.toString.call(v) !== '[object Object]') throw dataCloneError();
             out = {};
             memory.set(v, out);
             for (const k of Object.keys(v)) out[k] = clone(v[k]);
@@ -134,7 +158,6 @@ function structuredClone(value, options) {
         memory.set(v, out);
         return out;
     };
-    if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
     return clone(value);
 }
 

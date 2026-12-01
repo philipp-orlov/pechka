@@ -927,6 +927,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         return out;
     }, 1);
     def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
+    // cloneData(object): a deep copy of plain data (script::Context::cloneData), or undefined for what is not.
+    def(ctx, native, "cloneData", [&ctx](CallInfo& ci) -> Value {
+        Value copy;
+        return ctx.cloneData(ci.arg(0), copy) ? copy : Value::undefined();
+    }, 1);
 }
 
 }  // namespace pechka
