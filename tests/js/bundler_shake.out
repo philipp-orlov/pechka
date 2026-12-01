@@ -8,4 +8,8 @@ one,three,two a,b string
   in the bundle: MARK_IDLE MARK_THREE
 one,three,two,used used dep
   in the bundle: MARK_THREE
+Alpha,a,b,beta,default,one,zeta {"Alpha":2,"a":"group.a","b":"group.b","default":3,"one":1,"zeta":1}
+  in the bundle: none of the marks
+Alpha,a,b,beta,default,one,zeta {"Alpha":2,"a":"group.a","b":"group.b","default":3,"one":1,"zeta":1}
+  in the bundle: none of the marks
 exit 0

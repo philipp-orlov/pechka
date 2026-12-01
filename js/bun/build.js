@@ -50,6 +50,16 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
       });
     return ns;
   }
+  // The keys of a namespace object are in the order of their code units.
+  function sortNs(ns) {
+    var keys = Object.keys(ns), k = 1;
+    while (k < keys.length && keys[k - 1] < keys[k]) k++;
+    if (k < keys.length) keys.sort().forEach(function (key) {
+      var d = Object.getOwnPropertyDescriptor(ns, key);
+      delete ns[key];
+      Object.defineProperty(ns, key, d);
+    });
+  }
   function names(dep, seen) {
     if (typeof dep === "string") { var e = external(dep, true); return e ? Object.keys(e) : []; }
     if (seen.has(dep)) return [];
@@ -82,6 +92,7 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
             Object.defineProperty(ns, n, { get: function () { return nsOf(dep)[n]; }, enumerable: true, configurable: true });
         });
       });
+      sortNs(ns);
     }
     return r;
   }
@@ -105,6 +116,7 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
     return {
       export: function (list) {
         for (var k = 0; k < list.length; k += 2) Object.defineProperty(r.ns, list[k], { get: list[k + 1], enumerable: true, configurable: true });
+        sortNs(r.ns);
       },
       import: function (spec) {
         var dep = hasOwn.call(d[8], spec) ? d[8][spec] : String(spec);

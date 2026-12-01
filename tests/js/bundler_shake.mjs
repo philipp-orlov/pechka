@@ -59,10 +59,13 @@ console.log(used(), other, fromStar, group.a, ns.one + ns.two, quiet, one);
 put('src/whole.js', `
 import * as ns from 'lib/ns.js';
 const lazy = await import('lib/group.js');
-console.log(Object.keys(ns).sort().join(), Object.keys(lazy).join(), typeof require('lib/idle.js').c);
+console.log(Object.keys(ns).join(), Object.keys(lazy).join(), typeof require('lib/idle.js').c);
 `);
 put('src/reexport.js', "export { used } from 'lib'; export * from 'lib/ns.js';\n");
-put('src/import-reexport.js', "import * as all from './reexport.js'; console.log(Object.keys(all).sort().join(), all.used());\n");
+put('src/import-reexport.js', "import * as all from './reexport.js'; console.log(Object.keys(all).join(), all.used());\n");
+// The keys of a namespace object are sorted, wherever the exports come from.
+put('src/keys-of.js', "export const zeta = 1; export { one } from 'lib/one.js'; export * from 'lib/group.js'; export const Alpha = 2; export default 3; export function beta() {}\n");
+put('src/keys.js', "import * as ns from './keys-of.js'; console.log(Object.keys(ns).join(), JSON.stringify(ns));\n");
 
 const marks = ['MARK_INDEX', 'MARK_NEVER_READ', 'MARK_UNUSED', 'MARK_STAR_UNUSED', 'MARK_IDLE', 'MARK_HELPER', 'MARK_THREE', 'MARK_WITH_EFFECT', 'MARK_EFFECT'];
 const run = (entry, ...flags) => {
@@ -78,4 +81,6 @@ console.log(run('src/named.js'));
 console.log(run('src/named.js', '--minify'));
 console.log(run('src/whole.js'));
 console.log(run('src/import-reexport.js'));
+console.log(run('src/keys.js'));
+console.log(run('src/keys.js', '--minify'));
 rmSync(dir, { recursive: true, force: true });
