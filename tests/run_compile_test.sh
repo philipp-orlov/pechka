@@ -30,6 +30,18 @@ exit 1" "$(./wc nofile 2>&1; echo "exit $?")"
 
     check "BUN_BE_BUN $flag" "3" "$(BUN_BE_BUN=1 elsewhere/argv -p '1 + 2')"
 
+    # The executable reads a function from its code image at the first call: what is asked of one never called is the same.
+    cat > names.js <<'EOF'
+function never(a, b) {}
+class K { static s() {} }
+const o = { m() {}, f: function inner() {}, g: () => 1 };
+let message;
+try { K(); } catch (e) { message = e.message; }
+console.log([never.name, never.length, o.m.name, o.f.name, o.g.name, K.name, K.s.name, never.bind(null).name, message].join('|'));
+EOF
+    "$PECHKA" build --compile $flag names.js --outfile elsewhere/names >/dev/null || { echo "FAIL build names $flag"; exit 1; }
+    check "names $flag" "$("$PECHKA" names.js)" "$(elsewhere/names)"
+
     port=$((20000 + RANDOM % 20000))
     (cd elsewhere && PORT=$port exec ../todo >/dev/null) &
     server=$!
