@@ -3,6 +3,8 @@
 
 // The natives of the process: output, timers, the environment, module compilation, and a look inside values.
 #if defined(__linux__)
+#include <fcntl.h>
+#include <sys/uio.h>
 #include <deque>
 #include <malloc.h>  // mallinfo2 with glibc
 #endif
@@ -644,12 +646,11 @@ void installCoreNatives(Runtime& rt, Value& native)
     });
     // bundleJoin(parts) -> Uint8Array: each part a string, or `true` for the bundle's list of modules (`bundleRows`).
     // The printed codes are then freed.
-    def(ctx, native, "bundleJoin", [&ctx, printed, pending](CallInfo& ci) -> Value {
-        const Value parts = ci.arg(0);
+    // bundleWrite(file, parts) -> the number of bytes, or a string that says why not: the same text written to
+    // `file` from its pieces, with no copy of it made here.
+    const auto piecesOf = [pending](const Value& parts, std::vector<std::string>& texts, std::vector<std::string_view>& pieces) {
         const std::uint32_t count = parts.length();
-        // The pieces, then the exact size, then each one copied once into the array that is returned.
-        std::vector<std::string> texts(count);
-        std::vector<std::string_view> pieces;
+        texts.resize(count);
         std::size_t total = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const Value part = parts.get(i);
@@ -663,17 +664,67 @@ void installCoreNatives(Runtime& rt, Value& native)
             for (std::size_t k = first; k < pieces.size(); ++k)
                 total += pieces[k].size();
         }
+        return total;
+    };
+    const auto done = [printed, pending] {
+        *pending = PendingBundle();
+        printed->clear();
+        printed->shrink_to_fit();
+    };
+    def(ctx, native, "bundleJoin", [&ctx, piecesOf, done](CallInfo& ci) -> Value {
+        // The pieces, then the exact size, then each one copied once into the array that is returned.
+        std::vector<std::string> texts;
+        std::vector<std::string_view> pieces;
+        const std::size_t total = piecesOf(ci.arg(0), texts, pieces);
         Value bytes = ctx.newUint8Array(total);
         char* to = total ? reinterpret_cast<char*>(bytes.bytes().data) : nullptr;
         for (const std::string_view piece : pieces) {
             std::memcpy(to, piece.data(), piece.size());
             to += piece.size();
         }
-        *pending = PendingBundle();
-        printed->clear();
-        printed->shrink_to_fit();
+        done();
         return bytes;
     }, 1);
+    def(ctx, native, "bundleWrite", [&ctx, piecesOf, done](CallInfo& ci) -> Value {
+        std::vector<std::string> texts;
+        std::vector<std::string_view> pieces;
+        const std::size_t total = piecesOf(ci.arg(1), texts, pieces);
+        // The pieces that follow one another in memory (the statements of a module that stay) go as one.
+        std::vector<iovec> vectors;
+        for (const std::string_view piece : pieces) {
+            if (piece.empty())
+                continue;
+            if (!vectors.empty() && static_cast<const char*>(vectors.back().iov_base) + vectors.back().iov_len == piece.data())
+                vectors.back().iov_len += piece.size();
+            else
+                vectors.push_back(iovec{const_cast<char*>(piece.data()), piece.size()});
+        }
+        const std::string file = ci.arg(0).toString();
+        const int fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+        std::string error;
+        if (fd < 0)
+            error = std::strerror(errno);
+        for (std::size_t at = 0; error.empty() && at < vectors.size();) {
+            const ssize_t n = ::writev(fd, &vectors[at], int(std::min<std::size_t>(vectors.size() - at, 1024)));
+            if (n < 0) {
+                if (errno != EINTR)
+                    error = std::strerror(errno);
+                continue;
+            }
+            // What was written is taken off the front.
+            std::size_t left = std::size_t(n);
+            while (at < vectors.size() && left >= vectors[at].iov_len)
+                left -= vectors[at++].iov_len;
+            if (at < vectors.size()) {
+                vectors[at].iov_base = static_cast<char*>(vectors[at].iov_base) + left;
+                vectors[at].iov_len -= left;
+            }
+        }
+        if (fd >= 0)
+            ::close(fd);
+        done();
+        return error.empty() ? Value(double(total)) : ctx.str(error);
+    }, 2);
     // bundleGraph(entry, options) -> leaves | null: the module graph of a bundle, walked on all cores (see
     // native/bundle_graph.hpp) and shaken; null when it gives up (the bundler then walks it in JavaScript). options:
     // { minify, scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,

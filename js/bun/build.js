@@ -400,7 +400,8 @@ function quoteName(n) { return /^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify
 
 /// The text of the bundle: `rows` is what the native side says of its list of modules ([modules, isAsync, externals,
 /// requiresExternal, entryNames]: `native.bundleRows`), which it holds and `native.bundleJoin` puts in.
-function emit(rows, o) {
+/// With `file`, the text is written there and the result is its size in bytes.
+function emit(rows, o, file) {
     const nl = o.minify ? '' : '\n';
     const parts = [];
     let out = o.target === 'bun' ? '// @bun\n' : '';
@@ -448,7 +449,10 @@ function emit(rows, o) {
         out += `${runExpr};${nl}})();${nl}`;
     }
     parts.push(out);
-    return native.bundleJoin(parts);
+    if (file === undefined) return native.bundleJoin(parts);
+    const size = native.bundleWrite(file, parts);
+    if (typeof size !== 'number') throw new BuildMessage(`${file}: ${size}`);
+    return size;
 }
 
 let minifiedRuntime = null;
@@ -506,8 +510,9 @@ function outputName(o, entry) {
     return out;
 }
 
-/// The work of `Bun.build`: { outputs: [{ path, bytes, kind, loader }], logs, modules }.
-function run(o) {
+/// The work of `Bun.build`: { outputs: [{ path, bytes, kind, loader }], logs, modules }. With `toFiles`, each bundle
+/// is written to its file in `o.outdir` at once, and its output has `size` and `fullPath` and no `bytes`.
+function run(o, toFiles) {
     const outputs = [];
     const logs = [];
     let modules = 0;
@@ -520,7 +525,15 @@ function run(o) {
         try {
             const rows = bundleOne(entry, o, assets);
             modules += rows[0];
-            outputs.push({ path: outputName(o, entry), bytes: emit(rows, o), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' });
+            const out = { path: outputName(o, entry), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' };
+            if (toFiles) {
+                out.fullPath = path.join(o.outdir, out.path);
+                fs.mkdirSync(path.dirname(out.fullPath), { recursive: true });
+                out.size = emit(rows, o, out.fullPath);
+            } else {
+                out.bytes = emit(rows, o);
+            }
+            outputs.push(out);
         } catch (e) {
             if (Array.isArray(e)) logs.push(...e);
             else if (e instanceof BuildMessage) logs.push(e);
@@ -549,6 +562,7 @@ class BuildArtifact extends Blob {
 
 function write(o, result) {
     for (const out of result.outputs) {
+        if (out.fullPath !== undefined) continue;  // written already
         const full = path.join(o.outdir, out.path);
         fs.mkdirSync(path.dirname(full), { recursive: true });
         fs.writeFileSync(full, out.bytes);
@@ -632,7 +646,8 @@ function cli(args) {
         o.outdir = path.dirname(path.resolve(outfile));
         o.naming = path.basename(outfile);
     }
-    const result = run(o);
+    // (One bundle goes to its file as it is put together. Of several, none is written when one fails.)
+    const result = run(o, Boolean(o.outdir) && o.entries.length === 1);
     const errors = result.logs.filter((l) => l.level === 'error');
     if (errors.length) {
         for (const e of errors) native.write(2, `error: ${e.message}${e.position && e.position.file ? `\n    at ${e.position.file}` : ''}\n`);
@@ -644,7 +659,7 @@ function cli(args) {
     }
     write(o, result);
     const ms = Math.round(native.now() - started);
-    const rows = result.outputs.map((out) => [out.path, sizeText(out.bytes.length), out.kind === 'entry-point' ? '  (entry point)' : '']);
+    const rows = result.outputs.map((out) => [out.path, sizeText(out.size !== undefined ? out.size : out.bytes.length), out.kind === 'entry-point' ? '  (entry point)' : '']);
     const width = Math.max(...rows.map((r) => r[0].length));
     const sizeWidth = Math.max(...rows.map((r) => r[1].length));
     let text = `Bundled ${result.modules} module${result.modules === 1 ? '' : 's'} in ${ms}ms\n\n`;
