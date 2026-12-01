@@ -76,6 +76,33 @@ show('pipeline', many.every((x) => x === 'OK'));
 const got = await Promise.all(Array.from({ length: 100 }, (_, i) => r.get('p' + i)));
 show('pipeline get', got.every((x, i) => x === String(i)));
 
+// Replies settled as they are read: large values over several reads, kinds the JavaScript reads between plain ones,
+// errors in a turn, single commands in a row, then turns of several, then a long turn that never drains.
+{
+    const big = 'x'.repeat(300000);
+    await r.set('big', big);
+    const turn = await Promise.allSettled([r.get('big'), r.get('a'), r.getBuffer('big'), r.hgetall('nohash'), r.send('NOSUCH', []), r.get('big'), r.incr('big'),
+        r.exists('a'), r.get('a'), r.send('PING', ['é']), r.get('missing')]);
+    show('mixed turn', turn.map((x) => (x.status === 'rejected' ? x.reason.code : typeof x.value === 'string' && x.value.length > 50 ? x.value.length
+        : Buffer.isBuffer(x.value) ? 'buffer ' + x.value.length : x.value)));
+    const singles = [];
+    for (let i = 0; i < 300; i++) singles.push(await r.incr('single'));
+    show('singles', [singles[0], singles[299], singles.every((x, i) => x === i + 1)]);
+    const pairs = [];
+    for (let i = 0; i < 100; i++) pairs.push(...await Promise.all([r.incr('pair'), r.incr('pair'), r.get('a')]));
+    show('pairs', [pairs.length, pairs[297], pairs[298], pairs[299]]);
+    let chain = [];
+    const all = [];
+    for (let round = 0; round < 30; round++) {
+        chain = Array.from({ length: 1000 }, () => r.incr('chain'));
+        all.push(...chain);
+        await chain[0];  // the rest are still on their way: the next turn's commands go behind them
+    }
+    const values = await Promise.all(all);
+    show('long turn', [values.length, values.every((x, i) => x === i + 1)]);
+    show('after', await r.get('a'));
+}
+
 // Pub/sub on a second connection.
 const sub = new RedisClient(url);
 const messages = [];

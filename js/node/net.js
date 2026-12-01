@@ -90,8 +90,10 @@ class Socket extends Duplex {
     }
     /// pechka's clients (Bun.redis, Bun.sql): the bytes read go to fn(buffer), not through the stream. The end of the
     /// stream and errors go as before.
-    _direct(fn) {
+    /// raw: fn gets the bytes as native code made them (a Uint8Array), not as a Buffer.
+    _direct(fn, raw) {
         this._directFn = fn;
+        this._directRaw = raw === true;
         this._directDone = (err) => { if (err) this.destroy(errnoError(err, 'write')); };
         this.resume();  // flowing, so that the end of the stream is seen and closes the socket
     }
@@ -99,7 +101,7 @@ class Socket extends Duplex {
     _writeDirect(data) {
         if (this._id === null || this.writableLength > 0 || this.destroyed) { this.write(data); return; }
         this._bytesWritten += data.length;
-        nnet.write(this._id, data, this._directDone);
+        nnet.write(this._id, data, this._directDone, true);  // called back only when the write failed
     }
     _onData(data) {
         this._touch();
@@ -112,7 +114,7 @@ class Socket extends Duplex {
         }
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
         this.bytesRead += data.length;
-        if (this._directFn !== undefined) { this._directFn(adopt(data)); return; }
+        if (this._directFn !== undefined) { this._directFn(this._directRaw ? data : adopt(data)); return; }
         if (!this.push(adopt(data))) nnet.pause(this._id);
     }
     _read() { if (this._id !== null) nnet.resume(this._id); }

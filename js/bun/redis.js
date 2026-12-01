@@ -17,7 +17,7 @@ const closedError = () => redisError('Connection has failed', 'ERR_REDIS_CONNECT
 /// A server's error reply (also inside an array, as EXEC gives them).
 class ServerError {
     constructor(text) { this.text = text; }
-    toError() { return redisError(this.text, 'ERR_REDIS_INVALID_RESPONSE'); }
+    toError() { return redisError(this.text, 'ERR_REDIS_SERVER_ERROR'); }  // Bun 1.4.5's code for a server's error
 }
 /// An out-of-band push (RESP3 '>'): pub/sub messages and subscription replies.
 class Push {
@@ -106,7 +106,7 @@ function read(asBuffer) {
 }
 
 // ---- commands to bytes: proto.respEncode, a turn's commands at once ----
-const proto = native.proto;
+const proto = native.proto, nnet = native.net;
 /// An argument the server cannot be sent: null and undefined, as Bun.
 function checkArgs(args) {
     for (let i = 0; i < args.length; i++) {
@@ -146,12 +146,15 @@ class RedisClient {
         this._plain = false;
         this._state = 0;           // 0 not connected, 1 connecting, 2 open, 3 closed by the program
         this._connecting = null;   // the promise of connect() while it is under way
-        // Commands waiting for their replies, in order, from _head: a promise (a plain reply settles it in
+        // Commands waiting for their replies, in order, from the head: a promise (a plain reply settles it in
         // proto.respParse) or { promise, map, buffer, expect } for one the JavaScript reads.
-        this._queue = [];
-        this._head = 0;
-        this._out = [];            // this turn's commands, [name, args, ...], encoded and sent together
+        // Its first value is the head: the index of the command whose reply comes next. C++ settles replies in this
+        // array (nnet.respRead), so it is changed in place, never replaced.
+        this._queue = [1];
+        this._out = [];            // this turn's commands, [name, count, arguments, ...], encoded and sent together
         this._flushQueued = false;
+        this._sinceIdle = 0;       // commands since one came when none waited for a reply
+        this._flushFn = () => { this._flushQueued = false; this._flush(); };
         this._rest = null;         // bytes of a reply not complete yet
         this._channels = new Map();  // channel -> Set of listeners
         this._patterns = new Map();
@@ -183,6 +186,7 @@ class RedisClient {
             sock.setNoDelay(true);
             sock.on(useTls ? 'secureConnect' : 'connect', () => {
                 if (timer) clearTimeout(timer);
+                if (!useTls) nnet.respRead(sock._id, this._queue);  // plain replies are settled in C++ as they are read
                 // HELLO 3 (with AUTH) first, then the database; the program's commands follow.
                 const hello = ['3'];
                 if (t.password || t.username) hello.push('AUTH', t.username || 'default', t.password);
@@ -203,7 +207,7 @@ class RedisClient {
             });
             this._plain = !useTls;  // a plain TCP socket: reads and writes go around its stream
             if (useTls) sock.on('data', (chunk) => this._data(chunk));
-            else sock._direct((chunk) => this._data(chunk));
+            else sock._direct((chunk) => this._data(chunk), true);
             sock.on('error', () => {});
             sock.on('close', () => {
                 if (timer) clearTimeout(timer);
@@ -215,9 +219,9 @@ class RedisClient {
                 if (this._state !== 3) this._state = 0;
                 this._connecting = null;
                 this._out = [];
-                const waiting = this._queue.slice(this._head);
-                this._queue = [];
-                this._head = 0;
+                const waiting = this._queue.slice(this._queue[0]);
+                this._queue.length = 1;
+                this._queue[0] = 1;
                 for (const q of waiting) fail(q.promise || q, err);
                 if (!wasOpen) reject(err);
                 else if (typeof this.onclose === 'function') this.onclose(err);
@@ -245,8 +249,8 @@ class RedisClient {
     /// A command of the handshake: written ahead of what waits.
     _internal(name, args) {
         const promise = newPromise();
-        this._queue.splice(this._head, 0, promise);
-        this._out.unshift(name, args);
+        this._queue.splice(this._queue[0], 0, promise);
+        this._out.unshift(name, args.length, ...args);
         return promise;
     }
 
@@ -257,8 +261,43 @@ class RedisClient {
                 'ERR_REDIS_INVALID_STATE'));
         try { checkArgs(args); } catch (e) { return Promise.reject(e); }
         const promise = newPromise();
-        this._queue.push(map === null && !buffer ? promise : { promise, map, buffer, expect: 0 });
-        this._out.push(name, args);
+        const queue = this._queue;
+        const head = queue[0];
+        const idle = head === queue.length;  // no command waits for a reply
+        const entry = map === null && !buffer ? promise : { promise, map, buffer, expect: 0 };
+        if (idle && head === 2) {
+            queue[0] = 1;                    // one command at a time: its place is used again
+            queue[1] = entry;
+        } else {
+            if (idle && head !== 1) {        // the places are used again
+                queue.length = 1;
+                queue[0] = 1;
+            } else if (head > 4096 && head * 2 > queue.length) {
+                queue.splice(1, head - 1);   // C++ settled these and moved the head on
+                queue[0] = 1;
+            }
+            queue.push(entry);
+        }
+        // The command in the list of this turn's: its name, the number of its arguments, the arguments (no array of
+        // them is kept until the write).
+        const out = this._out, count = args.length;
+        if (count === 1) out.push(name, 1, args[0]);
+        else {
+            out.push(name, count);
+            for (let i = 0; i < count; i++) out.push(args[i]);
+        }
+        // Commands of one turn go in one write, at the end of the turn. A command that comes when none waits, as the
+        // one before it did alone, is one of a row of single commands: it goes at once (no job is queued for it).
+        if (!idle) {
+            this._sinceIdle++;
+        } else {
+            const alone = this._sinceIdle === 1;
+            this._sinceIdle = 1;
+            if (alone && this._state === 2 && !this._flushQueued) {
+                this._flush();
+                return promise;
+            }
+        }
         this._schedule();
         return promise;
     }
@@ -266,7 +305,7 @@ class RedisClient {
         if (this._state === 2) {
             if (!this._flushQueued) {
                 this._flushQueued = true;
-                queueMicrotask(() => { this._flushQueued = false; this._flush(); });
+                queueMicrotask(this._flushFn);
             }
             return;
         }
@@ -275,29 +314,36 @@ class RedisClient {
     _flush() {
         if (this._sock === null || this._out.length === 0) return;
         const out = this._out;
+        const sock = this._sock;
+        // A plain socket: encoded into the write in C++ (no byte array is made), and the list is used again.
+        if (this._plain && sock._id !== null && !sock.destroyed) {
+            nnet.respWrite(sock._id, out, sock._directDone);
+            out.length = 0;
+            return;
+        }
         this._out = [];
         const bytes = proto.respEncode(out);
-        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
-        if (this._plain) this._sock._writeDirect(data);
-        else this._sock.write(data);
+        sock.write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
     }
 
     _data(chunk) {
         B = this._rest === null ? chunk : Buffer.concat([this._rest, chunk]);
         P = 0;
+        const queue = this._queue;
         for (;;) {
             // The plain replies at once, in C++; the reply it stops at is read here.
-            const r = proto.respParse(B, P, this._queue, this._head);
-            P = r[0];
-            this._head = r[1];
-            if (r[2] === 0) break;
-            const q = this._queue[this._head];
+            const r = proto.respParse(B, P, queue);
+            if (r >= 0) { P = r; break; }
+            P = -r - 1;
+            const head = queue[0];
+            const q = queue[head];
             const start = P;
             const v = read(q !== undefined && q.buffer === true);
             if (v === kIncomplete) { P = start; break; }
             if (v instanceof Push) { this._push(v.items); continue; }
             if (q === undefined) continue;
-            this._queue[this._head++] = undefined;
+            queue[head] = undefined;
+            queue[0] = head + 1;
             const promise = q.promise || q;
             if (v instanceof ServerError) fail(promise, v.toError());
             else if (q.map == null) settle(promise, v);
@@ -307,14 +353,19 @@ class RedisClient {
                 settle(promise, out);
             }
         }
-        if (this._head === this._queue.length) {
-            this._queue = [];
-            this._head = 0;
-        } else if (this._head > 4096 && this._head * 2 > this._queue.length) {
-            this._queue = this._queue.slice(this._head);
-            this._head = 0;
+        const head = queue[0];
+        if (head === queue.length) {
+            queue.length = 1;
+            queue[0] = 1;
+        } else if (head > 4096 && head * 2 > queue.length) {
+            queue.splice(1, head - 1);
+            queue[0] = 1;
         }
-        this._rest = P < B.length ? Buffer.from(B.subarray(P)) : null;
+        // While bytes of a reply wait here, C++ leaves the bytes it reads to this function.
+        const rest = P < B.length ? Buffer.from(B.subarray(P)) : null;
+        if ((rest === null) !== (this._rest === null) && this._plain && this._sock !== null && this._sock._id !== null)
+            nnet.respHold(this._sock._id, rest !== null);
+        this._rest = rest;
         B = null;
     }
 
@@ -331,10 +382,12 @@ class RedisClient {
             return;
         }
         // subscribe, unsubscribe, psubscribe, punsubscribe: one for each channel, the reply to the command.
-        const q = this._queue[this._head];
+        const head = this._queue[0];
+        const q = this._queue[head];
         if (q === undefined || !q.expect) return;
         if (--q.expect === 0) {
-            this._queue[this._head++] = undefined;
+            this._queue[head] = undefined;
+            this._queue[0] = head + 1;
             settle(q.promise, items[2]);
         }
     }
@@ -352,7 +405,7 @@ class RedisClient {
         if (this._state === 3) return Promise.reject(closedError());
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
-        this._out.push(name, list);
+        this._out.push(name, list.length, ...list);
         this._schedule();
         return promise;
     }
@@ -379,7 +432,7 @@ class RedisClient {
         if (list.length === 0 || this._sock === null) return Promise.resolve();
         const promise = newPromise();
         this._queue.push({ promise, map: null, buffer: false, expect: list.length });
-        this._out.push(name, list);
+        this._out.push(name, list.length, ...list);
         this._schedule();
         return promise;
     }

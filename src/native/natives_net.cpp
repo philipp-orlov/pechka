@@ -33,6 +33,7 @@
 #include "http/internal/tls_stream.hpp"
 #include "net/connect.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "resp.hpp"
 
 namespace pechka {
 
@@ -52,6 +53,7 @@ struct Write
     std::string bytes;
     Value done;
     bool shutdown = false;  ///< not bytes: the end of the writing side
+    bool quiet = false;     ///< 'done' is called only when the write failed
 };
 
 struct Sock
@@ -62,6 +64,8 @@ struct Sock
     bool shutdownSent = false;  ///< this side ended its writing (TLS: close_notify, and the connection goes)
     std::unique_ptr<net::TcpConnect> connecting;
     Value onData;
+    Value respQueue;        ///< Bun.redis: the replies in a read settle its commands here (resp.hpp)
+    bool respHeld = false;  ///< the JavaScript holds bytes of a reply not complete: it reads what comes
     bool reading = false, paused = false, readPending = false;
     bool refHeld = false;
     std::deque<Write> writes;
@@ -115,6 +119,7 @@ struct NetState
             s->conn->close();
         letGo(s->refHeld);
         s->onData = Value();
+        s->respQueue = Value();
         s->writes.clear();
     }
 
@@ -157,8 +162,19 @@ struct NetState
                 rt.callback(sock->onData, {Value::null()});
                 return;
             }
-            Value chunk = ctx.newUint8Array(r.bytes);
-            std::memcpy(chunk.bytes().data, r.data, r.bytes);
+            std::size_t used = 0;
+            if (sock->respQueue.isArray() && !sock->respHeld) {
+                // A client's replies: settled from these bytes; the JavaScript gets only what is left for it.
+                bool more = false;
+                used = respSettle(ctx, reinterpret_cast<const std::uint8_t*>(r.data), r.bytes, 0, sock->respQueue, more);
+                if (used == r.bytes && !more) {
+                    rt.afterCallback();
+                    readMore(id);
+                    return;
+                }
+            }
+            Value chunk = ctx.newUint8Array(r.bytes - used);
+            std::memcpy(chunk.bytes().data, reinterpret_cast<const char*>(r.data) + used, r.bytes - used);
             rt.callback(sock->onData, {chunk});
             readMore(id);
         };
@@ -199,8 +215,11 @@ struct NetState
             std::shared_ptr<Sock> sock = found->second;
             sock->writing = false;
             Value done = sock->writes.front().done;
+            const bool quiet = sock->writes.front().quiet;
             sock->writes.pop_front();
-            rt.callback(done, {Value(r.ok ? 0 : (r.errorCode ? r.errorCode : EPIPE))});
+            // A quiet write (a client's command) calls back only when it failed.
+            if (!quiet || !r.ok)
+                rt.callback(done, {Value(r.ok ? 0 : (r.errorCode ? r.errorCode : EPIPE))});
             writeNext(id);
         };
         const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data());
@@ -402,6 +421,35 @@ void installNetNatives(Runtime& rt, Value& native)
             w.bytes.assign(reinterpret_cast<const char*>(b.data), b.size);
         }
         w.done = ci.arg(2);
+        w.quiet = ci.arg(3).toBool();
+        it->second->writes.push_back(std::move(w));
+        st->writeNext(id);
+        return Value(true);
+    }, 4);
+    // Bun.redis. respRead(socketId, queue): the replies read settle the commands of 'queue'. respHold(socketId, on):
+    // while on, the bytes read go to onData as they are. respWrite(socketId, list, done): a turn's commands,
+    // [name, args, ...]; done(error) only when the write failed.
+    def(ctx, n, "respRead", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end())
+            it->second->respQueue = ci.arg(1);
+        return Value::undefined();
+    }, 2);
+    def(ctx, n, "respHold", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end())
+            it->second->respHeld = ci.arg(1).toBool();
+        return Value::undefined();
+    }, 2);
+    def(ctx, n, "respWrite", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(false);
+        Write w;
+        respEncodeTo(w.bytes, ci.arg(1));
+        w.done = ci.arg(2);
+        w.quiet = true;
         it->second->writes.push_back(std::move(w));
         st->writeNext(id);
         return Value(true);

@@ -59,10 +59,15 @@ send list      [ "a" ]
 send int       8
 number arg     "OK"
 get num        "42"
-error          [ "RedisError", "ERR_REDIS_INVALID_RESPONSE", "ERR wrong number of arguments for 'incr' command" ]
+error          [ "RedisError", "ERR_REDIS_SERVER_ERROR", "ERR wrong number of arguments for 'incr' command" ]
 wrongtype      [ "RedisError", "ERR value is not an integer or out of range" ]
 pipeline       true
 pipeline get   true
+mixed turn     [ 300000, "1", "buffer 300000", [Object: null prototype] {}, "ERR_REDIS_SERVER_ERROR", 300000, "ERR_REDIS_SERVER_ERROR", true, "1", "é", null ]
+singles        [ 1, 300, true ]
+pairs          [ 300, 199, 200, "1" ]
+long turn      [ 30000, true ]
+after          "1"
 subscribe      1
 publish        1
 messages       [ [ "chan", "hi" ] ]

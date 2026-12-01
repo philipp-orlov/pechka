@@ -5,9 +5,11 @@
 // protocol (Bun.sql). The JavaScript of the clients keeps the state and the API; these encode a turn's commands into one
 // buffer and read whole replies, making their values here. What is rare (errors, pushes, dates, binary replies) goes
 // back to the JavaScript, which reads it with its own code.
-//   respEncode(list): [name, args, name, args, ...] to a Uint8Array of RESP arrays of bulk strings.
-//   respParse(bytes, at, queue, head): [at, head, more]: the replies from 'at', each settling the promise at queue[head]
-//     when that is a promise and the reply is a plain value; more 1: the reply at 'at' is the JavaScript's to read.
+//   respEncode(list): [name, the number of arguments, the arguments, name, ...] to a Uint8Array of RESP arrays of bulk
+//     strings.
+//   respParse(bytes, at, queue): where it stopped (negated, less one, when the reply there is the JavaScript's to
+//     read): the replies from 'at', each settling the promise at queue[head] when that is a promise and the reply is a
+//     plain value. queue[0] is the head; see resp.hpp, which natives_net.cpp uses for a socket's reads and writes.
 //   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
 //     query, 4 parse and describe the statement) to a Uint8Array of the messages.
 //   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle, proto): [at, status, head, command, count]: the messages
@@ -25,6 +27,7 @@
 #include <vector>
 
 #include "pechka/rt/runtime.hpp"
+#include "resp.hpp"
 
 namespace pechka {
 
@@ -137,28 +140,42 @@ void respArg(std::string& out, std::string& scratch, const Value& a, std::size_t
     out += "\r\n";
 }
 
-Value respEncode(script::Context& ctx, const Value& list)
+/// list: [name, the number of arguments, the arguments, name, ...].
+void respEncodeList(std::string& out, const Value& list)
 {
+    // The values of a short list on the stack; the text of an argument in a buffer that is kept: a command at a time
+    // (Bun.redis one by one) makes no block of memory but the bytes.
+    constexpr std::uint32_t kSmall = 16;
     const std::uint32_t n = list.length();
-    std::vector<Value> items(n);
-    list.elements(items.data(), n);
-    std::string out, scratch, body;
-    out.reserve(32 * n);
-    for (std::uint32_t i = 0; i + 1 < n; i += 2) {
+    Value few[kSmall];
+    std::vector<Value> many;
+    Value* items = few;
+    if (n > kSmall) {
+        many.resize(n);
+        items = many.data();
+    }
+    list.elements(items, n);
+    thread_local std::string scratch, body;
+    out.reserve(out.size() + 12 * n);
+    for (std::uint32_t i = 0; i + 1 < n;) {
         body.clear();
         std::size_t count = 0;
         respArg(body, scratch, items[i], count, true);
-        const Value& args = items[i + 1];
-        const std::uint32_t na = args.length();
-        std::vector<Value> av(na);
-        args.elements(av.data(), na);
-        for (const Value& a : av)
-            respArg(body, scratch, a, count, false);
+        const std::uint32_t na = std::uint32_t(items[i + 1].toInt());
+        i += 2;
+        for (std::uint32_t k = 0; k < na && i < n; ++k, ++i)
+            respArg(body, scratch, items[i], count, false);
         out.push_back('*');
         appendDecimal(out, count);
         out += "\r\n";
         out += body;
     }
+}
+
+Value respEncode(script::Context& ctx, const Value& list)
+{
+    std::string out;
+    respEncodeList(out, list);
     return bytesValue(ctx, out);
 }
 
@@ -294,23 +311,24 @@ struct RespReader
 };
 
 /// The replies from 'at'; see the top of the file.
-Value respParse(script::Context& ctx, CallInfo& ci)
+std::size_t respSettleFrom(script::Context& ctx, const std::uint8_t* data, std::size_t size, std::size_t from, const Value& list,
+                           bool& more)
 {
-    const Value::Bytes bytes = ci.arg(0).bytes();
-    const Value queue = ci.arg(2);
-    std::uint32_t head = std::uint32_t(ci.arg(3).toInt());
+    Value queue = list;
+    const std::uint32_t first = std::uint32_t(queue.get(0U).toInt());
+    std::uint32_t head = first;
     const std::uint32_t queued = queue.length();
-    RespReader r{ctx, bytes.data, bytes.size, std::size_t(ci.arg(1).toInt())};
-    int more = 0;
+    RespReader r{ctx, data, size, from};
+    more = false;
     while (r.p < r.n) {
         const std::size_t start = r.p;
         if (head >= queued) {
-            more = 1;  // a push, or a reply nobody waits for
+            more = true;  // a push, or a reply nobody waits for
             break;
         }
         const Value waiting = queue.get(head);
         if (!waiting.isPromise()) {
-            more = 1;
+            more = true;
             break;
         }
         Value v;
@@ -319,14 +337,23 @@ Value respParse(script::Context& ctx, CallInfo& ci)
             break;
         if (got < 0) {
             r.p = start;
-            more = 1;
+            more = true;
             break;
         }
         ctx.resolvePromise(waiting, v);
         ++head;
     }
-    const Value out[3] = {Value(double(r.p)), Value(double(head)), Value(more)};
-    return ctx.array(out, 3);
+    if (head != first)
+        queue.set(0U, Value(double(head)));
+    return r.p;
+}
+
+Value respParse(script::Context& ctx, CallInfo& ci)
+{
+    const Value::Bytes bytes = ci.arg(0).bytes();
+    bool more = false;
+    const std::size_t p = respSettleFrom(ctx, bytes.data, bytes.size, std::size_t(ci.arg(1).toInt()), ci.arg(2), more);
+    return Value(more ? -double(p) - 1 : double(p));
 }
 
 // --------------------------------------------------------------------------------------------- PostgreSQL ---
@@ -655,12 +682,23 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 
 }  // namespace
 
+void respEncodeTo(std::string& out, const script::Value& list)
+{
+    respEncodeList(out, list);
+}
+
+std::size_t respSettle(script::Context& ctx, const std::uint8_t* data, std::size_t size, std::size_t from,
+                       const script::Value& queue, bool& more)
+{
+    return respSettleFrom(ctx, data, size, from, queue, more);
+}
+
 void installProtoNatives(Runtime& rt, Value& native)
 {
     script::Context& ctx = rt.context();
     Value p = ctx.object();
     def(ctx, p, "respEncode", [&ctx](CallInfo& ci) -> Value { return respEncode(ctx, ci.arg(0)); }, 1);
-    def(ctx, p, "respParse", [&ctx](CallInfo& ci) -> Value { return respParse(ctx, ci); }, 4);
+    def(ctx, p, "respParse", [&ctx](CallInfo& ci) -> Value { return respParse(ctx, ci); }, 3);
     def(ctx, p, "pgEncode", [&ctx](CallInfo& ci) -> Value { return pgEncode(ctx, ci.arg(0)); }, 1);
     auto names = std::make_shared<PgNames>();
     names->count = ctx.str("count");
