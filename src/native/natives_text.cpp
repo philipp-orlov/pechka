@@ -11,6 +11,8 @@
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
+#elif defined(__x86_64__)
+#include <immintrin.h>
 #endif
 
 #include "base/encoding.hpp"
@@ -373,6 +375,25 @@ std::size_t narrowAsciiPrefix(const C* in, std::size_t n, std::uint8_t* out)
             vst1q_u8(out + i, a);
         }
     }
+#elif defined(__x86_64__)
+    if constexpr (sizeof(C) == 2) {
+        const __m128i notAscii = _mm_set1_epi16(std::int16_t(0xFF80));
+        for (; i + 16 <= n; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i));
+            const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i + 8));
+            // Packing saturates, so the units are known to be below 0x80 first.
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(_mm_and_si128(_mm_or_si128(a, b), notAscii), _mm_setzero_si128())) != 0xFFFF)
+                break;
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), _mm_packus_epi16(a, b));
+        }
+    } else {
+        for (; i + 16 <= n; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + i));
+            if (_mm_movemask_epi8(a))
+                break;
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), a);
+        }
+    }
 #endif
     for (; i < n && std::make_unsigned_t<C>(in[i]) < 0x80; ++i)
         out[i] = std::uint8_t(in[i]);
@@ -401,6 +422,29 @@ std::size_t utf8Length(std::u16string_view in)
         }
         size += vaddlvq_u16(more);
         surrogates = surrogates || vmaxvq_u16(any) != 0;
+    }
+#elif defined(__x86_64__)
+    // SSE2 compares only signed units: with the top bit flipped, they order as unsigned ones do.
+    const __m128i flip = _mm_set1_epi16(std::int16_t(0x8000)), from80 = _mm_set1_epi16(std::int16_t(0x807F)),
+                  from800 = _mm_set1_epi16(std::int16_t(0x87FF)), high = _mm_set1_epi16(std::int16_t(0xF800)),
+                  surrogate = _mm_set1_epi16(std::int16_t(0xD800));
+    while (n - i >= 8) {
+        // Each lane counts up to two for a unit: 16384 blocks stay inside 16 bits.
+        const std::size_t end = i + std::min<std::size_t>((n - i) / 8, 16384) * 8;
+        __m128i more = _mm_setzero_si128(), any = _mm_setzero_si128();
+        for (; i < end; i += 8) {
+            const __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            const __m128i s = _mm_xor_si128(c, flip);
+            more = _mm_sub_epi16(more, _mm_cmpgt_epi16(s, from80));
+            more = _mm_sub_epi16(more, _mm_cmpgt_epi16(s, from800));
+            any = _mm_or_si128(any, _mm_cmpeq_epi16(_mm_and_si128(c, high), surrogate));
+        }
+        // The lanes widened to 32 bits and added up.
+        __m128i sum = _mm_add_epi32(_mm_unpacklo_epi16(more, _mm_setzero_si128()), _mm_unpackhi_epi16(more, _mm_setzero_si128()));
+        sum = _mm_add_epi32(sum, _mm_srli_si128(sum, 8));
+        sum = _mm_add_epi32(sum, _mm_srli_si128(sum, 4));
+        size += std::uint32_t(_mm_cvtsi128_si32(sum));
+        surrogates = surrogates || _mm_movemask_epi8(any) != 0;
     }
 #endif
     for (; i < n; ++i) {
@@ -431,6 +475,18 @@ bool hasHtmlSpecial(std::basic_string_view<C> in)
             const uint16x8_t hit = vorrq_u16(vorrq_u16(vceqq_u16(vorrq_u16(c, vdupq_n_u16(1)), vdupq_n_u16(0x27)), vceqq_u16(c, vdupq_n_u16('"'))),
                                              vceqq_u16(vorrq_u16(c, vdupq_n_u16(2)), vdupq_n_u16(0x3E)));
             if (vmaxvq_u16(hit))
+                return true;
+        }
+    }
+#elif defined(__x86_64__)
+    if constexpr (sizeof(C) == 2) {
+        for (; i + 8 <= n; i += 8) {
+            const __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in.data() + i));
+            // & and ' are 0x26 and 0x27; < and > are 0x3C and 0x3E.
+            const __m128i hit = _mm_or_si128(
+                _mm_or_si128(_mm_cmpeq_epi16(_mm_or_si128(c, _mm_set1_epi16(1)), _mm_set1_epi16(0x27)), _mm_cmpeq_epi16(c, _mm_set1_epi16('"'))),
+                _mm_cmpeq_epi16(_mm_or_si128(c, _mm_set1_epi16(2)), _mm_set1_epi16(0x3E)));
+            if (_mm_movemask_epi8(hit))
                 return true;
         }
     }
@@ -502,6 +558,18 @@ inline uint8x16_t hexNibbles(uint8x16_t c, uint8x16_t& bad)
     bad = vorrq_u8(bad, vmvnq_u8(vorrq_u8(isDigit, isLetter)));
     return vbslq_u8(isDigit, digit, vaddq_u8(letter, vdupq_n_u8(10)));
 }
+#elif defined(__x86_64__)
+/// The value of each hex digit in `c`, and in `bad` a set bit for each byte that is not one.
+inline __m128i hexNibbles(__m128i c, __m128i& bad)
+{
+    const __m128i digit = _mm_sub_epi8(c, _mm_set1_epi8('0'));
+    const __m128i letter = _mm_sub_epi8(_mm_or_si128(c, _mm_set1_epi8(0x20)), _mm_set1_epi8('a'));
+    // At most a bound, unsigned: the smaller of the two is the byte itself.
+    const __m128i isDigit = _mm_cmpeq_epi8(_mm_min_epu8(digit, _mm_set1_epi8(9)), digit);
+    const __m128i isLetter = _mm_cmpeq_epi8(_mm_min_epu8(letter, _mm_set1_epi8(5)), letter);
+    bad = _mm_or_si128(bad, _mm_xor_si128(_mm_or_si128(isDigit, isLetter), _mm_set1_epi8(-1)));
+    return _mm_or_si128(_mm_and_si128(isDigit, digit), _mm_andnot_si128(isDigit, _mm_add_epi8(letter, _mm_set1_epi8(10))));
+}
 #endif
 
 #if defined(__aarch64__)
@@ -523,6 +591,36 @@ inline bool hexBlock(const char* p, uint8x16_t& hi, uint8x16_t& lo)
     hi = hexNibbles(a.val[0], bad);
     lo = hexNibbles(a.val[1], bad);
     return vmaxvq_u8(bad) == 0;
+}
+#elif defined(__x86_64__)
+/// The 16 bytes of 32 hex digits as bytes, a digit each: each pair of them as one byte; false when one is not a hex digit.
+inline bool hexBytes(__m128i a, __m128i b, __m128i& out)
+{
+    __m128i bad = _mm_setzero_si128();
+    a = hexNibbles(a, bad);
+    b = hexNibbles(b, bad);
+    // In each pair the first is the high nibble, the low byte of its 16 bits.
+    const __m128i nibble = _mm_set1_epi16(15);
+    a = _mm_or_si128(_mm_slli_epi16(_mm_and_si128(a, nibble), 4), _mm_srli_epi16(a, 8));
+    b = _mm_or_si128(_mm_slli_epi16(_mm_and_si128(b, nibble), 4), _mm_srli_epi16(b, 8));
+    out = _mm_packus_epi16(a, b);
+    return _mm_movemask_epi8(bad) == 0;
+}
+/// 32 hex digits at `p` as 16 bytes; false when a character is not a hex digit.
+inline bool hexBlock(const char16_t* p, __m128i& out)
+{
+    const auto* q = reinterpret_cast<const __m128i*>(p);
+    const __m128i a = _mm_loadu_si128(q), b = _mm_loadu_si128(q + 1), c = _mm_loadu_si128(q + 2), d = _mm_loadu_si128(q + 3);
+    const __m128i wide = _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d));
+    // Packing saturates, so the units are known to be below 0x80 first.
+    if (_mm_movemask_epi8(_mm_cmpeq_epi16(_mm_and_si128(wide, _mm_set1_epi16(std::int16_t(0xFF80))), _mm_setzero_si128())) != 0xFFFF)
+        return false;
+    return hexBytes(_mm_packus_epi16(a, b), _mm_packus_epi16(c, d), out);
+}
+inline bool hexBlock(const char* p, __m128i& out)
+{
+    const auto* q = reinterpret_cast<const __m128i*>(p);
+    return hexBytes(_mm_loadu_si128(q), _mm_loadu_si128(q + 1), out);
 }
 #endif
 
@@ -555,6 +653,14 @@ std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
             break;
         vst1q_u8(out + i, vorrq_u8(vshlq_n_u8(hi, 4), lo));
     }
+#elif defined(__x86_64__)
+    // 32 characters to 16 bytes; a block with anything else goes to the loop below, which stops at it.
+    for (; i + 16 <= pairs; i += 16) {
+        __m128i bytes;
+        if (!hexBlock(in.data() + 2 * i, bytes))
+            break;
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), bytes);
+    }
 #endif
     for (; i < pairs; ++i) {
         const int hi = hexDigit(std::make_unsigned_t<C>(in[2 * i])), lo = hexDigit(std::make_unsigned_t<C>(in[2 * i + 1]));
@@ -578,6 +684,17 @@ void encodeHexBytes(std::string_view in, std::uint8_t* out)
         pair.val[0] = vqtbl1q_u8(digits, vshrq_n_u8(b, 4));
         pair.val[1] = vqtbl1q_u8(digits, vandq_u8(b, vdupq_n_u8(15)));
         vst2q_u8(out + 2 * i, pair);
+    }
+#elif defined(__x86_64__)
+    // A nibble's digit is '0' on from it, and 'a' - '0' - 10 more from ten on.
+    const __m128i nibble = _mm_set1_epi8(15), nine = _mm_set1_epi8(9), zero = _mm_set1_epi8('0'), past = _mm_set1_epi8('a' - '0' - 10);
+    for (; i + 16 <= in.size(); i += 16) {
+        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in.data() + i));
+        const __m128i hi = _mm_and_si128(_mm_srli_epi16(b, 4), nibble), lo = _mm_and_si128(b, nibble);
+        const __m128i hiDigit = _mm_add_epi8(_mm_add_epi8(hi, zero), _mm_and_si128(_mm_cmpgt_epi8(hi, nine), past));
+        const __m128i loDigit = _mm_add_epi8(_mm_add_epi8(lo, zero), _mm_and_si128(_mm_cmpgt_epi8(lo, nine), past));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 2 * i), _mm_unpacklo_epi8(hiDigit, loDigit));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 2 * i + 16), _mm_unpackhi_epi8(hiDigit, loDigit));
     }
 #endif
     for (; i < in.size(); ++i) {
@@ -654,6 +771,219 @@ std::size_t decodeBase64Blocks(const C* in, std::size_t n, const signed char* ta
     }
     return i;
 }
+#elif defined(__x86_64__)
+/// What this machine has past SSE2 for the base64 blocks, which need byte shuffles: 2 with AVX2, 1 with SSSE3, else 0.
+inline int shuffleLevel() noexcept
+{
+    static const int level = [] {
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx2") ? 2 : __builtin_cpu_supports("ssse3") ? 1 : 0;
+    }();
+    return level;
+}
+
+/// For each sextet, what to add to it for its character, by a code worked out from it: 13 below 26, 0 below 52, then
+/// 1 to 12.
+__attribute__((target("ssse3"))) inline __m128i base64Offsets(const char* alphabet)
+{
+    return _mm_setr_epi8('a' - 26, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52,
+                         '0' - 52, char(alphabet[62] - 62), char(alphabet[63] - 63), 'A', 0, 0);
+}
+
+/// 12 bytes, at the front of `in`, as 16 base64 characters.
+__attribute__((target("ssse3"), always_inline)) inline __m128i base64Encode12(__m128i in, __m128i offsets)
+{
+    // Each three bytes into 32 bits as b1 b0 b2 b1, which puts the four sextets where two multiplies take them out.
+    in = _mm_shuffle_epi8(in, _mm_setr_epi8(1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10));
+    const __m128i a = _mm_mulhi_epu16(_mm_and_si128(in, _mm_set1_epi32(0x0FC0FC00)), _mm_set1_epi32(0x04000040));
+    const __m128i b = _mm_mullo_epi16(_mm_and_si128(in, _mm_set1_epi32(0x003F03F0)), _mm_set1_epi32(0x01000010));
+    const __m128i six = _mm_or_si128(a, b);
+    const __m128i code = _mm_or_si128(_mm_subs_epu8(six, _mm_set1_epi8(51)),
+                                      _mm_and_si128(_mm_cmpgt_epi8(_mm_set1_epi8(26), six), _mm_set1_epi8(13)));
+    return _mm_add_epi8(six, _mm_shuffle_epi8(offsets, code));
+}
+
+__attribute__((target("ssse3"))) std::size_t encodeBase64BlocksSsse3(const unsigned char* p, std::size_t size, const char* alphabet,
+                                                                    std::uint8_t* o)
+{
+    const __m128i offsets = base64Offsets(alphabet);
+    std::size_t i = 0;
+    // 16 bytes are read for the 12 taken.
+    for (; i + 16 <= size; i += 12, o += 16)
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(o), base64Encode12(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i)), offsets));
+    return i;
+}
+
+__attribute__((target("avx2"))) std::size_t encodeBase64BlocksAvx2(const unsigned char* p, std::size_t size, const char* alphabet,
+                                                                  std::uint8_t* o)
+{
+    const __m128i offsets = base64Offsets(alphabet);
+    const __m256i offsets2 = _mm256_broadcastsi128_si256(offsets);
+    std::size_t i = 0;
+    // 12 bytes in each half, the same steps as base64Encode12 on both.
+    for (; i + 28 <= size; i += 24, o += 32) {
+        __m256i in = _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i))),
+                                             _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + 12)), 1);
+        in = _mm256_shuffle_epi8(in, _mm256_setr_epi8(1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10, 1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8,
+                                                      7, 10, 9, 11, 10));
+        const __m256i a = _mm256_mulhi_epu16(_mm256_and_si256(in, _mm256_set1_epi32(0x0FC0FC00)), _mm256_set1_epi32(0x04000040));
+        const __m256i b = _mm256_mullo_epi16(_mm256_and_si256(in, _mm256_set1_epi32(0x003F03F0)), _mm256_set1_epi32(0x01000010));
+        const __m256i six = _mm256_or_si256(a, b);
+        const __m256i code = _mm256_or_si256(_mm256_subs_epu8(six, _mm256_set1_epi8(51)),
+                                             _mm256_and_si256(_mm256_cmpgt_epi8(_mm256_set1_epi8(26), six), _mm256_set1_epi8(13)));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(o), _mm256_add_epi8(six, _mm256_shuffle_epi8(offsets2, code)));
+    }
+    for (; i + 16 <= size; i += 12, o += 16)
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(o), base64Encode12(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i)), offsets));
+    return i;
+}
+
+/// Whole groups of 12 bytes as 16 base64 characters (a byte each), while 16 bytes are left to read; the count of bytes taken.
+std::size_t encodeBase64Blocks(const unsigned char* p, std::size_t size, const char* alphabet, std::uint8_t* o)
+{
+    const int level = shuffleLevel();
+    return level == 2 ? encodeBase64BlocksAvx2(p, size, alphabet, o) : level == 1 ? encodeBase64BlocksSsse3(p, size, alphabet, o) : 0;
+}
+
+/// 64 characters at `p` as four vectors of 16 bytes; false when a unit is above 127. (A byte above 127 is not a digit,
+/// which the blocks find out.)
+inline bool base64Load(const char16_t* p, __m128i c[4])
+{
+    const auto* q = reinterpret_cast<const __m128i*>(p);
+    __m128i u[8], wide = _mm_setzero_si128();
+    for (int k = 0; k < 8; ++k) {
+        u[k] = _mm_loadu_si128(q + k);
+        wide = _mm_or_si128(wide, u[k]);
+    }
+    // Packing saturates, so the units are known to be below 0x80 first.
+    if (_mm_movemask_epi8(_mm_cmpeq_epi16(_mm_and_si128(wide, _mm_set1_epi16(std::int16_t(0xFF80))), _mm_setzero_si128())) != 0xFFFF)
+        return false;
+    for (int k = 0; k < 4; ++k)
+        c[k] = _mm_packus_epi16(u[2 * k], u[2 * k + 1]);
+    return true;
+}
+inline bool base64Load(const char* p, __m128i c[4])
+{
+    const auto* q = reinterpret_cast<const __m128i*>(p);
+    for (int k = 0; k < 4; ++k)
+        c[k] = _mm_loadu_si128(q + k);
+    return true;
+}
+
+// The digits of both alphabets by their high and low nibbles: a character is one when the two tables have no bit in
+// common for it. The bits are the rows 0x2_ (+ - /), 0x3_ (0-9), 0x4_ and 0x6_ (all but the first), 0x5_ (P-Z, _)
+// and 0x7_ (p-z); a set bit for a low nibble is a row it is not a digit in. A digit's value is the character plus
+// what its row adds, with - / and _ put right after.
+#define PECHKA_BASE64_LOW 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x03, 0x1A, 0x1B, 0x1A, 0x1B, 0x12
+#define PECHKA_BASE64_HIGH -1, -1, 0x01, 0x02, 0x04, 0x08, 0x04, 0x10, -1, -1, -1, -1, -1, -1, -1, -1
+#define PECHKA_BASE64_ADD 0, 0, 62 - '+', 52 - '0', -'A', -'A', 26 - 'a', 26 - 'a', 0, 0, 0, 0, 0, 0, 0, 0
+
+/// 64 sextets, 16 to a vector, as 48 bytes into `out`.
+__attribute__((target("ssse3"), always_inline)) inline void base64Store(const __m128i v[4], unsigned char* out)
+{
+    __m128i w[4];
+    for (int k = 0; k < 4; ++k) {
+        // Two sextets into 12 bits, two of those into 24, and their three bytes high one first.
+        const __m128i pairs = _mm_maddubs_epi16(v[k], _mm_set1_epi32(0x01400140));
+        w[k] = _mm_shuffle_epi8(_mm_madd_epi16(pairs, _mm_set1_epi32(0x00011000)),
+                                _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1));
+    }
+    auto* o = reinterpret_cast<__m128i*>(out);
+    _mm_storeu_si128(o, _mm_or_si128(w[0], _mm_slli_si128(w[1], 12)));
+    _mm_storeu_si128(o + 1, _mm_or_si128(_mm_srli_si128(w[1], 4), _mm_slli_si128(w[2], 8)));
+    _mm_storeu_si128(o + 2, _mm_or_si128(_mm_srli_si128(w[2], 8), _mm_slli_si128(w[3], 4)));
+}
+
+template <class C>
+__attribute__((target("ssse3"))) std::size_t decodeBase64BlocksSsse3(const C* in, std::size_t n, unsigned char* out)
+{
+    const __m128i lowBits = _mm_setr_epi8(PECHKA_BASE64_LOW), highBits = _mm_setr_epi8(PECHKA_BASE64_HIGH),
+                  add = _mm_setr_epi8(PECHKA_BASE64_ADD), nibble = _mm_set1_epi8(15);
+    std::size_t i = 0;
+    for (; i + 64 <= n; i += 64, out += 48) {
+        __m128i c[4];
+        if (!base64Load(in + i, c))
+            break;
+        __m128i v[4], bad = _mm_setzero_si128();
+        for (int k = 0; k < 4; ++k) {
+            const __m128i high = _mm_and_si128(_mm_srli_epi16(c[k], 4), nibble), low = _mm_and_si128(c[k], nibble);
+            bad = _mm_or_si128(bad, _mm_and_si128(_mm_shuffle_epi8(lowBits, low), _mm_shuffle_epi8(highBits, high)));
+            __m128i plus = _mm_shuffle_epi8(add, high);
+            plus = _mm_add_epi8(plus, _mm_and_si128(_mm_cmpeq_epi8(c[k], _mm_set1_epi8('-')), _mm_set1_epi8(-2)));
+            plus = _mm_add_epi8(plus, _mm_and_si128(_mm_cmpeq_epi8(c[k], _mm_set1_epi8('/')), _mm_set1_epi8(-3)));
+            plus = _mm_add_epi8(plus, _mm_and_si128(_mm_cmpeq_epi8(c[k], _mm_set1_epi8('_')), _mm_set1_epi8(63 - '_' + 'A')));
+            v[k] = _mm_add_epi8(c[k], plus);
+        }
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(bad, _mm_setzero_si128())) != 0xFFFF)
+            break;
+        base64Store(v, out);
+    }
+    return i;
+}
+
+/// 64 characters at `p` as two vectors of 32 bytes; false when a unit is above 127.
+__attribute__((target("avx2"))) inline bool base64LoadWide(const char16_t* p, __m256i c[2])
+{
+    const auto* q = reinterpret_cast<const __m256i*>(p);
+    const __m256i a = _mm256_loadu_si256(q), b = _mm256_loadu_si256(q + 1), d = _mm256_loadu_si256(q + 2), e = _mm256_loadu_si256(q + 3);
+    const __m256i wide = _mm256_or_si256(_mm256_or_si256(a, b), _mm256_or_si256(d, e));
+    if (!_mm256_testz_si256(wide, _mm256_set1_epi16(std::int16_t(0xFF80))))
+        return false;
+    // Packing works in the halves, so the quarters come out of order: the middle two swap back.
+    c[0] = _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xD8);
+    c[1] = _mm256_permute4x64_epi64(_mm256_packus_epi16(d, e), 0xD8);
+    return true;
+}
+__attribute__((target("avx2"))) inline bool base64LoadWide(const char* p, __m256i c[2])
+{
+    const auto* q = reinterpret_cast<const __m256i*>(p);
+    c[0] = _mm256_loadu_si256(q);
+    c[1] = _mm256_loadu_si256(q + 1);
+    return true;
+}
+
+template <class C>
+__attribute__((target("avx2"))) std::size_t decodeBase64BlocksAvx2(const C* in, std::size_t n, unsigned char* out)
+{
+    const __m256i lowBits = _mm256_setr_epi8(PECHKA_BASE64_LOW, PECHKA_BASE64_LOW),
+                  highBits = _mm256_setr_epi8(PECHKA_BASE64_HIGH, PECHKA_BASE64_HIGH),
+                  add = _mm256_setr_epi8(PECHKA_BASE64_ADD, PECHKA_BASE64_ADD), nibble = _mm256_set1_epi8(15);
+    std::size_t i = 0;
+    for (; i + 64 <= n; i += 64, out += 48) {
+        __m256i c[2];
+        if (!base64LoadWide(in + i, c))
+            break;
+        __m256i v[2], bad = _mm256_setzero_si256();
+        for (int k = 0; k < 2; ++k) {
+            const __m256i high = _mm256_and_si256(_mm256_srli_epi16(c[k], 4), nibble), low = _mm256_and_si256(c[k], nibble);
+            bad = _mm256_or_si256(bad, _mm256_and_si256(_mm256_shuffle_epi8(lowBits, low), _mm256_shuffle_epi8(highBits, high)));
+            __m256i plus = _mm256_shuffle_epi8(add, high);
+            plus = _mm256_add_epi8(plus, _mm256_and_si256(_mm256_cmpeq_epi8(c[k], _mm256_set1_epi8('-')), _mm256_set1_epi8(-2)));
+            plus = _mm256_add_epi8(plus, _mm256_and_si256(_mm256_cmpeq_epi8(c[k], _mm256_set1_epi8('/')), _mm256_set1_epi8(-3)));
+            plus = _mm256_add_epi8(plus, _mm256_and_si256(_mm256_cmpeq_epi8(c[k], _mm256_set1_epi8('_')), _mm256_set1_epi8(63 - '_' + 'A')));
+            v[k] = _mm256_add_epi8(c[k], plus);
+        }
+        if (!_mm256_testz_si256(bad, bad))
+            break;
+        const __m128i halves[4] = {_mm256_castsi256_si128(v[0]), _mm256_extracti128_si256(v[0], 1), _mm256_castsi256_si128(v[1]),
+                                   _mm256_extracti128_si256(v[1], 1)};
+        base64Store(halves, out);
+    }
+    return i;
+}
+#undef PECHKA_BASE64_LOW
+#undef PECHKA_BASE64_HIGH
+#undef PECHKA_BASE64_ADD
+
+/// Whole groups of 64 base64 digits (either alphabet) as 48 bytes each, up to the first group with any other
+/// character; the count of characters taken. (The digits are told by the shuffles above, not by `table`.)
+template <class C>
+std::size_t decodeBase64Blocks(const C* in, std::size_t n, const signed char* table, unsigned char* out)
+{
+    (void)table;
+    const int level = shuffleLevel();
+    return level == 2 ? decodeBase64BlocksAvx2(in, n, out) : level == 1 ? decodeBase64BlocksSsse3(in, n, out) : 0;
+}
 #endif
 
 /// The value of each ASCII character as a base64 digit (both alphabets), -2 for '=', -1 for the characters skipped.
@@ -688,11 +1018,11 @@ std::size_t decodeBase64Text(std::basic_string_view<C> in, unsigned char* out)
     std::size_t o = 0, i = 0;
     std::uint32_t acc = 0;
     unsigned taken = 0;  // digits in `acc`
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
     unsigned slow = 0;  // characters to take one group at a time before the blocks are tried again
 #endif
     while (i < n) {
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
         if (taken == 0 && i + 64 <= n && !slow) {
             const std::size_t took = decodeBase64Blocks(in.data() + i, n - i, table.data(), out + o);
             o += took / 4 * 3;
@@ -747,7 +1077,7 @@ void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
     const std::size_t whole = in.size() / 3 * 3;
     std::uint8_t* o = out;
     std::size_t i = 0;
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
     i = encodeBase64Blocks(p, whole, alphabet, o);
     o += i / 3 * 4;
 #endif
