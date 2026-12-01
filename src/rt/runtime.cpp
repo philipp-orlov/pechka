@@ -60,10 +60,6 @@ script::Context::Options contextOptions()
     o.stackLimit = 10000;
     o.language = script::Language::JavaScript;
     o.core = script::Context::Options::Core::Vm;
-    // Baseline code for a function at its 500th call (the engine's own default is 200; JavaScriptCore's is 500). The
-    // set-up code of a library calls its helpers a few hundred times and never again: compiling them was a tenth of the
-    // start of lodash and of TypeScript's compiler.
-    o.jit.threshold = 500;
     return o;
 }
 
