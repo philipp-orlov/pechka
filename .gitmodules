@@ -1,0 +1,15 @@
+[submodule "deps/libcore"]
+	path = deps/libcore
+	url = ../libcore
+[submodule "deps/libscript"]
+	path = deps/libscript
+	url = ../libscript
+[submodule "deps/libhttp"]
+	path = deps/libhttp
+	url = ../libhttp
+[submodule "deps/libsql"]
+	path = deps/libsql
+	url = ../libsql
+[submodule "deps/libnosql"]
+	path = deps/libnosql
+	url = ../libnosql

@@ -1,6 +1,6 @@
 # pechka: a Bun-class JavaScript runtime on libscript. See README.md and ../match-bun.md.
 #
-# The engine, the loop, the file system and the rest are the sibling libraries; pechka binds them to JavaScript
+# The engine, the loop, the file system and the rest are libraries of their own (git submodules in deps/); pechka binds them to JavaScript
 # ("thin native, thick JavaScript"): include/ holds the headers, src/ the bindings, js/ the modules a program sees.
 cmake_minimum_required(VERSION 3.16...3.28)
 project(pechka VERSION 0.1.0 LANGUAGES CXX)
@@ -10,9 +10,17 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(PECHKA_BUILD_TESTS "Build the test suite" ON)
-set(PECHKA_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libscript" CACHE PATH "Source directory of libscript")
-set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libcore" CACHE PATH "Source directory of libcore")
-set(PECHKA_HTTP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libhttp" CACHE PATH "Source directory of libhttp")
+# The libraries are git submodules in deps/. To build against another checkout of one (to work on it), set its
+# directory. libsql takes libnosql from the directory next to it.
+set(PECHKA_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libscript" CACHE PATH "Source directory of libscript")
+set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libcore" CACHE PATH "Source directory of libcore")
+set(PECHKA_HTTP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libhttp" CACHE PATH "Source directory of libhttp")
+set(PECHKA_SQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libsql" CACHE PATH "Source directory of libsql")
+foreach(dir "${PECHKA_SCRIPT_DIR}" "${PECHKA_CORE_DIR}" "${PECHKA_HTTP_DIR}" "${PECHKA_SQL_DIR}")
+    if(NOT EXISTS "${dir}/CMakeLists.txt")
+        message(FATAL_ERROR "${dir} is empty. Run: git submodule update --init")
+    endif()
+endforeach()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -89,8 +97,7 @@ endif()
 
 # bun:sqlite on libsql (match-bun.md T13-05, Q2: libsql files, not SQLite's). Only the engine: no remote, reports,
 # tools or tests.
-set(PECHKA_SQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libsql" CACHE PATH "Source directory of libsql")
-if(NOT TARGET sql AND EXISTS "${PECHKA_SQL_DIR}/CMakeLists.txt")
+if(NOT TARGET sql)
     set(SQL_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
     foreach(opt SQL_WITH_REMOTE SQL_WITH_REPORTS SQL_WITH_BUFS SQL_WITH_TLS SQL_BUILD_TESTS SQL_BUILD_EXAMPLES SQL_BUILD_TOOLS
                 SQL_BUILD_BENCHMARKS SQL_BUILD_CONFORMANCE SQL_BUILD_C_API SQL_BUILD_PYTHON)
