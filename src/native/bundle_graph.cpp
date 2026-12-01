@@ -4,10 +4,13 @@
 #include "pechka/native/bundle_graph.hpp"
 
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sched.h>
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -125,18 +128,30 @@ std::string extname(const std::string& p)
 
 bool readText(const std::string& file, std::string& out)
 {
-    std::FILE* f = std::fopen(file.c_str(), "rb");
-    if (!f)
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
         return false;
-    // Room for the whole file at once: a text that grows by doubling is copied whole each time.
+    // Read into the text itself, at the file's size: one read for a file that does not change meanwhile.
     struct stat st;
-    if (::fstat(::fileno(f), &st) == 0 && st.st_size > 0)
-        out.reserve(out.size() + std::size_t(st.st_size));
-    char buf[1 << 16];
-    for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
-        out.append(buf, n);
-    const bool ok = !std::ferror(f);
-    std::fclose(f);
+    const std::size_t size = ::fstat(fd, &st) == 0 && st.st_size > 0 ? std::size_t(st.st_size) : 0;
+    const std::size_t start = out.size();
+    std::size_t filled = 0;
+    bool ok = true;
+    for (;;) {
+        if (size && filled == size)
+            break;
+        out.resize(start + filled + (size > filled ? size - filled : std::size_t(1) << 16));
+        const ssize_t n = ::read(fd, &out[start + filled], out.size() - start - filled);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            ok = n == 0;
+            break;
+        }
+        filled += std::size_t(n);
+    }
+    out.resize(start + filled);
+    ::close(fd);
     return ok;
 }
 

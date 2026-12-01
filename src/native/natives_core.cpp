@@ -693,6 +693,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         options.transpile.form = script::TranspileOptions::Form::Function;
         options.transpile.minify = o.get("minify").toBool();
         options.transpile.indent = -1;  // two bytes less for each line of the bundle
+        options.transpile.fixedExports = false;
         options.transpile.scriptParams = strings(o.get("scriptParams"));
         const std::vector<std::string> defines = strings(o.get("defines"));
         for (std::size_t i = 0; i + 1 < defines.size(); i += 2)
@@ -836,6 +837,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         base.form = script::TranspileOptions::Form::Function;
         base.minify = ci.arg(1).toBool();
         base.indent = -1;  // two bytes less for each line of the bundle
+        base.fixedExports = false;
         const Value params = ci.arg(2);
         if (!params.isNullish())
             for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
