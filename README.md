@@ -140,12 +140,19 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
    `new Uint8Array(32)` 97, 26, 3.7; `subarray` 120, 36, 20; `Buffer.alloc(32)` 137, 43, 14; `str.slice` 30, 28,
    2.7; `JSON.parse` of a small object 183, 130, 96; a regular expression `exec` with one group 75, 66, 26;
    `matchAll` 921, 412, 143; `replace` with `/g` 116, 100, 57; `crypto.randomUUID` 62, 63, 31. What they share: a
-   native call from compiled code is about 6 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
+   native call from compiled code is about 5 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
    allocates in line). Most of the 6 ns is compiled code around the call (the callee and the arguments go through
    the frame), not the native. `str.slice` keeps a short result once (it looks it up in the table of short
    strings): slower than a new string for each call, and less memory when results repeat. Level
    or ahead now: `JSON.stringify` of a small object 144, 87, 81; `byteLength` 18, 1.0, 0.7; `Buffer.from` of a short
    string 162, 58, 77; `structuredClone` of a small object 1,112, 114, 1,068; `Bun.escapeHTML` of 1 KB 105 (Bun 159).
+    Built-in functions by profile (2026-12-01; `bench/extra/builtins.mjs` has 82 calls; ns in the engine's own tool
+    before, pechka now, Bun): `toFixed(2)` 4,567, 130, 43; `new Error` 666, 273, 95; `Array.from` of 16 elements 196,
+    46, 15; `Object.assign({}, o)` 192, 54, 35; `{...o}` 107, 41, 9; `Object.keys` 92, 34; `parseInt` 32, 11;
+    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.1. Still far: `map`, `filter`, `forEach` and `reduce` take 230 to 290 ns for
+    16 elements (Bun 6 to 34: JSC runs the callback in place), a template with a number 51 (4), `n.toString()` 38,
+    `str.slice` 28 (1.7). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
+    `parseInt`, `isNaN`) it has folded the call away.
 10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
     `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
     and `Temporal` (TOML dates are strings). A `Bun.plugin` callback cannot wait for the event loop while a module
