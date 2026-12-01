@@ -10,7 +10,7 @@
 //     when that is a promise and the reply is a plain value; more 1: the reply at 'at' is the JavaScript's to read.
 //   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
 //     query, 4 parse and describe the statement) to a Uint8Array of the messages.
-//   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle): [at, status, head, command, count]: the messages
+//   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle, proto): [at, status, head, command, count]: the messages
 //     of the results from 'at'. The queue holds four values a query from 'head': its promise, its statement, its rows
 //     (made here) and its mode. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the
 //     JavaScript's; 3: call again. settle 1: a complete result gets its count and command and settles its promise
@@ -369,13 +369,14 @@ struct PgOut
     }
 };
 
-void pgBind(PgOut& o, std::string& scratch, const Value& name, const std::vector<Value>& params)
+/// 'declared': the number of parameters the message names (the statement's); it holds the values there are.
+void pgBind(PgOut& o, std::string& scratch, const Value& name, const std::vector<Value>& params, int declared)
 {
     const std::size_t at = o.begin('B');
     o.s.push_back('\0');
     o.cstr(name);
     o.i16(0);
-    o.i16(int(params.size()));
+    o.i16(declared);
     for (const Value& v : params) {
         if (v.isNullish()) {
             o.i32(-1);
@@ -447,13 +448,13 @@ Value pgEncode(script::Context& ctx, const Value& list)
                 o.end(at);
                 continue;
             }
-            pgBind(o, scratch, name, params);
+            pgBind(o, scratch, name, params, int(np));
             at = o.begin('D');
             o.s.push_back('P');
             o.s.push_back('\0');
             o.end(at);
         } else {
-            pgBind(o, scratch, name, params);
+            pgBind(o, scratch, name, params, items[i + 4].isNumber() ? items[i + 4].toInt() : int(np));
         }
         pgExecuteSync(o);
     }
@@ -519,6 +520,7 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
     const Value keysArg = ci.arg(4), oidsArg = ci.arg(5), like = ci.arg(6);
     const int mode = ci.arg(7).toInt();  // 0 objects, 1 arrays of values
     const int settle = ci.arg(8).toInt();
+    const Value resultProto = ci.arg(9);  // of the rows arrays made here (the statement's own, for its results)
     std::vector<Value> keys, oidValues, cells;
     std::vector<std::int32_t> oids;
     bool fieldsKnown = keysArg.isArray();
@@ -540,6 +542,8 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
     const auto needRows = [&] {
         if (!rows.isArray()) {
             rows = ctx.array();
+            if (resultProto.isObject())
+                rows.setPrototype(resultProto);
             stored = false;
         }
     };
@@ -664,7 +668,7 @@ void installProtoNatives(Runtime& rt, Value& native)
     names->lastInsertRowid = ctx.str("lastInsertRowid");
     names->affectedRows = ctx.str("affectedRows");
     rt.atShutdown([names] { *names = PgNames(); });
-    def(ctx, p, "pgParse", [&ctx, names](CallInfo& ci) -> Value { return pgParse(ctx, ci, *names); }, 9);
+    def(ctx, p, "pgParse", [&ctx, names](CallInfo& ci) -> Value { return pgParse(ctx, ci, *names); }, 10);
     // A statement's model row for Context::objectLike: its columns' names, each undefined.
     def(ctx, p, "pgLike", [&ctx](CallInfo& ci) -> Value {
         const std::uint32_t n = ci.arg(0).length();

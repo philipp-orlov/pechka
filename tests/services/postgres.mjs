@@ -144,6 +144,30 @@ show('begin in begin', await sql.begin(async (tx) => { try { return await tx.beg
     show('reserved begin', await r.begin(async (tx) => (await tx`select 1 as a`)[0]));
     r.release();
 }
+{
+    const r = await sql`select name, qty, 1 as one from pk_items where qty = ${4}`;
+    show('result class', [r.constructor.name, r instanceof Array, Array.isArray(r), JSON.stringify(r), r.map((x) => x.name).constructor.name, r.constructor[Symbol.species] === Array,
+        Object.getOwnPropertyNames(r), Object.getOwnPropertySymbols(r).length, r.columns === r.columns, r.statement === r.statement]);
+    show('result columns', r.columns.map((c) => [c.name, c.type, c.table > 0, c.number]));
+    show('result statement', [r.statement.string, r.statement.types, Object.keys(r.statement), r.statement.columns === r.columns]);
+    const typed = await sql`select ${1} a, ${'x'}::text b, ${true} c, ${1.5} d`;
+    show('result types', [typed.columns, typed.statement]);
+    const none = await sql`insert into pk_items (name) values (${'rc'})`;
+    show('result no rows', [none.columns, none.statement, none.constructor.name]);
+    const many = await sql.unsafe('select 1 as a; select 2 as b');
+    show('result many', [many.constructor.name, many[0].constructor.name, many.columns, many[1].columns, many[1].statement]);
+    show('result values', (await sql`select name from pk_items where qty = ${4}`.values()).columns.map((c) => c.name));
+    const made = new r.constructor(3);
+    show('result made', [made.length, made.count, made.command, Object.keys(made), made.columns]);
+    const q = sql`select 1 as a`;
+    show('query members', [Object.keys(q), Object.getOwnPropertyNames(q), JSON.stringify(q), q instanceof Promise, q.constructor.name]);
+    await q;
+}
+try { await sql`select pg_typeof(${null}) a, ${undefined} b`; } catch (e) { show('null type', e.message); }
+show('null values', await sql`select ${null}::text a, coalesce(${null}, 5) b, coalesce(${undefined}, 'x') c`.values());
+for (const [text, params] of [['select $1::int as a, $2::int as b', [1]], ['select $1::text as a, $2::text as b', ['x']], ['select $1::int as a', []]])
+    try { await sql.unsafe(text, params); } catch (e) { show('too few', [e.code, e.message]); }
+show('after too few', await sql`select 1 as ok`.values());
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

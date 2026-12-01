@@ -9,6 +9,11 @@
 const proto = native.proto;
 const newPromise = native.promise, settle = native.settle, fail = native.fail;
 
+// The one member of a query, a symbol: its state. A program that lists a query's members sees none, as with Bun. The
+// state has target (who runs the query), strings and values (of a template), text and params (made at the start for
+// a template), started, and when they are set mode, simple, fragment and cancelled.
+const kS = Symbol('state');
+
 // ---- errors ----
 class SQLError extends Error {
     constructor(message) { super(message); Object.defineProperty(this, 'name', { value: 'SQLError', writable: true, configurable: true }); }
@@ -162,12 +167,12 @@ function build(strings, values, params) {
     for (let k = 0; k < values.length; k++) {
         const v = values[k];
         if (v instanceof Helper) text += helperText(v, text, params);
-        else if (v instanceof Query && v._strings) {
-            v._fragment = true;
-            text += build(v._strings, v._values, params);
+        else if (v instanceof Query && v[kS].strings) {
+            v[kS].fragment = true;
+            text += build(v[kS].strings, v[kS].values, params);
         } else {
             params.push(v);
-            text += '$' + params.length;
+            text += '$' + params.length + ' ';  // with the space, as Bun writes it (a result's statement shows the text)
             // As Bun: the type of sql.array is a cast in the text.
             if (v instanceof SQLArray && v.type !== undefined) {
                 if (!/^[\w .]+$/.test(v.type)) throw new SyntaxError('Invalid array type: ' + v.type);
@@ -213,7 +218,31 @@ function int32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; }
 
 // The commands whose count is the result's affectedRows (0 for the others), as Bun has it.
 const kAffects = new Set(['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'COPY']);
-function finishRows(rows, command, count) {
+/// A result, as Bun's: an Array with count, command, lastInsertRowid and affectedRows, and its statement and columns
+/// as getters. The statement is on a prototype of the statement's own, between the result and this class's: no
+/// member of the result holds it.
+const kStatement = Symbol('statement');
+class SQLResultArray extends Array {
+    static get [Symbol.species]() { return Array; }
+    constructor() {
+        super();
+        this.count = null;
+        this.command = null;
+        this.lastInsertRowid = null;
+        this.affectedRows = null;
+    }
+    get statement() { return this[kStatement]; }
+    set statement(value) { Object.defineProperty(this, kStatement, { value, writable: true, configurable: true }); }
+    get columns() { const st = this[kStatement]; return st === null ? null : st.columns; }
+}
+Object.defineProperty(SQLResultArray.prototype, kStatement, { value: null });
+function resultPrototype(statement) {
+    const proto = Object.create(SQLResultArray.prototype);
+    Object.defineProperty(proto, kStatement, { value: statement });
+    return proto;
+}
+function finishRows(rows, command, count, proto) {
+    Object.setPrototypeOf(rows, proto);
     rows.count = count;
     rows.command = command;
     rows.lastInsertRowid = null;
@@ -230,9 +259,9 @@ function decodeRows(st, rows, mode) {
         }
 }
 // In a connection's queue for a statement that is described before its first query is sent.
-const kPrepare = { _mode: 'object' };
+const kPrepare = { [kS]: {} };
 // In the place of a canceled query whose messages are sent all the same.
-const kDropped = { _mode: 'object', _simple: false, _resolve() {}, _reject() {} };
+const kDropped = { [kS]: {}, _resolve() {}, _reject() {} };
 
 // ---- one connection ----
 class Connection {
@@ -386,10 +415,11 @@ class Connection {
             if (h < queue.length && this.startDone === null) {
                 const st = queue[h + 1];
                 const d = st !== null ? st : this.cur;  // who knows the columns
-                const mode = lateMode ? (queue[h + 3] = kModes[queue[h]._mode]) : queue[h + 3];
+                const mode = lateMode ? (queue[h + 3] = (kModes[queue[h][kS].mode] | 0)) : queue[h + 3];
                 const known = mode !== 2 && d !== null && d.keys !== null;
                 const settle = st === null || !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
-                const r = proto.pgParse(b, at, queue, h, known ? d.keys : null, known ? d.oids : null, known ? d.like : null, mode, settle);
+                const r = proto.pgParse(b, at, queue, h, known ? d.keys : null, known ? d.oids : null, known ? d.like : null, mode, settle,
+                    known ? d.proto : null);
                 at = r[0];
                 if (r[2] !== h) this.advance(r[2]);
                 if (r[3] !== undefined) {
@@ -450,7 +480,7 @@ class Connection {
         // A simple query: the one result of its statement, or a list of the results of its statements.
         if (results !== null) return query._resolve(results.length === 1 ? results[0] : results);
         if (st !== null) decodeRows(st, rows, mode);
-        query._resolve(finishRows(rows, command, count));
+        query._resolve(finishRows(rows, command, count, st !== null && st.proto !== null ? st.proto : resultPrototype({ string: query[kS].text, types: [], columns: [] })));
     }
     /// A result of a simple query is complete (CommandComplete).
     result() {
@@ -459,7 +489,8 @@ class Connection {
         queue[h + 2] = undefined;
         if (this.cur !== null) decodeRows(this.cur, rows, queue[h + 3]);
         if (this.results === null) this.results = [];
-        this.results.push(finishRows(rows, this.command, this.count));
+        this.results.push(finishRows(rows, this.command, this.count,
+            this.cur !== null ? this.cur.proto : resultPrototype({ string: queue[h][kS].text, types: [], columns: [] })));
         this.fields = null;
         this.cur = null;
         this.command = '';
@@ -521,22 +552,23 @@ class Connection {
                     const end = b.indexOf(0, i);
                     const name = b.toString('utf8', i, end);
                     i = end + 1;
-                    fields[k] = [name, b.readInt32BE(i + 6)];
+                    fields[k] = [name, b.readInt32BE(i + 6), b.readInt32BE(i), b.readInt16BE(i + 4)];
                     i += 18;
                 }
                 if (this.options.bigint) for (const f of fields) if (f[1] === 20 || f[1] === 1016) f[1] = -f[1];
                 if (st !== null) describe(st, fields);
                 else {
                     this.fields = fields;
-                    this.cur = describe({ np: 0 }, fields);
+                    this.cur = describe({ np: 0, text: queue[h][kS].text, types: [] }, fields);
                 }
                 return;
             }
             case 0x74: {                                             // t parameter description
                 // As Bun: a value for a json parameter goes as JSON, a string too.
                 const n = b.readInt16BE(s);
+                st.types = new Array(n);
                 for (let k = 0; k < n; k++) {
-                    const oid = b.readInt32BE(s + 2 + 4 * k);
+                    const oid = st.types[k] = b.readInt32BE(s + 2 + 4 * k);
                     if (oid === 114 || oid === 3802) (st.json || (st.json = [])).push(k);
                 }
                 return;
@@ -625,9 +657,10 @@ class Connection {
             this.parked.push(query);
             return;
         }
-        const text = query._text, params = query._params;
-        const mode = kModes[query._mode];
-        if (query._simple) {
+        const s = query[kS];
+        const text = s.text, params = s.params;
+        const mode = kModes[s.mode] | 0;
+        if (s.simple) {
             this.queue.push(query, null, undefined, mode);
             this.pending.push(3, null, text, null, null);
             this.schedule();
@@ -637,7 +670,7 @@ class Connection {
         // parameter has a class, which gives the type the statement declares for it (as Bun: a number is int4, int8
         // or float8, a boolean bool, a bigint int8 or numeric, bytes bytea; the server infers the rest). The classes
         // of up to 16 parameters are the digits of one number, 'sig'; of more, of a string.
-        let p = params, sig = 0, long = '', inferred = false;
+        let p = params, sig = 0, long = '';
         const n = p.length;
         for (let i = 0; i < n; i++) {
             const v = p[i];
@@ -656,10 +689,7 @@ class Connection {
                 if (p === params) p = params.slice();
                 if (typeof v === 'bigint') c = v >= -9223372036854775808n && v <= 9223372036854775807n ? 2 : 6;
                 else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) c = 5;
-                else inferred = true;
                 p[i] = param(v);
-            } else {
-                inferred = true;
             }
             if (n > 16) long += c;
             else sig = sig * 8 + c;
@@ -682,24 +712,20 @@ class Connection {
                 for (const i of st.json)
                     if (params[i] !== null && params[i] !== undefined && !(params[i] instanceof SQLArray)) p[i] = JSON.stringify(params[i]);
             }
-            // Prepared, or being prepared by a query ahead of this one: the server reads the messages in order.
-            this.pending.push(2, st.name, null, p, null);
+            // Bind names as many parameters as the statement has, as Bun: with too few values the server says
+            // "insufficient data left in message".
+            this.pending.push(2, st.name, null, p, st.types.length);
             this.queue.push(query, st, undefined, mode);
         } else {
             // Named (and kept) while the connection has fewer than 256; unnamed after.
             const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
-            st = { name, key, np: n, sig, fields: null, keys: null, oids: null, jsCols: null, like: null, json: null };
+            st = { name, key, text, np: n, sig, types: null, fields: null, keys: null, oids: null, jsCols: null, like: null, json: null, proto: null };
             if (name) this.statements.set(key, st);
-            if (inferred) {
-                // The server infers the type of a parameter: the statement is described first, and this query and
-                // the ones after it wait (a json parameter is written another way).
-                this.parked = [query];
-                this.pending.push(4, name, text, p, typesOf(sig, n));
-                this.queue.push(kPrepare, st, undefined, 0);
-            } else {
-                this.pending.push(1, name, text, p, typesOf(sig, n));
-                this.queue.push(query, st, undefined, mode);
-            }
+            // The statement is described first (the types of its parameters, its columns); this query and the ones
+            // after it wait. A json parameter is written another way, and a result knows its statement.
+            this.parked = [query];
+            this.pending.push(4, name, text, p, typesOf(sig, n));
+            this.queue.push(kPrepare, st, undefined, 0);
         }
         this.schedule();
     }
@@ -741,6 +767,7 @@ function typesOf(sig, n) {
 const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
 const kJsTypes = new Set([1082, 1114, 1184, 17, -20]);  // date, timestamp, timestamptz, bytea (and the arrays)
 function describe(st, fields) {
+    st.proto = resultPrototype({ string: st.text, types: st.types || [], columns: fields.map((f) => ({ name: f[0], type: Math.abs(f[1]), table: f[2], number: f[3] })) });
     st.fields = fields;
     st.keys = fields.map((f) => f[0]);
     st.like = proto.pgLike(st.keys);
@@ -754,38 +781,39 @@ function describe(st, fields) {
 class Query extends Promise {
     static get [Symbol.species]() { return Promise; }
     _start() {
-        if (this._started) return;
-        this._started = true;
-        if (this._fragment) return;
-        if (this._cancelled) return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
+        const s = this[kS];
+        if (s.started) return;
+        s.started = true;
+        if (s.fragment) return;
+        if (s.cancelled) return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
         try {
-            if (this._text === undefined) {
-                const strings = this._strings, values = this._values;
+            if (s.text === undefined) {
+                const strings = s.strings, values = s.values;
                 if (allParams(values)) {
                     let text = kTexts.get(strings);
                     if (text === undefined) {
                         text = build(strings, values, []);
                         kTexts.set(strings, text);
                     }
-                    this._text = text;
-                    this._params = values;
+                    s.text = text;
+                    s.params = values;
                 } else {
                     const params = [];
-                    this._text = build(strings, values, params);
-                    this._params = params;
+                    s.text = build(strings, values, params);
+                    s.params = params;
                 }
             }
         } catch (e) {
             this._reject(e);
             return;
         }
-        if (this._simple && this._params.length !== 0) {
+        if (s.simple && s.params.length !== 0) {
             const e = new TypeError('simple query cannot have parameters');
             e.code = 'ERR_INVALID_ARG_TYPE';
             this._reject(e);
             return;
         }
-        this._target(this);
+        s.target(this);
     }
     _resolve(v) { settle(this, v); }
     _reject(e) { fail(this, e); }
@@ -794,22 +822,19 @@ class Query extends Promise {
         return super.then(onFulfilled, onRejected);
     }
     execute() { this._start(); return this; }
-    values() { this._mode = 'values'; if (this._started) lateMode = true; return this; }
-    raw() { this._mode = 'raw'; if (this._started) lateMode = true; return this; }
-    simple() { this._simple = true; return this; }
+    values() { this[kS].mode = 'values'; if (this[kS].started) lateMode = true; return this; }
+    raw() { this[kS].mode = 'raw'; if (this[kS].started) lateMode = true; return this; }
+    simple() { this[kS].simple = true; return this; }
     cancel() {
-        if (this._cancelled) return this;
-        this._cancelled = true;
-        if (this._started && this._target.cancel) this._target.cancel(this);
+        if (this[kS].cancelled) return this;
+        this[kS].cancelled = true;
+        if (this[kS].started && this[kS].target.cancel) this[kS].target.cancel(this);
         return this;
     }
-    get active() { return this._started && native.promiseState(this)[0] === 0; }
-    get cancelled() { return Boolean(this._cancelled); }
+    get active() { return Boolean(this[kS].started) && native.promiseState(this)[0] === 0; }
+    get cancelled() { return Boolean(this[kS].cancelled); }
 }
 const kQueryPrototype = Query.prototype;
-// What few queries change is on the prototype.
-Query.prototype._mode = 'object';
-Query.prototype._simple = false;
 const kModes = { object: 0, values: 1, raw: 2 };
 // A query got its mode after it was sent: from then on each result reads its query's mode, and C++ settles one at a time.
 let lateMode = false;
@@ -817,14 +842,13 @@ let lateMode = false;
 /// runtime makes, with no resolving functions: nothing holds the query but its user and the connection.
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
     const q = newPromise(kQueryPrototype);
-    q._target = target;
-    q._started = false;
-    q._strings = strings;
-    q._values = values;
-    q._text = unsafeText;
-    q._params = unsafeText !== undefined ? unsafeParams || [] : undefined;
-    // As Bun: a text with no parameters is a simple query (it may hold many statements).
-    if (unsafeText !== undefined && q._params.length === 0) q._simple = true;
+    if (unsafeText === undefined) {
+        q[kS] = { target, strings, values, text: undefined, params: undefined, started: false };
+    } else {
+        // As Bun: a text with no parameters is a simple query (it may hold many statements).
+        const params = unsafeParams || [];
+        q[kS] = { target, strings: null, values: null, text: unsafeText, params, started: false, simple: params.length === 0 };
+    }
     return q;
 }
 

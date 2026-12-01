@@ -60,6 +60,21 @@ cancel running   [ [ "PostgresError", "ERR_POSTGRES_SERVER_ERROR", "canceling st
 cancel done      [ true, { b: 2, } ]
 begin in begin   [ "PostgresError", "ERR_POSTGRES_INVALID_TRANSACTION_STATE", "cannot call begin inside a transaction use savepoint() instead" ]
 reserved begin   { a: 1, }
+result class     [ "SQLResultArray", true, true, "[{\"name\":\"apple\",\"qty\":4,\"one\":1}]", "Array", true, [ "0", "length", "count", "command", "lastInsertRowid", "affectedRows" ], 0, true, true ]
+result columns   [ [ "name", 25, true, 2 ], [ "qty", 23, true, 3 ], [ "one", 23, false, 0 ] ]
+result statement [ "select name, qty, 1 as one from pk_items where qty = $1 ", [ 23 ], [ "string", "types", "columns" ], true ]
+result types     [ [ { name: "a", type: 23, table: 0, number: 0, }, { name: "b", type: 25, table: 0, number: 0, }, { name: "c", type: 16, table: 0, number: 0, }, { name: "d", type: 701, table: 0, number: 0, } ], { string: "select $1 a, $2 ::text b, $3 c, $4 d", types: [ 23, 25, 16, 701 ], columns: [ { name: "a", type: 23, table: 0, number: 0, }, { name: "b", type: 25, table: 0, number: 0, }, { name: "c", type: 16, table: 0, number: 0, }, { name: "d", type: 701, table: 0, number: 0, } ], } ]
+result no rows   [ [], { string: "insert into pk_items (name) values ($1 )", types: [ 25 ], columns: [], }, "SQLResultArray" ]
+result many      [ "Array", "SQLResultArray", undefined, [ { name: "b", type: 23, table: 0, number: 0, } ], { string: "select 1 as a; select 2 as b", types: [], columns: [ { name: "b", type: 23, table: 0, number: 0, } ], } ]
+result values    [ "name" ]
+result made      [ 0, null, null, [ "count", "command", "lastInsertRowid", "affectedRows" ], null ]
+query members    [ [], [], "{}", true, "Query" ]
+null type        "could not determine data type of parameter $1"
+null values      [ [ null, 5, "x" ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+too few          [ "ERR_POSTGRES_SERVER_ERROR", "insufficient data left in message" ]
+too few          [ "ERR_POSTGRES_SERVER_ERROR", "insufficient data left in message" ]
+too few          [ "ERR_POSTGRES_SERVER_ERROR", "there is no parameter $1" ]
+after too few    [ [ 1 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
 closed           "ok"
 burst            [ 500, 124750, true, [ "0", "count", "command", "lastInsertRowid", "affectedRows" ] ]
 first turn       [ [ "CREATE TABLE", 0, [] ], [ "INSERT", 1, [] ], [ "INSERT", 1, [] ], [ "SELECT", 2, [ { x: 1, }, { x: 2, } ] ] ]
