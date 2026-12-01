@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,6 +81,21 @@ struct ShakeModule
 
     /// The parts and the imports of a printed module.
     void take(const script::TranspileResult& printed);
+
+    // ---- for the bundle's list of modules (`bundleRows`) ----
+    bool async = false;     ///< the top level awaits
+    std::string_view name;  ///< `BundleModule::name`
+    const script::TranspileResult* printed = nullptr;  ///< its printed code; null: `text`
+    std::string_view text;  ///< the code of a module that the bundler made itself (JSON, a text, a file's path)
+    std::vector<std::string_view> externals;  ///< per request: the specifier of an external module (`deps` has -1)
+    /// Its require() and import() calls, in order: the specifier as written, and what it loads (`loads` has the same).
+    struct Load
+    {
+        std::string_view specifier;
+        long module = -1;
+        std::string_view external;
+    };
+    std::vector<Load> map;
 };
 
 /// What tree shaking leaves of a module.
@@ -103,8 +119,23 @@ struct ShakeVerdict
 /// (`export ... from`), or only leads to modules with effects, stays without its code.
 /// Module 0 is the entry: all of it is used.
 std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods);
-/// The same for the modules of `bundleGraph`.
-std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods);
+
+/// The modules of `bundleGraph` for `shake` and `bundleRows`: views of `mods`, which the caller keeps.
+std::vector<ShakeModule> shakeModules(const std::vector<BundleModule>& mods);
+
+/// The list of modules of a bundle: what `shake` leaves, numbered again, as the text of the bundle's runtime reads
+/// it (js/bun/build.js). `pieces` together are that text; they are views of the printed codes and of `texts`.
+struct BundleRows
+{
+    std::deque<std::string> texts;
+    std::vector<std::string_view> pieces;
+    std::size_t modules = 0;             ///< how many stay
+    bool async = false;                  ///< one of them awaits at its top level
+    std::vector<std::string> externals;  ///< the external modules that are imported, once each, in order
+    bool requiresExternal = false;       ///< a require() or an import() names an external module
+    std::vector<std::string> entryNames; ///< the names the entry exports (an ES module's, with those of `export *`)
+};
+void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVerdict>& verdicts, bool minify, BundleRows& out);
 
 /// The graph from `entry`, its modules in the bundler's order (the entry first). False, with `why`, when it gives up.
 bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, std::vector<BundleModule>& out,

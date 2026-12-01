@@ -1222,27 +1222,214 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
     return out;
 }
 
-std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods)
+std::vector<ShakeModule> shakeModules(const std::vector<BundleModule>& mods)
 {
-    std::vector<ShakeModule> in(mods.size());
+    std::vector<ShakeModule> out(mods.size());
     for (std::size_t i = 0; i < mods.size(); ++i) {
         const BundleModule& m = mods[i];
         const script::TranspileResult& r = m.result;
-        ShakeModule& s = in[i];
+        ShakeModule& s = out[i];
         s.esm = !m.leaf && r.info.isModule;
         s.pure = m.pure;
-        for (const BundleModule::Dep& d : m.requests)
+        s.async = r.info.isAsync;
+        s.name = m.name;
+        for (const BundleModule::Dep& d : m.requests) {
             s.deps.push_back(d.number);
+            s.externals.push_back(d.external);
+        }
         for (const script::ModuleInfo::Export& e : r.info.exports)
             s.exports.push_back({e.name, e.request == script::ModuleInfo::kLocal ? -1 : long(e.request), e.importName});
         s.stars = r.info.starExports;
-        if (!m.leaf)
+        if (!m.leaf) {
             s.take(r);
-        for (const std::vector<BundleModule::Dep>* loads : {&m.requireCalls, &m.dynamicImports})
-            for (const BundleModule::Dep& d : *loads)
-                s.loads.push_back(d.number);
+            s.printed = &r;
+        }
+        for (std::size_t k = 0; k < m.requireCalls.size(); ++k)
+            s.map.push_back({r.requireCalls[k], m.requireCalls[k].number, m.requireCalls[k].external});
+        for (std::size_t k = 0; k < m.dynamicImports.size(); ++k)
+            s.map.push_back({r.dynamicImports[k], m.dynamicImports[k].number, m.dynamicImports[k].external});
+        for (const ShakeModule::Load& l : s.map)
+            s.loads.push_back(l.module);
     }
-    return shake(in);
+    return out;
+}
+
+namespace {
+
+/// `text` as JSON.stringify writes a string.
+void quoteInto(std::string& out, std::string_view text)
+{
+    static const char kDigits[] = "0123456789abcdef";
+    out += '"';
+    for (const char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    out += "\\u00";
+                    out += kDigits[(c >> 4) & 0xF];
+                    out += kDigits[c & 0xF];
+                } else {
+                    out += c;
+                }
+        }
+    }
+    out += '"';
+}
+
+}  // namespace
+
+void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVerdict>& verdicts, bool minify, BundleRows& out)
+{
+    // The numbers of the modules that stay.
+    std::vector<long> number(mods.size(), -1);
+    for (std::size_t i = 0; i < mods.size(); ++i)
+        if (verdicts[i].live)
+            number[i] = long(out.modules++);
+    // A dep as the runtime reads it: a module's number, an external module's specifier, or null for one left out.
+    const auto dep = [&](std::string& to, long module, std::string_view external) {
+        if (module < 0)
+            quoteInto(to, external);
+        else if (number[std::size_t(module)] < 0)
+            to += "null";
+        else
+            to += std::to_string(number[std::size_t(module)]);
+    };
+    const auto external = [&](std::string_view spec) {
+        if (std::find(out.externals.begin(), out.externals.end(), spec) == out.externals.end())
+            out.externals.emplace_back(spec);
+    };
+    std::string row;  // the text since the last printed code
+    const auto flush = [&] {
+        if (!row.empty())
+            out.pieces.push_back(out.texts.emplace_back(std::move(row)));
+        row.clear();
+    };
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        const ShakeModule& m = mods[i];
+        const ShakeVerdict& v = verdicts[i];
+        if (!v.live)
+            continue;
+        if (!minify) {
+            row += "// ";
+            row += m.name;
+            row += '\n';
+        }
+        row += m.esm ? "[0, " : "[1, ";
+        if (!v.run) {
+            row += "null";  // it only passes exports on
+        } else if (!m.printed) {
+            row += m.text;
+        } else {
+            // The parts of the printed code that stay, without its last line feed.
+            flush();
+            const std::string_view code = m.printed->code;
+            const std::size_t first = out.pieces.size();
+            if (v.parts.empty())
+                out.pieces.push_back(code);
+            for (std::size_t k = 0; k < v.parts.size(); ++k)
+                if (v.parts[k])
+                    out.pieces.push_back(code.substr(m.printed->parts[k].begin, m.printed->parts[k].end - m.printed->parts[k].begin));
+            if (out.pieces.size() > first && !out.pieces.back().empty() && out.pieces.back().back() == '\n')
+                out.pieces.back().remove_suffix(1);
+        }
+        // deps, exports, stars, imports, isAsync, map: those that are empty at the end are left out (the runtime fills
+        // them in).
+        std::string rest[6];
+        rest[0] = "[";
+        for (std::size_t r = 0; r < m.deps.size(); ++r) {
+            if (r)
+                rest[0] += ',';
+            if (!v.deps[r]) {
+                rest[0] += "null";
+                continue;
+            }
+            dep(rest[0], m.deps[r], m.externals[r]);
+            if (m.deps[r] < 0)
+                external(m.externals[r]);
+        }
+        rest[0] += ']';
+        rest[1] = "[";
+        for (const std::uint32_t k : v.exports) {
+            if (rest[1].size() > 1)
+                rest[1] += ',';
+            quoteInto(rest[1], m.exports[k].name);
+            rest[1] += ',' + std::to_string(m.exports[k].request) + ',';
+            quoteInto(rest[1], m.exports[k].importName);
+        }
+        rest[1] += ']';
+        rest[2] = "[";
+        for (const std::uint32_t r : v.stars)
+            rest[2] += (rest[2].size() > 1 ? "," : "") + std::to_string(r);
+        rest[2] += ']';
+        rest[3] = "[";
+        if (v.run)
+            for (const ShakeModule::Import& b : m.imports)
+                rest[3] += (rest[3].size() > 1 ? "," : "") + std::to_string(b.request);
+        rest[3] += ']';
+        rest[4] = v.run && m.async ? "1" : "0";
+        out.async = out.async || (v.run && m.async);
+        rest[5] = "{";
+        if (v.run) {
+            // (A specifier written twice keeps its first place and its last value, as a property of an object does.)
+            for (std::size_t k = 0; k < m.map.size(); ++k) {
+                bool again = false, last = true;
+                for (std::size_t e = 0; e < m.map.size(); ++e) {
+                    if (e < k && m.map[e].specifier == m.map[k].specifier)
+                        again = true;
+                    if (e > k && m.map[e].specifier == m.map[k].specifier)
+                        last = false;
+                }
+                if (m.map[k].module < 0 && last)
+                    out.requiresExternal = true;
+                if (again)
+                    continue;
+                std::size_t value = k;
+                for (std::size_t e = k + 1; e < m.map.size(); ++e)
+                    if (m.map[e].specifier == m.map[k].specifier)
+                        value = e;
+                if (rest[5].size() > 1)
+                    rest[5] += ',';
+                quoteInto(rest[5], m.map[k].specifier);
+                rest[5] += ':';
+                dep(rest[5], m.map[value].module, m.map[value].external);
+            }
+        }
+        rest[5] += '}';
+        std::size_t count = 6;
+        while (count && (rest[count - 1] == "[]" || rest[count - 1] == "0" || rest[count - 1] == "{}"))
+            --count;
+        row += ", 0";
+        for (std::size_t k = 0; k < count; ++k) {
+            row += ", ";
+            row += rest[k];
+        }
+        row += minify ? "]," : "],\n";
+    }
+    flush();
+    // The names the entry exports, known before it runs.
+    std::vector<char> seen(mods.size(), 0);
+    const std::function<void(std::size_t, bool)> names = [&](std::size_t i, bool star) {
+        if (seen[i] || !mods[i].esm || !verdicts[i].live)
+            return;
+        seen[i] = 1;
+        for (const std::uint32_t k : verdicts[i].exports) {
+            const std::string_view name = mods[i].exports[k].name;
+            if ((!star || name != "default") && std::find(out.entryNames.begin(), out.entryNames.end(), name) == out.entryNames.end())
+                out.entryNames.emplace_back(name);
+        }
+        for (const std::uint32_t r : verdicts[i].stars)
+            if (mods[i].deps[r] >= 0)
+                names(std::size_t(mods[i].deps[r]), true);
+    };
+    if (!mods.empty())
+        names(0, false);
 }
 
 bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,

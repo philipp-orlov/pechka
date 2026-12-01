@@ -128,4 +128,18 @@ console.log(run('src/keys.js', '--minify'));
 console.log(run('src/statements.js'));
 console.log(run('src/statements.js', '--minify'));
 console.log(run('src/evals.js'));
+// The walk in JavaScript (taken here with NODE_PATH set) gives the same bundle as the native walk, byte for byte.
+const twice = (entry, ...flags) => ['native', 'js'].map((walk) => {
+    const out = join(dir, 'walk-' + walk);
+    spawnSync(process.execPath, ['build', entry, '--outdir', out, '--target', 'bun', ...flags],
+        { cwd: dir, encoding: 'utf8', env: walk === 'js' ? { ...process.env, NODE_PATH: join(dir, 'none') } : process.env });
+    return readFileSync(join(out, entry.replace(/^src\//, '')), 'utf8');
+});
+for (const flags of [[], ['--minify']]) {
+    for (const entry of ['src/named.js', 'src/whole.js', 'src/statements.js']) {
+        const [a, b] = twice(entry, ...flags);
+        if (a !== b) console.log('the two walks differ:', entry, flags.join(' '));
+    }
+}
+console.log('the two walks: done');
 rmSync(dir, { recursive: true, force: true });

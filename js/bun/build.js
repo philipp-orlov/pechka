@@ -6,7 +6,7 @@
 // __filename and __dirname. The bundle holds these functions and a small runtime that links and runs them in the
 // order of ES modules (the same rules as js/internal/loader.js). `define` replaces global reads (`process.env.NODE_ENV`
 // is "development" by default, as in Bun). Tree shaking is by the module and by the statement
-// (`applyShake`; the native code decides). Not done yet: scope hoisting, code splitting, source maps, plugins, CSS and
+// (the native code decides: `shake` in src/native/bundle_graph.cpp). Not done yet: scope hoisting, code splitting, source maps, plugins, CSS and
 // HTML entries.
 'use strict';
 
@@ -30,8 +30,8 @@ const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'defa
 // defs[i] = [kind (0 ES module, 1 CommonJS), fn, 0, deps (per request: a module index, or an external's specifier),
 // exports (flat: name, request (-1 local), import name), stars, imports (the request of each import binding),
 // isAsync, map (specifier -> dep, for require() and import())]. `external(spec, asNamespace)` gives an external module.
-// Tree shaking (`shake`) leaves modules out: a dep that is left out is null, and a module that only passes exports
-// on has no fn.
+// Tree shaking leaves modules out: a dep that is left out is null, and a module that only passes exports on has no
+// fn. The native side writes this list (`bundleRows` in src/native/bundle_graph.cpp).
 // The result runs module `i` and gives its namespace object, or a promise of it when a module awaits at its top level.
 const kRuntime = `function __pechkaRuntime(defs, external, meta) {
   var recs = [], hasOwn = Object.prototype.hasOwnProperty, nothing = null;
@@ -241,13 +241,13 @@ function jsonCode(source, file, minify) {
     return minify ? JSON.stringify(value) : JSON.stringify(value, null, 2).replace(/\n/g, '\n  ');
 }
 
-/// One bundle: the graph from `entry`, its modules printed, the runtime. Throws an array of BuildMessages.
+/// One bundle: the graph from `entry`, its modules printed and shaken; gives what `emit` needs. Throws an array of
+/// BuildMessages.
 function bundleOne(entry, o, assets) {
     const mods = [];
     const byFile = new Map();
     const errors = [];
     const pending = [];  // code files not printed yet
-    let verdicts = null;  // of tree shaking, when the native walk gave them
     const browser = o.target === 'browser';
     const conditionsFor = (esm) => (browser ? (esm ? kBrowserConditions : kBrowserRequireConditions) : undefined);
     const production = o.minify || process.env.NODE_ENV === 'production';
@@ -275,30 +275,23 @@ function bundleOne(entry, o, assets) {
         return add(file);
     }
 
-    function add(file) {
-        if (byFile.has(file)) return byFile.get(file);
-        const index = mods.length;
-        const m = { file, index, kind: 1, code: '', deps: [], exports: [], stars: [], imports: [], isAsync: false, map: {} };
-        byFile.set(file, index);
-        mods.push(m);
-        const ext = path.extname(file).toLowerCase();
+    /// The code of a module that is not printed (JSON, a text, a file to copy): its value as a CommonJS module. null
+    /// with an error; undefined for a file of another kind.
+    function leafCode(file, ext) {
         if (ext === '.json') {
-            m.code = `function (exports, require, module) {\n  module.exports = ${jsonCode(fs.readFileSync(file, 'utf8'), file, o.minify)};\n}`;
-            return index;
+            return `function (exports, require, module) {\n  module.exports = ${jsonCode(fs.readFileSync(file, 'utf8'), file, o.minify)};\n}`;
         }
         if (ext === '.toml' || ext === '.yaml' || ext === '.yml') {
             // Parsed now: the bundle holds the value as JSON.
             let value;
             try { value = require(ext === '.toml' ? 'bun/toml' : 'bun/yaml').parse(fs.readFileSync(file, 'utf8')); } catch (e) {
                 errors.push(new BuildMessage(`${file}: ${e.message}`, 'error', { file }));
-                return index;
+                return null;
             }
-            m.code = `function (exports, require, module) {\n  module.exports = ${jsonCode(JSON.stringify(value === undefined ? null : value), file, o.minify)};\n}`;
-            return index;
+            return `function (exports, require, module) {\n  module.exports = ${jsonCode(JSON.stringify(value === undefined ? null : value), file, o.minify)};\n}`;
         }
         if (kText.has(ext)) {
-            m.code = `function (exports, require, module) {\n  module.exports = ${JSON.stringify(fs.readFileSync(file, 'utf8'))};\n}`;
-            return index;
+            return `function (exports, require, module) {\n  module.exports = ${JSON.stringify(fs.readFileSync(file, 'utf8'))};\n}`;
         }
         if (kFile.has(ext) || (!kCode.has(ext) && o.loader[ext] === 'file')) {
             // The file is copied next to the bundle; the import is its path there.
@@ -306,7 +299,21 @@ function bundleOne(entry, o, assets) {
             const hash = Bun.hash(bytes).toString(36).slice(0, 8);
             const name = `${path.basename(file, ext)}-${hash}${ext}`;
             assets.push({ name, bytes, file });
-            m.code = `function (exports, require, module) {\n  module.exports = ${JSON.stringify((o.publicPath || './') + name)};\n}`;
+            return `function (exports, require, module) {\n  module.exports = ${JSON.stringify((o.publicPath || './') + name)};\n}`;
+        }
+        return undefined;
+    }
+
+    function add(file) {
+        if (byFile.has(file)) return byFile.get(file);
+        const index = mods.length;
+        const m = { file, index, kind: 1, code: '', deps: [], exports: [], stars: [], imports: [], isAsync: false, map: {} };
+        byFile.set(file, index);
+        mods.push(m);
+        const ext = path.extname(file).toLowerCase();
+        const code = leafCode(file, ext);
+        if (code !== undefined) {
+            if (code !== null) m.code = code;
             return index;
         }
         if (!kCode.has(ext) && o.loader[ext] !== 'js' && o.loader[ext] !== 'ts') {
@@ -352,43 +359,24 @@ function bundleOne(entry, o, assets) {
         }
     }
 
-    /// The graph as the native walked it (`native.bundleGraph`), in the same order: code modules as `flush` makes
-    /// them, the other files through `add`. False when the native gave up: the walk is then done here.
+    /// The graph as the native walks it (`native.bundleGraph`) and shakes it; the codes of the files that are not
+    /// printed are made here. Gives what `emit` needs (`native.bundleRows`), or null when the native gave up: the walk
+    /// is then done here.
     function fromGraph() {
-        if (Object.keys(o.loader).length || process.env.NODE_PATH) return false;
-        const graph = native.bundleGraph(entry, {
+        if (Object.keys(o.loader).length || process.env.NODE_PATH) return null;
+        const leaves = native.bundleGraph(entry, {
             minify: o.minify, scriptParams: kScriptParams, defines: o.defines,
             importConditions: [...(conditionsFor(true) || loader.conditionsFor(true))],
             requireConditions: [...(conditionsFor(false) || loader.conditionsFor(false))],
             external: o.external, nodeBuiltins: loader.builtinModules, bunBuiltins: loader.bunBuiltinNames,
             leaves: kLeaves, production, cwd: process.cwd(), root: o.root,
         });
-        if (graph === null) return false;
-        verdicts = [];
-        for (let i = 0; i < graph.length; i++) {
-            const g = graph[i];
-            if (g === null) {  // left out
-                mods.push(null);
-                verdicts.push(null);
-                continue;
-            }
-            verdicts.push(g[g.length - 1]);
-            if (g[1]) {
-                add(g[0]);
-                mods[i].name = g[2];
-                continue;
-            }
-            const m = { file: g[0], index: i, kind: g[3] ? 0 : 1, code: g[2], deps: g[8], exports: g[5], stars: g[6], imports: g[7],
-                isAsync: g[4], map: {}, name: g[13] };
-            byFile.set(m.file, i);
-            mods.push(m);
-            for (let k = 0; k < g[9].length; k++) m.map[g[9][k]] = g[10][k];
-            for (let k = 0; k < g[11].length; k++) m.map[g[11][k]] = g[12][k];
-        }
-        return true;
+        if (leaves === null) return null;
+        return native.bundleRows(leaves.map((file) => leafCode(file, path.extname(file).toLowerCase()) || ''), o.minify);
     }
 
-    if (!fromGraph()) {
+    let rows = fromGraph();
+    if (rows === null) {
         loader.listDirectories(true);
         try {
             add(entry);
@@ -396,81 +384,32 @@ function bundleOne(entry, o, assets) {
         } finally {
             loader.listDirectories(false);
         }
-    }
-    if (errors.length) throw errors;
-    if (verdicts === null) {
-        verdicts = native.bundleShake(mods.map((m) => [m.kind === 0, m.pure === true, m.deps, m.exports, m.stars,
-            Object.values(m.map), typeof m.code === 'number' ? m.code : null]));
-    }
-    return applyShake(mods, verdicts);
-}
-
-/// What tree shaking leaves of `mods` (src/native/bundle_graph.cpp `shake`): the modules that stay, numbered again.
-/// A verdict is [run, exports, stars, deps], or null for a module that is left out: a module that does not run only
-/// passes exports on and has no code; `exports` are the places in `m.exports` of those that stay; `deps` says for each
-/// request whether the module still loads it.
-function applyShake(mods, verdicts) {
-    const number = [], out = [];
-    for (let i = 0; i < mods.length; i++) number.push(verdicts[i] === null ? null : out.push(mods[i]) - 1);
-    const dep = (d) => (typeof d === 'number' ? number[d] : d);
-    for (let i = 0; i < mods.length; i++) {
-        const v = verdicts[i];
-        if (v === null) continue;
-        const m = mods[i];
-        m.index = number[i];
-        const exports = [];
-        for (const k of v[1]) exports.push(m.exports[3 * k], m.exports[3 * k + 1], m.exports[3 * k + 2]);
-        m.exports = exports;
-        m.stars = v[2];
-        m.deps = m.deps.map((d, r) => (v[3][r] ? dep(d) : null));
-        if (v[0]) {
-            for (const k of Object.keys(m.map)) m.map[k] = dep(m.map[k]);
-        } else {
-            m.code = null;
-            m.imports = [];
-            m.isAsync = false;
-            m.map = {};
+        if (!errors.length) {
+            rows = native.bundleRowsOf(mods.map((m) => {
+                const rel = path.relative(process.cwd(), m.file);
+                return [m.kind === 0, m.pure === true, m.isAsync, m.code, rel.startsWith('../') ? path.relative(o.root, m.file) : rel, m.deps,
+                    m.exports, m.stars, Object.keys(m.map), Object.values(m.map)];
+            }), o.minify);
         }
     }
-    return out;
-}
-
-/// The names `mods[0]` exports, known before it runs (an ES module's, with those of `export *`).
-function entryExportNames(mods) {
-    const seen = new Set();
-    const names = (i) => {
-        if (seen.has(i)) return [];
-        seen.add(i);
-        const m = mods[i];
-        if (m.kind !== 0) return [];
-        const out = [];
-        for (let k = 0; k < m.exports.length; k += 3) out.push(m.exports[k]);
-        for (const s of m.stars) if (typeof m.deps[s] === 'number') for (const n of names(m.deps[s])) if (n !== 'default') out.push(n);
-        return out;
-    };
-    return [...new Set(names(0))];
+    if (errors.length) throw errors;
+    return rows;
 }
 
 function quoteName(n) { return /^[A-Za-z_$][\w$]*$/.test(n) ? n : JSON.stringify(n); }
 
-/// The text of the bundle for `mods`.
-function emit(mods, o) {
+/// The text of the bundle: `rows` is what the native side says of its list of modules ([modules, isAsync, externals,
+/// requiresExternal, entryNames]: `native.bundleRows`), which it holds and `native.bundleJoin` puts in.
+function emit(rows, o) {
     const nl = o.minify ? '' : '\n';
-    const externalsImported = new Set();
-    const externalsRequired = new Set();
-    for (const m of mods) {
-        for (const d of m.deps) if (typeof d === 'string') externalsImported.add(d);
-        for (const k of Object.keys(m.map)) if (typeof m.map[k] === 'string') externalsRequired.add(m.map[k]);
-    }
-    // The pieces of the bundle: text made here, and the numbers of the codes the native printed and keeps.
     const parts = [];
     let out = o.target === 'bun' ? '// @bun\n' : '';
     const esm = o.format === 'esm';
-    const ext = [...externalsImported];
+    const ext = rows[2];
     if (esm) ext.forEach((spec, k) => { out += `import * as __ext${k} from ${JSON.stringify(spec)};${nl}`; });
     const table = ext.map((spec, k) => `${JSON.stringify(spec)}: ${esm ? `__ext${k}` : 'null'}`).join(', ');
     // An ES bundle finds a require() where it runs: Bun's and pechka's import.meta.require, or Node's createRequire.
-    const req = !esm ? 'require' : !externalsRequired.size ? 'null'
+    const req = !esm ? 'require' : !rows[3] ? 'null'
         : 'import.meta.require || (typeof process === "object" && process.getBuiltinModule ? process.getBuiltinModule("module").createRequire(import.meta.url) : null)';
     out += minifyRuntime() + nl;  // (not the program's code: as short as it can be in every bundle)
     out += `var __externals = { ${table} }, __require = ${req};${nl}`;
@@ -487,35 +426,16 @@ function emit(mods, o) {
         '  return __externals[spec] = out;' + nl +
         '}' + nl;
     out += `var __modules = [${nl}`;
-    for (const m of mods) {
-        if (m.name === undefined) {
-            const rel = path.relative(process.cwd(), m.file);
-            m.name = rel.startsWith('../') ? path.relative(o.root, m.file) : rel;
-        }
-        if (!o.minify) out += `// ${m.name}\n`;
-        const map = JSON.stringify(m.map);
-        out += `[${m.kind}, `;
-        if (typeof m.code === 'number') {
-            parts.push(out, m.code);
-            out = '';
-        } else if (m.code === null) {
-            out += 'null';
-        } else {
-            out += m.code;
-        }
-        // (The lists and marks that are empty at the end are left out: the runtime fills them in.)
-        const rest = [JSON.stringify(m.deps), JSON.stringify(m.exports), JSON.stringify(m.stars), JSON.stringify(m.imports), m.isAsync ? '1' : '0', map];
-        while (rest.length && ['[]', '0', '{}'].includes(rest[rest.length - 1])) rest.pop();
-        out += `, 0${rest.map((r) => ', ' + r).join('')}],${nl}`;
-    }
+    parts.push(out, true);
+    out = '';
     out += `];${nl}`;
     const metaExpr = esm ? 'import.meta' : o.format === 'cjs' ? '{ url: require("url").pathToFileURL(__filename).href, path: __filename, dir: __dirname }'
         : '{ url: typeof document !== "undefined" && document.currentScript ? document.currentScript.src : "" }';
-    const anyAsync = mods.some((m) => m.isAsync);
+    const anyAsync = rows[1];
     const runExpr = `__pechkaRuntime(__modules, __external, ${metaExpr})(0)`;
     if (esm) {
         out += `var __entry = ${anyAsync ? 'await ' : ''}${runExpr};${nl}`;
-        const names = entryExportNames(mods);
+        const names = rows[4];
         if (names.length) {
             const list = names.map((n, k) => `__exp${k} as ${quoteName(n)}`);
             out += `var ${names.map((n, k) => `__exp${k} = __entry[${JSON.stringify(n)}]`).join(', ')};${nl}`;
@@ -598,9 +518,9 @@ function run(o) {
             continue;
         }
         try {
-            const mods = bundleOne(entry, o, assets);
-            modules += mods.length;
-            outputs.push({ path: outputName(o, entry), bytes: emit(mods, o), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' });
+            const rows = bundleOne(entry, o, assets);
+            modules += rows[0];
+            outputs.push({ path: outputName(o, entry), bytes: emit(rows, o), kind: 'entry-point', loader: kTs.has(path.extname(entry)) ? path.extname(entry).slice(1) : 'js' });
         } catch (e) {
             if (Array.isArray(e)) logs.push(...e);
             else if (e instanceof BuildMessage) logs.push(e);

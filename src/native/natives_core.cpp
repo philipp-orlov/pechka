@@ -114,27 +114,32 @@ Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
     return out;
 }
 
-/// A module that the bundler printed, and the parts of its code that tree shaking leaves (none: all of it).
-struct Printed
+/// A bundle between the walk of its graph and the join of its text (`bundleGraph` or `bundleRowsOf`, then
+/// `bundleJoin`): the modules of the native walk, what tree shaking leaves of them, and the text of the bundle's list
+/// of modules.
+struct PendingBundle
 {
-    script::TranspileResult result;
-    std::vector<char> keep;
+    std::vector<BundleModule> modules;
+    std::vector<ShakeModule> mods;
+    std::vector<ShakeVerdict> verdicts;
+    std::vector<std::size_t> leaves;  // the modules whose code the bundler makes itself, of those that stay
+    std::deque<std::string> texts;
+    BundleRows rows;
 };
 
-/// A `ShakeVerdict` for the bundler: [run, exports, stars, deps], or null for a module that is left out.
-Value verdictValue(script::Context& ctx, const ShakeVerdict& v)
+/// What the bundler needs to know of `rows`: [modules, isAsync, externals, requiresExternal, entryNames].
+Value rowsValue(script::Context& ctx, const BundleRows& rows)
 {
-    if (!v.live)
-        return Value::null();
-    const auto numbers = [&ctx](const auto& list) {
+    const auto strings = [&ctx](const std::vector<std::string>& list) {
         std::vector<Value> out;
         out.reserve(list.size());
-        for (const auto n : list)
-            out.push_back(Value(double(n)));
+        for (const std::string& s : list)
+            out.push_back(ctx.str(s));
         return ctx.array(out.data(), out.size());
     };
-    const Value row[4] = {Value(v.run), numbers(v.exports), numbers(v.stars), numbers(v.deps)};
-    return ctx.array(row, 4);
+    const Value row[5] = {Value(double(rows.modules)), Value(rows.async), strings(rows.externals), Value(rows.requiresExternal),
+                          strings(rows.entryNames)};
+    return ctx.array(row, 5);
 }
 
 }  // namespace
@@ -628,14 +633,18 @@ void installCoreNatives(Runtime& rt, Value& native)
         return Value(std::fclose(f) == 0 && ok);
     }, 3);
 
-    // The code that transpileFiles and bundleGraph printed stays here, as the bytes the printer made: a result's
-    // `code` is its number. bundleJoin puts the pieces of a bundle together, so that a bundle of megabytes never
-    // becomes a string of the engine.
-    //   bundleJoin(parts) -> Uint8Array: each part a string or the number of a printed code (its last line feed taken
-    //     off; only the parts of it that tree shaking leaves); the printed codes are then freed.
-    auto printed = std::make_shared<std::vector<Printed>>();
-    rt.atShutdown([printed] { printed->clear(); });
-    def(ctx, native, "bundleJoin", [&ctx, printed](CallInfo& ci) -> Value {
+    // The code that transpileFiles printed stays here until the bundle is joined: a result's `code` is its number.
+    // The text of a bundle is put together here, so that a bundle of megabytes never becomes a string of the engine:
+    //   bundleGraph or (for a graph that the bundler walked itself) bundleRowsOf, then bundleRows, then bundleJoin.
+    auto printed = std::make_shared<std::vector<script::TranspileResult>>();
+    auto pending = std::make_shared<PendingBundle>();
+    rt.atShutdown([printed, pending] {
+        printed->clear();
+        *pending = PendingBundle();
+    });
+    // bundleJoin(parts) -> Uint8Array: each part a string, or `true` for the bundle's list of modules (`bundleRows`).
+    // The printed codes are then freed.
+    def(ctx, native, "bundleJoin", [&ctx, printed, pending](CallInfo& ci) -> Value {
         const Value parts = ci.arg(0);
         const std::uint32_t count = parts.length();
         // The pieces, then the exact size, then each one copied once into the array that is returned.
@@ -645,19 +654,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         for (std::uint32_t i = 0; i < count; ++i) {
             const Value part = parts.get(i);
             const std::size_t first = pieces.size();
-            if (!part.isNumber()) {
+            if (part.isBool()) {
+                pieces.insert(pieces.end(), pending->rows.pieces.begin(), pending->rows.pieces.end());
+            } else {
                 texts[i] = part.toString();
                 pieces.push_back(texts[i]);
-            } else if (const std::size_t index = std::size_t(part.toDouble()); index < printed->size()) {
-                const Printed& p = (*printed)[index];
-                const std::string_view code = p.result.code;
-                if (p.keep.empty())
-                    pieces.push_back(code);
-                for (std::size_t k = 0; k < p.keep.size(); ++k)
-                    if (p.keep[k])
-                        pieces.push_back(code.substr(p.result.parts[k].begin, p.result.parts[k].end - p.result.parts[k].begin));
-                if (pieces.size() > first && !pieces.back().empty() && pieces.back().back() == '\n')
-                    pieces.back().remove_suffix(1);
             }
             for (std::size_t k = first; k < pieces.size(); ++k)
                 total += pieces[k].size();
@@ -668,19 +669,17 @@ void installCoreNatives(Runtime& rt, Value& native)
             std::memcpy(to, piece.data(), piece.size());
             to += piece.size();
         }
+        *pending = PendingBundle();
         printed->clear();
         printed->shrink_to_fit();
         return bytes;
     }, 1);
-    // bundleGraph(entry, options) -> modules | null: the module graph of a bundle, walked on all cores (see
-    // native/bundle_graph.hpp); null when it gives up (the bundler then walks it in JavaScript). options: { minify,
-    // scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,
-    // production }. A module: [file, leaf, code (a number for bundleJoin), isModule, isAsync, exports (flat: name,
-    // request or -1, import name), stars, imports (requests), deps, requireSpecs, requireDeps, dynamicSpecs,
-    // dynamicDeps, name, verdict]; a leaf: [file, true, name, verdict]. The verdict is what tree shaking leaves of
-    // the module (`verdictValue`); a module that it leaves out is null. A dep is a module's number or an external's specifier; the name
-    // is the file relative to options.cwd, or to options.root when that would start with `../`.
-    def(ctx, native, "bundleGraph", [&ctx, printed](CallInfo& ci) -> Value {
+    // bundleGraph(entry, options) -> leaves | null: the module graph of a bundle, walked on all cores (see
+    // native/bundle_graph.hpp) and shaken; null when it gives up (the bundler then walks it in JavaScript). options:
+    // { minify, scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,
+    // production, cwd, root }. The result names the files that stay whose code the bundler makes itself (JSON, a text,
+    // a file to copy): their codes, in that order, go to bundleRows.
+    def(ctx, native, "bundleGraph", [&ctx, pending](CallInfo& ci) -> Value {
         const Value o = ci.arg(1);
         const auto strings = [](const Value& list) {
             std::vector<std::string> out;
@@ -707,111 +706,78 @@ void installCoreNatives(Runtime& rt, Value& native)
         options.production = o.get("production").toBool();
         options.cwd = o.get("cwd").toString();
         options.root = o.get("root").toString();
-        std::vector<BundleModule> modules;
         std::string why;
-        if (!bundleGraph(ci.arg(0).toString(), options, modules, why))
+        *pending = PendingBundle();
+        if (!bundleGraph(ci.arg(0).toString(), options, pending->modules, why))
             return Value::null();
-        const auto depValues = [&ctx](const std::vector<BundleModule::Dep>& deps) {
-            std::vector<Value> out;
-            out.reserve(deps.size());
-            for (const BundleModule::Dep& d : deps)
-                out.push_back(d.number >= 0 ? Value(double(d.number)) : ctx.str(d.external));
-            return ctx.array(out.data(), out.size());
-        };
-        const auto stringValues = [&ctx](const std::vector<std::string>& list) {
-            std::vector<Value> out;
-            out.reserve(list.size());
-            for (const std::string& s : list)
-                out.push_back(ctx.str(s));
-            return ctx.array(out.data(), out.size());
-        };
-        const std::vector<ShakeVerdict> verdicts = shake(modules);
-        std::vector<Value> rows;
-        rows.reserve(modules.size());
-        for (std::size_t at = 0; at < modules.size(); ++at) {
-            BundleModule& m = modules[at];
-            const Value verdict = verdictValue(ctx, verdicts[at]);
-            if (verdict.isNull()) {
-                rows.push_back(verdict);
-                continue;
+        pending->mods = shakeModules(pending->modules);
+        pending->verdicts = shake(pending->mods);
+        Value leaves = ctx.array();
+        for (std::size_t at = 0; at < pending->modules.size(); ++at) {
+            if (pending->modules[at].leaf && pending->verdicts[at].live) {
+                pending->leaves.push_back(at);
+                leaves.push(ctx.str(pending->modules[at].file));
             }
-            if (m.leaf) {
-                const Value row[4] = {ctx.str(m.file), Value(true), ctx.str(m.name), verdict};
-                rows.push_back(ctx.array(row, 4));
-                continue;
-            }
-            // The code of a module that only passes exports on is not in the bundle.
-            Value code = Value::null();
-            if (verdicts[at].run) {
-                code = Value(double(printed->size()));
-                printed->push_back(Printed{std::move(m.result), verdicts[at].parts});
-            }
-            const script::TranspileResult& result = verdicts[at].run ? printed->back().result : m.result;
-            const script::ModuleInfo& info = result.info;
-            std::vector<Value> exports;
-            for (const script::ModuleInfo::Export& e : info.exports) {
-                exports.push_back(ctx.str(e.name));
-                exports.push_back(e.request == script::ModuleInfo::kLocal ? Value(-1) : Value(double(e.request)));
-                exports.push_back(ctx.str(e.importName));
-            }
-            std::vector<Value> stars, imports;
-            for (std::uint32_t s : info.starExports)
-                stars.push_back(Value(double(s)));
-            for (const script::ModuleInfo::Import& i : info.imports)
-                imports.push_back(Value(double(i.request)));
-            const Value row[15] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
-                                   ctx.array(exports.data(), exports.size()), ctx.array(stars.data(), stars.size()),
-                                   ctx.array(imports.data(), imports.size()), depValues(m.requests),
-                                   stringValues(result.requireCalls), depValues(m.requireCalls),
-                                   stringValues(result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name),
-                                   verdict};
-            rows.push_back(ctx.array(row, 15));
         }
-        return ctx.array(rows.data(), rows.size());
+        return leaves;
     }, 2);
-    // bundleShake(modules) -> [verdict or null]: tree shaking for a graph that the bundler walked itself. A module:
-    // [isModule, pure, deps (a number, or a string for an external module), exports (flat, as above), stars, loads
-    // (the deps of its require() and import() calls), code (the number of its printed code, or null)].
-    def(ctx, native, "bundleShake", [&ctx, printed](CallInfo& ci) -> Value {
+    // bundleRows(codes, minify) -> [modules, isAsync, externals, requiresExternal, entryNames]: after bundleGraph, with
+    // the codes of its leaves: the bundle's list of modules is ready for bundleJoin.
+    def(ctx, native, "bundleRows", [&ctx, pending](CallInfo& ci) -> Value {
+        const Value codes = ci.arg(0);
+        for (std::uint32_t k = 0; k < pending->leaves.size() && k < codes.length(); ++k)
+            pending->mods[pending->leaves[k]].text = pending->texts.emplace_back(codes.get(k).toString());
+        bundleRows(pending->mods, pending->verdicts, ci.arg(1).toBool(), pending->rows);
+        return rowsValue(ctx, pending->rows);
+    }, 2);
+    // bundleRowsOf(modules, minify) -> as bundleRows, for a graph that the bundler walked itself. A module: [isModule,
+    // pure, isAsync, code (the number of its printed code, or its text), name, deps (a number, or a string for an
+    // external module), exports (flat: name, request or -1, import name), stars, mapKeys, mapValues (the specifiers of
+    // its require() and import() calls, and their deps)].
+    def(ctx, native, "bundleRowsOf", [&ctx, printed, pending](CallInfo& ci) -> Value {
         const Value list = ci.arg(0);
-        std::deque<std::string> texts;  // what the views of the modules look at
+        *pending = PendingBundle();
+        std::deque<std::string>& texts = pending->texts;  // what the views of the modules look at
         const auto text = [&texts](const Value& v) -> std::string_view { return texts.emplace_back(v.toString()); };
-        const auto numbers = [](const Value& deps, std::vector<long>& out) {
-            for (std::uint32_t i = 0, n = deps.length(); i < n; ++i) {
-                const Value d = deps.get(i);
-                out.push_back(d.isNumber() ? long(d.toDouble()) : -1);
-            }
-        };
-        std::vector<ShakeModule> mods(list.length());
-        std::vector<Printed*> codes(mods.size(), nullptr);
+        std::vector<ShakeModule>& mods = pending->mods;
+        mods.resize(list.length());
         for (std::uint32_t at = 0; at < mods.size(); ++at) {
             const Value row = list.get(at);
             ShakeModule& m = mods[at];
             m.esm = row.get(std::uint32_t(0)).toBool();
             m.pure = row.get(std::uint32_t(1)).toBool();
-            numbers(row.get(std::uint32_t(2)), m.deps);
-            const Value exports = row.get(std::uint32_t(3));
+            m.async = row.get(std::uint32_t(2)).toBool();
+            const Value code = row.get(std::uint32_t(3));
+            if (code.isNumber() && std::size_t(code.toDouble()) < printed->size()) {
+                m.printed = &(*printed)[std::size_t(code.toDouble())];
+                m.take(*m.printed);
+            } else {
+                m.text = text(code);
+            }
+            m.name = text(row.get(std::uint32_t(4)));
+            const Value deps = row.get(std::uint32_t(5));
+            for (std::uint32_t k = 0, n = deps.length(); k < n; ++k) {
+                const Value d = deps.get(k);
+                m.deps.push_back(d.isNumber() ? long(d.toDouble()) : -1);
+                m.externals.push_back(d.isNumber() ? std::string_view() : text(d));
+            }
+            const Value exports = row.get(std::uint32_t(6));
             for (std::uint32_t k = 0, n = exports.length(); k + 2 < n; k += 3)
                 m.exports.push_back({text(exports.get(k)), long(exports.get(k + 1).toDouble()), text(exports.get(k + 2))});
-            const Value stars = row.get(std::uint32_t(4));
+            const Value stars = row.get(std::uint32_t(7));
             for (std::uint32_t k = 0, n = stars.length(); k < n; ++k)
                 m.stars.push_back(std::uint32_t(stars.get(k).toDouble()));
-            numbers(row.get(std::uint32_t(5)), m.loads);
-            const Value code = row.get(std::uint32_t(6));
-            if (code.isNumber() && std::size_t(code.toDouble()) < printed->size()) {
-                codes[at] = &(*printed)[std::size_t(code.toDouble())];
-                m.take(codes[at]->result);
+            const Value keys = row.get(std::uint32_t(8)), values = row.get(std::uint32_t(9));
+            for (std::uint32_t k = 0, n = keys.length(); k < n; ++k) {
+                const Value d = values.get(k);
+                m.map.push_back({text(keys.get(k)), d.isNumber() ? long(d.toDouble()) : -1, d.isNumber() ? std::string_view() : text(d)});
+                m.loads.push_back(m.map.back().module);
             }
         }
-        Value out = ctx.array();
-        const std::vector<ShakeVerdict> verdicts = shake(mods);
-        for (std::size_t at = 0; at < verdicts.size(); ++at) {
-            if (codes[at])
-                codes[at]->keep = verdicts[at].parts;
-            out.push(verdictValue(ctx, verdicts[at]));
-        }
-        return out;
-    }, 1);
+        pending->verdicts = shake(mods);
+        bundleRows(mods, pending->verdicts, ci.arg(1).toBool(), pending->rows);
+        return rowsValue(ctx, pending->rows);
+    }, 2);
     // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
     // defines a flat [name, text, ...]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
@@ -887,7 +853,7 @@ void installCoreNatives(Runtime& rt, Value& native)
                 dynamic.push(ctx.str(s));
             o.set("dynamicImports", dynamic);
             out.push(o);
-            printed->push_back(Printed{std::move(item.result), {}});
+            printed->push_back(std::move(item.result));
         }
         return out;
     }, 4);

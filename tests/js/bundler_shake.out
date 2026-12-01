@@ -22,4 +22,5 @@ table.a 1:helper(called) 2:helper(called) one
   in the bundle: none of the marks
 MARK_S_EVAL
   in the bundle: MARK_S_EVAL
+the two walks: done
 exit 0
