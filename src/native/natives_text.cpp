@@ -1134,18 +1134,20 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 1);
     // decodeBase64(string): both alphabets, padding optional, white space and other characters skipped (Node's rule).
     def(ctx, text, "decodeBase64", [&ctx](CallInfo& ci) -> Value {
-        // Read from the string's own characters into room for the clean case, then copied to its own size: a short
-        // text by way of the stack, a long one by way of a first result.
+        // One pass from the string's own characters into a result of the size of the clean case: digits only, then
+        // padding. Text with other characters (rare) gives fewer bytes, and is copied to its own size.
         const TextArg in(ci.arg(0));
-        const std::size_t room = in.size() / 4 * 3 + 3;
-        unsigned char small[1024];
-        Value large;
-        unsigned char* out = small;
-        if (room > sizeof small) {
-            large = ctx.newUint8Array(room);
-            out = large.bytes().data;
-        }
+        std::size_t digits = in.size();
+        while (digits && (in.bytes.data() ? in.bytes[digits - 1] == '=' : in.units[digits - 1] == u'='))
+            --digits;
+        const std::size_t room = digits / 4 * 3 + (digits % 4 == 3 ? 2 : digits % 4 == 2 ? 1 : 0);
+        Value u8 = newBytes(ctx, room, ci.arg(1));
+        if (!room)
+            return u8;
+        auto* out = reinterpret_cast<unsigned char*>(u8.bytes().data);
         const std::size_t o = in.bytes.data() ? decodeBase64Text(in.bytes, out) : decodeBase64Text(in.units, out);
+        if (o == room)
+            return u8;
         return bytesValue(ctx, out, o, ci.arg(1));
     }, 2);
     def(ctx, text, "encodeHex", [&ctx](CallInfo& ci) -> Value {

@@ -1,0 +1,3 @@
+const cases = ['', 'QQ==', 'QUI=', 'QUJD', 'QQ', 'QUI', 'Q', 'QUJDRA', 'QU JD\nRA==', 'QUJD=RA==', '====', 'QUJD====', '!!!!', 'QUJDR', 'QUJD-_+/', 'a'.repeat(100), 'a'.repeat(101) + '=', ('QUJD'.repeat(40) + '\n').repeat(3), 'QUJD'.repeat(500), 'QUJD'.repeat(500) + 'QQ==', 'é'.repeat(5) + 'QUJD'];
+for (const c of cases) { const b = Buffer.from(c, 'base64'); const u = Buffer.from(c, 'base64url'); console.log(c.length, b.length, b.toString('hex').slice(0, 40), b.byteOffset, b.buffer.byteLength === b.length, u.length); }
+const big = Buffer.alloc(1 << 20, 7).toString('base64'); console.log(Buffer.from(big, 'base64').length, Buffer.from(big + '\n', 'base64').length, Buffer.from(' ' + big, 'base64').equals(Buffer.alloc(1 << 20, 7)));
