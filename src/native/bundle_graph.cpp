@@ -1067,7 +1067,7 @@ bool transpileFile(const std::string& path, const std::string& prefix, const scr
         source = source.substr(prefix.size(), end - prefix.size()) + prefix + source.substr(end);
     }
     try {
-        result = script::transpile(source, path, options);
+        result = script::transpileOwned(std::move(source), path, options);
     } catch (const std::exception& e) {
         error = e.what();
         return false;
