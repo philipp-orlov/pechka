@@ -66,3 +66,37 @@ show('default sql', typeof Bun.sql, Bun.sql === Bun.sql);
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');
+
+{
+    // A burst on a new pool: the queries go to connections that still start.
+    const pool = new SQL({ url: process.env.DATABASE_URL, max: 3 });
+    const rows = await Promise.all(Array.from({ length: 500 }, (_, i) => pool`select ${i}::int as i, 'x' as s`));
+    show('burst', [rows.length, rows.reduce((a, r) => a + r[0].i, 0), rows.every((r) => r.count === 1 && r.command === 'SELECT' && r[0].s === 'x'),
+        Object.keys(rows[7])]);
+    await pool.close();
+}
+{
+    // One connection, one turn: plain results, a date, an error between them, values, two columns of one name.
+    const one = new SQL({ url: process.env.DATABASE_URL, max: 1 });
+    await one`select 1`;
+    const mixed = await Promise.allSettled([
+        one`select ${1}::int as a`, one`select ${2}::int as a`, one`select '2024-01-02'::date as d`, one`select ${3}::int as a`,
+        one`select * from pk_no_such_table`, one`select ${4}::int as a`, one`select ${5}::int as a`.values(), one`select ${6}::int as a`,
+        one`select 1 as a, 2 as a`, one`select 1 as a, 2 as a`, one`select g from generate_series(1, 3) g`, one`select ${7}::int as a where false`,
+    ]);
+    show('mixed', mixed.map((r) => (r.status === 'fulfilled' ? [r.value, r.value.count, r.value.command] : r.reason.code)));
+    const q = one`select ${8}::int as a`;
+    const before = q.active;
+    const p = q.execute();
+    show('active', [before, q.active, await p, q.active]);
+    show('late values', await one`select ${9}::int as a`.execute().values());
+    show('after late', await Promise.all([one`select ${10}::int as a`, one`select ${11}::int as a`]));
+    await one.close();
+}
+{
+    // No connection starts: each query of the burst fails.
+    const bad = new SQL({ url: process.env.DATABASE_URL.replace(/:[^:@/]+@/, ':wrong@'), max: 3 });
+    const r = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => bad`select ${i}::int as i`));
+    show('wrong password', [r.filter((x) => x.status === 'rejected').length, [...new Set(r.map((x) => x.reason && x.reason.code))]]);
+    await bad.close();
+}

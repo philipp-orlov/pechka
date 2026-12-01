@@ -10,12 +10,16 @@
 //     when that is a promise and the reply is a plain value; more 1: the reply at 'at' is the JavaScript's to read.
 //   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
 //     query) to a Uint8Array of the messages.
-//   pgParse(bytes, at, keys, oids, mode, rows): [at, status, command, count]: the messages of one query's result from
-//     'at'. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the JavaScript's.
+//   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle): [at, status, head, command, count]: the messages
+//     of the results from 'at'. The queue holds four values a query from 'head': its promise, its statement, its rows
+//     (made here) and its mode. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the
+//     JavaScript's; 3: call again. settle 1: a complete result gets its count and command and settles its promise
+//     here, and 'head' moves on; 2: so do the results after it of the same statement and mode.
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -487,14 +491,24 @@ Value pgValue(script::Context& ctx, std::int32_t oid, std::string_view t)
     return ctx.text(t);
 }
 
-/// The messages of one query's result from 'at'; see the top of the file.
-Value pgParse(script::Context& ctx, CallInfo& ci)
+/// What pgParse keeps between calls: the names it sets on a result, and the last command's string.
+struct PgNames
+{
+    Value count, command, lastInsertRowid, affectedRows;
+    Value lastCommand;
+    std::string lastTag;
+};
+
+/// The messages of the results from 'at'; see the top of the file.
+Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
 {
     const Value::Bytes bytes = ci.arg(0).bytes();
     std::size_t at = std::size_t(ci.arg(1).toInt());
-    const Value keysArg = ci.arg(2), oidsArg = ci.arg(3);
-    const int mode = ci.arg(4).toInt();  // 0 objects, 1 arrays of values
-    Value rows = ci.arg(5);
+    Value queue = ci.arg(2);
+    std::uint32_t head = std::uint32_t(ci.arg(3).toInt());
+    const Value keysArg = ci.arg(4), oidsArg = ci.arg(5), like = ci.arg(6);
+    const int mode = ci.arg(7).toInt();  // 0 objects, 1 arrays of values
+    const int settle = ci.arg(8).toInt();
     std::vector<Value> keys, oidValues, cells;
     std::vector<std::int32_t> oids;
     bool fieldsKnown = keysArg.isArray();
@@ -508,6 +522,17 @@ Value pgParse(script::Context& ctx, CallInfo& ci)
         for (std::uint32_t k = 0; k < nk; ++k)
             oids[k] = oidValues[k].toInt();
     }
+    const std::uint32_t queued = queue.length();
+    const Value statement = settle == 2 ? queue.get(head + 1) : Value();
+    // The rows of the query at 'head': those of earlier calls, or made here and stored when the result is not complete.
+    Value rows = queue.get(head + 2);
+    bool stored = true;
+    const auto needRows = [&] {
+        if (!rows.isArray()) {
+            rows = ctx.array();
+            stored = false;
+        }
+    };
     Value command = Value::undefined(), count = Value::undefined();
     int status = 0;
     const std::uint8_t* b = bytes.data;
@@ -539,41 +564,68 @@ Value pgParse(script::Context& ctx, CallInfo& ci)
                     i += std::size_t(cl);
                 }
             }
-            rows.push(mode == 0 ? ctx.object(keys.data(), cells.data(), cells.size()) : ctx.array(cells.data(), cells.size()));
+            needRows();
+            if (mode == 0) {
+                // In the shape of the statement's model row; by the names when two columns have one name.
+                Value row = ctx.objectLike(like, cells.data(), cells.size());
+                rows.push(row.isUndefined() ? ctx.object(keys.data(), cells.data(), cells.size()) : row);
+            } else {
+                rows.push(ctx.array(cells.data(), cells.size()));
+            }
             at = e;
             continue;
         }
         if (type == 'C') {
             // "INSERT 0 1", "SELECT 3", "CREATE TABLE": the command (two words for CREATE, DROP, ALTER) and the last number.
             std::string_view tag(reinterpret_cast<const char*>(b + s), e - 1 - s);
-            std::vector<std::string_view> parts;
-            std::size_t from = 0;
-            for (;;) {
-                const std::size_t sp = tag.find(' ', from);
-                parts.push_back(tag.substr(from, sp == std::string_view::npos ? std::string_view::npos : sp - from));
-                if (sp == std::string_view::npos)
-                    break;
-                from = sp + 1;
+            const std::size_t sp = tag.find(' ');
+            std::string_view word = tag.substr(0, sp);
+            if (sp != std::string_view::npos && (word == "CREATE" || word == "DROP" || word == "ALTER"))
+                word = tag.substr(0, tag.find(' ', sp + 1));
+            if (names.lastTag != word) {
+                names.lastTag = word;
+                names.lastCommand = ctx.text(word);
             }
-            const bool two = parts.size() > 1 && (parts[0] == "CREATE" || parts[0] == "DROP" || parts[0] == "ALTER");
-            command = ctx.text(two ? tag.substr(0, parts[0].size() + 1 + parts[1].size()) : parts[0]);
             long long c = 0;
-            const std::string_view last = parts.back();
+            const std::size_t lastSpace = tag.rfind(' ');
+            const std::string_view last = lastSpace == std::string_view::npos ? tag : tag.substr(lastSpace + 1);
             const auto r = std::from_chars(last.data(), last.data() + last.size(), c);
-            count = Value(double(r.ec == std::errc() && r.ptr == last.data() + last.size() ? c : 0));
+            const Value number(double(r.ec == std::errc() && r.ptr == last.data() + last.size() ? c : 0));
+            if (settle) {
+                needRows();
+                rows.set(names.count, number);
+                rows.set(names.command, names.lastCommand);
+                rows.set(names.lastInsertRowid, Value::null());
+                rows.set(names.affectedRows, Value::null());
+            } else {
+                command = names.lastCommand;
+                count = number;
+            }
             at = e;
             continue;
         }
         if (type == 'Z') {
             at = e;
-            status = 1;
+            if (!settle || !rows.isArray()) {
+                status = 1;
+                break;
+            }
+            ctx.resolvePromise(queue.get(head), rows);
+            head += 4;
+            rows = Value::undefined();
+            stored = true;
+            if (settle == 2 && head < queued && queue.get(head + 1).sameReference(statement) && queue.get(head + 3).toInt() == mode)
+                continue;
+            status = 3;
             break;
         }
         status = 2;  // the JavaScript's: row description, no data, an error, a notice, a row it decodes itself
         break;
     }
-    const Value out[4] = {Value(double(at)), Value(status), command, count};
-    return ctx.array(out, 4);
+    if (!stored)
+        queue.set(head + 2, rows);
+    const Value out[5] = {Value(double(at)), Value(status), Value(double(head)), command, count};
+    return ctx.array(out, 5);
 }
 
 template <class F>
@@ -591,7 +643,20 @@ void installProtoNatives(Runtime& rt, Value& native)
     def(ctx, p, "respEncode", [&ctx](CallInfo& ci) -> Value { return respEncode(ctx, ci.arg(0)); }, 1);
     def(ctx, p, "respParse", [&ctx](CallInfo& ci) -> Value { return respParse(ctx, ci); }, 4);
     def(ctx, p, "pgEncode", [&ctx](CallInfo& ci) -> Value { return pgEncode(ctx, ci.arg(0)); }, 1);
-    def(ctx, p, "pgParse", [&ctx](CallInfo& ci) -> Value { return pgParse(ctx, ci); }, 6);
+    auto names = std::make_shared<PgNames>();
+    names->count = ctx.str("count");
+    names->command = ctx.str("command");
+    names->lastInsertRowid = ctx.str("lastInsertRowid");
+    names->affectedRows = ctx.str("affectedRows");
+    rt.atShutdown([names] { *names = PgNames(); });
+    def(ctx, p, "pgParse", [&ctx, names](CallInfo& ci) -> Value { return pgParse(ctx, ci, *names); }, 9);
+    // A statement's model row for Context::objectLike: its columns' names, each undefined.
+    def(ctx, p, "pgLike", [&ctx](CallInfo& ci) -> Value {
+        const std::uint32_t n = ci.arg(0).length();
+        std::vector<Value> keys(n), blank(n, Value::undefined());
+        ci.arg(0).elements(keys.data(), n);
+        return ctx.object(keys.data(), blank.data(), n);
+    }, 1);
     native.set("proto", p);
 }
 

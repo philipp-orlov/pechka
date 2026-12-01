@@ -198,7 +198,13 @@ class Connection {
         this.options = options;
         this.sock = null;
         this.rest = null;
-        this.queue = [];        // queries sent, waiting for their results
+        // Queries sent, waiting for their results; four values each: the query, its statement (null: a simple query),
+        // its rows (undefined until the first) and its mode (0 objects, 1 values, 2 raw).
+        this.queue = [];
+        this.error = null;      // the server's error for the query at the head
+        this.fields = null;     // the columns of a simple query's result
+        this.command = '';      // the command and the count of the result at the head, when the JavaScript finishes it
+        this.count = 0;
         this.ready = null;      // the promise of the start
         this.closed = false;
         this.onClose = null;
@@ -206,7 +212,7 @@ class Connection {
         // query run again sends only Bind, Execute and Sync (no parse and plan at the server).
         this.statements = new Map();
         this.nextStatement = 0;
-        this.head = 0;          // queue[head] is the query whose result comes next
+        this.head = 0;          // queue[head] is the query whose result comes next (the first of its four values)
         this.pending = [];      // this turn's queries for proto.pgEncode: [op, name, text, params, types, ...]
         this.flushQueued = false;
         this.flushFn = () => this.flush();
@@ -254,17 +260,34 @@ class Connection {
         if (this.closed) return;
         this.closed = true;
         if (this.timer) clearTimeout(this.timer);
-        if (this.startFail) { const f = this.startFail; this.startFail = null; f(error); }
-        const waiting = this.queue.slice(this.head);
-        this.queue = [];
-        this.head = 0;
-        this.pending = [];
-        for (const q of waiting) q.query._reject(error);
+        if (this.startFail) {
+            const f = this.startFail;
+            this.startFail = null;
+            f(error);
+            this.unsent(error);
+        }
+        for (const q of this.takeQueue()) q._reject(error);
         if (this.sock) this.sock.destroy();
         if (this.onClose) this.onClose(this);
     }
+    /// The queries of the queue, which is empty after.
+    takeQueue() {
+        const waiting = [];
+        for (let i = this.head; i < this.queue.length; i += 4) waiting.push(this.queue[i]);
+        this.queue = [];
+        this.head = 0;
+        this.pending = [];
+        return waiting;
+    }
+    /// The start failed: the queries put on this connection were not sent, and another connection takes them.
+    unsent(error) {
+        const waiting = this.takeQueue();
+        if (this.onUnsent) this.onUnsent(this, waiting, error);
+        else for (const q of waiting) q._reject(error);
+    }
     close() {
         if (this.closed) return;
+        if (this.startDone) this.unsent(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
         this.flush();
         this.closed = true;
         if (this.timer) clearTimeout(this.timer);
@@ -275,17 +298,21 @@ class Connection {
         const b = this.rest === null ? chunk : Buffer.concat([this.rest, chunk]);
         let at = 0;
         for (;;) {
-            // A query's result in C++ (proto.pgParse): its rows made there; it stops at a message that is read here.
-            const q = this.queue[this.head];
-            if (q !== undefined && this.startDone === null) {
-                const st = q.stmt;
-                const mode = q.query._mode;
-                const known = mode !== 'raw' && st !== null && st.keys !== null;
-                const r = proto.pgParse(b, at, known ? st.keys : null, known ? st.oids : null, mode === 'values' ? 1 : 0, q.rows);
+            // Results in C++ (proto.pgParse): their rows made and their queries settled there; it stops at a message
+            // that is read here. A query whose values the JavaScript makes, or that failed, is finished here.
+            const queue = this.queue, h = this.head;
+            if (h < queue.length && this.startDone === null) {
+                const st = queue[h + 1];
+                const mode = lateMode ? (queue[h + 3] = kModes[queue[h]._mode]) : queue[h + 3];
+                const known = mode !== 2 && st !== null && st.keys !== null;
+                const settle = !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
+                const r = proto.pgParse(b, at, queue, h, known ? st.keys : null, known ? st.oids : null, known ? st.like : null, mode, settle);
                 at = r[0];
-                if (r[2] !== undefined) { q.command = r[2]; q.count = r[3]; }
-                if (r[1] === 1) { this.finish(q); continue; }
+                if (r[2] !== h) this.advance(r[2]);
+                if (r[3] !== undefined) { this.command = r[3]; this.count = r[4]; }
+                if (r[1] === 1) { this.finish(); continue; }
                 if (r[1] === 0) break;
+                if (r[1] === 3) continue;
             }
             if (b.length - at < 5) break;
             const len = b.readInt32BE(at + 1);
@@ -295,33 +322,49 @@ class Connection {
         }
         this.rest = at < b.length ? Buffer.from(b.subarray(at)) : null;
     }
-    /// The query at the head has its result (ReadyForQuery).
-    finish(q) {
-        this.queue[this.head++] = undefined;
-        if (this.head === this.queue.length) {
+    /// The queries before 'head' are settled.
+    advance(head) {
+        const queue = this.queue;
+        if (head === queue.length) {
             this.queue = [];
             this.head = 0;
-        } else if (this.head > 4096 && this.head * 2 > this.queue.length) {
-            this.queue = this.queue.slice(this.head);
+        } else if (head > 16384 && head * 2 > queue.length) {
+            this.queue = queue.slice(head);
             this.head = 0;
+        } else {
+            queue.fill(undefined, this.head, head);
+            this.head = head;
         }
-        const st = q.stmt;
-        if (q.error) {
+    }
+    /// The query at the head has its result (ReadyForQuery).
+    finish() {
+        const queue = this.queue, h = this.head;
+        const query = queue[h], st = queue[h + 1], rows = queue[h + 2] || [], mode = queue[h + 3];
+        const error = this.error, command = this.command, count = this.count;
+        this.error = null;
+        this.fields = null;
+        this.command = '';
+        this.count = 0;
+        this.advance(h + 4);
+        if (error) {
             // A statement that failed to prepare is not used again.
-            if (q.key !== null && st !== null && st.keys === null) this.statements.delete(q.key);
-            q.query._reject(q.error);
+            if (st !== null && st.keys === null && this.statements.get(st.key) === st) this.statements.delete(st.key);
+            query._reject(error);
             return;
         }
-        if (st !== null && st.jsCols !== null && st.jsCols.length && q.query._mode !== 'raw') {
+        if (st !== null && st.jsCols !== null && st.jsCols.length && mode !== 2) {
             // The types whose values the JavaScript makes (dates, bytea, arrays) come from C++ as text.
-            const object = q.query._mode === 'object';
-            for (const row of q.rows)
+            for (const row of rows)
                 for (const k of st.jsCols) {
-                    const at = object ? st.keys[k] : k;
+                    const at = mode === 0 ? st.keys[k] : k;
                     if (row[at] !== null) row[at] = decodeValue(st.fields[k][1], row[at]);
                 }
         }
-        q.query._resolveRows(q);
+        rows.count = count;
+        rows.command = command;
+        rows.lastInsertRowid = null;
+        rows.affectedRows = null;
+        query._resolve(rows);
     }
     /// One message: its type and its body, b[s..e) (no view made of it).
     message(type, b, s, e) {
@@ -335,10 +378,10 @@ class Connection {
                     this.startDone = null;
                     this.startFail = null;
                     done();
+                    this.flush();  // the queries put on this connection while it started
                     return;
                 }
-                const q = this.queue[this.head];
-                if (q) this.finish(q);
+                if (this.head < this.queue.length) this.finish();
                 return;
             }
             case 0x45: {                                             // E error
@@ -355,61 +398,63 @@ class Connection {
                     this.startFail = null;
                     this.startDone = null;
                     f(err);
+                    this.unsent(err);
                     this.close();
                     return;
                 }
-                if (this.queue[this.head]) this.queue[this.head].error = err;
+                if (this.head < this.queue.length) this.error = err;
                 return;
             }
         }
-        const q = this.queue[this.head];
-        if (!q) return;
+        const queue = this.queue, h = this.head;
+        if (h >= queue.length) return;
+        const st = queue[h + 1];
         switch (type) {
             case 0x54: {                                             // T row description
                 const n = b.readInt16BE(s);
                 let i = s + 2;
-                q.fields = new Array(n);
+                const fields = new Array(n);
                 for (let k = 0; k < n; k++) {
                     const end = b.indexOf(0, i);
                     const name = b.toString('utf8', i, end);
                     i = end + 1;
-                    q.fields[k] = [name, b.readInt32BE(i + 6)];
+                    fields[k] = [name, b.readInt32BE(i + 6)];
                     i += 18;
                 }
-                q.described = true;
-                if (q.stmt !== null) describe(q.stmt, q.fields);
+                if (st !== null) describe(st, fields);
+                else this.fields = fields;
                 return;
             }
             case 0x6e:                                               // n no data
-                q.described = true;
-                if (q.stmt !== null) describe(q.stmt, []);
+                if (st !== null) describe(st, []);
                 return;
             case 0x44: {                                             // D data row
                 const n = b.readInt16BE(s);
                 let i = s + 2;
-                const mode = q.query._mode;
-                const fields = q.stmt !== null && q.stmt.fields !== null ? q.stmt.fields : q.fields;
-                const row = mode === 'object' ? {} : new Array(n);
+                const mode = queue[h + 3];
+                const fields = st !== null && st.fields !== null ? st.fields : this.fields || [];
+                const row = mode === 0 ? {} : new Array(n);
                 for (let k = 0; k < n; k++) {
                     const len = b.readInt32BE(i);
                     i += 4;
                     let v = null;
                     if (len >= 0) {
-                        v = mode === 'raw' ? Buffer.from(b.subarray(i, i + len))
+                        v = mode === 2 ? Buffer.from(b.subarray(i, i + len))
                             : decodeValue(fields[k][1], b.toString('utf8', i, i + len));
                         i += len;
                     }
-                    if (mode === 'object') row[fields[k][0]] = v;
+                    if (mode === 0) row[fields[k][0]] = v;
                     else row[k] = v;
                 }
-                q.rows.push(row);
+                if (queue[h + 2] === undefined) queue[h + 2] = [];
+                queue[h + 2].push(row);
                 return;
             }
             case 0x43: {                                             // C command complete
                 const parts = b.toString('utf8', s, e - 1).split(' ');
-                q.command = parts[0] === 'CREATE' || parts[0] === 'DROP' || parts[0] === 'ALTER' ? parts.slice(0, 2).join(' ') : parts[0];
+                this.command = parts[0] === 'CREATE' || parts[0] === 'DROP' || parts[0] === 'ALTER' ? parts.slice(0, 2).join(' ') : parts[0];
                 const last = Number(parts[parts.length - 1]);
-                q.count = Number.isNaN(last) ? 0 : last;
+                this.count = Number.isNaN(last) ? 0 : last;
                 return;
             }
         }
@@ -459,10 +504,10 @@ class Connection {
     /// Sends a built query (with the others of this turn, in one write); it is settled when the server is ready again.
     run(query) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
-        const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, described: false, stmt: null, key: null };
         const text = query._text, params = query._params;
-        this.queue.push(entry);
+        const mode = kModes[query._mode];
         if (query._strings !== null && query._simple) {
+            this.queue.push(query, null, undefined, mode);
             this.pending.push(3, null, text, null, null);
             this.schedule();
             return;
@@ -491,19 +536,15 @@ class Connection {
         }
         if (st !== undefined) {
             // Prepared, or being prepared by a query ahead of this one: the server reads the messages in order.
-            entry.stmt = st;
             this.pending.push(2, st.name, null, p, null);
         } else {
             // Named (and kept) while the connection has fewer than 256; unnamed after.
             const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
-            st = { name, np: p.length, fields: null, keys: null, oids: null, jsCols: null };
-            entry.stmt = st;
-            if (name) {
-                this.statements.set(key, st);
-                entry.key = key;
-            }
+            st = { name, key, np: p.length, fields: null, keys: null, oids: null, jsCols: null, like: null };
+            if (name) this.statements.set(key, st);
             this.pending.push(1, name, text, p, types);
         }
+        this.queue.push(query, st, undefined, mode);
         this.schedule();
     }
     schedule() {
@@ -514,7 +555,7 @@ class Connection {
     }
     flush() {
         this.flushQueued = false;
-        if (this.pending.length === 0 || this.closed || !this.sock) return;
+        if (this.pending.length === 0 || this.closed || !this.sock || this.startDone) return;
         const list = this.pending;
         this.pending = [];
         const bytes = proto.pgEncode(list);
@@ -531,6 +572,7 @@ const kJsTypes = new Set([1082, 1114, 1184, 17]);  // date, timestamp, timestamp
 function describe(st, fields) {
     st.fields = fields;
     st.keys = fields.map((f) => f[0]);
+    st.like = proto.pgLike(st.keys);
     st.oids = fields.map((f) => (kNativeTypes.has(f[1]) ? f[1] : 0));
     st.jsCols = [];
     fields.forEach((f, k) => { if (kJsTypes.has(f[1]) || kArrayOf[f[1]] !== undefined) st.jsCols.push(k); });
@@ -566,39 +608,32 @@ class Query extends Promise {
         }
         this._target(this);
     }
-    _resolveRows(entry) {
-        const rows = entry.rows;
-        rows.count = entry.count;
-        rows.command = entry.command;
-        rows.lastInsertRowid = null;
-        rows.affectedRows = null;
-        this._resolve(rows);
-    }
-    // The resolving functions hold the query, so the query lets go of them: no cycle is left for the collector.
-    _resolve(v) { this._settled = true; settle(this, v); }
-    _reject(e) { this._settled = true; fail(this, e); }
+    _resolve(v) { settle(this, v); }
+    _reject(e) { fail(this, e); }
     then(onFulfilled, onRejected) {
         this._start();
         return super.then(onFulfilled, onRejected);
     }
     execute() { this._start(); return this; }
-    values() { this._mode = 'values'; return this; }
-    raw() { this._mode = 'raw'; return this; }
+    values() { this._mode = 'values'; if (this._started) lateMode = true; return this; }
+    raw() { this._mode = 'raw'; if (this._started) lateMode = true; return this; }
     simple() { this._simple = true; return this; }
     cancel() { this._cancelled = true; return this; }
-    get active() { return this._started && !this._settled; }
+    get active() { return this._started && native.promiseState(this)[0] === 0; }
     get cancelled() { return Boolean(this._cancelled); }
 }
-// One executor for all queries: it leaves the resolving functions here for makeQuery.
-let madeResolve, madeReject;
-const executor = (a, b) => { madeResolve = a; madeReject = b; };
-/// A query of a template (strings and values), or of a text and its parameters (strings null).
+// What few queries change is on the prototype.
+Query.prototype._mode = 'object';
+Query.prototype._simple = false;
+const kModes = { object: 0, values: 1, raw: 2 };
+// A query got its mode after it was sent: from then on each result reads its query's mode, and C++ settles one at a time.
+let lateMode = false;
+/// A query of a template (strings and values), or of a text and its parameters (strings null). It is a promise the
+/// runtime makes, with no resolving functions: nothing holds the query but its user and the connection.
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
     const q = newPromise();
     Object.setPrototypeOf(q, Query.prototype);
     q._target = target;
-    q._mode = 'object';
-    q._simple = false;
     q._started = false;
     q._strings = strings;
     q._values = values;
@@ -656,6 +691,14 @@ class Pool {
         if (this.all.length < this.options.max) {
             const conn = new Connection(this.options);
             this.all.push(conn);
+            // Queries of a connection that did not start go to the others; with no other they fail as it did.
+            conn.onUnsent = (x, queries, error) => {
+                for (const q of queries) {
+                    const c = this.pick(x);
+                    if (c !== null) c.run(q);
+                    else q._reject(error);
+                }
+            };
             conn.onClose = (x) => {
                 this.drop(x);
                 const i = this.idle.indexOf(x);
@@ -676,17 +719,22 @@ class Pool {
         if (next) next(c);
         else this.idle.push(c);
     }
-    /// One query on any connection. When every connection is in use and no more may be opened, it goes behind the
-    /// queries already sent on the least busy one that no transaction or reservation holds (pipelining: the server
-    /// answers in order).
-    run(query) {
+    /// The least busy connection that no transaction or reservation holds, 'not' left out. One that still starts
+    /// counts: it sends its queries when it has started.
+    pick(not) {
         const all = this.all;
-        if (!this.closed && this.idle.length === 0 && all.length >= this.options.max) {
-            let best = null;
-            for (let i = 0; i < all.length; i++) {
-                const c = all[i];
-                if (!c.held && !c.closed && c.ready && !c.startDone && (best === null || c.queue.length - c.head < best.queue.length - best.head)) best = c;
-            }
+        let best = null;
+        for (let i = 0; i < all.length; i++) {
+            const c = all[i];
+            if (c !== not && !c.held && !c.closed && c.ready && (best === null || c.queue.length - c.head < best.queue.length - best.head)) best = c;
+        }
+        return best;
+    }
+    /// One query on any connection. When every connection is in use and no more may be opened, it goes behind the
+    /// queries already put on the least busy one (pipelining: the server answers in order).
+    run(query) {
+        if (!this.closed && this.idle.length === 0 && this.all.length >= this.options.max) {
+            const best = this.pick(null);
             if (best !== null) {
                 best.run(query);
                 return;

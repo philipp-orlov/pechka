@@ -24,4 +24,10 @@ no table         [ "42P01", "relation \"nope\" does not exist" ]
 parallel         true
 default sql      "function"
 closed           "ok"
+burst            [ 500, 124750, true, [ "0", "count", "command", "lastInsertRowid", "affectedRows" ] ]
+mixed            [ [ [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { a: 2, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { d: 2024-01-02T00:00:00.000Z, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { a: 3, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], "ERR_POSTGRES_SERVER_ERROR", [ [ { a: 4, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ [ 5 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { a: 6, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { a: 2, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { a: 2, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 1, "SELECT" ], [ [ { g: 1, }, { g: 2, }, { g: 3, }, count: 3, command: "SELECT", lastInsertRowid: null, affectedRows: null ], 3, "SELECT" ], [ [], 0, "SELECT" ] ]
+active           [ false, true, [ { a: 8, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], false ]
+late values      [ [ 9 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ]
+after late       [ [ { a: 10, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ], [ { a: 11, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: null ] ]
+wrong password   [ 20, [ "ERR_POSTGRES_SERVER_ERROR" ] ]
 exit 0
