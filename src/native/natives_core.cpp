@@ -141,7 +141,13 @@ void installCoreNatives(Runtime& rt, Value& native)
     def(ctx, native, "now", [&rt](CallInfo&) -> Value { return Value(rt.nowMs()); });
     // A pending promise with no resolving functions, and its settling: a client's command costs one cell, not the
     // promise, its two functions and the executor of `new Promise`.
-    def(ctx, native, "promise", [&ctx](CallInfo&) -> Value { return ctx.newPromise(); });
+    // With an argument, that is the promise's prototype (a class of the client's that extends Promise).
+    def(ctx, native, "promise", [&ctx](CallInfo& ci) -> Value {
+        Value p = ctx.newPromise();
+        if (!ci.args().empty())
+            p.setPrototype(ci.arg(0));
+        return p;
+    });
     def(ctx, native, "settle", [&ctx](CallInfo& ci) -> Value {
         ctx.resolvePromise(ci.arg(0), ci.arg(1));
         return Value();

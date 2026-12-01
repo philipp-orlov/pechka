@@ -622,6 +622,7 @@ class Query extends Promise {
     get active() { return this._started && native.promiseState(this)[0] === 0; }
     get cancelled() { return Boolean(this._cancelled); }
 }
+const kQueryPrototype = Query.prototype;
 // What few queries change is on the prototype.
 Query.prototype._mode = 'object';
 Query.prototype._simple = false;
@@ -631,8 +632,7 @@ let lateMode = false;
 /// A query of a template (strings and values), or of a text and its parameters (strings null). It is a promise the
 /// runtime makes, with no resolving functions: nothing holds the query but its user and the connection.
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
-    const q = newPromise();
-    Object.setPrototypeOf(q, Query.prototype);
+    const q = newPromise(kQueryPrototype);
     q._target = target;
     q._started = false;
     q._strings = strings;
@@ -679,6 +679,10 @@ class Pool {
         this.all = [];
         this.idle = [];
         this.waiting = [];      // who waits for a connection
+        this.best = null;       // the connection that takes the next queries of this turn's burst, bestLeft more
+        this.bestLeft = 0;
+        this.picks = 0;         // the picks of this turn
+        this.endTurn = () => { this.best = null; this.picks = 0; };
         this.closed = false;
     }
     /// Gives use(connection) a connection, or use(null, error).
@@ -734,7 +738,14 @@ class Pool {
     /// queries already put on the least busy one (pipelining: the server answers in order).
     run(query) {
         if (!this.closed && this.idle.length === 0 && this.all.length >= this.options.max) {
-            const best = this.pick(null);
+            // A pick serves more queries as the burst of this turn grows (16 at most): the connections are not
+            // compared for each query of a large burst, and a few queries still go one to a connection.
+            let best = this.best;
+            if (best === null || --this.bestLeft < 0 || best.closed || best.held) {
+                best = this.best = this.pick(null);
+                this.bestLeft = Math.min(this.picks++ >> 3, 15);
+                if (this.picks === 1) queueMicrotask(this.endTurn);
+            }
             if (best !== null) {
                 best.run(query);
                 return;
