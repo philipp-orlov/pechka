@@ -149,7 +149,8 @@ function param(v) {
 
 // ---- building the text of a query ----
 const quoteIdent = (name) => String(name).split('.').map((p) => '"' + p.replace(/"/g, '""') + '"').join('.');
-class Helper {
+/// sql(object or array, ...columns): its rows (one object is a list of one) and the columns to take.
+class SQLHelper {
     constructor(value, columns) { this.value = value; this.columns = columns; }
 }
 /// The text of a template whose values are all parameters, by its strings: made once for each template.
@@ -157,7 +158,7 @@ const kTexts = new WeakMap();
 function allParams(values) {
     for (let k = 0; k < values.length; k++) {
         const v = values[k];
-        if (typeof v === 'object' && v !== null && (v instanceof Helper || v instanceof Query || v instanceof SQLArray)) return false;
+        if (typeof v === 'object' && v !== null && (v instanceof SQLHelper || v instanceof Query || v instanceof SQLArray)) return false;
     }
     return true;
 }
@@ -166,8 +167,12 @@ function build(strings, values, params) {
     let text = strings[0];
     for (let k = 0; k < values.length; k++) {
         const v = values[k];
-        if (v instanceof Helper) text += helperText(v, text, params);
-        else if (v instanceof Query && v[kS].strings) {
+        if (v instanceof SQLHelper) text += helperText(v, text, params);
+        else if (v instanceof Query && v[kS].target === null) {
+            // sql(name): an identifier. sql(5) and the like are no fragment.
+            if (typeof v[kS].values !== 'string') throw new SyntaxError('Invalid query: SQL Fragment cannot be executed or was misused');
+            text += quoteIdent(v[kS].values);
+        } else if (v instanceof Query && v[kS].strings) {
             v[kS].fragment = true;
             text += build(v[kS].strings, v[kS].values, params);
         } else {
@@ -183,24 +188,24 @@ function build(strings, values, params) {
     }
     return text;
 }
+/// A helper's text, by what stands before it, as Bun: a name anywhere; a list after IN; columns and values after
+/// INSERT; column = value after SET. Elsewhere it is an error.
 function helperText(h, before, params) {
-    const v = h.value;
-    const ref = (x) => { params.push(x); return '$' + params.length; };
-    if (typeof v === 'string') return quoteIdent(v);
-    // As Bun: no value in a list is (NULL), which nothing is in.
-    if (Array.isArray(v) && v.length === 0) return '(NULL)';
-    if (Array.isArray(v) && (typeof v[0] !== 'object' || v[0] === null || v[0] instanceof Date))
-        return '(' + v.map(ref).join(',') + ')';
-    const rows = Array.isArray(v) ? v : [v];
-    const columns = h.columns.length ? h.columns : Object.keys(rows[0]);
+    const ref = (x) => { params.push(x); return '$' + params.length + ' '; };
+    const rows = h.value, columns = h.columns;
+    const objects = rows.length !== 0 && typeof rows[0] === 'object' && rows[0] !== null && !(rows[0] instanceof Date);
     if (/\bin\s*$/i.test(before)) {
-        // A list of objects after IN: the values of their one column.
+        // No value in a list is (NULL), which nothing is in. A list of objects: the values of their one column.
+        if (rows.length === 0) return '(NULL)';
+        if (!objects) return '(' + rows.map(ref).join(',') + ')';
         if (columns.length !== 1) throw new SyntaxError('Cannot use WHERE IN helper with multiple columns');
         return '(' + rows.map((r) => ref(r[columns[0]])).join(',') + ')';
     }
-    if (/\bset\s*$/i.test(before))
+    if (objects && /\bset\s*$/i.test(before))
         return columns.map((c) => quoteIdent(c) + ' = ' + ref(rows[0][c])).join(', ');
-    return '(' + columns.map(quoteIdent).join(',') + ') values ' +
+    if (!/\binsert\b/i.test(before)) throw new SyntaxError('Helpers are only allowed for INSERT, UPDATE and IN commands');
+    if (columns.length === 0) throw new SyntaxError('Cannot INSERT with no columns');
+    return '(' + columns.map(quoteIdent).join(',') + ') VALUES' +
         rows.map((r) => '(' + columns.map((c) => ref(r[c] === undefined ? null : r[c])).join(',') + ')').join(',');
 }
 
@@ -785,6 +790,11 @@ class Query extends Promise {
         if (s.started) return;
         s.started = true;
         if (s.fragment) return;
+        if (s.target === null) {
+            // sql(value) with no template: only a part of a query.
+            return this._reject(typeof s.values === 'string' ? clientError('Query not called as a tagged template literal', 'ERR_POSTGRES_NOT_TAGGED_CALL')
+                : new SyntaxError('Invalid query: SQL Fragment cannot be executed or was misused'));
+        }
         if (s.cancelled) return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
         try {
             if (s.text === undefined) {
@@ -828,7 +838,7 @@ class Query extends Promise {
     cancel() {
         if (this[kS].cancelled) return this;
         this[kS].cancelled = true;
-        if (this[kS].started && this[kS].target.cancel) this[kS].target.cancel(this);
+        if (this[kS].started && this[kS].target !== null && this[kS].target.cancel) this[kS].target.cancel(this);
         return this;
     }
     get active() { return Boolean(this[kS].started) && native.promiseState(this)[0] === 0; }
@@ -1005,7 +1015,13 @@ class Pool {
 function makeSql(run, pool, extra) {
     function sql(strings, ...values) {
         if (Array.isArray(strings) && Array.isArray(strings.raw)) return makeQuery(run, strings, values);
-        return new Helper(strings, values);
+        if (typeof strings === 'object') {
+            const rows = Array.isArray(strings) ? strings : [strings];
+            return new SQLHelper(rows, values.length !== 0 ? values : typeof rows[0] === 'object' && rows[0] !== null && !(rows[0] instanceof Date) ? Object.keys(rows[0]) : []);
+        }
+        const q = newPromise(kQueryPrototype);
+        q[kS] = { target: null, strings: null, values: strings, text: undefined, params: undefined, started: false };
+        return q;
     }
     sql.unsafe = (text, params) => makeQuery(run, null, null, String(text), params);
     sql.array = (values, type) => new SQLArray(values, type);
@@ -1034,9 +1050,17 @@ function held(conn) {
     return run;
 }
 
+/// The arguments of begin: (fn) or (options, fn). Bun's errors for others.
+function beginArguments(opts, fn) {
+    if (typeof opts === 'function') return ['', opts];
+    const bad = (name, kind, v) => Object.assign(new TypeError("The argument '" + name + "' must be a " + kind + '. Received ' + Bun.inspect(v)), { code: 'ERR_INVALID_ARG_VALUE' });
+    if (typeof opts !== 'string') throw bad('options', 'string', opts);
+    if (typeof fn !== 'function') throw bad('fn', 'function', fn);
+    return [opts, fn];
+}
+
 /// A transaction on a held connection: fn(tx), then COMMIT, or ROLLBACK when it throws.
 async function transact(conn, pool, opts, fn) {
-    if (typeof opts === 'function') { fn = opts; opts = ''; }
     const tx = makeSql(held(conn), pool, {});
     let n = 0;
     tx.savepoint = async (name, body) => {
@@ -1079,6 +1103,7 @@ function SQL(url, options) {
     const unhold = (c) => { c.held = false; pool.release(c); };
     const extra = {
         async begin(opts, fn) {
+            [opts, fn] = beginArguments(opts, fn);
             const conn = await hold();
             try {
                 return await transact(conn, pool, opts, fn);
@@ -1090,7 +1115,7 @@ function SQL(url, options) {
             const conn = await hold();
             const r = makeSql(held(conn), pool, {});
             r.release = () => unhold(conn);
-            r.begin = r.transaction = (opts, fn) => transact(conn, pool, opts, fn);
+            r.begin = r.transaction = async (opts, fn) => transact(conn, pool, ...beginArguments(opts, fn));
             r[Symbol.dispose] = r.release;
             return r;
         },
@@ -1101,7 +1126,14 @@ function SQL(url, options) {
         async end() { pool.close(); },
     };
     extra.transaction = extra.begin;
-    const run = (q) => pool.run(q);
+    // As Bun: BEGIN on a pool would open a transaction on one connection of many; only sql.begin, a reserved
+    // connection or a pool of one may.
+    const run = (q) => {
+        const text = q[kS].text, c0 = text.charCodeAt(0) | 32, c1 = text.charCodeAt(1) | 32;
+        if (o.max > 1 && (c0 === 32 || (c0 === 98 && c1 === 101) || (c0 === 115 && c1 === 116)) && /^\s*(begin|start\s+transaction)\b/i.test(text))
+            return q._reject(clientError('Only use sql.begin, sql.reserved or max: 1', 'ERR_POSTGRES_UNSAFE_TRANSACTION'));
+        pool.run(q);
+    };
     run.cancel = (q) => pool.cancel(q);
     return makeSql(run, pool, extra);
 }

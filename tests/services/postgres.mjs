@@ -168,6 +168,38 @@ show('null values', await sql`select ${null}::text a, coalesce(${null}, 5) b, co
 for (const [text, params] of [['select $1::int as a, $2::int as b', [1]], ['select $1::text as a, $2::text as b', ['x']], ['select $1::int as a', []]])
     try { await sql.unsafe(text, params); } catch (e) { show('too few', [e.code, e.message]); }
 show('after too few', await sql`select 1 as ok`.values());
+{
+    // Helpers where Bun allows none, and values that are no helper.
+    const fails = async (label, f) => { try { show(label, await f()); } catch (e) { show(label, [e.name, e.code, e.message]); } };
+    await fails('helper in where', () => sql`select name from pk_items where ${sql({ name: 'a' })}`);
+    await fails('helper in select', () => sql`select ${sql(['name', 'qty'])} from pk_items`);
+    await fails('helper list', () => sql`select ${sql([1, 2])}`);
+    await fails('helper null', () => sql`select ${sql(null)} as x`);
+    await fails('helper number', () => sql`select ${sql(5)} as x`);
+    await fails('helper nothing', () => sql`select ${sql()} as x`);
+    await fails('helper no columns', () => sql`insert into pk_items (name, qty) values ${sql(['z', 9])}`);
+    await fails('helper alone', () => sql('name'));
+    await fails('number alone', () => sql(5));
+    await fails('helper upsert', () => sql`insert into pk_items ${sql({ id: 1, name: 'x' })} on conflict (id) do update set ${sql({ name: 'upserted' })} returning name`.values());
+    await fails('helper IN', () => sql`UPDATE pk_items SET ${sql({ qty: 6 })} WHERE id IN
+        ${sql([1])} RETURNING qty`.values());
+    show('helper objects', [sql({ a: 1, b: 2 }, 'a'), sql([1, 2]), sql(null), sql('name').constructor.name]);
+    await fails('begin nothing', () => sql.begin());
+    await fails('begin no function', () => sql.begin('read only'));
+    await fails('begin number', () => sql.begin(5, async () => 1));
+    await fails('begin not function', () => sql.begin('read only', 5));
+    await fails('begin on pool', () => sql`begin`);
+    await fails('begin unsafe', () => sql.unsafe('  Begin; commit'));
+    await fails('start on pool', () => sql`start transaction`.simple());
+    await fails('commit on pool', async () => (await sql`commit`).command);
+    await fails('begin text', () => sql`select 'begin' as x`.values());
+    const one = new SQL({ url: process.env.DATABASE_URL, max: 1 });
+    await fails('begin one', async () => [(await one`begin`).command, (await one`commit`).command]);
+    await one.close();
+    const r = await sql.reserve();
+    await fails('begin reserved', async () => [(await r`begin`).command, (await r`commit`).command]);
+    r.release();
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');
