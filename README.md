@@ -149,9 +149,11 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
     Built-in functions by profile (2026-12-01; `bench/extra/builtins.mjs` has 82 calls; ns in the engine's own tool
     before, pechka now, Bun): `toFixed(2)` 4,567, 130, 43; `new Error` 666, 273, 95; `Array.from` of 16 elements 196,
     46, 15; `Object.assign({}, o)` 192, 54, 35; `{...o}` 107, 41, 9; `Object.keys` 92, 34; `parseInt` 32, 11;
-    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.1. Still far: `map`, `filter`, `forEach` and `reduce` take 230 to 290 ns for
-    16 elements (Bun 6 to 34: JSC runs the callback in place), a template with a number 51 (4), `n.toString()` 38,
-    `str.slice` 28 (1.7). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
+    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.1. Array callbacks (`bench/extra/array_callbacks.mjs`): a loop written in JavaScript takes an array of 8
+    elements or more once the program is warm; 16 elements, ns before, now, Bun: `forEach` 232, 118, 34; `map` 291,
+    154, 12; `filter` 274, 174, 13; `reduce` 240, 115, 6; 4096 elements: `forEach` 55 us, 23 us, 15 us. JSC runs the
+    callback in place in the caller, which is the rest of the gap. Still far: a template with a number 51 (4),
+    `n.toString()` 38, `str.slice` 28 (1.7). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
     `parseInt`, `isNaN`) it has folded the call away.
 10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
     `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
