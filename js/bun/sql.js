@@ -1,6 +1,7 @@
 // Bun.sql and SQL (match-bun.md T13-05c): a PostgreSQL client on node:net (TLS through node:tls after an SSLRequest),
 // the frontend/backend protocol 3.0 with SCRAM-SHA-256, MD5 or clear-text passwords. A query is a promise made by a
-// tagged template, sent when awaited; its parameters go as text and the server infers their types. Results are rows as
+// tagged template, sent when awaited; its parameters go as text, with Bun's types for numbers, booleans and bytes (the
+// server infers the others). Results are rows as
 // Bun gives them (int8 and numeric as strings, dates as Date, json parsed, bytea as Buffer) in an array with count and
 // command. A pool of connections (max 10) serves the queries; begin, savepoint and reserve hold one.
 'use strict';
@@ -69,6 +70,11 @@ function decodeValue(oid, text) {
     if (element !== undefined) return parseArray(text, element);
     return text;  // int8, numeric, text, uuid and the rest
 }
+/// As Bun: int4[] and float4[] of a statement with parameters are typed arrays, when of one dimension with no null.
+function typedArray(st, oid, v) {
+    if (st.np === 0 || (oid !== 1007 && oid !== 1021) || !v.every((x) => typeof x === 'number')) return v;
+    return oid === 1007 ? Int32Array.from(v) : Float32Array.from(v);
+}
 /// '{1,2,NULL,"a b"}' (and nested) to an array of decoded elements.
 function parseArray(text, element) {
     let i = 0;
@@ -107,33 +113,27 @@ function parseArray(text, element) {
 class SQLArray {
     constructor(values, type) { this.values = values; this.type = type; }
 }
-const kArrayTypes = { bool: 1000, boolean: 1000, int2: 1005, smallint: 1005, int4: 1007, int: 1007, integer: 1007, int8: 1016,
-    bigint: 1016, float4: 1021, real: 1021, float8: 1022, 'double precision': 1022, text: 1009, varchar: 1015, json: 199,
-    jsonb: 3807, numeric: 1231, date: 1182, timestamp: 1115, timestamptz: 1185, uuid: 2951, bytea: 1001 };
-function arrayElement(v, json) {
+/// An array literal as Bun writes it: each element in quotes (the server reads it by the type it infers or the cast).
+function arrayElement(v) {
     if (v === null || v === undefined) return 'NULL';
-    if (Array.isArray(v) && !json) return arrayLiteral(v, false);
-    const s = json ? JSON.stringify(v) : String(encodeText(v));
+    if (Array.isArray(v)) return arrayLiteral(v);
+    const s = typeof v === 'boolean' ? String(v) : String(encodeText(v));
     return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
-function arrayLiteral(values, json) { return '{' + values.map((v) => arrayElement(v, json)).join(',') + '}'; }
+function arrayLiteral(values) { return '{' + values.map(arrayElement).join(',') + '}'; }
 function encodeText(v) {
     if (v instanceof Date) return v.toISOString();
-    if (v instanceof Uint8Array || v instanceof ArrayBuffer) return '\\x' + Buffer.from(v instanceof ArrayBuffer ? new Uint8Array(v) : v).toString('hex');
+    if (v instanceof ArrayBuffer) return '\\x' + Buffer.from(v).toString('hex');
+    if (ArrayBuffer.isView(v)) return '\\x' + Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('hex');
     if (typeof v === 'boolean') return v ? 't' : 'f';
     if (Array.isArray(v)) return String(v);  // as Bun: an array is no array literal without sql.array
     if (typeof v === 'object') return JSON.stringify(v);
     return String(v);
 }
-/// A parameter: [type oid (0: the server infers it), text or null].
+/// The text of a parameter that is no string, number, boolean or null.
 function param(v) {
-    if (v === null || v === undefined) return [0, null];
-    if (v instanceof SQLArray) {
-        // As Bun: with no type the elements go as json (strings keep their quotes in a text column).
-        const t = v.type === undefined ? 199 : kArrayTypes[String(v.type).toLowerCase()] || 0;
-        return [t, arrayLiteral(v.values, v.type === undefined)];
-    }
-    return [0, encodeText(v)];
+    if (v instanceof SQLArray) return arrayLiteral(v.values);
+    return encodeText(v);
 }
 
 // ---- building the text of a query ----
@@ -146,7 +146,7 @@ const kTexts = new WeakMap();
 function allParams(values) {
     for (let k = 0; k < values.length; k++) {
         const v = values[k];
-        if (typeof v === 'object' && v !== null && (v instanceof Helper || v instanceof Query)) return false;
+        if (typeof v === 'object' && v !== null && (v instanceof Helper || v instanceof Query || v instanceof SQLArray)) return false;
     }
     return true;
 }
@@ -162,6 +162,11 @@ function build(strings, values, params) {
         } else {
             params.push(v);
             text += '$' + params.length;
+            // As Bun: the type of sql.array is a cast in the text.
+            if (v instanceof SQLArray && v.type !== undefined) {
+                if (!/^[\w .]+$/.test(v.type)) throw new SyntaxError('Invalid array type: ' + v.type);
+                text += '::' + v.type + '[]';
+            }
         }
         text += strings[k + 1];
     }
@@ -195,6 +200,24 @@ function int32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; }
 
 // The commands whose count is the result's affectedRows (0 for the others), as Bun has it.
 const kAffects = new Set(['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'COPY']);
+function finishRows(rows, command, count) {
+    rows.count = count;
+    rows.command = command;
+    rows.lastInsertRowid = null;
+    rows.affectedRows = kAffects.has(command) ? count : 0;
+    return rows;
+}
+/// The types whose values the JavaScript makes (dates, bytea, arrays) come from C++ as text.
+function decodeRows(st, rows, mode) {
+    if (st.jsCols === null || st.jsCols.length === 0 || mode === 2) return;
+    for (const row of rows)
+        for (const k of st.jsCols) {
+            const at = mode === 0 ? st.keys[k] : k;
+            if (row[at] !== null) row[at] = typedArray(st, st.fields[k][1], decodeValue(st.fields[k][1], row[at]));
+        }
+}
+// In a connection's queue for a statement that is described before its first query is sent.
+const kPrepare = { _mode: 'object' };
 
 // ---- one connection ----
 class Connection {
@@ -206,7 +229,10 @@ class Connection {
         // its rows (undefined until the first) and its mode (0 objects, 1 values, 2 raw).
         this.queue = [];
         this.error = null;      // the server's error for the query at the head
-        this.fields = null;     // the columns of a simple query's result
+        this.fields = null;     // the columns of a simple query's result, and what C++ needs to read its rows
+        this.cur = null;
+        this.results = null;    // the results of a simple query so far
+        this.parked = null;       // the queries that wait for a statement to be described (the first asked for it)
         this.command = '';      // the command and the count of the result at the head, when the JavaScript finishes it
         this.count = 0;
         this.ready = null;      // the promise of the start
@@ -279,7 +305,10 @@ class Connection {
     /// The queries of the queue, which is empty after.
     takeQueue() {
         const waiting = [];
-        for (let i = this.head; i < this.queue.length; i += 4) waiting.push(this.queue[i]);
+        for (let i = this.head; i < this.queue.length; i += 4)
+            if (this.queue[i] !== kPrepare) waiting.push(this.queue[i]);
+        if (this.parked !== null) waiting.push(...this.parked);
+        this.parked = null;
         this.queue = [];
         this.head = 0;
         this.pending = [];
@@ -309,13 +338,18 @@ class Connection {
             const queue = this.queue, h = this.head;
             if (h < queue.length && this.startDone === null) {
                 const st = queue[h + 1];
+                const d = st !== null ? st : this.cur;  // who knows the columns
                 const mode = lateMode ? (queue[h + 3] = kModes[queue[h]._mode]) : queue[h + 3];
-                const known = mode !== 2 && st !== null && st.keys !== null;
-                const settle = !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
-                const r = proto.pgParse(b, at, queue, h, known ? st.keys : null, known ? st.oids : null, known ? st.like : null, mode, settle);
+                const known = mode !== 2 && d !== null && d.keys !== null;
+                const settle = st === null || !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
+                const r = proto.pgParse(b, at, queue, h, known ? d.keys : null, known ? d.oids : null, known ? d.like : null, mode, settle);
                 at = r[0];
                 if (r[2] !== h) this.advance(r[2]);
-                if (r[3] !== undefined) { this.command = r[3]; this.count = r[4]; }
+                if (r[3] !== undefined) {
+                    this.command = r[3];
+                    this.count = r[4];
+                    if (st === null) this.result();
+                }
                 if (r[1] === 1) { this.finish(); continue; }
                 if (r[1] === 0) break;
                 if (r[1] === 3) continue;
@@ -346,31 +380,43 @@ class Connection {
     finish() {
         const queue = this.queue, h = this.head;
         const query = queue[h], st = queue[h + 1], rows = queue[h + 2] || [], mode = queue[h + 3];
-        const error = this.error, command = this.command, count = this.count;
+        const error = this.error, command = this.command, count = this.count, results = this.results;
         this.error = null;
         this.fields = null;
+        this.cur = null;
+        this.results = null;
         this.command = '';
         this.count = 0;
         this.advance(h + 4);
-        if (error) {
-            // A statement that failed to prepare is not used again.
-            if (st !== null && st.keys === null && this.statements.get(st.key) === st) this.statements.delete(st.key);
-            query._reject(error);
+        // A statement that failed to prepare is not used again.
+        if (error && st !== null && st.keys === null && this.statements.get(st.key) === st) this.statements.delete(st.key);
+        if (query === kPrepare) {
+            // The queries that waited for the statement go on, in their order. The first one asked for it.
+            const parked = this.parked;
+            this.parked = null;
+            if (error) parked[0]._reject(error);
+            else this.run(parked[0], st);
+            for (let i = 1; i < parked.length; i++) this.run(parked[i]);
             return;
         }
-        if (st !== null && st.jsCols !== null && st.jsCols.length && mode !== 2) {
-            // The types whose values the JavaScript makes (dates, bytea, arrays) come from C++ as text.
-            for (const row of rows)
-                for (const k of st.jsCols) {
-                    const at = mode === 0 ? st.keys[k] : k;
-                    if (row[at] !== null) row[at] = decodeValue(st.fields[k][1], row[at]);
-                }
-        }
-        rows.count = count;
-        rows.command = command;
-        rows.lastInsertRowid = null;
-        rows.affectedRows = kAffects.has(command) ? count : 0;
-        query._resolve(rows);
+        if (error) return query._reject(error);
+        // A simple query: the one result of its statement, or a list of the results of its statements.
+        if (results !== null) return query._resolve(results.length === 1 ? results[0] : results);
+        if (st !== null) decodeRows(st, rows, mode);
+        query._resolve(finishRows(rows, command, count));
+    }
+    /// A result of a simple query is complete (CommandComplete).
+    result() {
+        const queue = this.queue, h = this.head;
+        const rows = queue[h + 2] || [];
+        queue[h + 2] = undefined;
+        if (this.cur !== null) decodeRows(this.cur, rows, queue[h + 3]);
+        if (this.results === null) this.results = [];
+        this.results.push(finishRows(rows, this.command, this.count));
+        this.fields = null;
+        this.cur = null;
+        this.command = '';
+        this.count = 0;
     }
     /// One message: its type and its body, b[s..e) (no view made of it).
     message(type, b, s, e) {
@@ -428,7 +474,19 @@ class Connection {
                     i += 18;
                 }
                 if (st !== null) describe(st, fields);
-                else this.fields = fields;
+                else {
+                    this.fields = fields;
+                    this.cur = describe({ np: 0 }, fields);
+                }
+                return;
+            }
+            case 0x74: {                                             // t parameter description
+                // As Bun: a value for a json parameter goes as JSON, a string too.
+                const n = b.readInt16BE(s);
+                for (let k = 0; k < n; k++) {
+                    const oid = b.readInt32BE(s + 2 + 4 * k);
+                    if (oid === 114 || oid === 3802) (st.json || (st.json = [])).push(k);
+                }
                 return;
             }
             case 0x6e:                                               // n no data
@@ -461,6 +519,7 @@ class Connection {
                 this.command = parts[0] === 'CREATE' || parts[0] === 'DROP' || parts[0] === 'ALTER' ? parts.slice(0, 2).join(' ') : parts[0];
                 const last = Number(parts[parts.length - 1]);
                 this.count = Number.isNaN(last) ? 0 : last;
+                if (st === null) this.result();
                 return;
             }
         }
@@ -508,49 +567,88 @@ class Connection {
         this.fail(clientError('Unsupported authentication method ' + kind, 'ERR_POSTGRES_UNSUPPORTED_AUTHENTICATION_METHOD'));
     }
     /// Sends a built query (with the others of this turn, in one write); it is settled when the server is ready again.
-    run(query) {
+    run(query, described) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
+        if (this.parked !== null) {
+            this.parked.push(query);
+            return;
+        }
         const text = query._text, params = query._params;
         const mode = kModes[query._mode];
-        if (query._strings !== null && query._simple) {
+        if (query._simple) {
             this.queue.push(query, null, undefined, mode);
             this.pending.push(3, null, text, null, null);
             this.schedule();
             return;
         }
-        // Strings, finite numbers, booleans and null go to C++ as they are; anything else is text first, here.
-        let p = params, types = null;
-        for (let i = 0; i < p.length; i++) {
+        // Strings, finite numbers, booleans and null go to C++ as they are; anything else is text first, here. Each
+        // parameter has a class, which gives the type the statement declares for it (as Bun: a number is int4, int8
+        // or float8, a boolean bool, a bigint int8 or numeric, bytes bytea; the server infers the rest). The classes
+        // of up to 16 parameters are the digits of one number, 'sig'; of more, of a string.
+        let p = params, sig = 0, long = '', inferred = false;
+        const n = p.length;
+        for (let i = 0; i < n; i++) {
             const v = p[i];
-            if (v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean' ||
-                (typeof v === 'number' && v - v === 0)) continue;
-            if (p === params) p = params.slice();
-            const encoded = param(v);
-            p[i] = encoded[1];
-            if (encoded[0] !== 0) {
-                if (types === null) types = new Array(p.length).fill(0);
-                types[i] = encoded[0];
+            let c = 0;
+            if (typeof v === 'number') {
+                c = (v | 0) === v && (v !== 0 || 1 / v > 0) ? 1 : Number.isSafeInteger(v) && v !== 0 ? 2 : 3;
+                if (v - v !== 0) {
+                    if (p === params) p = params.slice();
+                    p[i] = String(v);
+                }
+            } else if (typeof v === 'boolean') {
+                c = 4;
+            } else if (v === null || v === undefined) {
+                c = 7;
+            } else if (typeof v !== 'string') {
+                if (p === params) p = params.slice();
+                if (typeof v === 'bigint') c = v >= -9223372036854775808n && v <= 9223372036854775807n ? 2 : 6;
+                else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) c = 5;
+                else inferred = true;
+                p[i] = param(v);
+            } else {
+                inferred = true;
+            }
+            if (n > 16) long += c;
+            else sig = sig * 8 + c;
+        }
+        if (n > 16) sig = long;
+        // The text is the key of the first statement of a text (no string is made); the same text with other
+        // classes or another number of parameters gets a key of its own.
+        let key = text;
+        let st = described;
+        if (st === undefined) {
+            st = this.statements.get(key);
+            if (st !== undefined && (st.sig !== sig || st.np !== n)) {
+                key = text + '\0' + n + '\0' + sig;
+                st = this.statements.get(key);
             }
         }
-        // With no types the text is the key (no string is made); the same text with another number of parameters
-        // gets a key of its own.
-        let key = types === null ? text : text + '\0' + types.join(',');
-        let st = this.statements.get(key);
-        if (st !== undefined && st.np !== p.length) {
-            key = text + '\0' + p.length;
-            st = this.statements.get(key);
-        }
         if (st !== undefined) {
+            if (st.json !== null) {
+                if (p === params) p = params.slice();
+                for (const i of st.json)
+                    if (params[i] !== null && params[i] !== undefined && !(params[i] instanceof SQLArray)) p[i] = JSON.stringify(params[i]);
+            }
             // Prepared, or being prepared by a query ahead of this one: the server reads the messages in order.
             this.pending.push(2, st.name, null, p, null);
+            this.queue.push(query, st, undefined, mode);
         } else {
             // Named (and kept) while the connection has fewer than 256; unnamed after.
             const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
-            st = { name, key, np: p.length, fields: null, keys: null, oids: null, jsCols: null, like: null };
+            st = { name, key, np: n, sig, fields: null, keys: null, oids: null, jsCols: null, like: null, json: null };
             if (name) this.statements.set(key, st);
-            this.pending.push(1, name, text, p, types);
+            if (inferred) {
+                // The server infers the type of a parameter: the statement is described first, and this query and
+                // the ones after it wait (a json parameter is written another way).
+                this.parked = [query];
+                this.pending.push(4, name, text, p, typesOf(sig, n));
+                this.queue.push(kPrepare, st, undefined, 0);
+            } else {
+                this.pending.push(1, name, text, p, typesOf(sig, n));
+                this.queue.push(query, st, undefined, mode);
+            }
         }
-        this.queue.push(query, st, undefined, mode);
         this.schedule();
     }
     schedule() {
@@ -571,6 +669,21 @@ class Connection {
     }
 }
 
+/// The type of each parameter for Parse, from the classes in 'sig'; null when the server infers them all.
+const kClassTypes = [0, 23, 20, 701, 16, 17, 1700, 0];
+function typesOf(sig, n) {
+    if (sig === 0) return null;
+    const types = new Array(n);
+    for (let i = n - 1; i >= 0; i--) {
+        if (n > 16) types[i] = kClassTypes[sig.charCodeAt(i) - 48];
+        else {
+            types[i] = kClassTypes[sig % 8];
+            sig = Math.floor(sig / 8);
+        }
+    }
+    return types;
+}
+
 /// A statement's columns as C++ reads its rows: the names, and the types it decodes (0: text, which the JavaScript
 /// decodes afterwards for jsCols, or passes on).
 const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
@@ -582,6 +695,7 @@ function describe(st, fields) {
     st.oids = fields.map((f) => (kNativeTypes.has(f[1]) ? f[1] : 0));
     st.jsCols = [];
     fields.forEach((f, k) => { if (kJsTypes.has(f[1]) || kArrayOf[f[1]] !== undefined) st.jsCols.push(k); });
+    return st;
 }
 
 // ---- queries ----
@@ -609,6 +723,12 @@ class Query extends Promise {
                 }
             }
         } catch (e) {
+            this._reject(e);
+            return;
+        }
+        if (this._simple && this._params.length !== 0) {
+            const e = new TypeError('simple query cannot have parameters');
+            e.code = 'ERR_INVALID_ARG_TYPE';
             this._reject(e);
             return;
         }
@@ -645,6 +765,8 @@ function makeQuery(target, strings, values, unsafeText, unsafeParams) {
     q._values = values;
     q._text = unsafeText;
     q._params = unsafeText !== undefined ? unsafeParams || [] : undefined;
+    // As Bun: a text with no parameters is a simple query (it may hold many statements).
+    if (unsafeText !== undefined && q._params.length === 0) q._simple = true;
     return q;
 }
 
@@ -739,10 +861,16 @@ class Pool {
     /// counts: it sends its queries when it has started.
     pick(not) {
         const all = this.all;
-        let best = null;
+        let best = null, least = 0;
         for (let i = 0; i < all.length; i++) {
             const c = all[i];
-            if (c !== not && !c.held && !c.closed && c.ready && (best === null || c.queue.length - c.head < best.queue.length - best.head)) best = c;
+            if (c === not || c.held || c.closed || !c.ready) continue;
+            // Its queries not answered yet, and those that wait for a statement.
+            const load = c.queue.length - c.head + (c.parked === null ? 0 : c.parked.length * 4);
+            if (best === null || load < least) {
+                best = c;
+                least = load;
+            }
         }
         return best;
     }

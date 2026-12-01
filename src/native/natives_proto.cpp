@@ -9,7 +9,7 @@
 //   respParse(bytes, at, queue, head): [at, head, more]: the replies from 'at', each settling the promise at queue[head]
 //     when that is a promise and the reply is a plain value; more 1: the reply at 'at' is the JavaScript's to read.
 //   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
-//     query) to a Uint8Array of the messages.
+//     query, 4 parse and describe the statement) to a Uint8Array of the messages.
 //   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle): [at, status, head, command, count]: the messages
 //     of the results from 'at'. The queue holds four values a query from 'head': its promise, its statement, its rows
 //     (made here) and its mode. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the
@@ -425,7 +425,7 @@ Value pgEncode(script::Context& ctx, const Value& list)
         const std::uint32_t np = items[i + 3].length();
         params.assign(np, Value());
         items[i + 3].elements(params.data(), np);
-        if (op == 1) {
+        if (op == 1 || op == 4) {
             std::size_t at = o.begin('P');
             o.cstr(name);
             o.cstr(text);
@@ -437,6 +437,16 @@ Value pgEncode(script::Context& ctx, const Value& list)
             for (std::uint32_t k = 0; k < np; ++k)
                 o.i32(types[k].isNumber() ? std::int32_t(types[k].toInt()) : 0);
             o.end(at);
+            if (op == 4) {
+                // Describe the statement (the types of its parameters and its columns) and no more.
+                at = o.begin('D');
+                o.s.push_back('S');
+                o.cstr(name);
+                o.end(at);
+                at = o.begin('S');
+                o.end(at);
+                continue;
+            }
             pgBind(o, scratch, name, params);
             at = o.begin('D');
             o.s.push_back('P');
@@ -599,12 +609,15 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
                 // The rows a command changed, as Bun has it: the count of these commands, 0 of the others.
                 const bool affects = word == "INSERT" || word == "UPDATE" || word == "DELETE" || word == "MERGE" || word == "COPY";
                 rows.set(names.affectedRows, affects ? number : Value(double(0)));
-            } else {
-                command = names.lastCommand;
-                count = number;
+                at = e;
+                continue;
             }
+            // The JavaScript takes each result as it ends: a simple query has one for each statement of its text.
+            command = names.lastCommand;
+            count = number;
             at = e;
-            continue;
+            status = 3;
+            break;
         }
         if (type == 'Z') {
             at = e;

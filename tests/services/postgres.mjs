@@ -74,6 +74,44 @@ try { await sql`insert into pk_items (id, name) values (1, 'again')`; } catch (e
     show('refused', r.map((x) => [x.reason.name, x.reason.code, x.reason.message, Object.keys(x.reason)]));
     await none.close();
 }
+show('array values', await sql`select ${sql.array([1, 2])} a, ${sql.array(['a', 'b c', '', 'NULL', 'q"x', 'b\\s', '{x}', 'a,b', null])} b, ${sql.array([true, false])} c,
+    ${sql.array([{ a: 1 }])} e, ${sql.array([[1, 2], [3, 4]])} g, ${sql.array([new Date(0)])} h, ${sql.array([])} i`.values());
+show('array types', await sql`select ${sql.array([1, 2], 'INT8')} a, ${sql.array([1.5], 'FLOAT8')} b, ${sql.array(['a'], 'VARCHAR')} c, ${sql.array([true], 'BOOL')} d,
+    ${sql.array([1], 'int')} e, ${sql.array(['2024-01-02'], 'DATE')} g, ${sql.array([1.5], 'FLOAT4')} i, ${sql.array([{ a: 1 }, { b: 'x y' }])}::jsonb[] j`.values());
+show('array results', await sql`select '{1,2}'::int4[] a, '{1,2}'::int2[] b, '{1.5}'::float4[] c, '{1.5}'::float8[] d, '{1,NULL}'::int4[] e, '{{1,2},{3,4}}'::int4[] f,
+    '{}'::int4[] g where ${1} = 1`.values());
+show('array no param', await sql`select '{1,2}'::int4[] a, '{1.5}'::float4[] c`.values());
+show('array any', await sql`select name from pk_items where qty = any(${sql.array([4, 6])}) order by 1`.values());
+try { await sql`select ${sql.array([1], 'nope')} a`; } catch (e) { show('array bad type', e.message); }
+const typeOf = async (v) => (await sql`select pg_typeof(${v}) a`.values())[0][0];
+show('param types', [await typeOf(1), await typeOf(-1.5), await typeOf(2 ** 31), await typeOf(2 ** 53), await typeOf(NaN), await typeOf(true), await typeOf(10n),
+    await typeOf(2n ** 70n), await typeOf(Buffer.from('x')), await typeOf(new Uint16Array(1))]);
+show('param values', await sql`select ${1} a, ${'s'} b, ${true} c, ${2 ** 40} d, ${NaN} e, ${[1, 'a']} f, ${new Int16Array([1])} g, 'a' || ${1} h, ${1.5} + 1 i`.values());
+try { await sql`select name from pk_items where name = ${5}`; } catch (e) { show('number as text', e.message); }
+await sql`create temp table pk_json (j jsonb, k json)`;
+show('json params', await sql`insert into pk_json values (${'{"a":1}'}, ${'plain'}), (${[1, 2]}, ${{ o: 1 }}), (${null}, ${new Date(0)}) returning *`.values());
+try { await sql`insert into pk_json (j) values (${5})`; } catch (e) { show('json number', e.message); }
+show('unsafe extra', await sql.unsafe('select $1::int as a', [1, 2]));
+try { await sql.unsafe('select $1::int as a', [1, 'x']); } catch (e) { show('unsafe extra str', e.message); }
+show('unsafe many', await sql.unsafe('select 1 as a; select 2 as b, 3 as c; create temp table pk_many (x int); insert into pk_many values (1), (2)'));
+show('simple', await sql`select 1 as a; select '2024-01-02'::date as d`.simple());
+show('simple values', await sql`select 1 as a; select 2 as b`.simple().values());
+show('simple one', await sql`select 1 as a`.simple());
+try { await sql`select ${1} as a`.simple(); } catch (e) { show('simple params', [e.name, e.code, e.message]); }
+try { await sql`select 1 as a; select nope; select 3 as c`.simple(); } catch (e) { show('simple error', e.message); }
+try { await sql`select 1 as a; select 2 as b`; } catch (e) { show('not simple', e.message); }
+await Bun.write('/tmp/pk_services_many.sql', 'select 1 as a; select 2 as b');
+show('file many', await sql.file('/tmp/pk_services_many.sql'));
+{
+    // A statement whose parameters the server infers is described first; the queries behind it wait, in order.
+    const one = new SQL({ url: process.env.DATABASE_URL, max: 1 });
+    const r = await Promise.allSettled([one`select ${'a'}::text as v`, one`select ${'b'}::text as v`, one`select ${1} as n`, one`selec ${'x'}::text`,
+        one`selec ${'y'}::text`, one`select ${'c'}::text as v`, one`select ${'d'}::text || ${'e'} as w`, one.unsafe('select 1 as a; select 2 as b')]);
+    show('described', r.map((x) => (x.status === 'fulfilled' ? (x.value.length === 1 ? x.value[0] : x.value.map((y) => y[0])) : x.reason.message)));
+    const burst = await Promise.all(Array.from({ length: 300 }, (_, i) => one`select ${'s' + i}::text as s, ${i} as i`));
+    show('described burst', [burst.every((x, i) => x[0].s === 's' + i && x[0].i === i), burst.length]);
+    await one.close();
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

@@ -1,6 +1,6 @@
 create           [ "CREATE TABLE", 0 ]
 insert           [ "INSERT", 1, { id: 1, } ]
-row              { id: 1, name: "apple", qty: 3, price: "1.50", big: "9007199254740993", ok: true, data: { a: [ 1, 2 ], b: "x", }, at: 2024-01-02T03:04:05.678Z, day: 2024-05-06T00:00:00.000Z, tags: [ "\"a\"", "\"b\"" ], nums: [ 1, 2, 3 ], blob: <Buffer 68 69>, f: 2.5, u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", }
+row              { id: 1, name: "apple", qty: 3, price: "1.50", big: "9007199254740993", ok: true, data: { a: [ 1, 2 ], b: "x", }, at: 2024-01-02T03:04:05.678Z, day: 2024-05-06T00:00:00.000Z, tags: [ "a", "b" ], nums: [ 1, 2, 3 ], blob: <Buffer 68 69>, f: 2.5, u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", }
 types            [ "id:number", "name:string", "qty:number", "price:string", "big:string", "ok:boolean", "data:object", "at:Date", "day:Date", "tags:Array", "nums:Array", "blob:Buffer", "f:number", "u:string" ]
 count            [ 1, "SELECT", 1 ]
 helpers          [ { name: "apple", qty: 3, }, { name: "pear", qty: 5, }, { name: "plum", qty: 7, }, { name: "fig", qty: null, }, { name: "kiwi", qty: 1, }, count: 5, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
@@ -26,6 +26,29 @@ default sql      "function"
 affected         [ [ "INSERT", 2, 2, null ], [ "UPDATE", 2, 2, null ], [ "SELECT", 2, 0, null ], [ "DELETE", 2, 2, null ], [ "CREATE TABLE", 0, 0, null ] ]
 error members    [ [ "name", "code", "errno", "detail", "severity", "schema", "table", "constraint", "file", "line", "routine" ], "PostgresError", "string", "pk_items_pkey" ]
 refused          [ [ "PostgresError", "ERR_POSTGRES_CONNECTION_REFUSED", "Failed to connect", [ "name", "code" ] ], [ "PostgresError", "ERR_POSTGRES_CONNECTION_REFUSED", "Failed to connect", [ "name", "code" ] ], [ "PostgresError", "ERR_POSTGRES_CONNECTION_REFUSED", "Failed to connect", [ "name", "code" ] ] ]
+array values     [ [ "{\"1\",\"2\"}", "{\"a\",\"b c\",\"\",\"NULL\",\"q\\\"x\",\"b\\\\s\",\"{x}\",\"a,b\",NULL}", "{\"true\",\"false\"}", "{\"{\\\"a\\\":1}\"}", "{{\"1\",\"2\"},{\"3\",\"4\"}}", "{\"1970-01-01T00:00:00.000Z\"}", "{}" ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+array types      [ [ [ "1", "2" ], [ 1.5 ], [ "a" ], [ true ], Int32Array(1) [ 1 ], [ 2024-01-02T00:00:00.000Z ], Float32Array(1) [ 1.5 ], [ { a: 1, }, { b: "x y", } ] ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+array results    [ [ Int32Array(2) [ 1, 2 ], [ 1, 2 ], Float32Array(1) [ 1.5 ], [ 1.5 ], [ 1, null ], [ [ 1, 2 ], [ 3, 4 ] ], Int32Array(0) [] ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+array no param   [ [ [ 1, 2 ], [ 1.5 ] ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+array any        [ [ "apple" ], [ "pear" ], count: 2, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+array bad type   "type \"nope[]\" does not exist"
+param types      [ "integer", "double precision", "bigint", "double precision", "double precision", "boolean", "bigint", "numeric", "bytea", "bytea" ]
+param values     [ [ 1, "s", true, "1099511627776", NaN, "1,a", <Buffer 01 00>, "a1", 2.5 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+number as text   "operator does not exist: text = integer"
+json params      [ [ "{\"a\":1}", "plain" ], [ [ 1, 2 ], { o: 1, } ], [ null, "1970-01-01T00:00:00.000Z" ], count: 3, command: "INSERT", lastInsertRowid: null, affectedRows: 3 ]
+json number      "column \"j\" is of type jsonb but expression is of type integer"
+unsafe extra     [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+unsafe extra str "could not determine data type of parameter $2"
+unsafe many      [ [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [ { b: 2, c: 3, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [], [] ]
+simple           [ [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [ { d: 2024-01-02T00:00:00.000Z, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ] ]
+simple values    [ [ [ 1 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [ [ 2 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ] ]
+simple one       [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+simple params    [ "TypeError", "ERR_INVALID_ARG_TYPE", "simple query cannot have parameters" ]
+simple error     "column \"nope\" does not exist"
+not simple       "cannot insert multiple commands into a prepared statement"
+file many        [ [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [ { b: 2, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ] ]
+described        [ { v: "a", }, { v: "b", }, { n: 1, }, "syntax error at or near \"selec\"", "syntax error at or near \"selec\"", { v: "c", }, { w: "de", }, [ { a: 1, }, { b: 2, } ] ]
+described burst  [ true, 300 ]
 closed           "ok"
 burst            [ 500, 124750, true, [ "0", "count", "command", "lastInsertRowid", "affectedRows" ] ]
 first turn       [ [ "CREATE TABLE", 0, [] ], [ "INSERT", 1, [] ], [ "INSERT", 1, [] ], [ "SELECT", 2, [ { x: 1, }, { x: 2, } ] ] ]
