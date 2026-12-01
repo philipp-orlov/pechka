@@ -82,6 +82,16 @@ function structuredClone(value, options) {
         if (Array.isArray(v)) {
             out = new Array(v.length);
             memory.set(v, out);
+            const keys = Object.keys(v), n = v.length;
+            // No hole and no other property (the last key is the last index): by index, not by key.
+            if (keys.length === n && n > 0 && keys[n - 1] === String(n - 1)) for (let i = 0; i < n; i++) out[i] = clone(v[i]);
+            else for (const k of keys) out[k] = clone(v[k]);
+            return out;
+        }
+        if (Object.getPrototypeOf(v) === Object.prototype && v[Symbol.toStringTag] === undefined) {
+            // A plain object, the usual case: none of the classes below, and not Math or JSON, which have a tag.
+            out = {};
+            memory.set(v, out);
             for (const k of Object.keys(v)) out[k] = clone(v[k]);
             return out;
         }
