@@ -14,31 +14,33 @@ that each send GET requests one after another) for 3 s. The server runs on cpus 
 
 ## Results
 
-Bun 1.4.5, 2026-11-30. The tables of Bun 1.3.0 (2026-11-29) are in the History below.
+Bun 1.4.5, 2026-11-30. The tables of Bun 1.3.0 (2026-11-29) are in the History below. The memory column is of the
+evening of 2026-11-30: libcore's pools map their tables once and have classes from 16 bytes (libcore b913ae9, 990d162),
+which took 6 to 8 MB off each server. The requests/s were the same that evening within the noise of a busy machine.
 
 32 connections:
 
 | Server | pechka: requests/s, MB, CPU | Bun 1.4.5: requests/s, MB, CPU |
 |---|--:|--:|
-| `hello.mjs`: a fetch handler that answers with text | **507,000**, **21**, 10.4 s | 163,000, 41, 3.0 s |
-| `json.mjs`: `new URL(req.url)` and `Response.json` | **387,000**, **22**, 9.0 s | 152,000, 44, 3.0 s |
-| `static.mjs`: a static `Response` in `routes` | **992,000**, **19**, 15.0 s | 184,000, 25, 3.0 s |
+| `hello.mjs`: a fetch handler that answers with text | **507,000**, **14**, 10.4 s | 163,000, 41, 3.0 s |
+| `json.mjs`: `new URL(req.url)` and `Response.json` | **387,000**, **14**, 9.0 s | 152,000, 44, 3.0 s |
+| `static.mjs`: a static `Response` in `routes` | **992,000**, **12**, 15.0 s | 184,000, 25, 3.0 s |
 
 64 connections:
 
 | Server | pechka: requests/s, MB, CPU | Bun 1.4.5: requests/s, MB, CPU |
 |---|--:|--:|
-| `hello.mjs` | **735,000**, **21**, 14.2 s | 159,000, 41, 3.0 s |
-| `json.mjs` | **480,000**, **23**, 10.8 s | 150,000, 43, 3.0 s |
-| `static.mjs` | **1,018,000**, **20**, 14.9 s | 172,000, 25, 3.0 s |
+| `hello.mjs` | **735,000**, **14**, 14.2 s | 159,000, 41, 3.0 s |
+| `json.mjs` | **480,000**, **15**, 10.8 s | 150,000, 43, 3.0 s |
+| `static.mjs` | **1,018,000**, **12**, 14.9 s | 172,000, 25, 3.0 s |
 
 One core for the server (cpu 19), 32 connections:
 
 | Server | pechka: requests/s, MB | Bun 1.4.5: requests/s, MB |
 |---|--:|--:|
-| `hello.mjs` | 159,000, **19** | 166,000, 41 |
-| `json.mjs` | 146,000, **21** | 151,000, 44 |
-| `static.mjs` | **197,000**, **18** | 174,000, 25 |
+| `hello.mjs` | 159,000, **13** | 166,000, 41 |
+| `json.mjs` | 146,000, **14** | 151,000, 44 |
+| `static.mjs` | **197,000**, **11** | 174,000, 25 |
 
 Memory over time: 22 million requests at 736,000 requests/s (64 connections, 30 s). The resident size stays at 22.8 MB
 from the first sample to the last.
