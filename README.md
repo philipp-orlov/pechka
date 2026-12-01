@@ -4,45 +4,37 @@
 runner in one 18 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
 server answers 3 to 6 times as many requests as Bun's, in half the memory.**
 
+<table>
+<tr>
+<td align="center" width="25%"><h2>3 to 6×</h2><b>the requests of Bun's server.</b><br><sub><code>Bun.serve</code>, static route:<br>1,018,000 requests/s against 172,000.</sub></td>
+<td align="center" width="25%"><h2>Up to 4× less memory</h2><b>and less in all ten benchmarks.</b><br><sub>A WebSocket echo: 13 MB against 52 MB.<br>A hello world: 9 MB against 20 MB.</sub></td>
+<td align="center" width="25%"><h2>4 to 5× smaller</h2><b>executables.</b><br><sub>pechka itself: 21.8 MB against 107 MB.<br>A compiled hello world: 21.8 MB against 109 MB.</sub></td>
+<td align="center" width="25%"><h2>0 growth</h2><b>over 22 million requests.</b><br><sub>At 736,000 requests/s the resident size<br>stays at 22.8 MB.</sub></td>
+</tr>
+</table>
+
+<sub>Measured against Bun 1.4.5 on the same machine (Linux arm64). Every figure, its method and the script that
+makes it are <a href="#-the-numbers">below</a>. Where Bun is ahead is <a href="#-where-bun-is-ahead">listed too</a>.</sub>
+
 Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
 
 pechka runs your `Bun.serve` servers, your `bun:test` suites, Express, Koa and React on the server. It installs from
 your `package.json` and writes your `bun.lock` as Bun does, runs your `package.json` scripts, bundles, and compiles
-programs to one executable. It is built on the libscript engine, which is made to hold its memory flat for months of
-uptime.
+programs to one executable. It is built on the [libscript](https://github.com/philipp-orlov/libscript) engine, which
+is made to hold its memory flat for months of uptime. On JetStream 3, libscript gives the first result 1.7 times
+faster than JavaScriptCore (Bun's engine) and has 5.5 times less memory at its peak (2026-12-01).
 
-## Use it in place of Bun
+**Contents:** [The numbers](#-the-numbers) · [Use it in place of Bun](#-use-it-in-place-of-bun) ·
+[Build](#-build) · [Use](#-use) · [What works](#-what-works-m1-in-progress) · [How it is made](#-how-it-is-made) ·
+[The numbers in detail](#-the-numbers-in-detail) · [Where Bun is ahead](#-where-bun-is-ahead)
 
-1. Build pechka (see [Build](#build)).
-2. Put a link named `bun` (and one named `bunx`) to it ahead of Bun on your PATH:
-   `ln -s /path/to/pechka ~/.local/bin/bun && ln -s /path/to/pechka ~/.local/bin/bunx`.
-3. Run your project as before: `bun install`, `bun run dev`, `bun test`, `bun build`, `bunx <tool>`.
-
-| Bun | pechka | Status |
-|---|---|---|
-| `bun file.ts`, `bun run file.ts` | the same | done: JavaScript, TypeScript, JSX, ES modules and CommonJS |
-| `bun run <script>`, `bun <script>` | the same | done: pre and post scripts, arguments, `node_modules/.bin` on PATH, Bun's messages |
-| `bun install`, `bun add`, `bun remove` | the same | done: `bun.lock` of Bun 1.4.5 (version 2, byte for byte; version 1 is read), workspaces, overrides, `file:` and `link:` |
-| `bun test` | the same | done: `bun:test` with Bun's output, snapshots, mocks |
-| `bun build`, `bun build --compile` | the same | done: one entry point for `--compile`, no embedded files yet |
-| `bunx <bin>`, `bun x <bin>` | the same | done: a binary of `node_modules/.bin`, else the package installed into the cache |
-| `bun --version` | `1.4.5` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
-| `bun -e`, `bun -p` | the same | done |
-| `bun init` | the same | done: Bun 1.3.0's files byte for byte (`CLAUDE.md` when Claude Code is in use), then `install` |
-| `bun update`, `bun outdated` | the same | done: `update` resolves again within the ranges of package.json; `outdated` lists Current, Update and Latest |
-| `bun pm ls [--all]`, `bun pm bin`, `bun pm cache [rm]` | the same | done |
-| `bun create`, `bun link`, `bun publish`, `bun upgrade`, `bun pm pack`, `bun pm why`, `bun pm version` | | not yet |
-
-What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's modules) is listed under
-[What works](#what-works-m1-in-progress).
-
-## Why pechka
+## 🏁 The numbers
 
 Measured against Bun 1.4.5 on the same machine (Linux arm64, 2026-11-30; both on the same five fast cores). The
 comparison with Bun 1.3.0 of 2026-11-29 is in `PROGRESS.md`. Against Bun 1.4.5, pechka is ahead or level in the ten
 benchmarks, the servers, `Bun.sql`, `bun:sqlite`, the bundler and compiled executables. Bun is ahead by 0.1 ms at the
-start, in `then` chains and `Promise.all`, in `install` from the cache, and in the single calls listed under "Where Bun
-is ahead".
+start, in `then` chains and `Promise.all`, in `install` from the cache, and in the single calls listed under
+[Where Bun is ahead](#-where-bun-is-ahead).
 
 - **pechka's `Bun.serve` answers 3 to 6 times as many requests as Bun's.** A fetch handler: 507,000 to 735,000
   requests/s, Bun 159,000 to 163,000. A JSON handler: 387,000 to 480,000, Bun 150,000 to 152,000. A static route:
@@ -108,77 +100,123 @@ memory. Without `taskset`, a run can land on the machine's slow cores, and the t
 Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has the four client programs and
 `bench/extra/` the others (`bench/extra/README.md`). Run them on your machine.
 
-### Where Bun is ahead
+## 🔁 Use it in place of Bun
 
-1. The start: 1.7 ms for `console.log("hi")`, pechka 1.8 ms (3.2 ms before 2026-11-30: the dynamic linker resolved
-   26,000 relocations, and the memory pools made 136 mappings where they now make 34). `Bun.serve` and one fetch: 2.5
-   ms, pechka 2.9 ms. What is left of pechka's start: the engine's built-in objects (19%), the dynamic linker (14%) and
-   pechka's own modules.
-2. Promises that are kept: a `then` chain of three 84 ns (pechka 257 ns), `Promise.all` 26 ns an element (55 ns),
-   `queueMicrotask` 18 ns (25 ns), `new Promise` alone 9 ns (19 ns). libscript makes each promise as a cell from a
-   free list and frees it by count (about 95 and 100 instructions); JSC makes it in line and frees in bulk
-   (`../ls-progress.md`). The cost is spread over the call of `then`, the new promise, the job and the free: no one
-   place holds it. A promise is a cell of 96 bytes since 2026-12-01 (144 before): 1,000,000 kept promises take 140
-   MB (in libscript's own tool 181 MB before and 138 MB now; Bun 131 to 139 MB). An `await` is the other way: 5 ns against 17 ns for a value, and a chain
-   of async calls is near level (58 against 52 ns), because an `await` whose job would run next goes on in place.
-3. `install` from the cache: 13.8 ms with a lockfile, pechka 23.3 ms; 17.9 ms without one, pechka 41.7 ms (table below).
-   With a lockfile most of pechka's time is the 6,230 hard links of the tree (about 10 ms; Bun's tree has 5,752).
-4. The bundler's output: 0.65 MB for the six libraries, pechka 0.68 MB (1.4 MB before). pechka leaves out modules and
-   top-level statements that nothing reads; Bun also joins the modules' scopes, which saves a wrapper for each module.
-   The time is level (15.1 against 14.8 ms) and pechka is ahead on the large bundle.
-5. `Bun.gzipSync` of 32 MB of one repeated line: 7.6 ms (196 KB out), pechka 43 ms (99.7 KB out): libdeflate against
-   Bun's zlib on input this regular. The whole compression benchmark is pechka's (69 ms against 75 ms).
-6. `Bun.redis` one command at a time: 11.4 us, pechka 11.9 us (in 15 MB against 36 MB; the CPU time is equal, and a
-   bare `node:net` loop takes 11.6 us). Pipelined commands are level, in 54 MB against 64 MB.
-7. Fetches against a server in another process, ten at a time: 8.3 us a fetch, pechka 9.5 us
-   (`bench/extra/fetch_remote.mjs`). One at a time pechka is faster (29 us, Bun 35 us); fifty at a time it is level
-   (9.0 us).
-8. `Bun.serve` on one core: level (fetch handler 159,000 requests/s against 166,000, JSON 146,000 against 151,000;
-   static route 197,000 against 174,000). pechka is ahead when it can use a second core for the kernel's part of each
-   request. A `Bun.serve` with a `websocket` option stays on one thread.
-9. Single calls into the engine, ns for each (pechka before this work, now, Bun; `../ls-progress.md` has the causes):
-   `new Uint8Array(32)` 97, 26, 3.7; `subarray` 120, 36, 20; `Buffer.alloc(32)` 137, 43, 14; `str.slice` 30, 28,
-   2.7; `JSON.parse` of a small object 183, 130, 96; a regular expression `exec` with one group 75, 66, 26;
-   `matchAll` 921, 412, 143; `replace` with `/g` 116, 100, 57; `crypto.randomUUID` 62, 63, 31. What they share: a
-   native call from compiled code is about 5 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
-   allocates in line). Most of the 6 ns is compiled code around the call (the callee and the arguments go through
-   the frame), not the native. `str.slice` keeps a short result once (it looks it up in the table of short
-   strings): slower than a new string for each call, and less memory when results repeat. Level
-   or ahead now: `JSON.stringify` of a small object 144, 87, 81; `byteLength` 18, 1.0, 0.7; `Buffer.from` of a short
-   string 162, 58, 77; `structuredClone` of a small object 1,112, 114, 1,068; `Bun.escapeHTML` of 1 KB 105 (Bun 159).
-    Built-in functions by profile (2026-12-01; `bench/extra/builtins.mjs` has 82 calls; ns in the engine's own tool
-    before, pechka now, Bun): `toFixed(2)` 4,567, 130, 43; `new Error` 666, 273, 95; `Array.from` of 16 elements 196,
-    46, 15; `Object.assign({}, o)` 192, 54, 35; `{...o}` 107, 41, 9; `Object.keys` 92, 34; `parseInt` 32, 11;
-    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.1. Array callbacks (`bench/extra/array_callbacks.mjs`): a loop written in JavaScript takes an array of 8
-    elements or more once the program is warm, and a hot caller runs that loop and the callback in place; 16 elements,
-    ns before, now, Bun: `map` 291, 72, 12; `filter` 274, 92, 13; `reduce` 240, 38, 7; `findIndex` 242, 31, 5;
-    `forEach` with a captured variable 232, 127, 33; 4096 elements, ns for each element: `findIndex` 1.05, `reduce`
-    1.7, `map` 2.3 (Bun 0.27 to 0.65). A method read on a number keeps its cache: `n.valueOf()` 18, 6.0, 9.9;
-    `n.toString()` 40, 24, 2.2; `n.toFixed(0)` 56, 42, 34; a template of one number 48, 30, 0.5. Still far: the
-    text of a number (Bun keeps small ones), `str.slice` 28 (1.7; short strings are not kept, by choice, for memory). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
-    `parseInt`, `isNaN`) it has folded the call away.
-10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
-    `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
-    and `Temporal` (TOML dates are strings). A `Bun.plugin` callback cannot wait for the event loop while a module
-    loads (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
-11. `--compile` does not embed files beside the code yet (T14-05). The dev server reloads the page on a change; Bun's
-    hot module replacement keeps it. MySQL and SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
-    `structuredClone` of a graph with a Date or a Map takes a slower way (125 us for 100 objects, Bun 35 us).
+1. Build pechka (see [Build](#-build)).
+2. Put a link named `bun` (and one named `bunx`) to it ahead of Bun on your PATH:
+   `ln -s /path/to/pechka ~/.local/bin/bun && ln -s /path/to/pechka ~/.local/bin/bunx`.
+3. Run your project as before: `bun install`, `bun run dev`, `bun test`, `bun build`, `bunx <tool>`.
 
-## Build
+| Bun | pechka | Status |
+|---|---|---|
+| `bun file.ts`, `bun run file.ts` | the same | done: JavaScript, TypeScript, JSX, ES modules and CommonJS |
+| `bun run <script>`, `bun <script>` | the same | done: pre and post scripts, arguments, `node_modules/.bin` on PATH, Bun's messages |
+| `bun install`, `bun add`, `bun remove` | the same | done: `bun.lock` of Bun 1.4.5 (version 2, byte for byte; version 1 is read), workspaces, overrides, `file:` and `link:` |
+| `bun test` | the same | done: `bun:test` with Bun's output, snapshots, mocks |
+| `bun build`, `bun build --compile` | the same | done: one entry point for `--compile`, no embedded files yet |
+| `bunx <bin>`, `bun x <bin>` | the same | done: a binary of `node_modules/.bin`, else the package installed into the cache |
+| `bun --version` | `1.4.5` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
+| `bun -e`, `bun -p` | the same | done |
+| `bun init` | the same | done: Bun 1.3.0's files byte for byte (`CLAUDE.md` when Claude Code is in use), then `install` |
+| `bun update`, `bun outdated` | the same | done: `update` resolves again within the ranges of package.json; `outdated` lists Current, Update and Latest |
+| `bun pm ls [--all]`, `bun pm bin`, `bun pm cache [rm]` | the same | done |
+| `bun create`, `bun link`, `bun publish`, `bun upgrade`, `bun pm pack`, `bun pm why`, `bun pm version` | | not yet |
 
-1. Put `libscript`, `libcore`, `libhttp` and `libsql` next to this directory.
-2. Install the static libraries of OpenSSL 3, zlib and zstd (on Debian and Ubuntu: `libssl-dev`, `zlib1g-dev`,
-   `libzstd-dev`).
-3. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`. Add `-DPECHKA_STATIC_DEPS=OFF` to link the system's shared
-   OpenSSL, zlib and zstd instead: a smaller executable that gets the system's security updates of those libraries.
-4. Run `cmake --build build -j`.
-5. Run `tests/run_js_tests.sh build/pechka` and `tests/run_compile_test.sh build/pechka`.
-6. Run `tests/services/run.sh build/pechka` to test the Redis, PostgreSQL and S3 clients. It needs Docker and the
-   images `redis:7-alpine`, `postgres:15-alpine` and `minio/minio:RELEASE.2023-03-20T20-16-18Z`; it starts their
-   containers (ports 56379, 55432, 59000 on 127.0.0.1) and leaves them running.
+What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's modules) is listed under
+[What works](#-what-works-m1-in-progress).
 
-## Use
+## 🔧 Build
+
+pechka builds on Linux with GCC or Clang (C++17). The figures in this document come from GCC 13.3 on arm64. The
+libraries it is made of are git submodules in `deps/`: you need no other checkout.
+
+### What you need
+
+1. Linux, `git`, CMake 3.16 or later, and a C++17 compiler.
+2. The development packages of OpenSSL 3, zlib, zstd, brotli and libdeflate, with their static libraries. On Debian
+   and Ubuntu:
+
+   ```
+   sudo apt install build-essential cmake git libssl-dev zlib1g-dev libzstd-dev libbrotli-dev libdeflate-dev
+   ```
+
+### Build pechka
+
+1. Get the source with its submodules:
+
+   ```
+   git clone --recurse-submodules https://github.com/philipp-orlov/pechka.git
+   cd pechka
+   ```
+
+   If you cloned without `--recurse-submodules`, run `git submodule update --init`.
+2. Configure a release build:
+
+   ```
+   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+   ```
+
+3. Build. This takes less than a minute on 20 cores:
+
+   ```
+   cmake --build build -j
+   ```
+
+4. Find the executable at `build/pechka` (21.8 MB). Run `strip build/pechka` to make it 18.5 MB.
+5. Run the tests:
+
+   ```
+   tests/run_js_tests.sh build/pechka        # 74 programs; the expected output of each is Bun 1.4.5's
+   tests/run_serve_test.sh build/pechka
+   bash tests/run_compile_test.sh build/pechka
+   ```
+
+   `ctest` in the `build` directory runs the same three.
+6. To use pechka in place of Bun, put links named `bun` and `bunx` ahead of Bun on your PATH:
+
+   ```
+   ln -s "$PWD/build/pechka" ~/.local/bin/bun
+   ln -s "$PWD/build/pechka" ~/.local/bin/bunx
+   ```
+
+### Build options
+
+| Option | Default | What it does |
+|---|---|---|
+| `-DPECHKA_STATIC_DEPS=OFF` | `ON` | Links the system's shared OpenSSL, zlib and zstd: a smaller executable that gets the system's security updates of those libraries. `ON` builds them in, as Bun has them. |
+| `-DPECHKA_FAST_START=OFF` | `ON` | Builds a position-independent executable. `ON` links pechka position-dependent with the C++ runtime inside: the dynamic linker then resolves a few hundred relocations at the start, not 26,000. |
+| `-DPECHKA_BUILD_TESTS=OFF` | `ON` | Leaves the three tests out of `ctest`. |
+| `-DPECHKA_SCRIPT_DIR=<dir>`, `-DPECHKA_CORE_DIR=<dir>`, `-DPECHKA_HTTP_DIR=<dir>`, `-DPECHKA_SQL_DIR=<dir>` | `deps/<library>` | Builds against another checkout of libscript, libcore, libhttp or libsql. libsql takes libnosql from the directory next to it. |
+
+### Tests that need services
+
+1. Install Docker and get the images `redis:7-alpine`, `postgres:15-alpine` and
+   `minio/minio:RELEASE.2023-03-20T20-16-18Z`.
+2. Run `tests/services/run.sh build/pechka` to test the Redis, PostgreSQL and S3 clients. It starts the containers
+   (ports 56379, 55432, 59000 on 127.0.0.1) and leaves them running.
+
+### A build with the address sanitizer
+
+1. Run `cmake -S . -B build-dbg -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"`.
+2. Run `cmake --build build-dbg -j`.
+3. Run the tests with `ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0`. Two tests that depend on
+   timing (`async_local_storage`, `event_loop_order`) can differ under it.
+
+### Update
+
+1. Run `git pull`.
+2. Run `git submodule update --init`. It moves each library to the commit this version of pechka was tested with.
+3. Run `cmake --build build -j`.
+
+### Work on a library
+
+1. Change the library in `deps/<library>`, or point the build at your checkout with a `PECHKA_*_DIR` option.
+2. Build and test pechka.
+3. Commit in the library and push it.
+4. In pechka, move the submodule to that commit and record it: `git -C deps/<library> checkout <commit>`, then
+   `git add deps/<library>` and commit.
+
+## ⚡ Use
 
 ```
 pechka file.js [args...]      # also .mjs, .cjs, .ts, .mts
@@ -198,15 +236,86 @@ pechka pm ls --all              # the dependency tree of the lockfile (also: pm 
 [examples/](examples/README.md) has small programs: hello, a todo web API on `bun:sqlite` compiled to one
 executable, a command line tool, and a WebSocket chat.
 
-## How it is made
+## ✅ What works (M1, in progress)
+
+- ES modules and CommonJS in one loader: `import`/`export` with live bindings, top-level `await`, `import()`,
+  `import.meta`, `require` of an ES module and `require` inside one (as Bun), JSON modules, named imports from
+  CommonJS, package `exports`/`imports` maps, Bun's extension order, `./x.js` written for `./x.ts`.
+- TypeScript, erased and not checked.
+- JSX in `.jsx` and `.tsx` files: the automatic runtime (React, Preact, Hono) or the classic one, set by pragmas or by
+  `tsconfig.json` (`jsx`, `jsxFactory`, `jsxFragmentFactory`, `jsxImportSource`). React renders to a string.
+- The event loop in Node's order: `process.nextTick`, promise jobs, timers, `setImmediate`.
+- `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
+  `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
+  `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
+  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
+  `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
+  `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
+  Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
+- `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
+  `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
+  as Bun writes it); its output is Bun's.
+- `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, `tls`, `websocket` with
+  `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
+  roots, gzip, deflate, brotli and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
+  `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
+  `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML` and `Bun.YAML` (parse and stringify), `Bun.XML`,
+  `Bun.JSONC`, `Bun.JSON5`, `Bun.JSONL`, `Bun.markdown` (html, render, react), `Bun.Archive` (tar and tar.gz),
+  `Bun.cron` (in-process jobs and `cron.parse`), `Bun.CSRF`, `Bun.FileSystemRouter`, `Bun.color`, `Bun.sliceAnsi`,
+  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve` for path specifiers),
+  `Bun.Cookie`, `Bun.CookieMap`,
+  `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
+- `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
+  pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.
+- `Bun.sql`, `SQL` and `Bun.postgres`: PostgreSQL with SCRAM-SHA-256, TLS, tagged-template queries, `sql(object)` and
+  the other helpers, `sql.array`, `sql.json`, `unsafe`, `file`, `simple`, `values`, `raw`, `cancel`, transactions with
+  savepoints and distributed transactions, `reserve`, `listen` and `notify`, prepared statements and pipelining on
+  a pool of connections; the options `idleTimeout`, `maxLifetime`, `prepare`, `bigint` and `transform` (`SQL.camel`,
+  `pascal`, `kebab`); Bun's `SQLResultArray`, parameter types and `PostgresError` (`tests/services/postgres.out` is
+  Bun 1.4.5's output).
+- `Bun.s3`, `S3Client`, `S3File` and `Bun.file("s3://...")`: AWS, MinIO, R2 and other S3 stores, signed requests and
+  presigned URLs, ranges, `stat`, `list`, multipart writers.
+- HTML imports and the dev server: `import page from "./index.html"` in `Bun.serve` routes serves the page with its
+  scripts bundled, its stylesheets joined and its assets hashed; in development it rebuilds on a change and reloads
+  the browser. `pechka index.html` runs such a server.
+- `bun:sqlite` (`Database`, `Statement`, transactions, `SQLiteError`) on libsql: the same output as Bun for the
+  common API; libsql files, not SQLite's. `.toml`, `.yaml` and `.yml` files import as modules.
+- `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
+  bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
+  `external`, `define` (`process.env.NODE_ENV` is "development" unless `--production`, as in Bun), assets copied with a
+  hash in the name; Bun's command line output and `BuildArtifact`s. Each file is
+  printed by the engine (`script::transpile`) as the one function it runs, on all cores. `Bun.Transpiler`
+  (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
+  source maps, plugins, CSS and HTML entries.
+- `pechka build --compile`: one executable with the program and the compiled code of all of it (`--no-bytecode`: the
+  source only), `process.argv`, `Bun.main` and `import.meta.url` as in Bun's executables, `BUN_BE_BUN=1`. Not yet:
+  embedded files, other targets, `--compile-exec-argv`.
+- `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
+  semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
+  (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
+  `bin` links, lifecycle scripts for the root and `trustedDependencies`, workspaces (`workspace:` ranges, links to their
+  directories, Bun's hoisted layout), `overrides` and `resolutions`, `file:` directories (copied) and `link:` paths
+  (linked). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and tarball-URL dependencies,
+  `update`, `outdated`.
+- `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
+  line with a caret, as Bun.
+- Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
+  `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`, the streams
+  (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
+  `Request`, `Response`.
+
+Linux only (macOS and Windows later, see D12).
+
+## 🧱 How it is made
 
 pechka is a facade. The engine (libscript), the loop, the file system and the allocator (libcore), HTTP and
-WebSockets (libhttp) and SQL (libsql) are sibling libraries, and pechka binds them to JavaScript. The C++ is
+WebSockets (libhttp) and SQL (libsql, on libnosql) are libraries of their own, held as git submodules in `deps/`, and
+pechka binds them to JavaScript. The C++ is
 thin: its headers are in `include/pechka/` and its sources in `src/`, one folder for each module (`rt` the runtime,
 `native` the bindings). The modules a program sees are JavaScript in `js/`, compiled when pechka is built and kept in
 the executable as code images. The plan is `../match-bun.md`; what is done is in `PROGRESS.md`.
 
-## The numbers in detail
+## 📊 The numbers in detail
 
 ### Memory that does not grow
 
@@ -296,72 +405,61 @@ How these got here, and what is left:
 4. A `require()` that does not resolve inside a `try` or `catch` block is left for the run, as Bun does (2026-11-30).
    Before, the bundle of Babel stopped at its optional packages.
 
-## What works (M1, in progress)
+## 🔍 Where Bun is ahead
 
-- ES modules and CommonJS in one loader: `import`/`export` with live bindings, top-level `await`, `import()`,
-  `import.meta`, `require` of an ES module and `require` inside one (as Bun), JSON modules, named imports from
-  CommonJS, package `exports`/`imports` maps, Bun's extension order, `./x.js` written for `./x.ts`.
-- TypeScript, erased and not checked.
-- JSX in `.jsx` and `.tsx` files: the automatic runtime (React, Preact, Hono) or the classic one, set by pragmas or by
-  `tsconfig.json` (`jsx`, `jsxFactory`, `jsxFragmentFactory`, `jsxImportSource`). React renders to a string.
-- The event loop in Node's order: `process.nextTick`, promise jobs, timers, `setImmediate`.
-- `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
-  `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
-  `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
-  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
-  `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
-  `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
-  Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
-- `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
-  `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
-  as Bun writes it); its output is Bun's.
-- `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, `tls`, `websocket` with
-  `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
-  roots, gzip, deflate, brotli and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
-  `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
-  `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML` and `Bun.YAML` (parse and stringify), `Bun.XML`,
-  `Bun.JSONC`, `Bun.JSON5`, `Bun.JSONL`, `Bun.markdown` (html, render, react), `Bun.Archive` (tar and tar.gz),
-  `Bun.cron` (in-process jobs and `cron.parse`), `Bun.CSRF`, `Bun.FileSystemRouter`, `Bun.color`, `Bun.sliceAnsi`,
-  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve` for path specifiers),
-  `Bun.Cookie`, `Bun.CookieMap`,
-  `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
-- `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
-  pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.
-- `Bun.sql`, `SQL` and `Bun.postgres`: PostgreSQL with SCRAM-SHA-256, TLS, tagged-template queries, `sql(object)` and
-  the other helpers, `sql.array`, `sql.json`, `unsafe`, `file`, `simple`, `values`, `raw`, `cancel`, transactions with
-  savepoints and distributed transactions, `reserve`, `listen` and `notify`, prepared statements and pipelining on
-  a pool of connections; the options `idleTimeout`, `maxLifetime`, `prepare`, `bigint` and `transform` (`SQL.camel`,
-  `pascal`, `kebab`); Bun's `SQLResultArray`, parameter types and `PostgresError` (`tests/services/postgres.out` is
-  Bun 1.4.5's output).
-- `Bun.s3`, `S3Client`, `S3File` and `Bun.file("s3://...")`: AWS, MinIO, R2 and other S3 stores, signed requests and
-  presigned URLs, ranges, `stat`, `list`, multipart writers.
-- HTML imports and the dev server: `import page from "./index.html"` in `Bun.serve` routes serves the page with its
-  scripts bundled, its stylesheets joined and its assets hashed; in development it rebuilds on a change and reloads
-  the browser. `pechka index.html` runs such a server.
-- `bun:sqlite` (`Database`, `Statement`, transactions, `SQLiteError`) on libsql: the same output as Bun for the
-  common API; libsql files, not SQLite's. `.toml`, `.yaml` and `.yml` files import as modules.
-- `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
-  bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
-  `external`, `define` (`process.env.NODE_ENV` is "development" unless `--production`, as in Bun), assets copied with a
-  hash in the name; Bun's command line output and `BuildArtifact`s. Each file is
-  printed by the engine (`script::transpile`) as the one function it runs, on all cores. `Bun.Transpiler`
-  (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
-  source maps, plugins, CSS and HTML entries.
-- `pechka build --compile`: one executable with the program and the compiled code of all of it (`--no-bytecode`: the
-  source only), `process.argv`, `Bun.main` and `import.meta.url` as in Bun's executables, `BUN_BE_BUN=1`. Not yet:
-  embedded files, other targets, `--compile-exec-argv`.
-- `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
-  semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
-  (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
-  `bin` links, lifecycle scripts for the root and `trustedDependencies`, workspaces (`workspace:` ranges, links to their
-  directories, Bun's hoisted layout), `overrides` and `resolutions`, `file:` directories (copied) and `link:` paths
-  (linked). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and tarball-URL dependencies,
-  `update`, `outdated`.
-- `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
-  line with a caret, as Bun.
-- Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
-  `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`, the streams
-  (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
-  `Request`, `Response`.
+pechka states what it has not reached. Each item has the measured figure of both.
 
-Linux only (macOS and Windows later, see D12).
+1. The start: 1.7 ms for `console.log("hi")`, pechka 1.8 ms (3.2 ms before 2026-11-30: the dynamic linker resolved
+   26,000 relocations, and the memory pools made 136 mappings where they now make 34). `Bun.serve` and one fetch: 2.5
+   ms, pechka 2.9 ms. What is left of pechka's start: the engine's built-in objects (19%), the dynamic linker (14%) and
+   pechka's own modules.
+2. Promises that are kept: a `then` chain of three 84 ns (pechka 257 ns), `Promise.all` 26 ns an element (55 ns),
+   `queueMicrotask` 18 ns (25 ns), `new Promise` alone 9 ns (19 ns). libscript makes each promise as a cell from a
+   free list and frees it by count (about 95 and 100 instructions); JSC makes it in line and frees in bulk
+   (`../ls-progress.md`). The cost is spread over the call of `then`, the new promise, the job and the free: no one
+   place holds it. A promise is a cell of 96 bytes since 2026-12-01 (144 before): 1,000,000 kept promises take 140
+   MB (in libscript's own tool 181 MB before and 138 MB now; Bun 131 to 139 MB). An `await` is the other way: 5 ns against 17 ns for a value, and a chain
+   of async calls is near level (58 against 52 ns), because an `await` whose job would run next goes on in place.
+3. `install` from the cache: 13.8 ms with a lockfile, pechka 23.3 ms; 17.9 ms without one, pechka 41.7 ms (table below).
+   With a lockfile most of pechka's time is the 6,230 hard links of the tree (about 10 ms; Bun's tree has 5,752).
+4. The bundler's output: 0.65 MB for the six libraries, pechka 0.68 MB (1.4 MB before). pechka leaves out modules and
+   top-level statements that nothing reads; Bun also joins the modules' scopes, which saves a wrapper for each module.
+   The time is level (15.1 against 14.8 ms) and pechka is ahead on the large bundle.
+5. `Bun.gzipSync` of 32 MB of one repeated line: 7.6 ms (196 KB out), pechka 43 ms (99.7 KB out): libdeflate against
+   Bun's zlib on input this regular. The whole compression benchmark is pechka's (69 ms against 75 ms).
+6. `Bun.redis` one command at a time: 11.4 us, pechka 11.9 us (in 15 MB against 36 MB; the CPU time is equal, and a
+   bare `node:net` loop takes 11.6 us). Pipelined commands are level, in 54 MB against 64 MB.
+7. Fetches against a server in another process, ten at a time: 8.3 us a fetch, pechka 9.5 us
+   (`bench/extra/fetch_remote.mjs`). One at a time pechka is faster (29 us, Bun 35 us); fifty at a time it is level
+   (9.0 us).
+8. `Bun.serve` on one core: level (fetch handler 159,000 requests/s against 166,000, JSON 146,000 against 151,000;
+   static route 197,000 against 174,000). pechka is ahead when it can use a second core for the kernel's part of each
+   request. A `Bun.serve` with a `websocket` option stays on one thread.
+9. Single calls into the engine, ns for each (pechka before this work, now, Bun; `../ls-progress.md` has the causes):
+   `new Uint8Array(32)` 97, 26, 3.7; `subarray` 120, 36, 20; `Buffer.alloc(32)` 137, 43, 14; `str.slice` 30, 28,
+   2.7; `JSON.parse` of a small object 183, 130, 96; a regular expression `exec` with one group 75, 66, 26;
+   `matchAll` 921, 412, 143; `replace` with `/g` 116, 100, 57; `crypto.randomUUID` 62, 63, 31. What they share: a
+   native call from compiled code is about 5 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
+   allocates in line). Most of the 6 ns is compiled code around the call (the callee and the arguments go through
+   the frame), not the native. `str.slice` keeps a short result once (it looks it up in the table of short
+   strings): slower than a new string for each call, and less memory when results repeat. Level
+   or ahead now: `JSON.stringify` of a small object 144, 87, 81; `byteLength` 18, 1.0, 0.7; `Buffer.from` of a short
+   string 162, 58, 77; `structuredClone` of a small object 1,112, 114, 1,068; `Bun.escapeHTML` of 1 KB 105 (Bun 159).
+    Built-in functions by profile (2026-12-01; `bench/extra/builtins.mjs` has 82 calls; ns in the engine's own tool
+    before, pechka now, Bun): `toFixed(2)` 4,567, 130, 43; `new Error` 666, 273, 95; `Array.from` of 16 elements 196,
+    46, 15; `Object.assign({}, o)` 192, 54, 35; `{...o}` 107, 41, 9; `Object.keys` 92, 34; `parseInt` 32, 11;
+    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.1. Array callbacks (`bench/extra/array_callbacks.mjs`): a loop written in JavaScript takes an array of 8
+    elements or more once the program is warm, and a hot caller runs that loop and the callback in place; 16 elements,
+    ns before, now, Bun: `map` 291, 72, 12; `filter` 274, 92, 13; `reduce` 240, 38, 7; `findIndex` 242, 31, 5;
+    `forEach` with a captured variable 232, 127, 33; 4096 elements, ns for each element: `findIndex` 1.05, `reduce`
+    1.7, `map` 2.3 (Bun 0.27 to 0.65). A method read on a number keeps its cache: `n.valueOf()` 18, 6.0, 9.9;
+    `n.toString()` 40, 24, 2.2; `n.toFixed(0)` 56, 42, 34; a template of one number 48, 30, 0.5. Still far: the
+    text of a number (Bun keeps small ones), `str.slice` 28 (1.7; short strings are not kept, by choice, for memory). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
+    `parseInt`, `isNaN`) it has folded the call away.
+10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
+    `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
+    and `Temporal` (TOML dates are strings). A `Bun.plugin` callback cannot wait for the event loop while a module
+    loads (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
+11. `--compile` does not embed files beside the code yet (T14-05). The dev server reloads the page on a change; Bun's
+    hot module replacement keeps it. MySQL and SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
+    `structuredClone` of a graph with a Date or a Map takes a slower way (125 us for 100 objects, Bun 35 us).
