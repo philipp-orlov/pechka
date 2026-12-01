@@ -43,7 +43,8 @@ function clientError(message, code) {
 }
 
 // ---- values: from text, by type ----
-const kArrayOf = { 1000: 16, 1005: 21, 1007: 23, 1016: 20, 1021: 700, 1022: 701, 1009: 25, 1015: 1043, 1014: 1042,
+// -20 and -1016 are int8 and int8[] with the option bigint: a BigInt for each value.
+const kArrayOf = { '-1016': -20, 1000: 16, 1005: 21, 1007: 23, 1016: 20, 1021: 700, 1022: 701, 1009: 25, 1015: 1043, 1014: 1042,
     199: 114, 3807: 3802, 1231: 1700, 1182: 1082, 1115: 1114, 1185: 1184, 2951: 2950, 1001: 17, 1028: 26 };
 function decodeTimestamp(text, tz) {
     let t = text.replace(' ', 'T');
@@ -65,6 +66,7 @@ function decodeValue(oid, text) {
         case 1114: return decodeTimestamp(text, false);
         case 1184: return decodeTimestamp(text, true);
         case 17: return decodeBytea(text);
+        case -20: return BigInt(text);
     }
     const element = kArrayOf[oid];
     if (element !== undefined) return parseArray(text, element);
@@ -130,6 +132,10 @@ function encodeText(v) {
     if (typeof v === 'object') return JSON.stringify(v);
     return String(v);
 }
+class SQLJSONParameter {
+    constructor(value) { this.value = value; }
+    toJSON() { return this.value; }
+}
 /// The text of a parameter that is no string, number, boolean or null.
 function param(v) {
     if (v instanceof SQLArray) return arrayLiteral(v.values);
@@ -176,10 +182,17 @@ function helperText(h, before, params) {
     const v = h.value;
     const ref = (x) => { params.push(x); return '$' + params.length; };
     if (typeof v === 'string') return quoteIdent(v);
-    if (Array.isArray(v) && (v.length === 0 || typeof v[0] !== 'object' || v[0] === null || v[0] instanceof Date))
+    // As Bun: no value in a list is (NULL), which nothing is in.
+    if (Array.isArray(v) && v.length === 0) return '(NULL)';
+    if (Array.isArray(v) && (typeof v[0] !== 'object' || v[0] === null || v[0] instanceof Date))
         return '(' + v.map(ref).join(',') + ')';
     const rows = Array.isArray(v) ? v : [v];
     const columns = h.columns.length ? h.columns : Object.keys(rows[0]);
+    if (/\bin\s*$/i.test(before)) {
+        // A list of objects after IN: the values of their one column.
+        if (columns.length !== 1) throw new SyntaxError('Cannot use WHERE IN helper with multiple columns');
+        return '(' + rows.map((r) => ref(r[columns[0]])).join(',') + ')';
+    }
     if (/\bset\s*$/i.test(before))
         return columns.map((c) => quoteIdent(c) + ' = ' + ref(rows[0][c])).join(', ');
     return '(' + columns.map(quoteIdent).join(',') + ') values ' +
@@ -218,6 +231,8 @@ function decodeRows(st, rows, mode) {
 }
 // In a connection's queue for a statement that is described before its first query is sent.
 const kPrepare = { _mode: 'object' };
+// In the place of a canceled query whose messages are sent all the same.
+const kDropped = { _mode: 'object', _simple: false, _resolve() {}, _reject() {} };
 
 // ---- one connection ----
 class Connection {
@@ -302,12 +317,44 @@ class Connection {
         if (this.sock) this.sock.destroy();
         if (this.onClose) this.onClose(this);
     }
+    /// Cancels a query of this connection, as Bun: one not sent yet fails and is not sent; for the one that runs, the
+    /// server is asked to cancel it (and it fails with the server's error); one behind another is left. False: not here.
+    cancel(query) {
+        const queue = this.queue, pending = this.pending;
+        const at = this.parked === null ? -1 : this.parked.indexOf(query);
+        if (at >= 0) {
+            if (at === 0) this.parked[0] = kDropped;  // the statement it asked for is still described
+            else this.parked.splice(at, 1);
+            query._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
+            return true;
+        }
+        const i = queue.indexOf(query, this.head);
+        if (i < 0) return false;
+        const k = pending.length - (queue.length - i) / 4 * 5;  // its place in what this turn sends
+        if (k >= 0) {
+            // A query that makes a statement leaves the statement to the ones after it.
+            if (pending[k] === 1) {
+                pending[k] = 4;
+                queue[i] = kDropped;
+            } else {
+                pending.splice(k, 5);
+                queue.splice(i, 4);
+            }
+            query._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
+        } else if (i === this.head && this.pid !== undefined) {
+            const o = this.options;
+            const sock = require('node/net').connect({ host: o.hostname, port: o.port });
+            sock.on('error', () => {});
+            sock.once('connect', () => sock.end(Buffer.concat([int32(16), int32(80877102), int32(this.pid), int32(this.secret)])));
+        }
+        return true;
+    }
     /// The queries of the queue, which is empty after.
     takeQueue() {
         const waiting = [];
         for (let i = this.head; i < this.queue.length; i += 4)
-            if (this.queue[i] !== kPrepare) waiting.push(this.queue[i]);
-        if (this.parked !== null) waiting.push(...this.parked);
+            if (this.queue[i] !== kPrepare && this.queue[i] !== kDropped) waiting.push(this.queue[i]);
+        if (this.parked !== null) for (const q of this.parked) if (q !== kDropped) waiting.push(q);
         this.parked = null;
         this.queue = [];
         this.head = 0;
@@ -395,7 +442,7 @@ class Connection {
             const parked = this.parked;
             this.parked = null;
             if (error) parked[0]._reject(error);
-            else this.run(parked[0], st);
+            else if (parked[0] !== kDropped) this.run(parked[0], st);
             for (let i = 1; i < parked.length; i++) this.run(parked[i]);
             return;
         }
@@ -422,7 +469,11 @@ class Connection {
     message(type, b, s, e) {
         switch (type) {
             case 0x52: return this.auth(b.subarray(s, e));                       // R authentication
-            case 0x53: case 0x4b: case 0x4e: case 0x41: return;      // S parameter, K key data, N notice, A notification
+            case 0x4b:                                               // K key data, for a cancel request
+                this.pid = b.readInt32BE(s);
+                this.secret = b.readInt32BE(s + 4);
+                return;
+            case 0x53: case 0x4e: case 0x41: return;                 // S parameter, N notice, A notification
             case 0x5a: {                                             // Z ready for query
                 if (this.startDone) {
                     if (this.timer) clearTimeout(this.timer);
@@ -473,6 +524,7 @@ class Connection {
                     fields[k] = [name, b.readInt32BE(i + 6)];
                     i += 18;
                 }
+                if (this.options.bigint) for (const f of fields) if (f[1] === 20 || f[1] === 1016) f[1] = -f[1];
                 if (st !== null) describe(st, fields);
                 else {
                     this.fields = fields;
@@ -687,7 +739,7 @@ function typesOf(sig, n) {
 /// A statement's columns as C++ reads its rows: the names, and the types it decodes (0: text, which the JavaScript
 /// decodes afterwards for jsCols, or passes on).
 const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
-const kJsTypes = new Set([1082, 1114, 1184, 17]);  // date, timestamp, timestamptz, bytea (and the arrays)
+const kJsTypes = new Set([1082, 1114, 1184, 17, -20]);  // date, timestamp, timestamptz, bytea (and the arrays)
 function describe(st, fields) {
     st.fields = fields;
     st.keys = fields.map((f) => f[0]);
@@ -705,6 +757,7 @@ class Query extends Promise {
         if (this._started) return;
         this._started = true;
         if (this._fragment) return;
+        if (this._cancelled) return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
         try {
             if (this._text === undefined) {
                 const strings = this._strings, values = this._values;
@@ -744,7 +797,12 @@ class Query extends Promise {
     values() { this._mode = 'values'; if (this._started) lateMode = true; return this; }
     raw() { this._mode = 'raw'; if (this._started) lateMode = true; return this; }
     simple() { this._simple = true; return this; }
-    cancel() { this._cancelled = true; return this; }
+    cancel() {
+        if (this._cancelled) return this;
+        this._cancelled = true;
+        if (this._started && this._target.cancel) this._target.cancel(this);
+        return this;
+    }
     get active() { return this._started && native.promiseState(this)[0] === 0; }
     get cancelled() { return Boolean(this._cancelled); }
 }
@@ -783,6 +841,7 @@ function parseOptions(url, options) {
         password: options.password || options.pass || env.PGPASSWORD || '',
         database: options.database || options.db || env.PGDATABASE || '',
         tls: options.tls || options.ssl || false,
+        bigint: options.bigint,
         max: options.max || 10,
         connectionTimeout: options.connectionTimeout ?? options.connection_timeout ?? 30,
     };
@@ -907,6 +966,9 @@ class Pool {
             c.run(query);
         });
     }
+    cancel(query) {
+        for (const c of this.all) if (c.cancel(query)) return;
+    }
     close() {
         this.closed = true;
         for (const w of this.waiting.splice(0)) w(null, clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
@@ -923,6 +985,7 @@ function makeSql(run, pool, extra) {
     }
     sql.unsafe = (text, params) => makeQuery(run, null, null, String(text), params);
     sql.array = (values, type) => new SQLArray(values, type);
+    sql.json = (value) => new SQLJSONParameter(value);
     sql.file = async (path, params) => makeQuery(run, null, null, await require('node/fs').promises.readFile(path, 'utf8'), params);
     sql.options = pool.options;
     sql.flush = () => {};
@@ -933,7 +996,7 @@ function makeSql(run, pool, extra) {
 /// The runner of a connection held for a transaction or a reservation: its queries go one after another.
 function held(conn) {
     let chain = Promise.resolve();
-    return (query) => {
+    const run = (query) => {
         const prev = chain;
         chain = new Promise((done) => {
             prev.then(() => {
@@ -943,6 +1006,42 @@ function held(conn) {
             });
         });
     };
+    run.cancel = (query) => conn.cancel(query);
+    return run;
+}
+
+/// A transaction on a held connection: fn(tx), then COMMIT, or ROLLBACK when it throws.
+async function transact(conn, pool, opts, fn) {
+    if (typeof opts === 'function') { fn = opts; opts = ''; }
+    const tx = makeSql(held(conn), pool, {});
+    let n = 0;
+    tx.savepoint = async (name, body) => {
+        if (typeof name === 'function') { body = name; name = ''; }
+        const id = 's' + ++n + (name ? '_' + name : '');
+        await tx.unsafe('SAVEPOINT ' + id);
+        try {
+            let r = await body(tx);
+            if (Array.isArray(r)) r = await Promise.all(r);
+            await tx.unsafe('RELEASE SAVEPOINT ' + id);
+            return r;
+        } catch (e) {
+            await tx.unsafe('ROLLBACK TO SAVEPOINT ' + id);
+            throw e;
+        }
+    };
+    tx.begin = tx.transaction = async () => {
+        throw clientError('cannot call begin inside a transaction use savepoint() instead', 'ERR_POSTGRES_INVALID_TRANSACTION_STATE');
+    };
+    try {
+        await tx.unsafe('BEGIN' + (opts ? ' ' + opts : ''));
+        let r = await fn(tx);
+        if (Array.isArray(r)) r = await Promise.all(r);
+        await tx.unsafe('COMMIT');
+        return r;
+    } catch (e) {
+        if (!conn.closed) await tx.unsafe('ROLLBACK').catch(() => {});
+        throw e;
+    }
 }
 
 function SQL(url, options) {
@@ -956,34 +1055,9 @@ function SQL(url, options) {
     const unhold = (c) => { c.held = false; pool.release(c); };
     const extra = {
         async begin(opts, fn) {
-            if (typeof opts === 'function') { fn = opts; opts = ''; }
             const conn = await hold();
-            const run = held(conn);
-            const tx = makeSql(run, pool, {});
-            let n = 0;
-            tx.savepoint = async (name, body) => {
-                if (typeof name === 'function') { body = name; name = ''; }
-                const id = 's' + ++n + (name ? '_' + name : '');
-                await tx.unsafe('SAVEPOINT ' + id);
-                try {
-                    let r = await body(tx);
-                    if (Array.isArray(r)) r = await Promise.all(r);
-                    await tx.unsafe('RELEASE SAVEPOINT ' + id);
-                    return r;
-                } catch (e) {
-                    await tx.unsafe('ROLLBACK TO SAVEPOINT ' + id);
-                    throw e;
-                }
-            };
             try {
-                await tx.unsafe('BEGIN' + (opts ? ' ' + opts : ''));
-                let r = await fn(tx);
-                if (Array.isArray(r)) r = await Promise.all(r);
-                await tx.unsafe('COMMIT');
-                return r;
-            } catch (e) {
-                if (!conn.closed) await tx.unsafe('ROLLBACK').catch(() => {});
-                throw e;
+                return await transact(conn, pool, opts, fn);
             } finally {
                 unhold(conn);
             }
@@ -992,6 +1066,7 @@ function SQL(url, options) {
             const conn = await hold();
             const r = makeSql(held(conn), pool, {});
             r.release = () => unhold(conn);
+            r.begin = r.transaction = (opts, fn) => transact(conn, pool, opts, fn);
             r[Symbol.dispose] = r.release;
             return r;
         },
@@ -1002,7 +1077,9 @@ function SQL(url, options) {
         async end() { pool.close(); },
     };
     extra.transaction = extra.begin;
-    return makeSql((q) => pool.run(q), pool, extra);
+    const run = (q) => pool.run(q);
+    run.cancel = (q) => pool.cancel(q);
+    return makeSql(run, pool, extra);
 }
 SQL.SQLError = SQLError;
 SQL.PostgresError = PostgresError;

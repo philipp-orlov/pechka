@@ -112,6 +112,38 @@ show('file many', await sql.file('/tmp/pk_services_many.sql'));
     show('described burst', [burst.every((x, i) => x[0].s === 's' + i && x[0].i === i), burst.length]);
     await one.close();
 }
+show('in objects', await sql`select name from pk_items where qty in ${sql([{ qty: 4 }, { qty: 6 }], 'qty')} order by 1`.values());
+show('in objects 2', await sql`select name from pk_items where qty in ${sql([{ qty: 4 }, { qty: 6 }])} order by 1`.values());
+show('in nothing', [(await sql`select name from pk_items where qty in ${sql([])}`).count, (await sql`select name from pk_items where qty not in ${sql([])}`).count]);
+try { await sql`select name from pk_items where qty in ${sql([{ qty: 4, name: 'x' }], 'qty', 'name')}`; } catch (e) { show('in two columns', [e.name, e.message]); }
+show('json helper', await sql`select ${sql.json({ a: [1] })}::jsonb as j`.values());
+{
+    const big = new SQL({ url: process.env.DATABASE_URL, bigint: true });
+    show('bigint', [(await big`select 9007199254740993::int8 as b, '{1,2}'::int8[] as d, 1.5::numeric e, count(*) f, 1::int4 g from pk_items where ${1} = 1`)[0],
+        (await big.unsafe('select 5::int8 as c'))[0]]);
+    await big.close();
+}
+{
+    const settled = (q) => q.then((v) => ['ok', v.length], (e) => [e.name, e.code, e.message]);
+    const before = sql`select 2 as b`.cancel();
+    show('cancel before', [before.cancelled, before.active, await settled(before)]);
+    const running = sql`select pg_sleep(0.5) as s`;
+    running.execute();
+    await new Promise((r) => setTimeout(r, 100));
+    const other = sql`select 7 as x`.values();
+    const t = Date.now();
+    running.cancel();
+    show('cancel running', [await settled(running), Date.now() - t < 300, await other]);
+    const done = sql`select 2 as b`;
+    await done;
+    show('cancel done', [done.cancel().cancelled, (await done)[0]]);
+}
+show('begin in begin', await sql.begin(async (tx) => { try { return await tx.begin(async () => 1); } catch (e) { return [e.name, e.code, e.message]; } }));
+{
+    const r = await sql.reserve();
+    show('reserved begin', await r.begin(async (tx) => (await tx`select 1 as a`)[0]));
+    r.release();
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

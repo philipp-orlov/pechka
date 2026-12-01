@@ -49,6 +49,17 @@ not simple       "cannot insert multiple commands into a prepared statement"
 file many        [ [ { a: 1, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ], [ { b: 2, }, count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ] ]
 described        [ { v: "a", }, { v: "b", }, { n: 1, }, "syntax error at or near \"selec\"", "syntax error at or near \"selec\"", { v: "c", }, { w: "de", }, [ { a: 1, }, { b: 2, } ] ]
 described burst  [ true, 300 ]
+in objects       [ [ "apple" ], [ "pear" ], count: 2, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+in objects 2     [ [ "apple" ], [ "pear" ], count: 2, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+in nothing       [ 0, 0 ]
+in two columns   [ "SyntaxError", "Cannot use WHERE IN helper with multiple columns" ]
+json helper      [ [ { a: [ 1 ], } ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ]
+bigint           [ { b: 9007199254740993n, d: [ 1n, 2n ], e: "1.5", f: 6n, g: 1, }, { c: 5n, } ]
+cancel before    [ true, false, [ "PostgresError", "ERR_POSTGRES_QUERY_CANCELLED", "Query cancelled" ] ]
+cancel running   [ [ "PostgresError", "ERR_POSTGRES_SERVER_ERROR", "canceling statement due to user request" ], true, [ [ 7 ], count: 1, command: "SELECT", lastInsertRowid: null, affectedRows: 0 ] ]
+cancel done      [ true, { b: 2, } ]
+begin in begin   [ "PostgresError", "ERR_POSTGRES_INVALID_TRANSACTION_STATE", "cannot call begin inside a transaction use savepoint() instead" ]
+reserved begin   { a: 1, }
 closed           "ok"
 burst            [ 500, 124750, true, [ "0", "count", "command", "lastInsertRowid", "affectedRows" ] ]
 first turn       [ [ "CREATE TABLE", 0, [] ], [ "INSERT", 1, [] ], [ "INSERT", 1, [] ], [ "SELECT", 2, [ { x: 1, }, { x: 2, } ] ] ]
