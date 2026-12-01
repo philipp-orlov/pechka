@@ -90,6 +90,9 @@ function blobText(v, indent) {
     return `${head} {\n${pad}${lines.join(',\n' + pad)}\n${' '.repeat(indent)}}`;
 }
 
+const kCustom = Symbol.for('nodejs.util.inspect.custom');
+const kObjectProto = Object.prototype, kArrayProto = Array.prototype;
+
 class Formatter {
     constructor(maxDepth = kObjectDepth) {
         this.maxDepth = maxDepth;
@@ -118,6 +121,21 @@ class Formatter {
         }
         if (v === null) { this.est += 4; return 'null'; }
         if (this.seen.includes(v)) return '[Circular]';
+        const proto = Object.getPrototypeOf(v);
+        if ((proto === kObjectProto || proto === kArrayProto) && v[kCustom] === undefined && !('callee' in v)) {
+            // A plain object or array (most values): it is none of the classes asked about below.
+            this.seen.push(v);
+            try {
+                if (proto === kArrayProto) return this.array(v, '', depth, indent);
+                if (depth > this.maxDepth) {
+                    this.goodTime();
+                    return '[Object ...]';
+                }
+                return this.object(v, depth, indent);
+            } finally {
+                this.seen.pop();
+            }
+        }
         if (typeof URL === 'function' && v instanceof URL) {
             // Bun shows a URL's fields, then its two methods.
             const list = ['href', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'hash',
@@ -127,7 +145,7 @@ class Formatter {
             try { return this.entries('URL', list, depth, indent); } finally { this.seen.pop(); }
         }
         if (typeof Blob === 'function' && v instanceof Blob) return blobText(v, indent);
-        const custom = v[Symbol.for('nodejs.util.inspect.custom')];
+        const custom = v[kCustom];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||
             (typeof URLSearchParams === 'function' && v instanceof URLSearchParams);
         if (typeof custom === 'function' && !(v instanceof Error) && !builtIn) {
@@ -213,7 +231,14 @@ class Formatter {
             if (!name && typeof tag === 'string') name = tag;
         }
         const list = [];
-        const keys = Object.keys(v).concat(Object.getOwnPropertySymbols(v).filter((s) => Object.prototype.propertyIsEnumerable.call(v, s)));
+        const symbols = Object.getOwnPropertySymbols(v);
+        let keys = Object.keys(v);
+        if (symbols.length !== 0) {
+            // A plain object's own Symbol.toStringTag is its name, and is not listed.
+            const tag = proto === Object.prototype ? v[Symbol.toStringTag] : undefined;
+            if (typeof tag === 'string') name = tag;
+            keys = keys.concat(symbols.filter((s) => Object.prototype.propertyIsEnumerable.call(v, s) && !(s === Symbol.toStringTag && typeof tag === 'string')));
+        }
         for (const k of keys) {
             const d = Object.getOwnPropertyDescriptor(v, k);
             if (d && (d.get || d.set)) {
