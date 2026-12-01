@@ -1,0 +1,37 @@
+32 0 0 false 5 0 0 false 8 3 0 2 10 0
+8192 5000 2 2 0 0 5
+true true true c3a9e4b8adf09f988078 efbfbd 3 6 3
+ERR_OUT_OF_RANGE RangeError
+ERR_INVALID_ARG_TYPE TypeError
+ERR_OUT_OF_RANGE RangeError
+ERR_UNKNOWN_ENCODING TypeError
+ERR_INVALID_ARG_TYPE TypeError
+ERR_INVALID_ARG_TYPE TypeError
+1 2 abab 7 aaaa 0 0
+utf8 10 10 0 true 68c3a96c6c6f20e4b896
+latin1 7 7 0 true 68e96c6c6f2016
+binary 7 7 0 true 68e96c6c6f2016
+ascii 7 7 0 true 68e96c6c6f2016
+utf16le 14 14 0 true 6800e9006c006c006f002000164e
+ucs2 10 10 0 true 6800e9006c006c006f00
+base64 11 11 0 true 68656c6c6f20776f726c64
+base64 11 11 0 true 68656c6c6f20776f726c64
+base64 11 11 0 true 68656c6c6f20776f726c64
+base64url 12 12 0 true 68656c6c6f3e776f726c643f
+hex 5 5 0 true 68656c6c6f
+hex 4 4 0 true 68656c6c
+hex 2 2 0 true 6865
+hex 0 0 0 true 
+base64 0 0 0 true 
+latin1 0 0 0 true 
+latin1 3000 3000 0 true 7878787878787878787878787878787878787878
+base64 2100 2100 0 true 4142434142434142434142434142434142434142
+hex 2000 2000 0 true abababababababababababababababababababab
+LATIN1 3 3 0 true 616263
+Base64 2 2 0 true 69b7
+UTF-16LE 6 6 0 true 610062006300
+090807 ab 0102ff 01000201ffff 0201 01ff030500 AB hi wrapped xyz 0 01022c
+1 true abcd abcd 610000 0
+ERR_INVALID_ARG_TYPE
+2000
+exit 0

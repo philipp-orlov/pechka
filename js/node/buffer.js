@@ -9,7 +9,14 @@ const kStringMaxLength = 2 ** 29 - 24;
 const encodings = new Set(['utf8', 'utf-8', 'hex', 'base64', 'base64url', 'ascii', 'latin1', 'binary', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le']);
 
 function normalizeEncoding(enc) {
-    if (enc === undefined || enc === null || enc === '') return 'utf8';
+    // The usual spellings first, with no text made.
+    switch (enc) {
+        case undefined: case null: case '': case 'utf8': case 'utf-8': return 'utf8';
+        case 'hex': return 'hex';
+        case 'base64': return 'base64';
+        case 'latin1': case 'binary': return 'latin1';
+        case 'ascii': return 'ascii';
+    }
     const e = String(enc).toLowerCase();
     switch (e) {
         case 'utf8': case 'utf-8': return 'utf8';
@@ -28,20 +35,19 @@ function encodingOrThrow(enc) {
     return e;
 }
 
+class FastBuffer extends Uint8Array {}
+
+// The bytes of a string, as a Buffer that the native makes: one object, with its bytes to itself.
 function encodeString(string, enc) {
     switch (enc) {
-        case 'utf8': return text.encodeUtf8(string);
-        case 'hex': return text.decodeHex(string);
-        case 'base64': case 'base64url': return text.decodeBase64(string);
-        case 'ascii': case 'latin1': return text.encodeLatin1(string);
-        case 'utf16le': return text.encodeUtf16le(string);
+        case 'utf8': return text.encodeUtf8(string, FastBuffer.prototype);
+        case 'hex': return text.decodeHex(string, FastBuffer.prototype);
+        case 'base64': case 'base64url': return text.decodeBase64(string, FastBuffer.prototype);
+        case 'ascii': case 'latin1': return text.encodeLatin1(string, FastBuffer.prototype);
+        case 'utf16le': return text.encodeUtf16le(string, FastBuffer.prototype);
     }
     throw codes.ERR_UNKNOWN_ENCODING(enc);
 }
-
-function fromBytes(u8) { return new FastBuffer(u8.buffer, u8.byteOffset, u8.byteLength); }
-
-class FastBuffer extends Uint8Array {}
 
 function Buffer(arg, encodingOrOffset, length) {
     if (typeof arg === 'number') {
@@ -66,41 +72,24 @@ Buffer.alloc = function alloc(size, fill, encoding) {
     if (fill !== undefined && fill !== 0 && size > 0) b.fill(fill, 0, size, encoding);
     return b;
 };
-// Small buffers share one 8 KiB slab, as in Node; the bytes are not cleared (they are zero when first made).
-let pool = null;
-let poolView = null;
-let poolOffset = 0;
-function newPool() {
-    pool = new ArrayBuffer(Buffer.poolSize);
-    poolView = new Uint8Array(pool);
-    poolOffset = 0;
-}
-Buffer.allocUnsafe = function allocUnsafe(size) {
-    checkSize(size);
-    if (size > 0 && size < Buffer.poolSize >>> 1) {
-        if (pool === null || poolOffset + size > pool.byteLength) newPool();
-        const b = new FastBuffer(pool, poolOffset, size);
-        poolOffset += (size + 7) & ~7;
-        return b;
-    }
-    return new FastBuffer(size);
-};
+// Each buffer has its bytes to itself, as in Bun: no slab that small buffers share (Node's pool). A view over a slab
+// costs more to make here than a buffer of its own, and keeps the slab alive.
+Buffer.allocUnsafe = function allocUnsafe(size) { checkSize(size); return new FastBuffer(size); };
 Buffer.allocUnsafeSlow = function allocUnsafeSlow(size) { checkSize(size); return new FastBuffer(size); };
 
 Buffer.from = function from(value, encodingOrOffset, length) {
     if (typeof value === 'string') {
-        // A short UTF-8 string is written straight into the slab, with room for three bytes a unit.
-        if (value.length > 0 && value.length * 3 < Buffer.poolSize >>> 1 && (encodingOrOffset === undefined || normalizeEncoding(encodingOrOffset) === 'utf8')) {
-            if (pool === null || poolOffset + value.length * 3 > pool.byteLength) newPool();
-            const n = text.writeUtf8(value, poolView, poolOffset);
-            const b = new FastBuffer(pool, poolOffset, n);
-            poolOffset += (n + 7) & ~7;
-            return b;
-        }
-        const bytes = encodeString(value, encodingOrThrow(encodingOrOffset));
-        return isPoolSize(bytes.length) ? pooledCopy(bytes) : fromBytes(bytes);
+        if (encodingOrOffset === undefined) return text.encodeUtf8(value, FastBuffer.prototype);
+        return encodeString(value, encodingOrThrow(encodingOrOffset));
     }
     if (typeof value === 'object' && value !== null) {
+        // The two usual kinds first: bytes, and an array as it is made.
+        if (value instanceof Uint8Array) {
+            const b = new FastBuffer(value.length);
+            b.set(value);
+            return b;
+        }
+        if (Array.isArray(value) && value.valueOf === objectValueOf) return fromArrayLike(value);
         if (value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') {
             const offset = encodingOrOffset === undefined ? 0 : +encodingOrOffset;
             const len = length === undefined ? value.byteLength - offset : +length;
@@ -109,12 +98,6 @@ Buffer.from = function from(value, encodingOrOffset, length) {
             return new FastBuffer(value, offset, len);
         }
         if (ArrayBuffer.isView(value)) {
-            if (value instanceof Uint8Array) {
-                if (isPoolSize(value.length)) return pooledCopy(value);
-                const b = new FastBuffer(value.length);
-                b.set(value);
-                return b;
-            }
             const b = new FastBuffer(value.length);
             for (let i = 0; i < value.length; i++) b[i] = Number(value[i]) & 255;
             return b;
@@ -130,16 +113,10 @@ Buffer.from = function from(value, encodingOrOffset, length) {
     }
     throw codes.ERR_INVALID_ARG_TYPE('first argument', 'string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object', value);
 };
-// Small copies go to the shared slab, as in Node: a view there costs a tenth of a buffer of its own.
-function isPoolSize(n) { return n > 0 && n < Buffer.poolSize >>> 1; }
-function pooledCopy(u8) {
-    const b = Buffer.allocUnsafe(u8.length);
-    b.set(u8);
-    return b;
-}
+const objectValueOf = Object.prototype.valueOf;
 function fromArrayLike(a) {
     const n = a.length >>> 0;
-    const b = isPoolSize(n) ? Buffer.allocUnsafe(n) : new FastBuffer(n);
+    const b = new FastBuffer(n);
     for (let i = 0; i < n; i++) b[i] = a[i] & 255;
     return b;
 }
@@ -178,11 +155,12 @@ Buffer.concat = function concat(list, totalLength) {
     if (list.length === 0) return new FastBuffer(0);
     if (totalLength === undefined) {
         totalLength = 0;
-        for (const b of list) totalLength += b.length;
+        for (let i = 0; i < list.length; i++) totalLength += list[i].length;
     }
     const out = Buffer.allocUnsafe(totalLength);
     let pos = 0;
-    for (const b of list) {
+    for (let i = 0; i < list.length; i++) {
+        const b = list[i];
         if (!(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('list[i]', 'Buffer or Uint8Array', b);
         if (pos + b.length > totalLength) {
             out.set(b.subarray(0, totalLength - pos), pos);

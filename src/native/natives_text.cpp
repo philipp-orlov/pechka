@@ -188,9 +188,15 @@ void eachCodePoint(std::string_view s, F&& f)
     }
 }
 
-Value bytesValue(script::Context& ctx, const void* data, std::size_t size)
+/// A Uint8Array of `size` zero bytes; of the prototype `proto` when that is an object (node:buffer gives Buffer's).
+Value newBytes(script::Context& ctx, std::size_t size, const Value& proto = Value())
 {
-    Value u8 = ctx.newUint8Array(size);
+    return proto.isObject() ? ctx.newUint8Array(size, proto) : ctx.newUint8Array(size);
+}
+
+Value bytesValue(script::Context& ctx, const void* data, std::size_t size, const Value& proto = Value())
+{
+    Value u8 = newBytes(ctx, size, proto);
     if (size)
         std::memcpy(u8.bytes().data, data, size);
     return u8;
@@ -811,24 +817,26 @@ void installTextNatives(Runtime& rt, Value& native)
     Value text = ctx.object();
     native.set("text", text);
 
+    // The encoders and decoders that make bytes take, last, the prototype for the result (see `newBytes`).
     def(ctx, text, "encodeUtf8", [&ctx](CallInfo& ci) -> Value {
         const Value arg = ci.arg(0);
+        const Value proto = ci.arg(1);
         if (!arg.isString()) {
             const std::string s = utf8Of(arg);
-            return bytesValue(ctx, s.data(), s.size());
+            return bytesValue(ctx, s.data(), s.size(), proto);
         }
         // From the string's own UTF-16 units straight into the result: one pass to size it, one to write it.
         const std::u16string_view in = arg.units();
         // ASCII (the common case) narrows unit for unit.
         if (isAsciiUnits(in)) {
-            Value u8 = ctx.newUint8Array(in.size());
+            Value u8 = newBytes(ctx, in.size(), proto);
             if (!in.empty())
                 narrowAsciiPrefix(in.data(), in.size(), u8.bytes().data);
             return u8;
         }
         std::size_t size = 0;
         eachUnitCodePoint(in, [&](std::uint32_t cp) { size += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; });
-        Value u8 = ctx.newUint8Array(size);
+        Value u8 = newBytes(ctx, size, proto);
         if (size) {
             auto* o = u8.bytes().data;
             eachUnitCodePoint(in, [&](std::uint32_t cp) {
@@ -850,9 +858,9 @@ void installTextNatives(Runtime& rt, Value& native)
             });
         }
         return u8;
-    }, 1);
+    }, 2);
     // encodeUtf8Into(string, view, offset) -> [UTF-16 units read, bytes written]: whole characters only.
-    // writeUtf8(string, view, at) -> bytes written: the caller leaves room for three bytes a unit (Buffer's pool).
+    // writeUtf8(string, view, at) -> bytes written: the caller leaves room for three bytes a unit.
     def(ctx, text, "writeUtf8", [](CallInfo& ci) -> Value {
         const std::u16string_view in = ci.arg(0).units();
         const Value::Bytes b = ci.arg(1).bytes();
@@ -1016,21 +1024,18 @@ void installTextNatives(Runtime& rt, Value& native)
         });
     }, 4);
     def(ctx, text, "encodeLatin1", [&ctx](CallInfo& ci) -> Value {
-        const std::string s = ci.arg(0).toString();
-        std::string out;
-        out.reserve(s.size());
-        eachCodePoint(s, [&](std::uint32_t cp, std::size_t) {
-            if (cp >= 0x10000) {
-                // A surrogate pair is two units: each keeps its low byte.
-                const std::uint32_t v = cp - 0x10000;
-                out.push_back(char((0xD800 + (v >> 10)) & 0xFF));
-                out.push_back(char((0xDC00 + (v & 0x3FF)) & 0xFF));
-            } else {
-                out.push_back(char(cp & 0xFF));
-            }
-        });
-        return bytesValue(ctx, out.data(), out.size());
-    }, 1);
+        // The low byte of each UTF-16 unit, from the string's own characters.
+        const TextArg in(ci.arg(0));
+        if (in.bytes.data())
+            return bytesValue(ctx, in.bytes.data(), in.bytes.size(), ci.arg(1));
+        Value u8 = newBytes(ctx, in.units.size(), ci.arg(1));
+        if (!in.units.empty()) {
+            std::uint8_t* out = u8.bytes().data;
+            for (std::size_t i = 0; i < in.units.size(); ++i)
+                out[i] = std::uint8_t(in.units[i]);
+        }
+        return u8;
+    }, 2);
     // UTF-16LE is the string's own units: copied as they are, lone surrogates too (Node's and Bun's rule).
     def(ctx, text, "decodeUtf16le", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
@@ -1055,7 +1060,7 @@ void installTextNatives(Runtime& rt, Value& native)
         const Value arg = ci.arg(0);
         if (arg.isString()) {
             const std::u16string_view in = arg.units();
-            return bytesValue(ctx, in.data(), in.size() * 2);
+            return bytesValue(ctx, in.data(), in.size() * 2, ci.arg(1));
         }
         const std::string s = utf8Of(arg);
         std::string out;
@@ -1073,8 +1078,8 @@ void installTextNatives(Runtime& rt, Value& native)
                 unit(cp);
             }
         });
-        return bytesValue(ctx, out.data(), out.size());
-    }, 1);
+        return bytesValue(ctx, out.data(), out.size(), ci.arg(1));
+    }, 2);
     // encodeBase64(view, start, end, url)
     def(ctx, text, "encodeBase64", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
@@ -1129,14 +1134,20 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 1);
     // decodeBase64(string): both alphabets, padding optional, white space and other characters skipped (Node's rule).
     def(ctx, text, "decodeBase64", [&ctx](CallInfo& ci) -> Value {
-        // Read from the string's own characters; the bytes go straight into the result, which has room for the clean
-        // case (a skipped character only leaves room unused).
+        // Read from the string's own characters into room for the clean case, then copied to its own size: a short
+        // text by way of the stack, a long one by way of a first result.
         const TextArg in(ci.arg(0));
-        Value buffer = ctx.newArrayBuffer(in.size() / 4 * 3 + 3);
-        auto* out = reinterpret_cast<unsigned char*>(buffer.bytes().data);
+        const std::size_t room = in.size() / 4 * 3 + 3;
+        unsigned char small[1024];
+        Value large;
+        unsigned char* out = small;
+        if (room > sizeof small) {
+            large = ctx.newUint8Array(room);
+            out = large.bytes().data;
+        }
         const std::size_t o = in.bytes.data() ? decodeBase64Text(in.bytes, out) : decodeBase64Text(in.units, out);
-        return ctx.newUint8Array(buffer, 0, o);
-    }, 1);
+        return bytesValue(ctx, out, o, ci.arg(1));
+    }, 2);
     def(ctx, text, "encodeHex", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
         return ctx.strFill8(in.size() * 2, [&](std::uint8_t* out) { encodeHexBytes(in, out); });
@@ -1146,15 +1157,15 @@ void installTextNatives(Runtime& rt, Value& native)
         const TextArg in(ci.arg(0));
         // One pass into room for the clean case. Text that stops early (rare) is copied to its own size.
         const std::size_t room = in.size() / 2;
-        Value u8 = ctx.newUint8Array(room);
+        Value u8 = newBytes(ctx, room, ci.arg(1));
         if (!room)
             return u8;
         auto* out = reinterpret_cast<unsigned char*>(u8.bytes().data);
         const std::size_t pairs = in.bytes.data() ? decodeHexText(in.bytes, out) : decodeHexText(in.units, out);
         if (pairs == room)
             return u8;
-        return bytesValue(ctx, u8.bytes().data, pairs);
-    }, 1);
+        return bytesValue(ctx, u8.bytes().data, pairs, ci.arg(1));
+    }, 2);
 }
 
 }  // namespace pechka
