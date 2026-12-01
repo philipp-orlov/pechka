@@ -44,8 +44,13 @@ struct Digest
     std::unique_ptr<hash::Md5> md5;  ///< MD5 is libhash's, faster than OpenSSL 3.0's; then `md` and `mac` are null
     EVP_MD_CTX* md = nullptr;
     EVP_MAC_CTX* mac = nullptr;
+    /// An HMAC made of the digest itself: `md` holds the inner hash, and this is the key block for the outer one.
+    unsigned char outer[144];
+    unsigned outerSize = 0;
     ~Digest()
     {
+        if (outerSize)
+            OPENSSL_cleanse(outer, sizeof outer);
         if (md)
             EVP_MD_CTX_free(md);
         if (mac)
@@ -203,9 +208,38 @@ void installCryptoNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, n, "hmac", [&ctx](CallInfo& ci) -> Value {
         const std::string name = digestName(ci.arg(0).toString());
-        if (!digestOf(name))
+        const EVP_MD* md = digestOf(name);
+        if (!md)
             return Value::null();
         const Bytes key(ci.arg(1));
+        // HMAC by its definition on the digest that was fetched once: H((K ^ opad) || H((K ^ ipad) || text)). OpenSSL's
+        // MAC object looks the digest up by name and allocates several times for each key.
+        const int block = EVP_MD_get_block_size(md);
+        if (block > 1 && block <= int(sizeof Digest::outer) && !(EVP_MD_get_flags(md) & EVP_MD_FLAG_XOF)) {
+            unsigned char k[sizeof Digest::outer] = {0}, inner[sizeof Digest::outer];
+            if (key.size > std::size_t(block)) {
+                unsigned int n = 0;
+                if (EVP_Digest(key.data, key.size, k, &n, md, nullptr) != 1)
+                    return Value::null();
+            } else if (key.size) {
+                std::memcpy(k, key.data, key.size);
+            }
+            auto* d = new Digest();
+            for (int i = 0; i < block; ++i) {
+                inner[i] = k[i] ^ 0x36;
+                d->outer[i] = k[i] ^ 0x5c;
+            }
+            d->outerSize = unsigned(block);
+            d->md = EVP_MD_CTX_new();
+            const bool ok = d->md && EVP_DigestInit_ex(d->md, md, nullptr) == 1 && EVP_DigestUpdate(d->md, inner, std::size_t(block)) == 1;
+            OPENSSL_cleanse(k, sizeof k);
+            OPENSSL_cleanse(inner, sizeof inner);
+            if (!ok) {
+                delete d;
+                return Value::null();
+            }
+            return ctx.native(digestKey(), d, freeDigest);
+        }
         thread_local EVP_MAC* const mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
         if (!mac)
             return Value::null();
@@ -253,6 +287,13 @@ void installCryptoNatives(Runtime& rt, Value& native)
                 return digestValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want, form);
             }
             EVP_DigestFinal_ex(d->md, out, &len);
+            if (d->outerSize) {
+                // The outer hash of an HMAC, on the same context.
+                EVP_DigestInit_ex(d->md, md, nullptr);
+                EVP_DigestUpdate(d->md, d->outer, d->outerSize);
+                EVP_DigestUpdate(d->md, out, len);
+                EVP_DigestFinal_ex(d->md, out, &len);
+            }
             return digestValue(ctx, out, len, form);
         }
         std::size_t len = 0;
@@ -270,6 +311,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
         }
         c->md = EVP_MD_CTX_new();
         EVP_MD_CTX_copy_ex(c->md, d->md);
+        std::memcpy(c->outer, d->outer, sizeof c->outer);
+        c->outerSize = d->outerSize;
         return ctx.native(digestKey(), c, freeDigest);
     }, 1);
 

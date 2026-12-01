@@ -2,6 +2,8 @@
 // and libhttp's client. Request bodies come whole (libhttp reads them first); a response is sent at end().
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const EventEmitter = require('node/events');
 const { Readable, Writable, Duplex } = require('node/stream');
 const nserve = native.serve;
@@ -184,7 +186,7 @@ class UpgradeSocket extends Duplex {
     }
     _onData(chunk) {
         this.bytesRead += chunk.length;
-        if (!this.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))) nserve.rawPause(this._rawId, true);
+        if (!this.push(adopt(chunk))) nserve.rawPause(this._rawId, true);
     }
     _onClose() {
         this._closed = true;
@@ -306,7 +308,7 @@ class Server extends EventEmitter {
         for (let i = 0; i < headers.length; i += 2) headers[i] = headers[i].toLowerCase();
         req.rawHeaders = headers;
         req.headers = headersObject(headers);
-        if (body !== null) req.push(Buffer.from(body.buffer, body.byteOffset, body.byteLength));
+        if (body !== null) req.push(adopt(body));
         req.push(null);
         req.once('end', () => { req.complete = true; });
         const res = new ServerResponse(req, id);
@@ -432,7 +434,7 @@ class ClientRequest extends OutgoingMessage {
                 this.emit('response', res);
                 if (this.listenerCount('response') === 0) res.resume();
             },
-            (chunk) => res.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)),
+            (chunk) => res.push(adopt(chunk)),
             () => {
                 done = true;
                 res.complete = true;

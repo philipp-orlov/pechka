@@ -1,6 +1,8 @@
 // Streams over a descriptor the loop watches (native.io): a child's stdio, process.stdin.
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const { Readable, Writable } = require('node/stream');
 const io = native.io;
 const { uvException } = require('internal/errors');
@@ -32,7 +34,7 @@ class FdReadable extends Readable {
                 return;
             }
             this.bytesRead += chunk.length;
-            if (!this.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))) {
+            if (!this.push(adopt(chunk))) {
                 this._reading = false;
                 io.readStop(this.fd);
             }

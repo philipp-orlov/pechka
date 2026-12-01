@@ -2,6 +2,8 @@
 // first), connect, 'message' with the sender's rinfo, broadcast, TTL, multicast, buffer sizes, ref and unref.
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const EventEmitter = require('node/events');
 const nu = native.udp;
 
@@ -48,7 +50,7 @@ class Socket extends EventEmitter {
     _open() {
         if (this._id) return;
         const id = nu.open(this._family, Boolean(this._options.reuseAddr), Boolean(this._options.ipv6Only), (bytes, address, port, family) => {
-            const msg = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            const msg = adopt(bytes);
             this.emit('message', msg, { address, family: family === 6 ? 'IPv6' : 'IPv4', port, size: msg.length });
         });
         if (id < 0) throw sysError(id, 'socket');

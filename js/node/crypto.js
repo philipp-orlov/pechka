@@ -1,6 +1,8 @@
 // node:crypto on OpenSSL (native.crypto): hashes, HMAC, random values, PBKDF2, scrypt, ciphers, and webcrypto.
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const nc = native.crypto;
 const { codes } = require('internal/errors');
 
@@ -12,7 +14,7 @@ function toBytes(data, encoding) {
     throw codes.ERR_INVALID_ARG_TYPE('data', 'string or an instance of Buffer, TypedArray, or DataView', data);
 }
 function encodeOut(u8, encoding) {
-    const b = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
+    const b = adopt(u8);
     return encoding && encoding !== 'buffer' ? b.toString(encoding) : b;
 }
 

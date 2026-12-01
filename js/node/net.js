@@ -1,6 +1,8 @@
 // node:net: TCP sockets (a Duplex) and servers on libnet (natives_net.cpp), and the address helpers. Unix sockets: not yet.
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const EventEmitter = require('node/events');
 const v4Seg = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])';
 const v4Str = `(?:${v4Seg}\\.){3}${v4Seg}`;
@@ -110,8 +112,8 @@ class Socket extends Duplex {
         }
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
         this.bytesRead += data.length;
-        if (this._directFn !== undefined) { this._directFn(Buffer.from(data.buffer, data.byteOffset, data.byteLength)); return; }
-        if (!this.push(Buffer.from(data.buffer, data.byteOffset, data.byteLength))) nnet.pause(this._id);
+        if (this._directFn !== undefined) { this._directFn(adopt(data)); return; }
+        if (!this.push(adopt(data))) nnet.pause(this._id);
     }
     _read() { if (this._id !== null) nnet.resume(this._id); }
     _write(chunk, encoding, cb) {

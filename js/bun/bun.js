@@ -1,6 +1,8 @@
 // The Bun global (match-bun.md T13-01): metadata, small utilities, and file I/O that grows with T13-02.
 'use strict';
 
+const adopt = require('internal/adopt');
+
 /// Bun.inspect: Bun's own formatter (console.log's), not node's util.inspect.
 function inspect(value, options) { return require('internal/bun_inspect').inspect(value, options); }
 const path = require('node/path');
@@ -92,7 +94,7 @@ function zstd(compress, data, options) {
         const level = options && options.level !== undefined ? options.level : -1;
         if (level !== -1 && !(level >= 1 && level <= 22)) throw new RangeError('Compression level must be between 1 and 22');
         const r = native.zip.deflate(4, bytes, level);
-        return Buffer.from(r.buffer, r.byteOffset, r.byteLength);
+        return adopt(r);
     }
     const r = native.zip.inflate(4, bytes);
     if (Array.isArray(r)) {
@@ -100,7 +102,7 @@ function zstd(compress, data, options) {
         e.code = 'ERR_ZSTD';
         throw e;
     }
-    return Buffer.from(r.buffer, r.byteOffset, r.byteLength);
+    return adopt(r);
 }
 
 const extras = () => require('bun/extras');

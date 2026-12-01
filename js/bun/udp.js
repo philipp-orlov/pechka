@@ -2,6 +2,8 @@
 // sendMany, an optional connected peer; on native.udp (libnet's UdpSocket).
 'use strict';
 
+const adopt = require('internal/adopt');
+
 const nu = native.udp;
 
 async function udpSocket(options = {}) {
@@ -13,7 +15,7 @@ async function udpSocket(options = {}) {
     const id = nu.open(family, false, false, (bytes, address, port) => {
         if (typeof handlers.data !== 'function') return;
         let data = bytes;
-        if (binaryType === 'buffer') data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (binaryType === 'buffer') data = adopt(bytes);
         else if (binaryType === 'arraybuffer') data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         handlers.data(socket, data, port, address);
     });
