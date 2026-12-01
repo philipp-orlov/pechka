@@ -222,6 +222,8 @@ const Bun = {
     unsafe: { gcAggressionLevel: () => 0 },
 };
 inspect.custom = Symbol.for('nodejs.util.inspect.custom');
+// True in an executable that `pechka build --compile` made.
+Object.defineProperty(Bun, 'isStandaloneExecutable', { value: native.standalone !== undefined, writable: false, enumerable: true, configurable: false });
 
 // A member that loads its module on the first read becomes a data property then, as it is in Bun: a later read
 // (`Bun.hash(key)` in a loop) is a property read, with no call. The members below give a new value at each read.
