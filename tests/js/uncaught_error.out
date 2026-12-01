@@ -4,5 +4,5 @@ TypeError: bad thing
       at f (<tests>/uncaught_error.js:1:26)
       at <tests>/uncaught_error.js:2:1
 
-Bun v1.4.5 (Linux arm64)
+Bun v1.4.5 (<platform>)
 exit 1

@@ -17,7 +17,8 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     n=$((n + 1))
     # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
     actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
-    actual=$(printf '%s\n' "$actual" | sed "s|$HERE/|<tests>/|g")
+    # (So is the platform in the line Bun ends a crash report with: the expected output holds for every machine.)
+    actual=$(printf '%s\n' "$actual" | sed -e "s|$HERE/|<tests>/|g" -e 's/^\(Bun v[0-9.]*\) (Linux \(arm64\|x64\))$/\1 (<platform>)/')
     if [ "$actual" != "$(cat "$expected")" ]; then
         echo "FAIL $t"
         printf '%s\n' "$actual" | diff "$expected" - | head -20

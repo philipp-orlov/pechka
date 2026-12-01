@@ -74,6 +74,14 @@ if(NOT TARGET core::mem)
     set(CORE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory("${PECHKA_CORE_DIR}" libcore)
 endif()
+# libzip takes brotli and libdeflate when the system has them, and falls back to zlib otherwise. Without them, gzip
+# output differs from Bun's byte for byte (libdeflate writes OS 255, zlib 3) and brotli is missing: say so here, not
+# in a test.
+foreach(var LIBDEFLATE_LIBRARY BROTLIENC_LIBRARY BROTLIDEC_LIBRARY BROTLICOMMON_LIBRARY)
+    if(NOT ${var})
+        message(FATAL_ERROR "${var} not found: install libdeflate-dev and libbrotli-dev (see README.md, Build)")
+    endif()
+endforeach()
 if(NOT TARGET script::script)
     set(SCRIPT_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
     set(SCRIPT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
