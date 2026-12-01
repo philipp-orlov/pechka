@@ -329,7 +329,7 @@ function bundleOne(entry, o, assets) {
             m.imports = t.imports.map((i) => i.request);
             m.importNames = t.imports.map((i) => i.name);
             m.uses = t.importUses;
-            const scope = loader.packageScope(path.dirname(m.file));
+            const scope = t.isModule ? loader.packageScope(path.dirname(m.file)) : null;  // (only an ES module is ever left out)
             m.pure = scope !== null && scope[1].sideEffects === false;
             m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true));
             for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false, t.optionalRequires.includes(spec));

@@ -749,8 +749,9 @@ private:
         std::string error;
         if (!transpileFile(n.m.file, prefix, options, n.m.result, error))
             throw Decline{error};
+        // (Only an ES module is ever left out: `shake`.)
         std::string at;
-        if (const std::shared_ptr<const Json> pj = packageScope(dirname(n.m.file), at)) {
+        if (std::shared_ptr<const Json> pj = n.m.result.info.isModule ? packageScope(dirname(n.m.file), at) : nullptr) {
             const Json* effects = member(pj.get(), "sideEffects");
             n.m.pure = effects && effects->isBool() && !effects->asBool();
         }
@@ -853,7 +854,11 @@ bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::s
     out.reserve(order.size());
     for (const std::size_t at : order) {
         Node& n = *nodes_[at];
-        n.m.name = relativePath(o_.cwd, n.m.file);
+        // (A file below the working directory, as nearly every one is: its path from there on.)
+        if (o_.cwd.size() > 1 && n.m.file.size() > o_.cwd.size() && n.m.file[o_.cwd.size()] == '/' && startsWith(n.m.file, o_.cwd))
+            n.m.name = n.m.file.substr(o_.cwd.size() + 1);
+        else
+            n.m.name = relativePath(o_.cwd, n.m.file);
         if (startsWith(n.m.name, "../"))
             n.m.name = relativePath(o_.root, n.m.file);
         const auto deps = [&](const std::vector<Node::Edge>& edges, std::vector<BundleModule::Dep>& to) {
