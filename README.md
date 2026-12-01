@@ -90,8 +90,9 @@ is ahead".
 | `Bun.sql`, one query at a time | **15.3 us** on average (p99 16 us), **21 MB** | 22 us (p99 31 us), 60 MB |
 | `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.40 us a command, 0.11 s CPU, **54 MB** | 0.39 us, 0.12 s CPU, 64 MB |
 | `Bun.redis`, one command at a time | 11.9 us (median), **15 MB** | **11.4 us**, 36 MB |
-| Promises: `await` of a value, async call chain (2 deep), `new Promise` + resolve + `await` | **5**, 61, **23 ns** | 17, **52**, 28 ns |
-| Promises: `queueMicrotask`, `Promise.all` (1,000), `then` chains, `new Promise` alone | 26, 59, 271, 19 ns | **18, 26, 84, 9 ns** |
+| Promises: `await` of a value, async call chain (2 deep), `new Promise` + resolve + `await` | **5**, 58, **23 ns** | 17, **52**, 28 ns |
+| Promises: `queueMicrotask`, `Promise.all` (1,000), `then` chains, `new Promise` alone | 25, 55, 257, 19 ns | **18, 26, 84, 9 ns** |
+| Memory of promises: 1,000,000 kept; 300,000 async calls that wait | 140 MB; **112 MB** | 131 to 139 MB; 139 MB |
 | `build --compile` executable, start on one core: hello, lodash, TypeScript `transpileModule` (best of 60) | **1.29**, **3.15**, **19.5 ms**; **19**, **23**, **50 MB** | with `--bytecode`: 1.44, 3.19, 30.5 ms; 20, 31, 66 MB |
 
 | | pechka | Bun 1.4.5 |
@@ -113,11 +114,13 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
    26,000 relocations, and the memory pools made 136 mappings where they now make 34). `Bun.serve` and one fetch: 2.5
    ms, pechka 2.9 ms. What is left of pechka's start: the engine's built-in objects (19%), the dynamic linker (14%) and
    pechka's own modules.
-2. Promises that are kept: a `then` chain of three 84 ns (pechka 271 ns), `Promise.all` 26 ns an element (59 ns),
-   `queueMicrotask` 18 ns (26 ns), `new Promise` alone 9 ns (19 ns). libscript makes each promise as a cell from a
-   free list and frees it by count (about 110 and 100 instructions); JSC makes it in line and frees in bulk
-   (`../ls-progress.md`). An `await` is the other way: 5 ns against 17 ns for a value, and a chain of async calls is
-   near level (61 against 52 ns), because an `await` whose job would run next goes on in place.
+2. Promises that are kept: a `then` chain of three 84 ns (pechka 257 ns), `Promise.all` 26 ns an element (55 ns),
+   `queueMicrotask` 18 ns (25 ns), `new Promise` alone 9 ns (19 ns). libscript makes each promise as a cell from a
+   free list and frees it by count (about 95 and 100 instructions); JSC makes it in line and frees in bulk
+   (`../ls-progress.md`). The cost is spread over the call of `then`, the new promise, the job and the free: no one
+   place holds it. A promise is a cell of 96 bytes since 2026-12-01 (144 before): 1,000,000 kept promises take 140
+   MB (in libscript's own tool 181 MB before and 138 MB now; Bun 131 to 139 MB). An `await` is the other way: 5 ns against 17 ns for a value, and a chain
+   of async calls is near level (58 against 52 ns), because an `await` whose job would run next goes on in place.
 3. `install` from the cache: 13.8 ms with a lockfile, pechka 23.3 ms; 17.9 ms without one, pechka 41.7 ms (table below).
    With a lockfile most of pechka's time is the 6,230 hard links of the tree (about 10 ms; Bun's tree has 5,752).
 4. The bundler's output: 0.65 MB for the six libraries, pechka 0.68 MB (1.4 MB before). pechka leaves out modules and
@@ -134,10 +137,13 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
    static route 197,000 against 174,000). pechka is ahead when it can use a second core for the kernel's part of each
    request. A `Bun.serve` with a `websocket` option stays on one thread.
 9. Single calls into the engine, ns for each (pechka before this work, now, Bun; `../ls-progress.md` has the causes):
-   `new Uint8Array(32)` 97, 31, 3.7; `subarray` 120, 38, 20; `Buffer.alloc(32)` 137, 44, 14; `str.slice` 30, 28,
+   `new Uint8Array(32)` 97, 26, 3.7; `subarray` 120, 36, 20; `Buffer.alloc(32)` 137, 43, 14; `str.slice` 30, 28,
    2.7; `JSON.parse` of a small object 183, 130, 96; a regular expression `exec` with one group 75, 66, 26;
    `matchAll` 921, 412, 143; `replace` with `/g` 116, 100, 57; `crypto.randomUUID` 62, 63, 31. What they share: a
-   native call from compiled code is about 8 ns (JSC 0.5) and a new cell about 12 ns (JSC allocates in line). Level
+   native call from compiled code is about 6 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
+   allocates in line). Most of the 6 ns is compiled code around the call (the callee and the arguments go through
+   the frame), not the native. `str.slice` keeps a short result once (it looks it up in the table of short
+   strings): slower than a new string for each call, and less memory when results repeat. Level
    or ahead now: `JSON.stringify` of a small object 144, 87, 81; `byteLength` 18, 1.0, 0.7; `Buffer.from` of a short
    string 162, 58, 77; `structuredClone` of a small object 1,112, 114, 1,068; `Bun.escapeHTML` of 1 KB 105 (Bun 159).
 10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
