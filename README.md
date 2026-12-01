@@ -88,8 +88,8 @@ is ahead".
 | `Bun.serve` static route, 32 / 64 connections | **992,000 / 1,018,000 requests/s**, **12 MB** | 184,000 / 172,000 requests/s, 25 MB |
 | `Bun.sql` (PostgreSQL 15), 20,000 queries at once | **1.5 us** a query, **0.12 s** CPU, **61 MB** | 1.8 us, 0.23 s CPU, 130 MB |
 | `Bun.sql`, one query at a time | **15.3 us** on average (p99 16 us), **21 MB** | 22 us (p99 31 us), 60 MB |
-| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.40 us a command, 0.14 s CPU, 69 MB | 0.39 us, 0.12 s CPU, **64 MB** |
-| `Bun.redis`, one command at a time | 12.4 us on average, **16 MB** | **11.2 us**, 36 MB |
+| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.40 us a command, 0.11 s CPU, **54 MB** | 0.39 us, 0.12 s CPU, 64 MB |
+| `Bun.redis`, one command at a time | 11.9 us (median), **15 MB** | **11.4 us**, 36 MB |
 | Promises: `await` of a value, async call chain (2 deep), `new Promise` + resolve + `await` | **5**, 61, **23 ns** | 17, **52**, 28 ns |
 | Promises: `queueMicrotask`, `Promise.all` (1,000), `then` chains, `new Promise` alone | 26, 59, 271, 19 ns | **18, 26, 84, 9 ns** |
 | `build --compile` executable, start on one core: hello, lodash, TypeScript `transpileModule` (best of 60) | **1.29**, **3.15**, **19.5 ms**; **19**, **23**, **50 MB** | with `--bytecode`: 1.44, 3.19, 30.5 ms; 20, 31, 66 MB |
@@ -125,7 +125,8 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
    The time is level (15.1 against 14.8 ms) and pechka is ahead on the large bundle.
 5. `Bun.gzipSync` of 32 MB of one repeated line: 7.6 ms (196 KB out), pechka 43 ms (99.7 KB out): libdeflate against
    Bun's zlib on input this regular. The whole compression benchmark is pechka's (69 ms against 75 ms).
-6. `Bun.redis` one command at a time: 11.2 us, pechka 12.4 us (in 16 MB against 36 MB). Pipelined commands are level.
+6. `Bun.redis` one command at a time: 11.4 us, pechka 11.9 us (in 15 MB against 36 MB; the CPU time is equal, and a
+   bare `node:net` loop takes 11.6 us). Pipelined commands are level, in 54 MB against 64 MB.
 7. Fetches against a server in another process, ten at a time: 8.3 us a fetch, pechka 9.5 us
    (`bench/extra/fetch_remote.mjs`). One at a time pechka is faster (29 us, Bun 35 us); fifty at a time it is level
    (9.0 us).
