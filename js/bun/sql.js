@@ -6,6 +6,7 @@
 'use strict';
 
 const proto = native.proto;
+const newPromise = native.promise, settle = native.settle, fail = native.fail;
 
 // ---- errors ----
 class SQLError extends Error {
@@ -139,17 +140,24 @@ const quoteIdent = (name) => String(name).split('.').map((p) => '"' + p.replace(
 class Helper {
     constructor(value, columns) { this.value = value; this.columns = columns; }
 }
-const kQueryParts = Symbol('parts');
+/// The text of a template whose values are all parameters, by its strings: made once for each template.
+const kTexts = new WeakMap();
+function allParams(values) {
+    for (let k = 0; k < values.length; k++) {
+        const v = values[k];
+        if (typeof v === 'object' && v !== null && (v instanceof Helper || v instanceof Query)) return false;
+    }
+    return true;
+}
 /// The strings and values of a tagged template into text with $n, the values into params.
 function build(strings, values, params) {
     let text = strings[0];
     for (let k = 0; k < values.length; k++) {
         const v = values[k];
         if (v instanceof Helper) text += helperText(v, text, params);
-        else if (v instanceof Query && v[kQueryParts]) {
-            const [s, vals] = v[kQueryParts];
+        else if (v instanceof Query && v._strings) {
             v._fragment = true;
-            text += build(s, vals, params);
+            text += build(v._strings, v._values, params);
         } else {
             params.push(v);
             text += '$' + params.length;
@@ -452,9 +460,9 @@ class Connection {
     run(query) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
         const entry = { query, rows: [], fields: [], error: null, command: '', count: 0, described: false, stmt: null, key: null };
-        const { text, params, simple } = query._built;
+        const text = query._text, params = query._params;
         this.queue.push(entry);
-        if (simple) {
+        if (query._strings !== null && query._simple) {
             this.pending.push(3, null, text, null, null);
             this.schedule();
             return;
@@ -473,8 +481,14 @@ class Connection {
                 types[i] = encoded[0];
             }
         }
-        const key = types === null ? text + '\0' + p.length : text + '\0' + types.join(',');
+        // With no types the text is the key (no string is made); the same text with another number of parameters
+        // gets a key of its own.
+        let key = types === null ? text : text + '\0' + types.join(',');
         let st = this.statements.get(key);
+        if (st !== undefined && st.np !== p.length) {
+            key = text + '\0' + p.length;
+            st = this.statements.get(key);
+        }
         if (st !== undefined) {
             // Prepared, or being prepared by a query ahead of this one: the server reads the messages in order.
             entry.stmt = st;
@@ -482,7 +496,7 @@ class Connection {
         } else {
             // Named (and kept) while the connection has fewer than 256; unnamed after.
             const name = this.statements.size < 256 ? 'p' + ++this.nextStatement : '';
-            st = { name, fields: null, keys: null, oids: null, jsCols: null };
+            st = { name, np: p.length, fields: null, keys: null, oids: null, jsCols: null };
             entry.stmt = st;
             if (name) {
                 this.statements.set(key, st);
@@ -530,10 +544,21 @@ class Query extends Promise {
         this._started = true;
         if (this._fragment) return;
         try {
-            if (this._built === undefined) {
-                const params = [];
-                const [strings, values] = this[kQueryParts];
-                this._built = { text: build(strings, values, params), params, simple: this._simple };
+            if (this._text === undefined) {
+                const strings = this._strings, values = this._values;
+                if (allParams(values)) {
+                    let text = kTexts.get(strings);
+                    if (text === undefined) {
+                        text = build(strings, values, []);
+                        kTexts.set(strings, text);
+                    }
+                    this._text = text;
+                    this._params = values;
+                } else {
+                    const params = [];
+                    this._text = build(strings, values, params);
+                    this._params = params;
+                }
             }
         } catch (e) {
             this._reject(e);
@@ -549,8 +574,9 @@ class Query extends Promise {
         rows.affectedRows = null;
         this._resolve(rows);
     }
-    _resolve(v) { this._settled = true; this._res(v); }
-    _reject(e) { this._settled = true; this._rej(e); }
+    // The resolving functions hold the query, so the query lets go of them: no cycle is left for the collector.
+    _resolve(v) { this._settled = true; settle(this, v); }
+    _reject(e) { this._settled = true; fail(this, e); }
     then(onFulfilled, onRejected) {
         this._start();
         return super.then(onFulfilled, onRejected);
@@ -563,22 +589,21 @@ class Query extends Promise {
     get active() { return this._started && !this._settled; }
     get cancelled() { return Boolean(this._cancelled); }
 }
+// One executor for all queries: it leaves the resolving functions here for makeQuery.
+let madeResolve, madeReject;
+const executor = (a, b) => { madeResolve = a; madeReject = b; };
+/// A query of a template (strings and values), or of a text and its parameters (strings null).
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
-    let resolve, reject;
-    const q = new Query((a, b) => { resolve = a; reject = b; });
-    q._res = resolve;
-    q._rej = reject;
+    const q = newPromise();
+    Object.setPrototypeOf(q, Query.prototype);
     q._target = target;
     q._mode = 'object';
     q._simple = false;
     q._started = false;
-    if (unsafeText !== undefined) {
-        const params = unsafeParams || [];
-        q._built = { text: unsafeText, params, simple: false };
-        q[kQueryParts] = null;
-    } else {
-        q[kQueryParts] = [strings, values];
-    }
+    q._strings = strings;
+    q._values = values;
+    q._text = unsafeText;
+    q._params = unsafeText !== undefined ? unsafeParams || [] : undefined;
     return q;
 }
 
@@ -616,7 +641,7 @@ function parseOptions(url, options) {
 class Pool {
     constructor(options) {
         this.options = options;
-        this.all = new Set();
+        this.all = [];
         this.idle = [];
         this.waiting = [];      // who waits for a connection
         this.closed = false;
@@ -628,18 +653,22 @@ class Pool {
             const c = this.idle.pop();
             if (!c.closed) return use(c);
         }
-        if (this.all.size < this.options.max) {
+        if (this.all.length < this.options.max) {
             const conn = new Connection(this.options);
-            this.all.add(conn);
+            this.all.push(conn);
             conn.onClose = (x) => {
-                this.all.delete(x);
+                this.drop(x);
                 const i = this.idle.indexOf(x);
                 if (i >= 0) this.idle.splice(i, 1);
             };
-            conn.open().then(() => use(conn), (e) => { this.all.delete(conn); use(null, e); });
+            conn.open().then(() => use(conn), (e) => { this.drop(conn); use(null, e); });
             return;
         }
         this.waiting.push(use);
+    }
+    drop(c) {
+        const i = this.all.indexOf(c);
+        if (i >= 0) this.all.splice(i, 1);
     }
     release(c) {
         if (c.closed) return;
@@ -651,10 +680,13 @@ class Pool {
     /// queries already sent on the least busy one that no transaction or reservation holds (pipelining: the server
     /// answers in order).
     run(query) {
-        if (!this.closed && this.idle.length === 0 && this.all.size >= this.options.max) {
+        const all = this.all;
+        if (!this.closed && this.idle.length === 0 && all.length >= this.options.max) {
             let best = null;
-            for (const c of this.all)
+            for (let i = 0; i < all.length; i++) {
+                const c = all[i];
                 if (!c.held && !c.closed && c.ready && !c.startDone && (best === null || c.queue.length - c.head < best.queue.length - best.head)) best = c;
+            }
             if (best !== null) {
                 best.run(query);
                 return;
