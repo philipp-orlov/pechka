@@ -726,7 +726,7 @@ made sha384 OK true
 made sha512 OK true
 made sha512-256 OK true
 made sha256 as sha512-256 OK false
-blake2b256 vectors OK [[true,true,false],[true,true,false]]
+blake2b256 vectors OK [[true,false],[true,false]]
 text encodings OK [true,true,true,true,true,false,false,true]
 text base64url OK [true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false]
 text base64 OK [true,true,true,true,true]
