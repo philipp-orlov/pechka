@@ -15,26 +15,27 @@ class SQLError extends Error {
 class PostgresError extends SQLError {
     constructor(message, fields) {
         super(message);
-        Object.defineProperty(this, 'name', { value: 'PostgresError', writable: true, configurable: true });
+        // Its own member that a program can list, as Bun has it.
+        Object.defineProperty(this, 'name', { value: 'PostgresError', writable: true, enumerable: true, configurable: true });
         if (fields) Object.assign(this, fields);
     }
 }
 class MySQLError extends SQLError {}
 class SQLiteError extends SQLError {}
 
+// The members of a server's error, in Bun's order (after name and code).
 const kErrorFields = { C: 'errno', D: 'detail', H: 'hint', S: 'severity', P: 'position', p: 'internalPosition',
     q: 'internalQuery', W: 'where', s: 'schema', t: 'table', c: 'column', d: 'dataType', n: 'constraint', F: 'file',
-    R: 'routine' };
+    L: 'line', R: 'routine' };
 function serverError(fields) {
-    const props = {};
-    let message = 'Unknown error';
-    for (const [k, v] of fields) {
-        if (k === 'M') message = v;
-        else if (kErrorFields[k]) props[kErrorFields[k]] = v;
-        else if (k === 'V' && props.severity === undefined) props.severity = v;
+    const got = {};
+    for (const [k, v] of fields) got[k] = v;
+    const props = { code: got.C === '42601' ? 'ERR_POSTGRES_SYNTAX_ERROR' : 'ERR_POSTGRES_SERVER_ERROR' };
+    for (const k in kErrorFields) {
+        const v = k === 'S' && got.S === undefined ? got.V : got[k];
+        if (v !== undefined) props[kErrorFields[k]] = v;
     }
-    props.code = props.errno === '42601' ? 'ERR_POSTGRES_SYNTAX_ERROR' : 'ERR_POSTGRES_SERVER_ERROR';
-    return new PostgresError(message, props);
+    return new PostgresError(got.M === undefined ? 'Unknown error' : got.M, props);
 }
 function clientError(message, code) {
     return new PostgresError(message, { code });
@@ -192,6 +193,9 @@ const cstr = (s) => Buffer.from(s + '\0');
 function int16(n) { const b = Buffer.alloc(2); b.writeInt16BE(n); return b; }
 function int32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; }
 
+// The commands whose count is the result's affectedRows (0 for the others), as Bun has it.
+const kAffects = new Set(['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'COPY']);
+
 // ---- one connection ----
 class Connection {
     constructor(options) {
@@ -245,7 +249,9 @@ class Connection {
                     secure.once('secureConnect', () => this.startup());
                 });
             });
-            sock.on('error', (e) => this.fail(clientError(e.message || 'Connection failed', 'ERR_POSTGRES_CONNECTION_CLOSED')));
+            // As Bun: a connection that cannot be made (refused, no such host) has one message and code.
+            sock.on('error', (e) => this.fail(this.startFail && !sock.remoteAddress ? clientError('Failed to connect', 'ERR_POSTGRES_CONNECTION_REFUSED')
+                : clientError(e.message || 'Connection failed', 'ERR_POSTGRES_CONNECTION_CLOSED')));
             sock.on('close', () => this.fail(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED')));
         });
         return this.ready;
@@ -363,7 +369,7 @@ class Connection {
         rows.count = count;
         rows.command = command;
         rows.lastInsertRowid = null;
-        rows.affectedRows = null;
+        rows.affectedRows = kAffects.has(command) ? count : 0;
         query._resolve(rows);
     }
     /// One message: its type and its body, b[s..e) (no view made of it).

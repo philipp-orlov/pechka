@@ -63,6 +63,17 @@ try { await sql`select * from nope`; } catch (e) { show('no table', [e.errno, e.
 const many = await Promise.all(Array.from({ length: 50 }, (_, i) => sql`select ${i}::int as i`));
 show('parallel', many.every((rs, i) => rs[0].i === i));
 show('default sql', typeof Bun.sql, Bun.sql === Bun.sql);
+const affected = (r) => [r.command, r.count, r.affectedRows, r.lastInsertRowid];
+show('affected', [affected(await sql`insert into pk_items (name) values ('af1'), ('af2')`), affected(await sql`update pk_items set qty = 1 where name like 'af%'`),
+    affected(await sql`select name from pk_items where name like 'af%'`), affected(await sql`delete from pk_items where name like 'af%'`),
+    affected(await sql`create temp table pk_affected (x int)`)]);
+try { await sql`insert into pk_items (id, name) values (1, 'again')`; } catch (e) { show('error members', [Object.keys(e), e.name, typeof e.line, e.constraint]); }
+{
+    const none = new SQL({ url: process.env.DATABASE_URL.replace(/:\d+\//, ':1/'), max: 2 });
+    const r = await Promise.allSettled([none`select 1`, none`select 2`, none`select 3`]);
+    show('refused', r.map((x) => [x.reason.name, x.reason.code, x.reason.message, Object.keys(x.reason)]));
+    await none.close();
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

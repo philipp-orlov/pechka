@@ -596,7 +596,9 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
                 rows.set(names.count, number);
                 rows.set(names.command, names.lastCommand);
                 rows.set(names.lastInsertRowid, Value::null());
-                rows.set(names.affectedRows, Value::null());
+                // The rows a command changed, as Bun has it: the count of these commands, 0 of the others.
+                const bool affects = word == "INSERT" || word == "UPDATE" || word == "DELETE" || word == "MERGE" || word == "COPY";
+                rows.set(names.affectedRows, affects ? number : Value(double(0)));
             } else {
                 command = names.lastCommand;
                 count = number;
