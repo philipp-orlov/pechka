@@ -72,6 +72,14 @@ struct ShakeModule
     };
     std::vector<Import> imports;
     std::vector<long> loads;  ///< the modules of its require() and import() calls
+    /// `script::TranspileResult::parts`: the code in parts, each with what it declares and reads. None: the code is
+    /// one piece with an effect, which reads what `imports` say.
+    const std::vector<script::TranspileResult::Part>* parts = nullptr;
+    const std::uint32_t* partNames = nullptr;  ///< `script::TranspileResult::partNames`
+    std::uint32_t names = 0;                   ///< `topLevelNames`
+
+    /// The parts and the imports of a printed module.
+    void take(const script::TranspileResult& printed);
 };
 
 /// What tree shaking leaves of a module.
@@ -82,13 +90,18 @@ struct ShakeVerdict
     std::vector<std::uint32_t> exports;  ///< the exports that stay: indexes in `ShakeModule::exports`
     std::vector<std::uint32_t> stars;    ///< the `export * from` requests that stay
     std::vector<char> deps;              ///< per request: whether the module still loads it
+    std::vector<char> parts;             ///< per part of the code: whether it stays (empty: the code is one piece)
 };
 
-/// Tree shaking by the module, as Bun does it for a package whose package.json says `"sideEffects": false`: an ES
-/// module of such a package is in the bundle only when one of its exports is used. A module that runs uses the
-/// imports its code reads; of an `import * as ns` only the properties it reads, when it does no more with `ns` than
-/// read properties. A module that only passes used exports on (`export ... from`) stays without its code and without
-/// the modules that its other exports come from. Module 0 is the entry: all of it is used.
+/// Tree shaking, as Bun does it.
+/// By the statement: of an ES module that runs, a statement that only declares names (a function, a class, a variable
+/// with a plain value) stays only when a statement that stays reads one of the names, or when it is an export in use.
+/// An export is in use when a statement that stays imports it, takes the namespace or requires the module.
+/// By the module: an ES module is in the bundle only when one of its exports is used, when it has no statement with an
+/// effect or its package.json says `"sideEffects": false`. Of an `import * as ns` only the properties that the code
+/// reads count, when it does no more with `ns` than read properties. A module that only passes used exports on
+/// (`export ... from`), or only leads to modules with effects, stays without its code.
+/// Module 0 is the entry: all of it is used.
 std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods);
 /// The same for the modules of `bundleGraph`.
 std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods);

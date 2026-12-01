@@ -67,7 +67,49 @@ put('src/import-reexport.js', "import * as all from './reexport.js'; console.log
 put('src/keys-of.js', "export const zeta = 1; export { one } from 'lib/one.js'; export * from 'lib/group.js'; export const Alpha = 2; export default 3; export function beta() {}\n");
 put('src/keys.js', "import * as ns from './keys-of.js'; console.log(Object.keys(ns).join(), JSON.stringify(ns));\n");
 
-const marks = ['MARK_INDEX', 'MARK_NEVER_READ', 'MARK_UNUSED', 'MARK_STAR_UNUSED', 'MARK_IDLE', 'MARK_HELPER', 'MARK_THREE', 'MARK_WITH_EFFECT', 'MARK_EFFECT'];
+// ---- by the statement ----
+// A package that says nothing about side effects: what nothing reads of a module goes; what has an effect stays.
+put('node_modules/plain/package.json', JSON.stringify({ name: 'plain', type: 'module', main: 'index.js' }));
+put('node_modules/plain/index.js', `
+import { helper } from './helper.js';
+import { never } from './only-declares.js';
+import './effect-below.js';
+const table = { a: 'table.a' };
+const unusedTable = { a: 'MARK_S_TABLE' };
+let counter = 0;
+function bump() { counter++; return counter; }
+function unusedFn() { return never + 'MARK_S_FN'; }
+class Unused { m() { return 'MARK_S_CLASS'; } }
+class WithEffect { static { console.log('a static block runs'); } }
+const made = /* @__PURE__ */ helper('MARK_S_PURE');
+const called = helper('called');
+export const usedConst = table.a;
+export function usedFn() { return bump() + ':' + called; }
+export function notImported() { return 'MARK_S_EXPORT'; }
+export var late = typeof Object.create === 'function' ? 'MARK_S_COND' : null;
+`);
+put('node_modules/plain/helper.js', "export function helper(x) { return 'helper(' + x + ')'; }\nexport const idle = 'MARK_S_IDLE';\n");
+put('node_modules/plain/only-declares.js', "export const never = 'MARK_S_ONLY_DECLARES';\nexport function f() {}\n");
+// A module with nothing but declarations that leads to a module with an effect: the effect runs, in its place.
+put('node_modules/plain/effect-below.js', "import './effect.js';\nexport const unusedBelow = 'MARK_S_BELOW';\n");
+put('node_modules/plain/effect.js', "console.log('an effect two modules down');\n");
+// `export default` of a namespace: who reads only properties of the default export uses only those.
+put('node_modules/plain/all.js', "import * as all from './all-of.js';\nexport default all;\nexport * from './all-of.js';\n");
+put('node_modules/plain/all-of.js', "export { one } from './one.js';\nexport { heavy } from './heavy.js';\n");
+put('node_modules/plain/one.js', "export const one = () => 'one';\n");
+put('node_modules/plain/heavy.js', "export const heavy = 'MARK_S_HEAVY';\n");
+// What `eval` may read stays.
+put('node_modules/plain/evals.js', "const hidden = 'MARK_S_EVAL';\nexport const viaEval = () => eval('hidden');\n");
+put('src/statements.js', `
+import { usedConst, usedFn } from 'plain';
+import all from 'plain/all.js';
+console.log(usedConst, usedFn(), usedFn(), all.one());
+`);
+put('src/evals.js', "import { viaEval } from 'plain/evals.js'; console.log(viaEval());\n");
+
+const marks = ['MARK_INDEX', 'MARK_NEVER_READ', 'MARK_UNUSED', 'MARK_STAR_UNUSED', 'MARK_IDLE', 'MARK_HELPER', 'MARK_THREE', 'MARK_WITH_EFFECT', 'MARK_EFFECT',
+    'MARK_S_TABLE', 'MARK_S_FN', 'MARK_S_CLASS', 'MARK_S_PURE', 'MARK_S_EXPORT', 'MARK_S_COND', 'MARK_S_IDLE', 'MARK_S_ONLY_DECLARES',
+    'MARK_S_BELOW', 'MARK_S_HEAVY', 'MARK_S_EVAL'];
 const run = (entry, ...flags) => {
     const out = join(dir, 'out-' + entry.replace(/\W/g, '_'));
     const b = spawnSync(process.execPath, ['build', entry, '--outdir', out, '--target', 'bun', ...flags], { cwd: dir, encoding: 'utf8' });
@@ -83,4 +125,7 @@ console.log(run('src/whole.js'));
 console.log(run('src/import-reexport.js'));
 console.log(run('src/keys.js'));
 console.log(run('src/keys.js', '--minify'));
+console.log(run('src/statements.js'));
+console.log(run('src/statements.js', '--minify'));
+console.log(run('src/evals.js'));
 rmSync(dir, { recursive: true, force: true });

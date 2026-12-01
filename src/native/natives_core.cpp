@@ -114,19 +114,12 @@ Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
     return out;
 }
 
-/// `TranspileResult::importUses` for the bundler, flat: for each import, whole and [name, ...].
-Value importUsesValue(script::Context& ctx, const script::TranspileResult& r)
+/// A module that the bundler printed, and the parts of its code that tree shaking leaves (none: all of it).
+struct Printed
 {
-    Value out = ctx.array();
-    for (const script::TranspileResult::ImportUse& use : r.importUses) {
-        out.push(Value(use.whole));
-        Value names = ctx.array();
-        for (const std::string& n : use.names)
-            names.push(ctx.str(n));
-        out.push(names);
-    }
-    return out;
-}
+    script::TranspileResult result;
+    std::vector<char> keep;
+};
 
 /// A `ShakeVerdict` for the bundler: [run, exports, stars, deps], or null for a module that is left out.
 Value verdictValue(script::Context& ctx, const ShakeVerdict& v)
@@ -639,27 +632,35 @@ void installCoreNatives(Runtime& rt, Value& native)
     // `code` is its number. bundleJoin puts the pieces of a bundle together, so that a bundle of megabytes never
     // becomes a string of the engine.
     //   bundleJoin(parts) -> Uint8Array: each part a string or the number of a printed code (its last line feed taken
-    //     off); the printed codes are then freed. A module's code is printed indented already (`indent`).
-    auto printed = std::make_shared<std::vector<std::string>>();
+    //     off; only the parts of it that tree shaking leaves); the printed codes are then freed.
+    auto printed = std::make_shared<std::vector<Printed>>();
     rt.atShutdown([printed] { printed->clear(); });
     def(ctx, native, "bundleJoin", [&ctx, printed](CallInfo& ci) -> Value {
         const Value parts = ci.arg(0);
         const std::uint32_t count = parts.length();
         // The pieces, then the exact size, then each one copied once into the array that is returned.
         std::vector<std::string> texts(count);
-        std::vector<std::string_view> pieces(count);
+        std::vector<std::string_view> pieces;
         std::size_t total = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const Value part = parts.get(i);
+            const std::size_t first = pieces.size();
             if (!part.isNumber()) {
                 texts[i] = part.toString();
-                pieces[i] = texts[i];
+                pieces.push_back(texts[i]);
             } else if (const std::size_t index = std::size_t(part.toDouble()); index < printed->size()) {
-                pieces[i] = (*printed)[index];
-                if (!pieces[i].empty() && pieces[i].back() == '\n')
-                    pieces[i].remove_suffix(1);
+                const Printed& p = (*printed)[index];
+                const std::string_view code = p.result.code;
+                if (p.keep.empty())
+                    pieces.push_back(code);
+                for (std::size_t k = 0; k < p.keep.size(); ++k)
+                    if (p.keep[k])
+                        pieces.push_back(code.substr(p.result.parts[k].begin, p.result.parts[k].end - p.result.parts[k].begin));
+                if (pieces.size() > first && !pieces.back().empty() && pieces.back().back() == '\n')
+                    pieces.back().remove_suffix(1);
             }
-            total += pieces[i].size();
+            for (std::size_t k = first; k < pieces.size(); ++k)
+                total += pieces[k].size();
         }
         Value bytes = ctx.newUint8Array(total);
         char* to = total ? reinterpret_cast<char*>(bytes.bytes().data) : nullptr;
@@ -691,6 +692,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         BundleGraphOptions options;
         options.transpile.form = script::TranspileOptions::Form::Function;
         options.transpile.minify = o.get("minify").toBool();
+        options.transpile.indent = -1;  // two bytes less for each line of the bundle
         options.transpile.scriptParams = strings(o.get("scriptParams"));
         const std::vector<std::string> defines = strings(o.get("defines"));
         for (std::size_t i = 0; i + 1 < defines.size(); i += 2)
@@ -737,7 +739,14 @@ void installCoreNatives(Runtime& rt, Value& native)
                 rows.push_back(ctx.array(row, 4));
                 continue;
             }
-            const script::ModuleInfo& info = m.result.info;
+            // The code of a module that only passes exports on is not in the bundle.
+            Value code = Value::null();
+            if (verdicts[at].run) {
+                code = Value(double(printed->size()));
+                printed->push_back(Printed{std::move(m.result), verdicts[at].parts});
+            }
+            const script::TranspileResult& result = verdicts[at].run ? printed->back().result : m.result;
+            const script::ModuleInfo& info = result.info;
             std::vector<Value> exports;
             for (const script::ModuleInfo::Export& e : info.exports) {
                 exports.push_back(ctx.str(e.name));
@@ -749,22 +758,20 @@ void installCoreNatives(Runtime& rt, Value& native)
                 stars.push_back(Value(double(s)));
             for (const script::ModuleInfo::Import& i : info.imports)
                 imports.push_back(Value(double(i.request)));
-            const Value code(double(printed->size()));
-            printed->push_back(std::move(m.result.code));
             const Value row[15] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
                                    ctx.array(exports.data(), exports.size()), ctx.array(stars.data(), stars.size()),
                                    ctx.array(imports.data(), imports.size()), depValues(m.requests),
-                                   stringValues(m.result.requireCalls), depValues(m.requireCalls),
-                                   stringValues(m.result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name),
+                                   stringValues(result.requireCalls), depValues(m.requireCalls),
+                                   stringValues(result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name),
                                    verdict};
             rows.push_back(ctx.array(row, 15));
         }
         return ctx.array(rows.data(), rows.size());
     }, 2);
     // bundleShake(modules) -> [verdict or null]: tree shaking for a graph that the bundler walked itself. A module:
-    // [isModule, pure, deps (a number, or a string for an external module), exports (flat, as above), stars, imports
-    // (requests), importNames, importUses (flat: whole, names), loads (the deps of its require() and import() calls)].
-    def(ctx, native, "bundleShake", [&ctx](CallInfo& ci) -> Value {
+    // [isModule, pure, deps (a number, or a string for an external module), exports (flat, as above), stars, loads
+    // (the deps of its require() and import() calls), code (the number of its printed code, or null)].
+    def(ctx, native, "bundleShake", [&ctx, printed](CallInfo& ci) -> Value {
         const Value list = ci.arg(0);
         std::deque<std::string> texts;  // what the views of the modules look at
         const auto text = [&texts](const Value& v) -> std::string_view { return texts.emplace_back(v.toString()); };
@@ -775,6 +782,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             }
         };
         std::vector<ShakeModule> mods(list.length());
+        std::vector<Printed*> codes(mods.size(), nullptr);
         for (std::uint32_t at = 0; at < mods.size(); ++at) {
             const Value row = list.get(at);
             ShakeModule& m = mods[at];
@@ -787,19 +795,20 @@ void installCoreNatives(Runtime& rt, Value& native)
             const Value stars = row.get(std::uint32_t(4));
             for (std::uint32_t k = 0, n = stars.length(); k < n; ++k)
                 m.stars.push_back(std::uint32_t(stars.get(k).toDouble()));
-            const Value imports = row.get(std::uint32_t(5)), names = row.get(std::uint32_t(6)), uses = row.get(std::uint32_t(7));
-            for (std::uint32_t b = 0, n = imports.length(); b < n; ++b) {
-                ShakeModule::Import use{std::uint32_t(imports.get(b).toDouble()), text(names.get(b)), uses.get(2 * b).toBool(), {}};
-                const Value read = uses.get(2 * b + 1);
-                for (std::uint32_t k = 0, count = read.length(); k < count; ++k)
-                    use.names.push_back(text(read.get(k)));
-                m.imports.push_back(std::move(use));
+            numbers(row.get(std::uint32_t(5)), m.loads);
+            const Value code = row.get(std::uint32_t(6));
+            if (code.isNumber() && std::size_t(code.toDouble()) < printed->size()) {
+                codes[at] = &(*printed)[std::size_t(code.toDouble())];
+                m.take(codes[at]->result);
             }
-            numbers(row.get(std::uint32_t(8)), m.loads);
         }
         Value out = ctx.array();
-        for (const ShakeVerdict& v : shake(mods))
-            out.push(verdictValue(ctx, v));
+        const std::vector<ShakeVerdict> verdicts = shake(mods);
+        for (std::size_t at = 0; at < verdicts.size(); ++at) {
+            if (codes[at])
+                codes[at]->keep = verdicts[at].parts;
+            out.push(verdictValue(ctx, verdicts[at]));
+        }
         return out;
     }, 1);
     // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
@@ -826,6 +835,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         script::TranspileOptions base;
         base.form = script::TranspileOptions::Form::Function;
         base.minify = ci.arg(1).toBool();
+        base.indent = -1;  // two bytes less for each line of the bundle
         const Value params = ci.arg(2);
         if (!params.isNullish())
             for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
@@ -862,7 +872,6 @@ void installCoreNatives(Runtime& rt, Value& native)
             const script::TranspileResult& r = item.result;
             Value o = moduleInfoObject(ctx, r.info);
             o.set("code", Value(double(printed->size())));
-            printed->push_back(std::move(item.result.code));
             Value requireCalls = ctx.array();
             for (const std::string& s : r.requireCalls)
                 requireCalls.push(ctx.str(s));
@@ -875,8 +884,8 @@ void installCoreNatives(Runtime& rt, Value& native)
             for (const std::string& s : r.dynamicImports)
                 dynamic.push(ctx.str(s));
             o.set("dynamicImports", dynamic);
-            o.set("importUses", importUsesValue(ctx, r));            out.push(o);
-            item.result = script::TranspileResult();
+            out.push(o);
+            printed->push_back(Printed{std::move(item.result), {}});
         }
         return out;
     }, 4);

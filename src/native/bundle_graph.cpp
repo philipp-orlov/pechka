@@ -751,7 +751,11 @@ private:
             throw Decline{error};
         // (Only an ES module is ever left out: `shake`.)
         std::string at;
-        if (std::shared_ptr<const Json> pj = n.m.result.info.isModule ? packageScope(dirname(n.m.file), at) : nullptr) {
+        std::shared_ptr<const Json> pj = n.m.result.info.isModule ? packageScope(dirname(n.m.file), at) : nullptr;
+        // (A package.json inside a package that only gives the folder's "type" does not speak for the package.)
+        while (pj && !member(pj.get(), "sideEffects") && !member(pj.get(), "name") && at != "/")
+            pj = packageScope(dirname(at), at);
+        if (pj) {
             const Json* effects = member(pj.get(), "sideEffects");
             n.m.pure = effects && effects->isBool() && !effects->asBool();
         }
@@ -875,20 +879,77 @@ bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::s
 
 }  // namespace
 
+void ShakeModule::take(const script::TranspileResult& r)
+{
+    for (std::size_t b = 0; b < r.info.imports.size(); ++b) {
+        Import use{r.info.imports[b].request, r.info.imports[b].name, true, {}};
+        if (b < r.importUses.size()) {
+            use.whole = r.importUses[b].whole;
+            use.names.assign(r.importUses[b].names.begin(), r.importUses[b].names.end());
+        }
+        imports.push_back(std::move(use));
+    }
+    names = r.topLevelNames;
+    parts = r.parts.empty() ? nullptr : &r.parts;
+    partNames = r.partNames.data();
+}
+
 std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
 {
+    using Part = script::TranspileResult::Part;
+    using Kind = Part::Kind;
+    static const std::vector<Part> kNoParts;
+    const auto partsOf = [](const ShakeModule& m) -> const std::vector<Part>& { return m.parts ? *m.parts : kNoParts; };
     struct State
     {
         bool run = false, all = false;
-        std::unordered_set<std::string_view> names;  // the exports asked for so far
-        std::vector<char> exports, stars;            // used: by index, by request
+        bool chain = false;  // not run, but it leads to modules with effects
+        // The exports asked for so far: all of the value, or these properties of it.
+        struct Asked
+        {
+            bool whole = false;
+            std::unordered_set<std::string_view> props;
+        };
+        std::unordered_map<std::string_view, Asked> names;
+        std::vector<char> exports, stars, leads;     // used: by index, by request; requests that lead to effects
+        std::vector<char> parts, needed;             // parts that stay; top-level names that are read
+        // Per top-level name, the parts that declare it: those of name n are declared[first[n]] to declared[first[n + 1]].
+        std::vector<std::uint32_t> first, declared;
     };
     std::vector<State> state(mods.size());
     for (std::size_t i = 0; i < mods.size(); ++i) {
         state[i].exports.assign(mods[i].exports.size(), 0);
         state[i].stars.assign(mods[i].deps.size(), 0);
     }
-    const auto pure = [&](long i) { return mods[std::size_t(i)].esm && mods[std::size_t(i)].pure; };
+    // A module with an effect of its own runs when a module that runs imports it. (An ES module of a package with
+    // "sideEffects": false has none, whatever its code.)
+    const auto ownEffect = [&](std::size_t i) {
+        const ShakeModule& m = mods[i];
+        if (!m.esm)
+            return true;
+        if (m.pure)
+            return false;
+        if (!m.parts)
+            return true;
+        for (const Part& p : *m.parts)
+            if (p.kind == Kind::Effect)
+                return true;
+        return false;
+    };
+    // Whether to import the module has an effect: its own, or that of a module it imports.
+    std::vector<char> effect(mods.size(), 0);
+    for (std::size_t i = 0; i < mods.size(); ++i)
+        effect[i] = ownEffect(i);
+    for (bool more = true; more;) {
+        more = false;
+        for (std::size_t i = 0; i < mods.size(); ++i) {
+            if (effect[i] || mods[i].pure)
+                continue;
+            for (const long dep : mods[i].deps)
+                if (dep >= 0 && effect[std::size_t(dep)])
+                    effect[i] = more = true;
+        }
+    }
     const auto exportOf = [&](const ShakeModule& m, std::string_view name) -> long {
         for (std::size_t k = 0; k < m.exports.size(); ++k)
             if (m.exports[k].name == name)
@@ -912,75 +973,180 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
                 return true;
         return false;
     };
-    // The work: a module and what is used of it.
-    enum class What { Run, All, Name };
+    // The work: a module and what is used of it. Reach: a module that runs imports it.
+    enum class What { Reach, All, Name };
+    using Props = std::vector<std::string_view>;
     struct Use
     {
         long module;
         What what;
         std::string_view name;
+        const Props* props;  // Name: the properties read of the export's value; null: all of the value
     };
     std::vector<Use> work;
-    const auto use = [&](long dep, What what, std::string_view name = {}) {
+    std::deque<Props> propLists;  // those made here
+    static const Props kNoProps;
+    const auto use = [&](long dep, What what, std::string_view name = {}, const Props* props = nullptr) {
         if (dep >= 0)
-            work.push_back(Use{dep, what, name});
+            work.push_back(Use{dep, what, name, props});
     };
-    const auto useExport = [&](long dep, std::string_view name) { use(dep, name == "*" ? What::All : What::Name, name); };
-    const auto run = [&](std::size_t i) {
-        if (state[i].run)
-            return;
-        state[i].run = true;
+    // The namespace of `dep`, of which `props` are read (null: all of it).
+    const auto useNamespace = [&](long dep, const Props* props) {
+        if (!props)
+            use(dep, What::All);
+        else
+            for (const std::string_view p : *props)
+                use(dep, What::Name, p);
+    };
+    const auto useExport = [&](long dep, std::string_view name, const Props* props) {
+        if (name == "*")
+            useNamespace(dep, props);
+        else
+            use(dep, What::Name, name, props);
+    };
+    const auto read = [&](const ShakeModule& m, std::uint32_t import, bool whole, const Props& names) {
+        const ShakeModule::Import& b = m.imports[import];
+        if (whole || !names.empty())
+            useExport(m.deps[b.request], b.name, whole ? nullptr : &names);
+    };
+    // Part `first` of module `i` stays, and with it the declarations of what it reads, and theirs.
+    std::vector<std::uint32_t> pending;
+    const auto keep = [&](std::size_t i, std::uint32_t first) {
         const ShakeModule& m = mods[i];
-        for (const long dep : m.deps)
-            if (dep >= 0 && !pure(dep))
-                use(dep, What::Run);
-        for (const ShakeModule::Import& b : m.imports) {
-            const long dep = m.deps[b.request];
-            if (b.name != "*") {
-                if (b.whole || !b.names.empty())
-                    use(dep, What::Name, b.name);
-            } else if (b.whole) {
-                use(dep, What::All);
-            } else {
-                for (const std::string_view n : b.names)
-                    use(dep, What::Name, n);
+        State& s = state[i];
+        pending.assign(1, first);
+        while (!pending.empty()) {
+            const std::uint32_t k = pending.back();
+            pending.pop_back();
+            if (s.parts[k])
+                continue;
+            s.parts[k] = 1;
+            const Part& p = (*m.parts)[k];
+            for (const Part::Import& r : p.imports) {
+                // (The names as views, for the uses that pass them on.)
+                const Props& names = r.whole || r.names.empty() ? kNoProps : propLists.emplace_back(r.names.begin(), r.names.end());
+                read(m, r.import, r.whole, names);
+            }
+            for (std::uint32_t at = p.names + p.declares; at < p.names + p.declares + p.reads; ++at) {
+                const std::uint32_t name = m.partNames[at];
+                if (s.needed[name])
+                    continue;
+                s.needed[name] = 1;
+                for (std::uint32_t d = s.first[name]; d < s.first[name + 1]; ++d)
+                    pending.push_back(s.declared[d]);
             }
         }
+    };
+    const auto run = [&](std::size_t i) {
+        State& s = state[i];
+        if (s.run)
+            return;
+        s.run = true;
+        const ShakeModule& m = mods[i];
+        for (const long dep : m.deps)
+            if (dep >= 0 && effect[std::size_t(dep)])
+                use(dep, What::Reach);
         for (const long dep : m.loads)
             use(dep, What::All);
+        if (!m.parts) {
+            for (std::uint32_t b = 0; b < m.imports.size(); ++b)
+                read(m, b, m.imports[b].whole, m.imports[b].names);
+            return;
+        }
+        const std::vector<Part>& parts = *m.parts;
+        s.parts.assign(parts.size(), 0);
+        s.needed.assign(m.names, 0);
+        s.first.assign(m.names + 2, 0);
+        for (const Part& p : parts)
+            for (std::uint32_t at = p.names; at < p.names + p.declares; ++at)
+                ++s.first[m.partNames[at] + 2];
+        for (std::uint32_t n = 2; n < s.first.size(); ++n)
+            s.first[n] += s.first[n - 1];
+        s.declared.resize(s.first.back());
+        for (std::uint32_t k = 0; k < parts.size(); ++k)
+            for (std::uint32_t at = parts[k].names; at < parts[k].names + parts[k].declares; ++at)
+                s.declared[s.first[m.partNames[at] + 1]++] = k;
+        for (std::uint32_t k = 0; k < parts.size(); ++k)
+            if (parts[k].kind == Kind::Fixed || parts[k].kind == Kind::Effect)
+                keep(i, k);
+    };
+    // The local export `k` of module `i` is used (`props` of its value): the module runs, and the export's entry stays.
+    const auto useLocal = [&](std::size_t i, std::size_t k, const Props* props) {
+        run(i);
+        const ShakeModule& m = mods[i];
+        const std::vector<Part>& parts = partsOf(m);
+        for (std::uint32_t p = 0; p < parts.size(); ++p) {
+            if (parts[p].kind == Kind::Export && parts[p].exported == k)
+                keep(i, p);
+            // `export default binding`: what is read is the binding's.
+            if (parts[p].alias >= 0 && m.exports[k].name == "default") {
+                const ShakeModule::Import& b = m.imports[std::size_t(parts[p].alias)];
+                useExport(m.deps[b.request], b.name, props);
+            }
+        }
     };
     if (!mods.empty())
-        work.push_back(Use{0, What::All, {}});
+        work.push_back(Use{0, What::All, {}, nullptr});
     while (!work.empty()) {
         const Use u = work.back();
         work.pop_back();
         const std::size_t i = std::size_t(u.module);
         const ShakeModule& m = mods[i];
         State& s = state[i];
-        if (!m.esm || !m.pure || u.what != What::Name)
+        if (u.what == What::All || ownEffect(i)) {
             run(i);
-        if (!m.esm || u.what == What::Run || s.all)
+        } else if (effect[i] && !s.chain && !s.run) {
+            s.chain = true;
+            s.leads.assign(m.deps.size(), 0);
+            for (std::size_t r = 0; r < m.deps.size(); ++r) {
+                if (m.deps[r] >= 0 && effect[std::size_t(m.deps[r])]) {
+                    s.leads[r] = 1;
+                    use(m.deps[r], What::Reach);
+                }
+            }
+        }
+        if (!m.esm || u.what == What::Reach || s.all)
             continue;
         if (u.what == What::All) {
             s.all = true;
-            for (const ShakeModule::Export& e : m.exports)
-                if (e.request >= 0)
-                    useExport(m.deps[std::size_t(e.request)], e.importName);
+            for (std::size_t k = 0; k < m.exports.size(); ++k) {
+                if (m.exports[k].request >= 0)
+                    useExport(m.deps[std::size_t(m.exports[k].request)], m.exports[k].importName, nullptr);
+                else
+                    useLocal(i, k, nullptr);
+            }
             for (const std::uint32_t r : m.stars)
                 use(m.deps[r], What::All);
             continue;
         }
-        if (!s.names.insert(u.name).second)
-            continue;
+        // Only what was not asked of this export before.
+        const Props* props = u.props;
+        {
+            const bool first = s.names.find(u.name) == s.names.end();
+            State::Asked& asked = s.names[u.name];
+            if (asked.whole)
+                continue;
+            if (!props) {
+                asked.whole = true;
+            } else {
+                Props fresh;
+                for (const std::string_view p : *props)
+                    if (asked.props.insert(p).second)
+                        fresh.push_back(p);
+                if (fresh.empty() && !first)
+                    continue;
+                props = &propLists.emplace_back(std::move(fresh));
+            }
+        }
         const long k = exportOf(m, u.name);
         if (k >= 0) {
             const ShakeModule::Export& e = m.exports[std::size_t(k)];
             if (e.request < 0) {
-                run(i);
+                useLocal(i, std::size_t(k), props);
                 continue;
             }
             s.exports[std::size_t(k)] = 1;
-            useExport(m.deps[std::size_t(e.request)], e.importName);
+            useExport(m.deps[std::size_t(e.request)], e.importName, props);
         } else if (u.name != "default") {
             for (const std::uint32_t r : m.stars) {
                 ++round;
@@ -988,7 +1154,7 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
                 if (!mayExport(m.deps[r], u.name))
                     continue;
                 s.stars[r] = 1;
-                use(m.deps[r], What::Name, u.name);
+                use(m.deps[r], What::Name, u.name, props);
             }
         }
     }
@@ -996,7 +1162,7 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
     for (std::size_t i = 0; i < mods.size(); ++i) {
         const State& s = state[i];
         out[i].run = s.run;
-        out[i].live = s.run || std::find(s.exports.begin(), s.exports.end(), 1) != s.exports.end() ||
+        out[i].live = s.run || s.chain || std::find(s.exports.begin(), s.exports.end(), 1) != s.exports.end() ||
                       std::find(s.stars.begin(), s.stars.end(), 1) != s.stars.end();
     }
     for (std::size_t i = 0; i < mods.size(); ++i) {
@@ -1006,17 +1172,28 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
         if (!v.live)
             continue;
         const auto stays = [&](long dep) { return dep < 0 || out[std::size_t(dep)].live; };
-        // A module that does not run loads only what its used exports come from.
+        // A module that does not run loads only what its used exports come from, and what leads to effects.
         v.deps.assign(m.deps.size(), 0);
         for (std::size_t r = 0; r < m.deps.size(); ++r)
-            v.deps[r] = s.run && stays(m.deps[r]);
+            v.deps[r] = (s.run || (s.chain && s.leads[r])) && stays(m.deps[r]);
         for (std::size_t k = 0; k < m.exports.size(); ++k) {
             const long r = m.exports[k].request;
-            if (r < 0 ? !s.run : !(s.all || s.exports[k]) || !stays(m.deps[std::size_t(r)]))
-                continue;
-            v.exports.push_back(std::uint32_t(k));
-            if (r >= 0)
+            if (r >= 0) {
+                if (!(s.all || s.exports[k]) || !stays(m.deps[std::size_t(r)]))
+                    continue;
                 v.deps[std::size_t(r)] = 1;
+            } else {
+                if (!s.run)
+                    continue;
+                // (Its entry in the code went too.)
+                const std::vector<Part>& parts = partsOf(m);
+                bool entry = parts.empty();
+                for (std::uint32_t p = 0; p < parts.size(); ++p)
+                    entry = entry || (parts[p].kind == Kind::Export && parts[p].exported == k && s.parts[p]);
+                if (!entry)
+                    continue;
+            }
+            v.exports.push_back(std::uint32_t(k));
         }
         for (const std::uint32_t r : m.stars) {
             if (!(s.all || s.stars[r]) || !stays(m.deps[r]))
@@ -1024,6 +1201,8 @@ std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
             v.stars.push_back(r);
             v.deps[r] = 1;
         }
+        if (s.run)
+            v.parts = s.parts;
     }
     return out;
 }
@@ -1042,14 +1221,8 @@ std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods)
         for (const script::ModuleInfo::Export& e : r.info.exports)
             s.exports.push_back({e.name, e.request == script::ModuleInfo::kLocal ? -1 : long(e.request), e.importName});
         s.stars = r.info.starExports;
-        for (std::size_t b = 0; b < r.info.imports.size(); ++b) {
-            ShakeModule::Import use{r.info.imports[b].request, r.info.imports[b].name, true, {}};
-            if (b < r.importUses.size()) {
-                use.whole = r.importUses[b].whole;
-                use.names.assign(r.importUses[b].names.begin(), r.importUses[b].names.end());
-            }
-            s.imports.push_back(std::move(use));
-        }
+        if (!m.leaf)
+            s.take(r);
         for (const std::vector<BundleModule::Dep>* loads : {&m.requireCalls, &m.dynamicImports})
             for (const BundleModule::Dep& d : *loads)
                 s.loads.push_back(d.number);

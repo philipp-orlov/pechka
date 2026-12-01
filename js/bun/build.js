@@ -5,8 +5,9 @@
 // imported name as a property of it, so bindings stay live; a CommonJS module takes exports, require, module,
 // __filename and __dirname. The bundle holds these functions and a small runtime that links and runs them in the
 // order of ES modules (the same rules as js/internal/loader.js). `define` replaces global reads (`process.env.NODE_ENV`
-// is "development" by default, as in Bun). Tree shaking is by the module (`applyShake`). Not done yet: scope hoisting and
-// tree shaking by the statement, code splitting, source maps, plugins, CSS and HTML entries.
+// is "development" by default, as in Bun). Tree shaking is by the module and by the statement
+// (`applyShake`; the native code decides). Not done yet: scope hoisting, code splitting, source maps, plugins, CSS and
+// HTML entries.
 'use strict';
 
 const path = require('node/path');
@@ -26,7 +27,7 @@ const kBrowserConditions = new Set(['browser', 'import', 'module', 'default']);
 const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'default']);
 
 // ---- the runtime in each bundle ----
-// defs[i] = [kind (0 ES module, 1 CommonJS), fn, file, deps (per request: a module index, or an external's specifier),
+// defs[i] = [kind (0 ES module, 1 CommonJS), fn, 0, deps (per request: a module index, or an external's specifier),
 // exports (flat: name, request (-1 local), import name), stars, imports (the request of each import binding),
 // isAsync, map (specifier -> dep, for require() and import())]. `external(spec, asNamespace)` gives an external module.
 // Tree shaking (`shake`) leaves modules out: a dep that is left out is null, and a module that only passes exports
@@ -34,6 +35,7 @@ const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'defa
 // The result runs module `i` and gives its namespace object, or a promise of it when a module awaits at its top level.
 const kRuntime = `function __pechkaRuntime(defs, external, meta) {
   var recs = [], hasOwn = Object.prototype.hasOwnProperty, nothing = null;
+  defs.forEach(function (d) { for (var k = 3; k < 7; k++) d[k] = d[k] || []; d[8] = d[8] || {}; });
   // __filename and __dirname of every module: the bundle's own.
   var file = meta.path || meta.filename || "", dir = meta.dir || meta.dirname || "";
   function emptyNs() {
@@ -161,7 +163,7 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
     try {
       if (d[0] === 1) {
         // module.exports is read where it is when asked: a module in a cycle sees what the other set so far.
-        var module = r.module = { exports: r.module.exports, id: d[2], filename: file, loaded: false };
+        var module = r.module = { exports: r.module.exports, filename: file, loaded: false };
         d[1].call(module.exports, module.exports, requireFor(i), module, file, dir, host(i));
         module.loaded = true;
         r.state = 2;
@@ -339,9 +341,10 @@ function bundleOne(entry, o, assets) {
             for (const e of t.exports) m.exports.push(e.name, e.request, e.importName);
             m.stars = t.stars;
             m.imports = t.imports.map((i) => i.request);
-            m.importNames = t.imports.map((i) => i.name);
-            m.uses = t.importUses;
-            const scope = t.isModule ? loader.packageScope(path.dirname(m.file)) : null;  // (only an ES module is ever left out)
+            // (Only an ES module is ever left out. A package.json inside a package that only gives the folder's "type"
+            // does not speak for the package.)
+            let scope = t.isModule ? loader.packageScope(path.dirname(m.file)) : null;
+            while (scope !== null && !('sideEffects' in scope[1]) && !('name' in scope[1]) && scope[0] !== '/') scope = loader.packageScope(path.dirname(scope[0]));
             m.pure = scope !== null && scope[1].sideEffects === false;
             m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true));
             for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false, t.optionalRequires.includes(spec));
@@ -396,8 +399,8 @@ function bundleOne(entry, o, assets) {
     }
     if (errors.length) throw errors;
     if (verdicts === null) {
-        verdicts = native.bundleShake(mods.map((m) => [m.kind === 0, m.pure === true, m.deps, m.exports, m.stars, m.imports,
-            m.importNames || [], m.uses || [], Object.values(m.map)]));
+        verdicts = native.bundleShake(mods.map((m) => [m.kind === 0, m.pure === true, m.deps, m.exports, m.stars,
+            Object.values(m.map), typeof m.code === 'number' ? m.code : null]));
     }
     return applyShake(mods, verdicts);
 }
@@ -469,7 +472,7 @@ function emit(mods, o) {
     // An ES bundle finds a require() where it runs: Bun's and pechka's import.meta.require, or Node's createRequire.
     const req = !esm ? 'require' : !externalsRequired.size ? 'null'
         : 'import.meta.require || (typeof process === "object" && process.getBuiltinModule ? process.getBuiltinModule("module").createRequire(import.meta.url) : null)';
-    out += (o.minify ? minifyRuntime() : kRuntime) + nl;
+    out += minifyRuntime() + nl;  // (not the program's code: as short as it can be in every bundle)
     out += `var __externals = { ${table} }, __require = ${req};${nl}`;
     out += 'function __external(spec, asNamespace, dynamic) {' + nl +
         '  if (dynamic) return import(spec);' + nl +
@@ -500,8 +503,10 @@ function emit(mods, o) {
         } else {
             out += m.code;
         }
-        out += `, ${JSON.stringify(m.name)}, ${JSON.stringify(m.deps)}, ` +
-            `${JSON.stringify(m.exports)}, ${JSON.stringify(m.stars)}, ${JSON.stringify(m.imports)}, ${m.isAsync ? 1 : 0}, ${map}],${nl}`;
+        // (The lists and marks that are empty at the end are left out: the runtime fills them in.)
+        const rest = [JSON.stringify(m.deps), JSON.stringify(m.exports), JSON.stringify(m.stars), JSON.stringify(m.imports), m.isAsync ? '1' : '0', map];
+        while (rest.length && ['[]', '0', '{}'].includes(rest[rest.length - 1])) rest.pop();
+        out += `, 0${rest.map((r) => ', ' + r).join('')}],${nl}`;
     }
     out += `];${nl}`;
     const metaExpr = esm ? 'import.meta' : o.format === 'cjs' ? '{ url: require("url").pathToFileURL(__filename).href, path: __filename, dir: __dirname }'

@@ -12,4 +12,14 @@ Alpha,a,b,beta,default,one,zeta {"Alpha":2,"a":"group.a","b":"group.b","default"
   in the bundle: none of the marks
 Alpha,a,b,beta,default,one,zeta {"Alpha":2,"a":"group.a","b":"group.b","default":3,"one":1,"zeta":1}
   in the bundle: none of the marks
+an effect two modules down
+a static block runs
+table.a 1:helper(called) 2:helper(called) one
+  in the bundle: none of the marks
+an effect two modules down
+a static block runs
+table.a 1:helper(called) 2:helper(called) one
+  in the bundle: none of the marks
+MARK_S_EVAL
+  in the bundle: MARK_S_EVAL
 exit 0
