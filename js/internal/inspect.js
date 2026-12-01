@@ -568,6 +568,8 @@ function formatUncaught(e) {
     if (first < 0) first = lines.length;
     let head = lines.slice(0, first).join('\n');
     const name = e.name || 'Error';
+    // The stack was made before a name of the error's own was set: the message line has that name, as Bun's.
+    if (hasOwn.call(e, 'name') && typeof e.name === 'string' && !head.startsWith(name)) head = head.replace(/^[^:\n]*/, name);
     if (name === 'Error' && head.startsWith('Error: ')) head = 'error: ' + head.slice(7);
     else if (name === 'Error' && head === 'Error') head = 'error';
     const frames = lines.slice(first).map((l) => {
@@ -576,8 +578,13 @@ function formatUncaught(e) {
         return '      ' + l.trim();
     });
     let out = head;
-    const extra = ownKeys({ showHidden: false, sorted: false }, e).filter((k) => k !== 'stack' && k !== 'message');
-    if (extra.length) out += '\n' + extra.map((k) => ` ${typeof k === 'symbol' ? `[${k.toString()}]` : k}: ${bun.inspect(e[k])}`).join('\n') + '\n';
+    // Its own properties as Bun lists them: not the name, code last, the names to one width, a comma between.
+    const extra = ownKeys({ showHidden: false, sorted: false }, e).filter((k) => k !== 'stack' && k !== 'message' && k !== 'name');
+    if (extra.includes('code')) extra.splice(extra.indexOf('code'), 1);
+    if (hasOwn.call(e, 'code')) extra.push('code');  // shown when it cannot be listed, too
+    const names = extra.map((k) => (typeof k === 'symbol' ? `[${k.toString()}]` : k));
+    const width = Math.max(0, ...names.map((k) => k.length));
+    if (extra.length) out += '\n' + extra.map((k, i) => ` ${names[i].padStart(width)}: ${bun.inspect(e[k])}`).join(',\n') + '\n';
     if (frames.length) out += '\n' + frames.join('\n');
     return sourceExcerpt(frames) + out;
 }

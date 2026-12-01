@@ -154,7 +154,7 @@ class Formatter {
         }
         if (v instanceof Date) return Number.isNaN(v.getTime()) ? 'Invalid Date' : v.toISOString();
         if (v instanceof RegExp) return String(v);
-        if (v instanceof Error) return formatError(v);
+        if (v instanceof Error) return formatError(v) + '\n';  // Bun ends an error with a line break
         if (isBoxed(v)) {
             const p = v.valueOf();
             if (typeof p === 'string') return quoteString(p);

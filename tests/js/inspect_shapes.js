@@ -10,3 +10,27 @@ console.log(new Error('boom').message, new Uint8Array([1, 2]), Promise.resolve(4
 console.log('%s is %d years and %i, %j %o', 'Bob', 42.5, 42.5, { a: 1 }, [1]);
 console.log(Array.from({ length: 30 }, (_, i) => 'item' + i).slice(0, 8));
 console.log({ longPropertyName1: 'some long value here', longPropertyName2: 'another long value', n: 3 });
+
+// An error in Bun.inspect: the message line has the error's own name; its own properties follow, not the name, code
+// last (also one that cannot be listed), the names to one width.
+{
+    const head = (e) => Bun.inspect(e).split('\n').filter((l) => !/^\s+at /.test(l) && !/^\s*\d+ \|/.test(l) && !/^\s+\^/.test(l)).join('|');
+    const plain = new Error('m');
+    plain.code = 'C';
+    plain.longerKey = 1;
+    console.log(head(plain));
+    class Named extends Error {
+        constructor(m) {
+            super(m);
+            Object.defineProperty(this, 'name', { value: 'NamedError', writable: true, enumerable: true, configurable: true });
+            this.code = 'X';
+            this.errno = '1';
+            this.severity = 'ERROR';
+        }
+    }
+    console.log(head(new Named('nm')));
+    const renamed = new Error('renamed');
+    renamed.name = 'Foo';
+    console.log(head(renamed));
+    console.log(head(Object.defineProperty(new TypeError('hidden code'), 'code', { value: 'E', writable: true, configurable: true })));
+}

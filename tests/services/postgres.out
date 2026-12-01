@@ -133,6 +133,8 @@ after unlisten   [ [ "second", "after" ] ]
 notify object    [ "TypeError", "ERR_INVALID_ARG_TYPE", "The \"payload\" argument must be of type string. Received an instance of Object", [] ]
 listen nothing   [ "TypeError", "ERR_INVALID_ARG_VALUE", "The argument 'channel' must be a non-empty string. Received undefined", [] ]
 listen no function [ "TypeError", "ERR_INVALID_ARG_TYPE", "The \"onnotify\" argument must be of type function. Received undefined", [] ]
+inspect query    [ "Query { }", "Query { executed }", "Query { cancelled error }", "Query { }" ]
+inspect error    [ "PostgresError: syntax error at or near \"selec\"", " errno: \"42601\",", " severity: \"ERROR\",", " position: \"1\",", " file: \"scan.l\",", " line: \"1188\",", " routine: \"scanner_yyerror\",", " code: \"ERR_POSTGRES_SYNTAX_ERROR\"", "", "" ]
 closed           "ok"
 burst            [ 500, 124750, true, [ "0", "count", "command", "lastInsertRowid", "affectedRows" ] ]
 first turn       [ [ "CREATE TABLE", 0, [] ], [ "INSERT", 1, [] ], [ "INSERT", 1, [] ], [ "SELECT", 2, [ { x: 1, }, { x: 2, } ] ] ]

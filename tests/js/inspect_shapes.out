@@ -55,4 +55,8 @@ Bob is 42 years and 42, {"a":1} [ 1 ]
   longPropertyName2: "another long value",
   n: 3,
 }
+error: m| longerKey: 1,|      code: "C"||
+NamedError: nm|    errno: "1",| severity: "ERROR",|     code: "X"||
+Foo: renamed|
+TypeError: hidden code| code: "E"||
 exit 0

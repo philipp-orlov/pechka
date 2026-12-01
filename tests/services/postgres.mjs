@@ -281,6 +281,15 @@ show('after too few', await sql`select 1 as ok`.values());
     await fails('listen nothing', () => sql.listen());
     await fails('listen no function', () => sql.listen('x'));
 }
+{
+    const q = sql`select 1 as a`;
+    const made = Bun.inspect(q);
+    await q;
+    const cancelled = sql`select 2 as b`.cancel();
+    cancelled.catch(() => {});
+    show('inspect query', [made, Bun.inspect(q), Bun.inspect(cancelled), Bun.inspect(sql('name'))]);
+    try { await sql`selec 1`; } catch (e) { show('inspect error', Bun.inspect(e).split('\n').filter((l) => !/^\s+at /.test(l) && !/^\s*\d+ \|/.test(l) && !/^\s+\^/.test(l))); }
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

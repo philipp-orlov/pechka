@@ -812,7 +812,10 @@ class Query extends Promise {
             return this._reject(typeof s.values === 'string' ? clientError('Query not called as a tagged template literal', 'ERR_POSTGRES_NOT_TAGGED_CALL')
                 : new SyntaxError('Invalid query: SQL Fragment cannot be executed or was misused'));
         }
-        if (s.cancelled) return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
+        if (s.cancelled) {
+            s.unsent = true;
+            return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
+        }
         try {
             if (s.text === undefined) {
                 const strings = s.strings, values = s.values;
@@ -858,6 +861,13 @@ class Query extends Promise {
     }
     get active() { return Boolean(this[kS].started) && native.promiseState(this)[0] === 0; }
     get cancelled() { return Boolean(this[kS].cancelled); }
+    // As Bun shows a query: its class and what it has done.
+    [Symbol.for('nodejs.util.inspect.custom')]() {
+        const s = this[kS];
+        const state = native.promiseState(this)[0];
+        const executed = s.started && !s.unsent && s.target !== null;
+        return 'Query { ' + [executed && state === 0 && 'active', s.cancelled && 'cancelled', executed && 'executed', state === 2 && 'error'].filter(Boolean).join(' ') + ' }';
+    }
 }
 const kQueryPrototype = Query.prototype;
 const kModes = { object: 0, values: 1, raw: 2 };
