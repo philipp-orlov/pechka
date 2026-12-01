@@ -200,6 +200,87 @@ show('after too few', await sql`select 1 as ok`.values());
     await fails('begin reserved', async () => [(await r`begin`).command, (await r`commit`).command]);
     r.release();
 }
+{
+    const fails = async (label, f) => { try { show(label, await f()); } catch (e) { show(label, [e.name, e.code, e.message, Object.keys(e)]); } };
+    const members = (o) => Object.entries(o).map(([k, v]) => k + '=' + (k === 'password' ? '*' : k === 'port' || k === 'hostname' ? '.' : typeof v === 'function' ? 'fn' : Bun.inspect(v)));
+    const url = process.env.DATABASE_URL;
+    show('options', members(sql.options));
+    show('options given', members(new SQL(url, { max: 3, idleTimeout: 5, maxLifetime: 60, connectionTimeout: 7, prepare: false, bigint: true, onconnect() {}, onclose() {} }).options));
+    show('options names', Object.entries(new SQL({ host: 'h', port: 1, user: 'u', pass: 'p', db: 'd', idle_timeout: 2, max_lifetime: 3, connection_timeout: 4, ssl: true }).options)
+        .map(([k, v]) => k + '=' + (k === 'tls' ? Object.keys(v) + ':' + v.serverName : v)));
+    show('options url', Object.entries(new SQL('postgres://u:p@h:5/d?sslmode=require&application_name=x').options).map(([k, v]) => k + '=' + (k === 'tls' ? typeof v : k === 'query' ? v.split('\0') : v)));
+    await fails('options max', () => new SQL(url, { max: 0 }));
+    await fails('options idle', () => new SQL(url, { idleTimeout: -1 }));
+    await fails('options adapter', () => new SQL(url, { adapter: 'nope' }));
+    show('SQL members', [SQL.length, Object.getOwnPropertyNames(SQL).sort(), SQL.camel, SQL.pascal, SQL.kebab, SQL.camel.column.from === SQL.toCamel]);
+    show('transforms', [SQL.toCamel('user_name_x'), SQL.fromCamel('userNameX'), SQL.toPascal('user_name'), SQL.fromPascal('UserName'), SQL.toKebab('user_name'), SQL.fromKebab('user-name')]);
+    const camel = new SQL(url, { transform: SQL.camel, max: 1 });
+    show('transform', [(await camel`select 1 as user_name, 2 as plain`)[0], (await camel.unsafe('select 1 as user_name'))[0]]);
+    await camel.close();
+    const fn = new SQL(url, { transform: { column: SQL.toPascal }, max: 1 });
+    show('transform function', (await fn`select 1 as user_name`)[0]);
+    await fn.close();
+    const noPrepare = new SQL(url, { prepare: false, max: 1 });
+    await noPrepare`select ${1} as a`;
+    show('prepare false', [(await noPrepare`select count(*)::int n from pg_prepared_statements`)[0].n, (await noPrepare`select ${'x'}::text as a, ${1} b`)[0]]);
+    await noPrepare.close();
+    const events = [];
+    const hooks = new SQL(url, { max: 1, onconnect: (e) => events.push(['connect', e]), onclose: (e) => events.push(['close', e && e.code]) });
+    await hooks`select 1`;
+    await hooks.close();
+    await new Promise((r) => setTimeout(r, 100));
+    show('hooks', events);
+    const pid = async (s) => (await s`select pg_backend_pid() p`)[0].p;
+    const idle = new SQL(url, { idleTimeout: 1, max: 1 });
+    const lifetime = new SQL(url, { maxLifetime: 1, max: 1 });
+    const pids = [await pid(idle), await pid(lifetime)];
+    await new Promise((r) => setTimeout(r, 1500));
+    show('idle and lifetime', [pids[0] !== await pid(idle), pids[1] !== await pid(lifetime)]);
+    await idle.close();
+    await lifetime.close();
+
+    // What a transaction and a reservation have.
+    show('members', [Object.keys(sql).sort().join(), await sql.begin(async (tx) => Object.keys(tx).sort().join())]);
+    await fails('tx reserve', () => sql.begin(async (tx) => { const r = await tx.reserve(); const out = [typeof r.release, (await r`select 1 as a`)[0]]; r.release(); return out; }));
+    await fails('tx close', () => sql.begin(async (tx) => { await tx.close(); }));
+    await fails('after tx close', () => sql`select 1 as a`.values());
+    await fails('connect', async () => [(await sql.connect()) === sql, await sql.begin(async (tx) => (await tx.connect()) === tx)]);
+    await fails('reserved', async () => {
+        const r = await sql.reserve();
+        const out = [Object.keys(r).sort().join(), (await r.connect()) === r, typeof r[Symbol.dispose], typeof r[Symbol.asyncDispose], typeof sql[Symbol.asyncDispose], await r.release(), await r.release()];
+        out.push(await r`select 1 as a`.then((v) => v[0], (e) => [e.code, e.message]));
+        return out;
+    });
+    await fails('reserved close', async () => { const r = await sql.reserve(); return [await r.close(), await r`select 1 as a`.then((v) => v[0], (e) => [e.code, e.message])]; });
+    await fails('distributed', () => sql.beginDistributed('pk_dtx1', async (tx) => { await tx`select 1`; return 5; }));
+    await fails('distributed commit', () => sql.commitDistributed('pk_dtx1'));
+    await fails('distributed rollback', () => sql.rollbackDistributed("pk'dtx"));
+    await fails('distributed throws', () => sql.beginDistributed('pk_dtx3', async () => { throw new Error('dt'); }));
+    await fails('distributed no fn', () => sql.beginDistributed('x'));
+    show('distributed names', [sql.distributed === sql.beginDistributed, sql.transaction === sql.begin]);
+
+    const got = [];
+    const first = await sql.listen('pk_ch', (p, ...rest) => got.push([p, rest]));
+    const second = await sql.listen('pk_ch', (p) => got.push(['second', p]));
+    const other = await sql.listen('Pk Other', (p) => got.push(['other', p]), () => got.push('onlisten'));
+    show('listen', [Object.getOwnPropertyNames(first), first.channel, typeof first.unlisten, first.constructor.name, first === second, other.channel]);
+    show('notify', await sql.notify('pk_ch', 'one'));
+    await sql.notify('Pk Other', 'two');
+    await sql`select pg_notify('pk_ch', 'three')`;
+    await sql.notify('pk_ch');
+    await new Promise((r) => setTimeout(r, 200));
+    show('notified', got);
+    got.length = 0;
+    show('unlisten', await first.unlisten());
+    await sql.notify('pk_ch', 'after');
+    await new Promise((r) => setTimeout(r, 200));
+    show('after unlisten', got);
+    await second.unlisten();
+    await other.unlisten();
+    await fails('notify object', () => sql.notify('pk_ch', { a: 1 }));
+    await fails('listen nothing', () => sql.listen());
+    await fails('listen no function', () => sql.listen('x'));
+}
 await sql`drop table pk_items`;
 await sql.close();
 show('closed', 'ok');

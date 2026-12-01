@@ -138,8 +138,10 @@ function encodeText(v) {
     return String(v);
 }
 class SQLJSONParameter {
-    constructor(value) { this.value = value; }
-    toJSON() { return this.value; }
+    constructor(value) {
+        this.value = value;
+        this.toJSON = function toJSON() { return value; };  // its own member, as Bun's
+    }
 }
 /// The text of a parameter that is no string, number, boolean or null.
 function param(v) {
@@ -305,8 +307,9 @@ class Connection {
             const sock = require('node/net').connect({ host: o.hostname, port: o.port });
             this.sock = sock;
             sock.setNoDelay(true);
-            this.timer = o.connectionTimeout > 0 ? setTimeout(() => this.fail(clientError('Connection timeout after ' + o.connectionTimeout + 's',
-                'ERR_POSTGRES_CONNECTION_TIMEOUT')), o.connectionTimeout * 1000) : null;
+            const timeout = o.connectionTimeout === undefined ? 30000 : o.connectionTimeout;
+            this.timer = timeout > 0 ? setTimeout(() => this.fail(clientError('Connection timeout after ' + timeout / 1000 + 's',
+                'ERR_POSTGRES_CONNECTION_TIMEOUT')), timeout) : null;
             sock.once('connect', () => {
                 if (!o.tls) {
                     sock._direct((chunk) => this.data(chunk));
@@ -317,7 +320,7 @@ class Connection {
                 sock.write(Buffer.concat([int32(8), int32(80877103)]));
                 sock.once('data', (b) => {
                     if (b[0] !== 0x53) return this.fail(clientError('The server does not support SSL connections', 'ERR_POSTGRES_TLS_NOT_AVAILABLE'));
-                    const secure = require('node/tls').connect({ socket: sock, servername: o.hostname, ...(typeof o.tls === 'object' ? o.tls : {}) });
+                    const secure = require('node/tls').connect({ socket: sock, servername: o.hostname, ...o.tls });
                     this.sock = secure;
                     secure.on('data', (chunk) => this.data(chunk));
                     secure.on('error', (e) => this.fail(clientError(e.message, 'ERR_POSTGRES_CONNECTION_CLOSED')));
@@ -334,7 +337,7 @@ class Connection {
     startup() {
         const o = this.options;
         const body = Buffer.concat([int32(196608), cstr('user'), cstr(o.username), cstr('database'), cstr(o.database),
-            cstr('client_encoding'), cstr('UTF8'), Buffer.from([0])]);
+            cstr('client_encoding'), cstr('UTF8'), Buffer.from(o.query), Buffer.from([0])]);
         this.sock.write(Buffer.concat([int32(body.length + 4), body]));
     }
     fail(error) {
@@ -349,7 +352,7 @@ class Connection {
         }
         for (const q of this.takeQueue()) q._reject(error);
         if (this.sock) this.sock.destroy();
-        if (this.onClose) this.onClose(this);
+        if (this.onClose) this.onClose(this, error);
     }
     /// Cancels a query of this connection, as Bun: one not sent yet fails and is not sent; for the one that runs, the
     /// server is asked to cancel it (and it fails with the server's error); one behind another is left. False: not here.
@@ -509,7 +512,12 @@ class Connection {
                 this.pid = b.readInt32BE(s);
                 this.secret = b.readInt32BE(s + 4);
                 return;
-            case 0x53: case 0x4e: case 0x41: return;                 // S parameter, N notice, A notification
+            case 0x41: {                                             // A notification
+                const end = b.indexOf(0, s + 4);
+                if (this.onNotify) this.onNotify(b.toString('utf8', s + 4, end), b.toString('utf8', end + 1, e - 1));
+                return;
+            }
+            case 0x53: case 0x4e: return;                            // S parameter, N notice
             case 0x5a: {                                             // Z ready for query
                 if (this.startDone) {
                     if (this.timer) clearTimeout(this.timer);
@@ -561,10 +569,10 @@ class Connection {
                     i += 18;
                 }
                 if (this.options.bigint) for (const f of fields) if (f[1] === 20 || f[1] === 1016) f[1] = -f[1];
-                if (st !== null) describe(st, fields);
+                if (st !== null) describe(st, fields, this.options.transform);
                 else {
                     this.fields = fields;
-                    this.cur = describe({ np: 0, text: queue[h][kS].text, types: [] }, fields);
+                    this.cur = describe({ np: 0, text: queue[h][kS].text, types: [] }, fields, this.options.transform);
                 }
                 return;
             }
@@ -705,13 +713,18 @@ class Connection {
         let key = text;
         let st = described;
         if (st === undefined) {
-            st = this.statements.get(key);
+            st = this.options.prepare ? this.statements.get(key) : undefined;
             if (st !== undefined && (st.sig !== sig || st.np !== n)) {
                 key = text + '\0' + n + '\0' + sig;
                 st = this.statements.get(key);
             }
         }
-        if (st !== undefined) {
+        if (st === undefined && !this.options.prepare) {
+            // No statement is kept: each query is parsed, bound and run with the unnamed one.
+            st = { name: '', key, text, np: n, sig, types: typesOf(sig, n) || new Array(n).fill(0), fields: null, keys: null, oids: null, jsCols: null, like: null, json: null, proto: null };
+            this.pending.push(1, '', text, p, st.types);
+            this.queue.push(query, st, undefined, mode);
+        } else if (st !== undefined) {
             if (st.json !== null) {
                 if (p === params) p = params.slice();
                 for (const i of st.json)
@@ -771,10 +784,14 @@ function typesOf(sig, n) {
 /// decodes afterwards for jsCols, or passes on).
 const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
 const kJsTypes = new Set([1082, 1114, 1184, 17, -20]);  // date, timestamp, timestamptz, bytea (and the arrays)
-function describe(st, fields) {
+function describe(st, fields, transform) {
     st.proto = resultPrototype({ string: st.text, types: st.types || [], columns: fields.map((f) => ({ name: f[0], type: Math.abs(f[1]), table: f[2], number: f[3] })) });
     st.fields = fields;
     st.keys = fields.map((f) => f[0]);
+    if (transform) {
+        const from = typeof transform.column === 'function' ? transform.column : transform.column && transform.column.from;
+        if (from) st.keys = st.keys.map((k) => from(k));
+    }
     st.like = proto.pgLike(st.keys);
     st.oids = fields.map((f) => (kNativeTypes.has(f[1]) ? f[1] : 0));
     st.jsCols = [];
@@ -818,9 +835,7 @@ class Query extends Promise {
             return;
         }
         if (s.simple && s.params.length !== 0) {
-            const e = new TypeError('simple query cannot have parameters');
-            e.code = 'ERR_INVALID_ARG_TYPE';
-            this._reject(e);
+            this._reject(invalidArgument('simple query cannot have parameters', 'ERR_INVALID_ARG_TYPE'));
             return;
         }
         s.target(this);
@@ -863,35 +878,82 @@ function makeQuery(target, strings, values, unsafeText, unsafeParams) {
 }
 
 // ---- options ----
+const kSslModes = { disable: 0, prefer: 1, require: 2, 'verify-ca': 3, 'verify-full': 4 };
+/// The options as Bun's SQL shows them (sql.options): its names, order and defaults; times in milliseconds.
 function parseOptions(url, options) {
     if (url && typeof url === 'object' && !(url instanceof URL)) { options = url; url = undefined; }
     options = options || {};
     const env = process.env;
     url = url || options.url || env.POSTGRES_URL || env.DATABASE_URL || env.PGURL || env.PG_URL;
-    const o = {
-        hostname: options.hostname || options.host || env.PGHOST || 'localhost',
-        port: Number(options.port || env.PGPORT || 5432),
-        username: options.username || options.user || env.PGUSER || env.USER || 'postgres',
-        password: options.password || options.pass || env.PGPASSWORD || '',
-        database: options.database || options.db || env.PGDATABASE || '',
-        tls: options.tls || options.ssl || false,
-        bigint: options.bigint,
-        max: options.max || 10,
-        connectionTimeout: options.connectionTimeout ?? options.connection_timeout ?? 30,
-    };
+    const adapter = options.adapter === undefined ? 'postgres' : options.adapter;
+    if (!['postgres', 'sqlite', 'mysql', 'mariadb'].includes(adapter))
+        throw new Error('Unsupported adapter: ' + adapter + '. Supported adapters: "postgres", "sqlite", "mysql", "mariadb"');
+    let tls = options.tls || options.ssl || undefined, sslMode = tls ? 2 : 0, query = '';
+    // What the program gives goes before the URL, and the URL before the environment.
+    const from = {};
     if (url) {
         const u = new URL(String(url));
-        if (u.hostname) o.hostname = decodeURIComponent(u.hostname);
-        if (u.port) o.port = Number(u.port);
-        if (u.username) o.username = decodeURIComponent(u.username);
-        if (u.password) o.password = decodeURIComponent(u.password);
-        if (u.pathname.length > 1) o.database = decodeURIComponent(u.pathname.slice(1));
-        const mode = u.searchParams.get('sslmode');
-        if (mode && mode !== 'disable') o.tls = true;
+        if (u.hostname) from.hostname = decodeURIComponent(u.hostname);
+        if (u.port) from.port = u.port;
+        if (u.username) from.username = decodeURIComponent(u.username);
+        if (u.password) from.password = decodeURIComponent(u.password);
+        if (u.pathname.length > 1) from.database = decodeURIComponent(u.pathname.slice(1));
+        for (const [k, v] of u.searchParams) {
+            if (k !== 'sslmode') query += k + '\0' + v + '\0';  // parameters of the start of a connection
+            else if (kSslModes[v]) { sslMode = kSslModes[v]; tls = tls || true; }
+        }
     }
+    const o = {
+        adapter,
+        hostname: options.hostname || options.host || from.hostname || env.PGHOST || 'localhost',
+        port: Number(options.port || from.port || env.PGPORT || 5432),
+        username: options.username || options.user || from.username || env.PGUSER || env.USER || 'postgres',
+        password: options.password || options.pass || from.password || env.PGPASSWORD || '',
+        database: options.database || options.db || from.database || env.PGDATABASE || '',
+    };
     if (!o.database) o.database = o.username;
+    // tls: undefined, or the options of the TLS connection with the server's name.
+    o.tls = tls ? Object.assign(Object.create(null), { serverName: o.hostname }, typeof tls === 'object' ? tls : null) : undefined;
+    o.prepare = options.prepare !== false;
+    o.allowPublicKeyRetrieval = false;
+    o.foundRows = false;
+    o.channelBinding = 'disable';
+    o.bigint = options.bigint;
+    o.sslMode = sslMode;
+    o.query = query;
+    const invalid = (name, range, v) => invalidArgument("The property 'options." + name + "' must be a non-negative integer " + range + '. Received ' + Bun.inspect(v),
+        'ERR_INVALID_ARG_VALUE');
+    o.max = options.max === undefined || options.max === null ? 10 : Number(options.max);
+    if (!(o.max >= 1 && o.max <= 2 ** 31) || o.max % 1 !== 0) throw invalid('max', 'between 1 and 2^31', o.max);
+    // Seconds from the program, milliseconds here; a member only when the program gave one.
+    for (const [name, other] of [['idleTimeout', 'idle_timeout'], ['connectionTimeout', 'connection_timeout'], ['maxLifetime', 'max_lifetime']]) {
+        const v = options[name] ?? options[other];
+        if (v === undefined || v === null) continue;
+        const n = Number(v);
+        if (!(n >= 0 && n < 2 ** 31)) throw invalid(other, 'less than 2^31', n);
+        o[name] = n * 1000;
+    }
+    if (typeof options.onconnect === 'function') o.onconnect = options.onconnect;
+    if (typeof options.onclose === 'function') o.onclose = options.onclose;
+    if (options.transform) o.transform = options.transform;
     return o;
 }
+
+// As Bun's SQL.camel, SQL.pascal and SQL.kebab: the names of a result's columns from the database's snake_case.
+function toPascal(x) {
+    let out = x[0].toUpperCase();
+    for (let i = 1; i < x.length; i++) out += x[i] === '_' ? x[++i].toUpperCase() : x[i];
+    return out;
+}
+function toCamel(x) {
+    let out = x[0];
+    for (let i = 1; i < x.length; i++) out += x[i] === '_' ? x[++i].toUpperCase() : x[i];
+    return out;
+}
+const toKebab = (x) => x.replace(/_/g, '-');
+const fromCamel = (x) => x.replace(/([A-Z])/g, '_$1').toLowerCase();
+const fromPascal = (x) => (x.slice(0, 1) + x.slice(1).replace(/([A-Z])/g, '_$1')).toLowerCase();
+const fromKebab = (x) => x.replace(/-/g, '_');
 
 // ---- the pool and the sql function ----
 class Pool {
@@ -911,7 +973,13 @@ class Pool {
         if (this.closed) return use(null, clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
         while (this.idle.length) {
             const c = this.idle.pop();
-            if (!c.closed) return use(c);
+            if (c.closed) continue;
+            // A connection past its lifetime is closed when it has no query, and another one opens.
+            if (this.options.maxLifetime > 0 && Date.now() - c.born > this.options.maxLifetime && c.queue.length === c.head && c.parked === null) {
+                c.close();
+                continue;
+            }
+            return use(c);
         }
         if (this.all.length < this.options.max) {
             const conn = this.connect();
@@ -932,12 +1000,19 @@ class Pool {
                 else q._reject(error);
             }
         };
-        conn.onClose = (x) => {
+        const o = this.options;
+        conn.born = Date.now();
+        conn.onClose = (x, error) => {
             this.drop(x);
             const i = this.idle.indexOf(x);
             if (i >= 0) this.idle.splice(i, 1);
+            if (x.idleTimer) clearTimeout(x.idleTimer);
+            if (o.onclose) o.onclose(error || clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
         };
-        conn.open().catch(() => this.drop(conn));
+        conn.open().then(() => { if (o.onconnect) o.onconnect(null); }, (e) => {
+            this.drop(conn);
+            if (o.onconnect) o.onconnect(e);
+        });
         return conn;
     }
     drop(c) {
@@ -947,8 +1022,20 @@ class Pool {
     release(c) {
         if (c.closed) return;
         const next = this.waiting.shift();
-        if (next) next(c);
-        else this.idle.push(c);
+        if (next) return next(c);
+        this.idle.push(c);
+        if (this.options.idleTimeout > 0) this.idleAfter(c);
+    }
+    /// Closes an idle connection that has had no query for idleTimeout.
+    idleAfter(c) {
+        if (c.idleTimer) clearTimeout(c.idleTimer);
+        c.idleTimer = setTimeout(() => {
+            c.idleTimer = null;
+            if (c.closed || c.held) return;
+            if (c.queue.length === c.head && c.parked === null && this.idle.includes(c)) c.close();
+            else if (this.idle.includes(c)) this.idleAfter(c);
+        }, this.options.idleTimeout);
+        if (c.idleTimer.unref) c.idleTimer.unref();
     }
     /// The least busy connection that no transaction or reservation holds, 'not' left out. One that still starts
     /// counts: it sends its queries when it has started.
@@ -1029,7 +1116,8 @@ function makeSql(run, pool, extra) {
     sql.file = async (path, params) => makeQuery(run, null, null, await require('node/fs').promises.readFile(path, 'utf8'), params);
     sql.options = pool.options;
     sql.flush = () => {};
-    Object.assign(sql, extra);
+    Object.assign(sql, pool.common, extra);
+    if (sql.connect === undefined) sql.connect = async () => sql;  // a held connection is connected
     return sql;
 }
 
@@ -1051,16 +1139,16 @@ function held(conn) {
 }
 
 /// The arguments of begin: (fn) or (options, fn). Bun's errors for others.
+const bad = (name, kind, v) => invalidArgument("The argument '" + name + "' must be a " + kind + '. Received ' + Bun.inspect(v), 'ERR_INVALID_ARG_VALUE');
 function beginArguments(opts, fn) {
     if (typeof opts === 'function') return ['', opts];
-    const bad = (name, kind, v) => Object.assign(new TypeError("The argument '" + name + "' must be a " + kind + '. Received ' + Bun.inspect(v)), { code: 'ERR_INVALID_ARG_VALUE' });
     if (typeof opts !== 'string') throw bad('options', 'string', opts);
     if (typeof fn !== 'function') throw bad('fn', 'function', fn);
     return [opts, fn];
 }
 
 /// A transaction on a held connection: fn(tx), then COMMIT, or ROLLBACK when it throws.
-async function transact(conn, pool, opts, fn) {
+async function transact(conn, pool, opts, fn, prepared) {
     const tx = makeSql(held(conn), pool, {});
     let n = 0;
     tx.savepoint = async (name, body) => {
@@ -1080,20 +1168,36 @@ async function transact(conn, pool, opts, fn) {
     tx.begin = tx.transaction = async () => {
         throw clientError('cannot call begin inside a transaction use savepoint() instead', 'ERR_POSTGRES_INVALID_TRANSACTION_STATE');
     };
+    tx.close = tx.end = async () => conn.close();  // as Bun: the transaction's connection closes, and COMMIT fails
     try {
         await tx.unsafe('BEGIN' + (opts ? ' ' + opts : ''));
         let r = await fn(tx);
         if (Array.isArray(r)) r = await Promise.all(r);
-        await tx.unsafe('COMMIT');
+        // A distributed transaction is prepared under its name, for commitDistributed or rollbackDistributed.
+        await tx.unsafe(prepared === undefined ? 'COMMIT' : 'PREPARE TRANSACTION ' + distributedName(prepared));
         return r;
     } catch (e) {
         if (!conn.closed) await tx.unsafe('ROLLBACK').catch(() => {});
         throw e;
     }
 }
+/// The name of a distributed transaction as a literal; as Bun, one with a quote is refused.
+function distributedName(name) {
+    if (String(name).includes("'")) throw new Error('Distributed transaction name cannot contain single quotes.');
+    return "'" + name + "'";
+}
+const invalidArgument = (message, code) => Object.defineProperty(new TypeError(message), 'code', { value: code, writable: true, configurable: true });
+class ListenSubscription {
+    constructor(channel, unlisten) {
+        this.channel = channel;
+        Object.defineProperty(this, kUnlisten, { value: unlisten });
+    }
+    unlisten() { return this[kUnlisten](); }
+}
+const kUnlisten = Symbol('unlisten');
 
-function SQL(url, options) {
-    const o = parseOptions(url, options);
+function SQL(...args) {
+    const o = parseOptions(args[0], args[1]);
     const pool = new Pool(o);
     const hold = () => new Promise((resolve, reject) => pool.acquire((c, e) => {
         if (!c) return reject(e);
@@ -1101,7 +1205,96 @@ function SQL(url, options) {
         resolve(c);
     }));
     const unhold = (c) => { c.held = false; pool.release(c); };
-    const extra = {
+    // One held connection listens for all channels; it goes back to the pool with the last unlisten.
+    const channels = new Map();
+    let listener = null;
+    const listen = async (channel, onnotify, onlisten) => {
+        if (typeof channel !== 'string' || channel === '') throw bad('channel', 'non-empty string', channel);
+        if (typeof onnotify !== 'function')
+            throw invalidArgument('The "onnotify" argument must be of type function. Received ' + Bun.inspect(onnotify), 'ERR_INVALID_ARG_TYPE');
+        if (listener === null) {
+            listener = hold().then((conn) => {
+                conn.onNotify = (name, payload) => { for (const fn of (channels.get(name) || []).slice()) fn(payload); };
+                return makeSql(held(conn), pool, { conn });
+            });
+        }
+        const on = await listener;
+        const name = '"' + channel.replace(/"/g, '""') + '"';
+        let fns = channels.get(channel);
+        if (fns === undefined) {
+            channels.set(channel, fns = []);
+            await on.unsafe('LISTEN ' + name);
+        }
+        fns.push(onnotify);
+        if (typeof onlisten === 'function') onlisten();
+        return new ListenSubscription(channel, async () => {
+            const i = fns.indexOf(onnotify);
+            if (i < 0) return;
+            fns.splice(i, 1);
+            if (fns.length !== 0 || channels.get(channel) !== fns) return;
+            channels.delete(channel);
+            if (!on.conn.closed) await on.unsafe('UNLISTEN ' + name);
+            if (channels.size === 0 && listener !== null) {
+                listener = null;
+                on.conn.onNotify = null;
+                unhold(on.conn);
+            }
+        });
+    };
+    const reserve = async () => {
+        const conn = await hold();
+        const inner = held(conn);
+        let released = false;
+        // As Bun: a query on a reservation that was released fails.
+        const run = (q) => (released ? q._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED')) : inner(q));
+        run.cancel = inner.cancel;
+        const r = makeSql(run, pool, {});
+        r.release = () => {
+            if (released) return;
+            released = true;
+            unhold(conn);
+        };
+        r.close = r.end = async () => {
+            released = true;
+            conn.close();
+        };
+        r[Symbol.dispose] = r[Symbol.asyncDispose] = async () => r.release();
+        r.begin = r.transaction = async (opts, fn) => transact(conn, pool, ...beginArguments(opts, fn));
+        return r;
+    };
+    const run = (q) => {
+        // As Bun: BEGIN on a pool would open a transaction on one connection of many; only sql.begin, a reserved
+        // connection or a pool of one may.
+        const text = q[kS].text, c0 = text.charCodeAt(0) | 32, c1 = text.charCodeAt(1) | 32;
+        if (o.max > 1 && (c0 === 32 || (c0 === 98 && c1 === 101) || (c0 === 115 && c1 === 116)) && /^\s*(begin|start\s+transaction)\b/i.test(text))
+            return q._reject(clientError('Only use sql.begin, sql.reserved or max: 1', 'ERR_POSTGRES_UNSAFE_TRANSACTION'));
+        pool.run(q);
+    };
+    run.cancel = (q) => pool.cancel(q);
+    // What the pool's sql, a transaction's and a reservation's all have.
+    pool.common = {
+        reserve,
+        listen,
+        notify(channel, payload = '') {
+            if (typeof payload !== 'string')
+                throw invalidArgument('The "payload" argument must be of type string. Received ' + (payload === null ? 'null' : typeof payload === 'object' ? 'an instance of ' + payload.constructor.name : 'type ' + typeof payload), 'ERR_INVALID_ARG_TYPE');
+            return makeQuery(run, null, null, 'select pg_notify($1, $2)', [channel, payload]);
+        },
+        async beginDistributed(name, fn) {
+            distributedName(name);
+            if (typeof fn !== 'function') throw bad('fn', 'function', fn);
+            const conn = await hold();
+            try {
+                return await transact(conn, pool, '', fn, name);
+            } finally {
+                unhold(conn);
+            }
+        },
+        commitDistributed: async (name) => makeQuery(run, null, null, 'COMMIT PREPARED ' + distributedName(name)),
+        rollbackDistributed: async (name) => makeQuery(run, null, null, 'ROLLBACK PREPARED ' + distributedName(name)),
+    };
+    pool.common.distributed = pool.common.beginDistributed;
+    const sql = makeSql(run, pool, {
         async begin(opts, fn) {
             [opts, fn] = beginArguments(opts, fn);
             const conn = await hold();
@@ -1111,33 +1304,20 @@ function SQL(url, options) {
                 unhold(conn);
             }
         },
-        async reserve() {
-            const conn = await hold();
-            const r = makeSql(held(conn), pool, {});
-            r.release = () => unhold(conn);
-            r.begin = r.transaction = async (opts, fn) => transact(conn, pool, ...beginArguments(opts, fn));
-            r[Symbol.dispose] = r.release;
-            return r;
-        },
         async connect() {
             unhold(await hold());
+            return sql;
         },
         async close() { pool.close(); },
         async end() { pool.close(); },
-    };
-    extra.transaction = extra.begin;
-    // As Bun: BEGIN on a pool would open a transaction on one connection of many; only sql.begin, a reserved
-    // connection or a pool of one may.
-    const run = (q) => {
-        const text = q[kS].text, c0 = text.charCodeAt(0) | 32, c1 = text.charCodeAt(1) | 32;
-        if (o.max > 1 && (c0 === 32 || (c0 === 98 && c1 === 101) || (c0 === 115 && c1 === 116)) && /^\s*(begin|start\s+transaction)\b/i.test(text))
-            return q._reject(clientError('Only use sql.begin, sql.reserved or max: 1', 'ERR_POSTGRES_UNSAFE_TRANSACTION'));
-        pool.run(q);
-    };
-    run.cancel = (q) => pool.cancel(q);
-    return makeSql(run, pool, extra);
+        async [Symbol.asyncDispose]() { pool.close(); },
+    });
+    sql.transaction = sql.begin;
+    return sql;
 }
 SQL.SQLError = SQLError;
+Object.assign(SQL, { toCamel, fromCamel, toPascal, fromPascal, toKebab, fromKebab,
+    camel: { column: { from: toCamel, to: fromCamel } }, pascal: { column: { from: toPascal, to: fromPascal } }, kebab: { column: { from: toKebab, to: fromKebab } } });
 SQL.PostgresError = PostgresError;
 SQL.MySQLError = MySQLError;
 SQL.SQLiteError = SQLiteError;
