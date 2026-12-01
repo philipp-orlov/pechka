@@ -11,8 +11,9 @@ const newPromise = native.promise, settle = native.settle, fail = native.fail;
 
 // The one member of a query, a symbol: its state. A program that lists a query's members sees none, as with Bun. The
 // state has target (who runs the query), strings and values (of a template), text and params (made at the start for
-// a template), started, and when they are set mode, simple, fragment and cancelled.
+// a template), and flags: the bits below, and the mode from bit 5 (0 objects, 1 values, 2 raw).
 const kS = Symbol('state');
+const kStarted = 1, kFragment = 2, kCancelled = 4, kSimple = 8, kUnsent = 16, kModeShift = 5;
 
 // ---- errors ----
 class SQLError extends Error {
@@ -175,7 +176,7 @@ function build(strings, values, params) {
             if (typeof v[kS].values !== 'string') throw new SyntaxError('Invalid query: SQL Fragment cannot be executed or was misused');
             text += quoteIdent(v[kS].values);
         } else if (v instanceof Query && v[kS].strings) {
-            v[kS].fragment = true;
+            v[kS].flags |= kFragment;
             text += build(v[kS].strings, v[kS].values, params);
         } else {
             params.push(v);
@@ -266,9 +267,9 @@ function decodeRows(st, rows, mode) {
         }
 }
 // In a connection's queue for a statement that is described before its first query is sent.
-const kPrepare = { [kS]: {} };
+const kPrepare = { [kS]: { flags: 0 } };
 // In the place of a canceled query whose messages are sent all the same.
-const kDropped = { [kS]: {}, _resolve() {}, _reject() {} };
+const kDropped = { [kS]: { flags: 0 }, _resolve() {}, _reject() {} };
 
 // ---- one connection ----
 class Connection {
@@ -423,7 +424,7 @@ class Connection {
             if (h < queue.length && this.startDone === null) {
                 const st = queue[h + 1];
                 const d = st !== null ? st : this.cur;  // who knows the columns
-                const mode = lateMode ? (queue[h + 3] = (kModes[queue[h][kS].mode] | 0)) : queue[h + 3];
+                const mode = lateMode ? (queue[h + 3] = (queue[h][kS].flags >> kModeShift)) : queue[h + 3];
                 const known = mode !== 2 && d !== null && d.keys !== null;
                 const settle = st === null || !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
                 const r = proto.pgParse(b, at, queue, h, known ? d.keys : null, known ? d.oids : null, known ? d.like : null, mode, settle,
@@ -480,8 +481,8 @@ class Connection {
             const parked = this.parked;
             this.parked = null;
             if (error) parked[0]._reject(error);
-            else if (parked[0] !== kDropped) this.run(parked[0], st);
-            for (let i = 1; i < parked.length; i++) this.run(parked[i]);
+            else if (parked[0] !== kDropped) this.run(parked[0], parked[0][kS], st);
+            for (let i = 1; i < parked.length; i++) this.run(parked[i], parked[i][kS]);
             return;
         }
         if (error) return query._reject(error);
@@ -664,16 +665,15 @@ class Connection {
         this.fail(clientError('Unsupported authentication method ' + kind, 'ERR_POSTGRES_UNSUPPORTED_AUTHENTICATION_METHOD'));
     }
     /// Sends a built query (with the others of this turn, in one write); it is settled when the server is ready again.
-    run(query, described) {
+    run(query, s, described) {
         if (this.closed) return query._reject(clientError('Connection closed', 'ERR_POSTGRES_CONNECTION_CLOSED'));
         if (this.parked !== null) {
             this.parked.push(query);
             return;
         }
-        const s = query[kS];
         const text = s.text, params = s.params;
-        const mode = kModes[s.mode] | 0;
-        if (s.simple) {
+        const mode = s.flags >> kModeShift;
+        if (s.flags & kSimple) {
             this.queue.push(query, null, undefined, mode);
             this.pending.push(3, null, text, null, null);
             this.schedule();
@@ -800,22 +800,29 @@ function describe(st, fields, transform) {
 }
 
 // ---- queries ----
+/// Whether a text begins a transaction. The first letters are looked at before the pattern, which few texts need.
+function beginsTransaction(text) {
+    const c0 = text.charCodeAt(0) | 32, c1 = text.charCodeAt(1) | 32;
+    return (c0 === 32 || (c0 === 98 && c1 === 101) || (c0 === 115 && c1 === 116)) && /^\s*(begin|start\s+transaction)\b/i.test(text);
+}
 class Query extends Promise {
     static get [Symbol.species]() { return Promise; }
     _start() {
         const s = this[kS];
-        if (s.started) return;
-        s.started = true;
-        if (s.fragment) return;
+        const flags = s.flags;
+        if (flags & kStarted) return;
+        s.flags = flags | kStarted;
+        if (flags & kFragment) return;
         if (s.target === null) {
             // sql(value) with no template: only a part of a query.
             return this._reject(typeof s.values === 'string' ? clientError('Query not called as a tagged template literal', 'ERR_POSTGRES_NOT_TAGGED_CALL')
                 : new SyntaxError('Invalid query: SQL Fragment cannot be executed or was misused'));
         }
-        if (s.cancelled) {
-            s.unsent = true;
+        if (flags & kCancelled) {
+            s.flags |= kUnsent;
             return this._reject(clientError('Query cancelled', 'ERR_POSTGRES_QUERY_CANCELLED'));
         }
+        let check = false;
         try {
             if (s.text === undefined) {
                 const strings = s.strings, values = s.values;
@@ -823,7 +830,9 @@ class Query extends Promise {
                     let text = kTexts.get(strings);
                     if (text === undefined) {
                         text = build(strings, values, []);
-                        kTexts.set(strings, text);
+                        // A text that may not run on a pool is not kept: it is looked at each time, below.
+                        if (beginsTransaction(text)) check = true;
+                        else kTexts.set(strings, text);
                     }
                     s.text = text;
                     s.params = values;
@@ -831,17 +840,24 @@ class Query extends Promise {
                     const params = [];
                     s.text = build(strings, values, params);
                     s.params = params;
+                    check = true;
                 }
+            } else {
+                check = true;
             }
         } catch (e) {
             this._reject(e);
             return;
         }
-        if (s.simple && s.params.length !== 0) {
+        if (flags & kSimple && s.params.length !== 0) {
             this._reject(invalidArgument('simple query cannot have parameters', 'ERR_INVALID_ARG_TYPE'));
             return;
         }
-        s.target(this);
+        // As Bun: BEGIN on a pool would open a transaction on one connection of many; only sql.begin, a reserved
+        // connection or a pool of one may.
+        if (check && s.target.pooled && beginsTransaction(s.text))
+            return this._reject(clientError('Only use sql.begin, sql.reserved or max: 1', 'ERR_POSTGRES_UNSAFE_TRANSACTION'));
+        s.target(this, s);
     }
     _resolve(v) { settle(this, v); }
     _reject(e) { fail(this, e); }
@@ -850,27 +866,33 @@ class Query extends Promise {
         return super.then(onFulfilled, onRejected);
     }
     execute() { this._start(); return this; }
-    values() { this[kS].mode = 'values'; if (this[kS].started) lateMode = true; return this; }
-    raw() { this[kS].mode = 'raw'; if (this[kS].started) lateMode = true; return this; }
-    simple() { this[kS].simple = true; return this; }
-    cancel() {
-        if (this[kS].cancelled) return this;
-        this[kS].cancelled = true;
-        if (this[kS].started && this[kS].target !== null && this[kS].target.cancel) this[kS].target.cancel(this);
+    values() { return this._mode(1); }
+    raw() { return this._mode(2); }
+    _mode(mode) {
+        const s = this[kS];
+        s.flags = (s.flags & 31) | (mode << kModeShift);
+        if (s.flags & kStarted) lateMode = true;
         return this;
     }
-    get active() { return Boolean(this[kS].started) && native.promiseState(this)[0] === 0; }
-    get cancelled() { return Boolean(this[kS].cancelled); }
+    simple() { this[kS].flags |= kSimple; return this; }
+    cancel() {
+        const s = this[kS];
+        if (s.flags & kCancelled) return this;
+        s.flags |= kCancelled;
+        if (s.flags & kStarted && s.target !== null && s.target.cancel) s.target.cancel(this);
+        return this;
+    }
+    get active() { return (this[kS].flags & kStarted) !== 0 && native.promiseState(this)[0] === 0; }
+    get cancelled() { return (this[kS].flags & kCancelled) !== 0; }
     // As Bun shows a query: its class and what it has done.
     [Symbol.for('nodejs.util.inspect.custom')]() {
         const s = this[kS];
         const state = native.promiseState(this)[0];
-        const executed = s.started && !s.unsent && s.target !== null;
-        return 'Query { ' + [executed && state === 0 && 'active', s.cancelled && 'cancelled', executed && 'executed', state === 2 && 'error'].filter(Boolean).join(' ') + ' }';
+        const executed = (s.flags & (kStarted | kUnsent)) === kStarted && s.target !== null;
+        return 'Query { ' + [executed && state === 0 && 'active', s.flags & kCancelled && 'cancelled', executed && 'executed', state === 2 && 'error'].filter(Boolean).join(' ') + ' }';
     }
 }
 const kQueryPrototype = Query.prototype;
-const kModes = { object: 0, values: 1, raw: 2 };
 // A query got its mode after it was sent: from then on each result reads its query's mode, and C++ settles one at a time.
 let lateMode = false;
 /// A query of a template (strings and values), or of a text and its parameters (strings null). It is a promise the
@@ -878,11 +900,11 @@ let lateMode = false;
 function makeQuery(target, strings, values, unsafeText, unsafeParams) {
     const q = newPromise(kQueryPrototype);
     if (unsafeText === undefined) {
-        q[kS] = { target, strings, values, text: undefined, params: undefined, started: false };
+        q[kS] = { target, strings, values, text: undefined, params: undefined, flags: 0 };
     } else {
         // As Bun: a text with no parameters is a simple query (it may hold many statements).
         const params = unsafeParams || [];
-        q[kS] = { target, strings: null, values: null, text: unsafeText, params, started: false, simple: params.length === 0 };
+        q[kS] = { target, strings: null, values: null, text: unsafeText, params, flags: params.length === 0 ? kSimple : 0 };
     }
     return q;
 }
@@ -1006,7 +1028,7 @@ class Pool {
         conn.onUnsent = (x, queries, error) => {
             for (const q of queries) {
                 const c = this.pick(x);
-                if (c !== null) c.run(q);
+                if (c !== null) c.run(q, q[kS]);
                 else q._reject(error);
             }
         };
@@ -1066,7 +1088,7 @@ class Pool {
     }
     /// One query on any connection. When every connection is in use and no more may be opened, it goes behind the
     /// queries already put on the least busy one (pipelining: the server answers in order).
-    run(query) {
+    run(query, s) {
         if (!this.closed && this.idle.length === 0 && this.all.length >= this.options.max) {
             // A pick serves more queries as the burst of this turn grows (16 at most): the connections are not
             // compared for each query of a large burst, and a few queries still go one to a connection.
@@ -1077,7 +1099,7 @@ class Pool {
                 if (this.picks === 1) queueMicrotask(this.endTurn);
             }
             if (best !== null) {
-                best.run(query);
+                best.run(query, s);
                 return;
             }
         }
@@ -1087,14 +1109,14 @@ class Pool {
             const c = this.connect();
             const done = () => this.release(c);
             query.then(done, done);
-            c.run(query);
+            c.run(query, s);
             return;
         }
         this.acquire((c, err) => {
             if (!c) return query._reject(err);
             const done = () => this.release(c);
             query.then(done, done);
-            c.run(query);
+            c.run(query, s);
         });
     }
     cancel(query) {
@@ -1117,7 +1139,7 @@ function makeSql(run, pool, extra) {
             return new SQLHelper(rows, values.length !== 0 ? values : typeof rows[0] === 'object' && rows[0] !== null && !(rows[0] instanceof Date) ? Object.keys(rows[0]) : []);
         }
         const q = newPromise(kQueryPrototype);
-        q[kS] = { target: null, strings: null, values: strings, text: undefined, params: undefined, started: false };
+        q[kS] = { target: null, strings: null, values: strings, text: undefined, params: undefined, flags: 0 };
         return q;
     }
     sql.unsafe = (text, params) => makeQuery(run, null, null, String(text), params);
@@ -1140,7 +1162,7 @@ function held(conn) {
             prev.then(() => {
                 const fin = () => done();
                 query.then(fin, fin);
-                conn.run(query);
+                conn.run(query, query[kS]);
             });
         });
     };
@@ -1272,15 +1294,9 @@ function SQL(...args) {
         r.begin = r.transaction = async (opts, fn) => transact(conn, pool, ...beginArguments(opts, fn));
         return r;
     };
-    const run = (q) => {
-        // As Bun: BEGIN on a pool would open a transaction on one connection of many; only sql.begin, a reserved
-        // connection or a pool of one may.
-        const text = q[kS].text, c0 = text.charCodeAt(0) | 32, c1 = text.charCodeAt(1) | 32;
-        if (o.max > 1 && (c0 === 32 || (c0 === 98 && c1 === 101) || (c0 === 115 && c1 === 116)) && /^\s*(begin|start\s+transaction)\b/i.test(text))
-            return q._reject(clientError('Only use sql.begin, sql.reserved or max: 1', 'ERR_POSTGRES_UNSAFE_TRANSACTION'));
-        pool.run(q);
-    };
+    const run = (q, s) => pool.run(q, s);
     run.cancel = (q) => pool.cancel(q);
+    run.pooled = o.max > 1;  // BEGIN may not run here
     // What the pool's sql, a transaction's and a reservation's all have.
     pool.common = {
         reserve,
