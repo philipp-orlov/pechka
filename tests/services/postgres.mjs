@@ -76,6 +76,14 @@ show('closed', 'ok');
     await pool.close();
 }
 {
+    // The queries of the first turn keep their order on a connection that still starts.
+    const one = new SQL({ url: process.env.DATABASE_URL, max: 1 });
+    const r = await Promise.allSettled([one`create temp table pk_order (x int)`, one`insert into pk_order values (${1})`,
+        one`insert into pk_order values (${2})`, one`select x from pk_order order by x`]);
+    show('first turn', r.map((x) => (x.status === 'fulfilled' ? [x.value.command, x.value.count, [...x.value]] : x.reason.message)));
+    await one.close();
+}
+{
     // One connection, one turn: plain results, a date, an error between them, values, two columns of one name.
     const one = new SQL({ url: process.env.DATABASE_URL, max: 1 });
     await one`select 1`;

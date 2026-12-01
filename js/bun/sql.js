@@ -693,25 +693,31 @@ class Pool {
             if (!c.closed) return use(c);
         }
         if (this.all.length < this.options.max) {
-            const conn = new Connection(this.options);
-            this.all.push(conn);
-            // Queries of a connection that did not start go to the others; with no other they fail as it did.
-            conn.onUnsent = (x, queries, error) => {
-                for (const q of queries) {
-                    const c = this.pick(x);
-                    if (c !== null) c.run(q);
-                    else q._reject(error);
-                }
-            };
-            conn.onClose = (x) => {
-                this.drop(x);
-                const i = this.idle.indexOf(x);
-                if (i >= 0) this.idle.splice(i, 1);
-            };
-            conn.open().then(() => use(conn), (e) => { this.drop(conn); use(null, e); });
+            const conn = this.connect();
+            conn.ready.then(() => use(conn), (e) => use(null, e));
             return;
         }
         this.waiting.push(use);
+    }
+    /// A new connection of the pool, which starts.
+    connect() {
+        const conn = new Connection(this.options);
+        this.all.push(conn);
+        // Queries of a connection that did not start go to the others; with no other they fail as it did.
+        conn.onUnsent = (x, queries, error) => {
+            for (const q of queries) {
+                const c = this.pick(x);
+                if (c !== null) c.run(q);
+                else q._reject(error);
+            }
+        };
+        conn.onClose = (x) => {
+            this.drop(x);
+            const i = this.idle.indexOf(x);
+            if (i >= 0) this.idle.splice(i, 1);
+        };
+        conn.open().catch(() => this.drop(conn));
+        return conn;
     }
     drop(c) {
         const i = this.all.indexOf(c);
@@ -750,6 +756,15 @@ class Pool {
                 best.run(query);
                 return;
             }
+        }
+        if (!this.closed && this.idle.length === 0 && this.all.length < this.options.max) {
+            // A new connection takes the query at once and sends it when it has started: the queries of a turn keep
+            // their order on it.
+            const c = this.connect();
+            const done = () => this.release(c);
+            query.then(done, done);
+            c.run(query);
+            return;
         }
         this.acquire((c, err) => {
             if (!c) return query._reject(err);
