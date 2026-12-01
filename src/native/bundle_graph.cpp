@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -127,6 +128,10 @@ bool readText(const std::string& file, std::string& out)
     std::FILE* f = std::fopen(file.c_str(), "rb");
     if (!f)
         return false;
+    // Room for the whole file at once: a text that grows by doubling is copied whole each time.
+    struct stat st;
+    if (::fstat(::fileno(f), &st) == 0 && st.st_size > 0)
+        out.reserve(out.size() + std::size_t(st.st_size));
     char buf[1 << 16];
     for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
         out.append(buf, n);
@@ -744,6 +749,11 @@ private:
         std::string error;
         if (!transpileFile(n.m.file, prefix, options, n.m.result, error))
             throw Decline{error};
+        std::string at;
+        if (const std::shared_ptr<const Json> pj = packageScope(dirname(n.m.file), at)) {
+            const Json* effects = member(pj.get(), "sideEffects");
+            n.m.pure = effects && effects->isBool() && !effects->asBool();
+        }
         for (const script::ModuleInfo::Request& r : n.m.result.info.requests)
             n.requests.push_back(edge(r.specifier, n.m.file, true));
         const std::vector<std::string>& optional = n.m.result.optionalRequires;
@@ -859,6 +869,188 @@ bool Graph::run(const std::string& entry, std::vector<BundleModule>& out, std::s
 }
 
 }  // namespace
+
+std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods)
+{
+    struct State
+    {
+        bool run = false, all = false;
+        std::unordered_set<std::string_view> names;  // the exports asked for so far
+        std::vector<char> exports, stars;            // used: by index, by request
+    };
+    std::vector<State> state(mods.size());
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        state[i].exports.assign(mods[i].exports.size(), 0);
+        state[i].stars.assign(mods[i].deps.size(), 0);
+    }
+    const auto pure = [&](long i) { return mods[std::size_t(i)].esm && mods[std::size_t(i)].pure; };
+    const auto exportOf = [&](const ShakeModule& m, std::string_view name) -> long {
+        for (std::size_t k = 0; k < m.exports.size(); ++k)
+            if (m.exports[k].name == name)
+                return long(k);
+        return -1;
+    };
+    // Whether `name` may be an export of module `i`: only an ES module says so before it runs.
+    std::vector<std::uint32_t> seen(mods.size(), 0);
+    std::uint32_t round = 0;
+    const std::function<bool(long, std::string_view)> mayExport = [&](long i, std::string_view name) {
+        if (i < 0 || !mods[std::size_t(i)].esm)
+            return true;
+        if (seen[std::size_t(i)] == round)
+            return false;
+        seen[std::size_t(i)] = round;
+        const ShakeModule& m = mods[std::size_t(i)];
+        if (exportOf(m, name) >= 0)
+            return true;
+        for (const std::uint32_t r : m.stars)
+            if (mayExport(m.deps[r], name))
+                return true;
+        return false;
+    };
+    // The work: a module and what is used of it.
+    enum class What { Run, All, Name };
+    struct Use
+    {
+        long module;
+        What what;
+        std::string_view name;
+    };
+    std::vector<Use> work;
+    const auto use = [&](long dep, What what, std::string_view name = {}) {
+        if (dep >= 0)
+            work.push_back(Use{dep, what, name});
+    };
+    const auto useExport = [&](long dep, std::string_view name) { use(dep, name == "*" ? What::All : What::Name, name); };
+    const auto run = [&](std::size_t i) {
+        if (state[i].run)
+            return;
+        state[i].run = true;
+        const ShakeModule& m = mods[i];
+        for (const long dep : m.deps)
+            if (dep >= 0 && !pure(dep))
+                use(dep, What::Run);
+        for (const ShakeModule::Import& b : m.imports) {
+            const long dep = m.deps[b.request];
+            if (b.name != "*") {
+                if (b.whole || !b.names.empty())
+                    use(dep, What::Name, b.name);
+            } else if (b.whole) {
+                use(dep, What::All);
+            } else {
+                for (const std::string_view n : b.names)
+                    use(dep, What::Name, n);
+            }
+        }
+        for (const long dep : m.loads)
+            use(dep, What::All);
+    };
+    if (!mods.empty())
+        work.push_back(Use{0, What::All, {}});
+    while (!work.empty()) {
+        const Use u = work.back();
+        work.pop_back();
+        const std::size_t i = std::size_t(u.module);
+        const ShakeModule& m = mods[i];
+        State& s = state[i];
+        if (!m.esm || !m.pure || u.what != What::Name)
+            run(i);
+        if (!m.esm || u.what == What::Run || s.all)
+            continue;
+        if (u.what == What::All) {
+            s.all = true;
+            for (const ShakeModule::Export& e : m.exports)
+                if (e.request >= 0)
+                    useExport(m.deps[std::size_t(e.request)], e.importName);
+            for (const std::uint32_t r : m.stars)
+                use(m.deps[r], What::All);
+            continue;
+        }
+        if (!s.names.insert(u.name).second)
+            continue;
+        const long k = exportOf(m, u.name);
+        if (k >= 0) {
+            const ShakeModule::Export& e = m.exports[std::size_t(k)];
+            if (e.request < 0) {
+                run(i);
+                continue;
+            }
+            s.exports[std::size_t(k)] = 1;
+            useExport(m.deps[std::size_t(e.request)], e.importName);
+        } else if (u.name != "default") {
+            for (const std::uint32_t r : m.stars) {
+                ++round;
+                seen[i] = round;
+                if (!mayExport(m.deps[r], u.name))
+                    continue;
+                s.stars[r] = 1;
+                use(m.deps[r], What::Name, u.name);
+            }
+        }
+    }
+    std::vector<ShakeVerdict> out(mods.size());
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        const State& s = state[i];
+        out[i].run = s.run;
+        out[i].live = s.run || std::find(s.exports.begin(), s.exports.end(), 1) != s.exports.end() ||
+                      std::find(s.stars.begin(), s.stars.end(), 1) != s.stars.end();
+    }
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        const ShakeModule& m = mods[i];
+        const State& s = state[i];
+        ShakeVerdict& v = out[i];
+        if (!v.live)
+            continue;
+        const auto stays = [&](long dep) { return dep < 0 || out[std::size_t(dep)].live; };
+        // A module that does not run loads only what its used exports come from.
+        v.deps.assign(m.deps.size(), 0);
+        for (std::size_t r = 0; r < m.deps.size(); ++r)
+            v.deps[r] = s.run && stays(m.deps[r]);
+        for (std::size_t k = 0; k < m.exports.size(); ++k) {
+            const long r = m.exports[k].request;
+            if (r < 0 ? !s.run : !(s.all || s.exports[k]) || !stays(m.deps[std::size_t(r)]))
+                continue;
+            v.exports.push_back(std::uint32_t(k));
+            if (r >= 0)
+                v.deps[std::size_t(r)] = 1;
+        }
+        for (const std::uint32_t r : m.stars) {
+            if (!(s.all || s.stars[r]) || !stays(m.deps[r]))
+                continue;
+            v.stars.push_back(r);
+            v.deps[r] = 1;
+        }
+    }
+    return out;
+}
+
+std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods)
+{
+    std::vector<ShakeModule> in(mods.size());
+    for (std::size_t i = 0; i < mods.size(); ++i) {
+        const BundleModule& m = mods[i];
+        const script::TranspileResult& r = m.result;
+        ShakeModule& s = in[i];
+        s.esm = !m.leaf && r.info.isModule;
+        s.pure = m.pure;
+        for (const BundleModule::Dep& d : m.requests)
+            s.deps.push_back(d.number);
+        for (const script::ModuleInfo::Export& e : r.info.exports)
+            s.exports.push_back({e.name, e.request == script::ModuleInfo::kLocal ? -1 : long(e.request), e.importName});
+        s.stars = r.info.starExports;
+        for (std::size_t b = 0; b < r.info.imports.size(); ++b) {
+            ShakeModule::Import use{r.info.imports[b].request, r.info.imports[b].name, true, {}};
+            if (b < r.importUses.size()) {
+                use.whole = r.importUses[b].whole;
+                use.names.assign(r.importUses[b].names.begin(), r.importUses[b].names.end());
+            }
+            s.imports.push_back(std::move(use));
+        }
+        for (const std::vector<BundleModule::Dep>* loads : {&m.requireCalls, &m.dynamicImports})
+            for (const BundleModule::Dep& d : *loads)
+                s.loads.push_back(d.number);
+    }
+    return shake(in);
+}
 
 bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,
                    script::TranspileResult& result, std::string& error)

@@ -1,0 +1,11 @@
+noisy runs
+used dep renamed from a star group.a 3 quiet 1
+  in the bundle: none of the marks
+noisy runs
+used dep renamed from a star group.a 3 quiet 1
+  in the bundle: none of the marks
+one,three,two a,b string
+  in the bundle: MARK_IDLE MARK_THREE
+one,three,two,used used dep
+  in the bundle: MARK_THREE
+exit 0

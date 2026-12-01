@@ -5,8 +5,8 @@
 // imported name as a property of it, so bindings stay live; a CommonJS module takes exports, require, module,
 // __filename and __dirname. The bundle holds these functions and a small runtime that links and runs them in the
 // order of ES modules (the same rules as js/internal/loader.js). `define` replaces global reads (`process.env.NODE_ENV`
-// is "development" by default, as in Bun). Not done yet: scope hoisting and tree shaking, code splitting, source maps,
-// plugins, CSS and HTML entries.
+// is "development" by default, as in Bun). Tree shaking is by the module (`applyShake`). Not done yet: scope hoisting and
+// tree shaking by the statement, code splitting, source maps, plugins, CSS and HTML entries.
 'use strict';
 
 const path = require('node/path');
@@ -29,9 +29,11 @@ const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'defa
 // defs[i] = [kind (0 ES module, 1 CommonJS), fn, file, deps (per request: a module index, or an external's specifier),
 // exports (flat: name, request (-1 local), import name), stars, imports (the request of each import binding),
 // isAsync, map (specifier -> dep, for require() and import())]. `external(spec, asNamespace)` gives an external module.
+// Tree shaking (`shake`) leaves modules out: a dep that is left out is null, and a module that only passes exports
+// on has no fn.
 // The result runs module `i` and gives its namespace object, or a promise of it when a module awaits at its top level.
 const kRuntime = `function __pechkaRuntime(defs, external, meta) {
-  var recs = [], hasOwn = Object.prototype.hasOwnProperty;
+  var recs = [], hasOwn = Object.prototype.hasOwnProperty, nothing = null;
   // __filename and __dirname of every module: the bundle's own.
   var file = meta.path || meta.filename || "", dir = meta.dir || meta.dirname || "";
   function emptyNs() {
@@ -85,6 +87,7 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
   }
   function nsOf(dep) {
     if (typeof dep === "string") return external(dep, true);
+    if (dep === null) return nothing || (nothing = emptyNs());
     var r = record(dep);
     if (r.ns) return r.ns;
     if (r.state === 0) evaluate(dep);
@@ -154,11 +157,12 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
       }
       var pending = null;
       d[3].forEach(function (dep) {
-        if (typeof dep === "string") return;
+        if (typeof dep !== "number") return;
         var p = evaluate(dep);
         if (p) (pending || (pending = [])).push(p);
       });
       var go = function () {
+        if (!d[1]) { r.state = 2; return undefined; }
         var args = [host(i)];
         d[6].forEach(function (req) { args.push(nsOf(d[3][req])); });
         var res = d[1].apply(undefined, args);
@@ -229,6 +233,7 @@ function bundleOne(entry, o, assets) {
     const byFile = new Map();
     const errors = [];
     const pending = [];  // code files not printed yet
+    let verdicts = null;  // of tree shaking, when the native walk gave them
     const browser = o.target === 'browser';
     const conditionsFor = (esm) => (browser ? (esm ? kBrowserConditions : kBrowserRequireConditions) : undefined);
     const production = o.minify || process.env.NODE_ENV === 'production';
@@ -322,6 +327,10 @@ function bundleOne(entry, o, assets) {
             for (const e of t.exports) m.exports.push(e.name, e.request, e.importName);
             m.stars = t.stars;
             m.imports = t.imports.map((i) => i.request);
+            m.importNames = t.imports.map((i) => i.name);
+            m.uses = t.importUses;
+            const scope = loader.packageScope(path.dirname(m.file));
+            m.pure = scope !== null && scope[1].sideEffects === false;
             m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true));
             for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false, t.optionalRequires.includes(spec));
             for (const spec of t.dynamicImports) m.map[spec] = resolveDep(spec, m.file, true);
@@ -340,8 +349,15 @@ function bundleOne(entry, o, assets) {
             leaves: kLeaves, production, cwd: process.cwd(), root: o.root,
         });
         if (graph === null) return false;
+        verdicts = [];
         for (let i = 0; i < graph.length; i++) {
             const g = graph[i];
+            if (g === null) {  // left out
+                mods.push(null);
+                verdicts.push(null);
+                continue;
+            }
+            verdicts.push(g[g.length - 1]);
             if (g[1]) {
                 add(g[0]);
                 mods[i].name = g[2];
@@ -367,7 +383,41 @@ function bundleOne(entry, o, assets) {
         }
     }
     if (errors.length) throw errors;
-    return mods;
+    if (verdicts === null) {
+        verdicts = native.bundleShake(mods.map((m) => [m.kind === 0, m.pure === true, m.deps, m.exports, m.stars, m.imports,
+            m.importNames || [], m.uses || [], Object.values(m.map)]));
+    }
+    return applyShake(mods, verdicts);
+}
+
+/// What tree shaking leaves of `mods` (src/native/bundle_graph.cpp `shake`): the modules that stay, numbered again.
+/// A verdict is [run, exports, stars, deps], or null for a module that is left out: a module that does not run only
+/// passes exports on and has no code; `exports` are the places in `m.exports` of those that stay; `deps` says for each
+/// request whether the module still loads it.
+function applyShake(mods, verdicts) {
+    const number = [], out = [];
+    for (let i = 0; i < mods.length; i++) number.push(verdicts[i] === null ? null : out.push(mods[i]) - 1);
+    const dep = (d) => (typeof d === 'number' ? number[d] : d);
+    for (let i = 0; i < mods.length; i++) {
+        const v = verdicts[i];
+        if (v === null) continue;
+        const m = mods[i];
+        m.index = number[i];
+        const exports = [];
+        for (const k of v[1]) exports.push(m.exports[3 * k], m.exports[3 * k + 1], m.exports[3 * k + 2]);
+        m.exports = exports;
+        m.stars = v[2];
+        m.deps = m.deps.map((d, r) => (v[3][r] ? dep(d) : null));
+        if (v[0]) {
+            for (const k of Object.keys(m.map)) m.map[k] = dep(m.map[k]);
+        } else {
+            m.code = null;
+            m.imports = [];
+            m.isAsync = false;
+            m.map = {};
+        }
+    }
+    return out;
 }
 
 /// The names `mods[0]` exports, known before it runs (an ES module's, with those of `export *`).
@@ -427,14 +477,16 @@ function emit(mods, o) {
             const rel = path.relative(process.cwd(), m.file);
             m.name = rel.startsWith('../') ? path.relative(o.root, m.file) : rel;
         }
-        if (!o.minify) out += `  // ${m.name}\n`;
+        if (!o.minify) out += `// ${m.name}\n`;
         const map = JSON.stringify(m.map);
-        out += `  [${m.kind}, `;
+        out += `[${m.kind}, `;
         if (typeof m.code === 'number') {
             parts.push(out, m.code);
             out = '';
+        } else if (m.code === null) {
+            out += 'null';
         } else {
-            out += m.code.replace(/\n/g, nl ? '\n  ' : '\n');
+            out += m.code;
         }
         out += `, ${JSON.stringify(m.name)}, ${JSON.stringify(m.deps)}, ` +
             `${JSON.stringify(m.exports)}, ${JSON.stringify(m.stars)}, ${JSON.stringify(m.imports)}, ${m.isAsync ? 1 : 0}, ${map}],${nl}`;

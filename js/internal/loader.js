@@ -1017,5 +1017,5 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, ResolveMessage, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories,
+module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, ResolveMessage, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories, packageScope,
     conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };

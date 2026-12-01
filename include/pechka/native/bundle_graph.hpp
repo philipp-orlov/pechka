@@ -9,7 +9,9 @@
 // reports the error as before.
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "script/transpile.hpp"
@@ -34,6 +36,7 @@ struct BundleModule
     /// As the bundle names it: relative to `cwd`, or to `root` when that would start with `../`.
     std::string name;
     bool leaf = false;   ///< one of `leafExtensions`: not printed here
+    bool pure = false;   ///< its package.json says `"sideEffects": false`: a bundle may leave it out when nothing of it is used
     script::TranspileResult result;  ///< of a code file
     /// Per request, require() and import() of the printed code, in its order: a module's number, or (with `number`
     /// negative) the specifier of an external module.
@@ -44,6 +47,51 @@ struct BundleModule
     };
     std::vector<Dep> requests, requireCalls, dynamicImports;
 };
+
+/// A module as tree shaking sees it (`shake`). The names are views of texts the caller keeps.
+struct ShakeModule
+{
+    bool esm = false;   ///< an ES module: its exports are known before it runs
+    bool pure = false;  ///< `BundleModule::pure`
+    std::vector<long> deps;  ///< per request: a module's number, or -1 for an external module
+    struct Export
+    {
+        std::string_view name;
+        long request = -1;  ///< -1: a local binding
+        std::string_view importName;  ///< `*` for `export * as name from`
+    };
+    std::vector<Export> exports;
+    std::vector<std::uint32_t> stars;  ///< `export * from`: requests
+    struct Import
+    {
+        std::uint32_t request = 0;
+        std::string_view name;  ///< `*` for `import * as ns`
+        /// `script::TranspileResult::ImportUse`.
+        bool whole = false;
+        std::vector<std::string_view> names;
+    };
+    std::vector<Import> imports;
+    std::vector<long> loads;  ///< the modules of its require() and import() calls
+};
+
+/// What tree shaking leaves of a module.
+struct ShakeVerdict
+{
+    bool live = false;  ///< in the bundle
+    bool run = false;   ///< with its code; without, it only passes exports on
+    std::vector<std::uint32_t> exports;  ///< the exports that stay: indexes in `ShakeModule::exports`
+    std::vector<std::uint32_t> stars;    ///< the `export * from` requests that stay
+    std::vector<char> deps;              ///< per request: whether the module still loads it
+};
+
+/// Tree shaking by the module, as Bun does it for a package whose package.json says `"sideEffects": false`: an ES
+/// module of such a package is in the bundle only when one of its exports is used. A module that runs uses the
+/// imports its code reads; of an `import * as ns` only the properties it reads, when it does no more with `ns` than
+/// read properties. A module that only passes used exports on (`export ... from`) stays without its code and without
+/// the modules that its other exports come from. Module 0 is the entry: all of it is used.
+std::vector<ShakeVerdict> shake(const std::vector<ShakeModule>& mods);
+/// The same for the modules of `bundleGraph`.
+std::vector<ShakeVerdict> shake(const std::vector<BundleModule>& mods);
 
 /// The graph from `entry`, its modules in the bundler's order (the entry first). False, with `why`, when it gives up.
 bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, std::vector<BundleModule>& out,

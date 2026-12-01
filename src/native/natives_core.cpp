@@ -3,6 +3,7 @@
 
 // The natives of the process: output, timers, the environment, module compilation, and a look inside values.
 #if defined(__linux__)
+#include <deque>
 #include <malloc.h>  // mallinfo2 with glibc
 #endif
 #include <signal.h>
@@ -111,6 +112,36 @@ Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
     out.set("isModule", Value(info.isModule));
     out.set("isAsync", Value(info.isAsync));
     return out;
+}
+
+/// `TranspileResult::importUses` for the bundler, flat: for each import, whole and [name, ...].
+Value importUsesValue(script::Context& ctx, const script::TranspileResult& r)
+{
+    Value out = ctx.array();
+    for (const script::TranspileResult::ImportUse& use : r.importUses) {
+        out.push(Value(use.whole));
+        Value names = ctx.array();
+        for (const std::string& n : use.names)
+            names.push(ctx.str(n));
+        out.push(names);
+    }
+    return out;
+}
+
+/// A `ShakeVerdict` for the bundler: [run, exports, stars, deps], or null for a module that is left out.
+Value verdictValue(script::Context& ctx, const ShakeVerdict& v)
+{
+    if (!v.live)
+        return Value::null();
+    const auto numbers = [&ctx](const auto& list) {
+        std::vector<Value> out;
+        out.reserve(list.size());
+        for (const auto n : list)
+            out.push_back(Value(double(n)));
+        return ctx.array(out.data(), out.size());
+    };
+    const Value row[4] = {Value(v.run), numbers(v.exports), numbers(v.stars), numbers(v.deps)};
+    return ctx.array(row, 4);
 }
 
 }  // namespace
@@ -645,7 +676,8 @@ void installCoreNatives(Runtime& rt, Value& native)
     // scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,
     // production }. A module: [file, leaf, code (a number for bundleJoin), isModule, isAsync, exports (flat: name,
     // request or -1, import name), stars, imports (requests), deps, requireSpecs, requireDeps, dynamicSpecs,
-    // dynamicDeps, name]; a leaf: [file, true, name]. A dep is a module's number or an external's specifier; the name
+    // dynamicDeps, name, verdict]; a leaf: [file, true, name, verdict]. The verdict is what tree shaking leaves of
+    // the module (`verdictValue`); a module that it leaves out is null. A dep is a module's number or an external's specifier; the name
     // is the file relative to options.cwd, or to options.root when that would start with `../`.
     def(ctx, native, "bundleGraph", [&ctx, printed](CallInfo& ci) -> Value {
         const Value o = ci.arg(1);
@@ -659,7 +691,6 @@ void installCoreNatives(Runtime& rt, Value& native)
         BundleGraphOptions options;
         options.transpile.form = script::TranspileOptions::Form::Function;
         options.transpile.minify = o.get("minify").toBool();
-        options.transpile.indent = options.transpile.minify ? 0 : 1;  // inside the bundle's list of modules
         options.transpile.scriptParams = strings(o.get("scriptParams"));
         const std::vector<std::string> defines = strings(o.get("defines"));
         for (std::size_t i = 0; i + 1 < defines.size(); i += 2)
@@ -691,12 +722,19 @@ void installCoreNatives(Runtime& rt, Value& native)
                 out.push_back(ctx.str(s));
             return ctx.array(out.data(), out.size());
         };
+        const std::vector<ShakeVerdict> verdicts = shake(modules);
         std::vector<Value> rows;
         rows.reserve(modules.size());
-        for (BundleModule& m : modules) {
+        for (std::size_t at = 0; at < modules.size(); ++at) {
+            BundleModule& m = modules[at];
+            const Value verdict = verdictValue(ctx, verdicts[at]);
+            if (verdict.isNull()) {
+                rows.push_back(verdict);
+                continue;
+            }
             if (m.leaf) {
-                const Value row[3] = {ctx.str(m.file), Value(true), ctx.str(m.name)};
-                rows.push_back(ctx.array(row, 3));
+                const Value row[4] = {ctx.str(m.file), Value(true), ctx.str(m.name), verdict};
+                rows.push_back(ctx.array(row, 4));
                 continue;
             }
             const script::ModuleInfo& info = m.result.info;
@@ -713,15 +751,57 @@ void installCoreNatives(Runtime& rt, Value& native)
                 imports.push_back(Value(double(i.request)));
             const Value code(double(printed->size()));
             printed->push_back(std::move(m.result.code));
-            const Value row[14] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
+            const Value row[15] = {ctx.str(m.file), Value(false), code, Value(info.isModule), Value(info.isAsync),
                                    ctx.array(exports.data(), exports.size()), ctx.array(stars.data(), stars.size()),
                                    ctx.array(imports.data(), imports.size()), depValues(m.requests),
                                    stringValues(m.result.requireCalls), depValues(m.requireCalls),
-                                   stringValues(m.result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name)};
-            rows.push_back(ctx.array(row, 14));
+                                   stringValues(m.result.dynamicImports), depValues(m.dynamicImports), ctx.str(m.name),
+                                   verdict};
+            rows.push_back(ctx.array(row, 15));
         }
         return ctx.array(rows.data(), rows.size());
     }, 2);
+    // bundleShake(modules) -> [verdict or null]: tree shaking for a graph that the bundler walked itself. A module:
+    // [isModule, pure, deps (a number, or a string for an external module), exports (flat, as above), stars, imports
+    // (requests), importNames, importUses (flat: whole, names), loads (the deps of its require() and import() calls)].
+    def(ctx, native, "bundleShake", [&ctx](CallInfo& ci) -> Value {
+        const Value list = ci.arg(0);
+        std::deque<std::string> texts;  // what the views of the modules look at
+        const auto text = [&texts](const Value& v) -> std::string_view { return texts.emplace_back(v.toString()); };
+        const auto numbers = [](const Value& deps, std::vector<long>& out) {
+            for (std::uint32_t i = 0, n = deps.length(); i < n; ++i) {
+                const Value d = deps.get(i);
+                out.push_back(d.isNumber() ? long(d.toDouble()) : -1);
+            }
+        };
+        std::vector<ShakeModule> mods(list.length());
+        for (std::uint32_t at = 0; at < mods.size(); ++at) {
+            const Value row = list.get(at);
+            ShakeModule& m = mods[at];
+            m.esm = row.get(std::uint32_t(0)).toBool();
+            m.pure = row.get(std::uint32_t(1)).toBool();
+            numbers(row.get(std::uint32_t(2)), m.deps);
+            const Value exports = row.get(std::uint32_t(3));
+            for (std::uint32_t k = 0, n = exports.length(); k + 2 < n; k += 3)
+                m.exports.push_back({text(exports.get(k)), long(exports.get(k + 1).toDouble()), text(exports.get(k + 2))});
+            const Value stars = row.get(std::uint32_t(4));
+            for (std::uint32_t k = 0, n = stars.length(); k < n; ++k)
+                m.stars.push_back(std::uint32_t(stars.get(k).toDouble()));
+            const Value imports = row.get(std::uint32_t(5)), names = row.get(std::uint32_t(6)), uses = row.get(std::uint32_t(7));
+            for (std::uint32_t b = 0, n = imports.length(); b < n; ++b) {
+                ShakeModule::Import use{std::uint32_t(imports.get(b).toDouble()), text(names.get(b)), uses.get(2 * b).toBool(), {}};
+                const Value read = uses.get(2 * b + 1);
+                for (std::uint32_t k = 0, count = read.length(); k < count; ++k)
+                    use.names.push_back(text(read.get(k)));
+                m.imports.push_back(std::move(use));
+            }
+            numbers(row.get(std::uint32_t(8)), m.loads);
+        }
+        Value out = ctx.array();
+        for (const ShakeVerdict& v : shake(mods))
+            out.push(verdictValue(ctx, v));
+        return out;
+    }, 1);
     // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
     // defines a flat [name, text, ...]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
@@ -746,7 +826,6 @@ void installCoreNatives(Runtime& rt, Value& native)
         script::TranspileOptions base;
         base.form = script::TranspileOptions::Form::Function;
         base.minify = ci.arg(1).toBool();
-        base.indent = base.minify ? 0 : 1;  // inside the bundle's list of modules
         const Value params = ci.arg(2);
         if (!params.isNullish())
             for (std::uint32_t i = 0, n = params.length(); i < n; ++i)
@@ -796,7 +875,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             for (const std::string& s : r.dynamicImports)
                 dynamic.push(ctx.str(s));
             o.set("dynamicImports", dynamic);
-            out.push(o);
+            o.set("importUses", importUsesValue(ctx, r));            out.push(o);
             item.result = script::TranspileResult();
         }
         return out;
