@@ -256,7 +256,7 @@ How these got here, and what is left:
    first row with its values in place (`Context::objectLike`), parameters are set straight in the statement, and
    libnosql keeps the path down the right edge of a table for ascending inserts: inserts 30.2 to 27.3 ms, a select of
    100,000 rows 10.4 to 6.8 ms, point queries 20.2 to 17.1 ms. `tests/soak/soak_sqlite.mjs` holds the resident size at
-   29 MB over 24 rounds.
+   24 MB over 24 rounds.
 3. The bundler walks the module graph in native code since 2026-11-29: each file is read, printed and its imports
    resolved on a pool of threads, one work queue for the whole graph (it was a round for each level, with the
    resolution in JavaScript between rounds). What is left is the engine's printer: 25 to 55 MB/s against Bun's 82
