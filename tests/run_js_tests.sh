@@ -3,6 +3,7 @@
 # usage: tests/run_js_tests.sh path/to/pechka
 PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
+HERE=$(pwd -P)
 # A folder of its own for the files the tests make, removed at the end.
 TMPDIR=$(mktemp -d) || exit 1
 export TMPDIR
@@ -14,7 +15,9 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     expected="${t%.*}.out"
     [ -f "$expected" ] || continue
     n=$((n + 1))
+    # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
     actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
+    actual=$(printf '%s\n' "$actual" | sed "s|$HERE/|<tests>/|g")
     if [ "$actual" != "$(cat "$expected")" ]; then
         echo "FAIL $t"
         printf '%s\n' "$actual" | diff "$expected" - | head -20

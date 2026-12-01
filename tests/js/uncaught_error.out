@@ -1,8 +1,8 @@
 1 | function f() { throw new TypeError('bad thing'); }
                              ^
 TypeError: bad thing
-      at f (/home/philipp/develop/pechka/tests/js/uncaught_error.js:1:26)
-      at /home/philipp/develop/pechka/tests/js/uncaught_error.js:2:1
+      at f (<tests>/uncaught_error.js:1:26)
+      at <tests>/uncaught_error.js:2:1
 
 Bun v1.4.5 (Linux arm64)
 exit 1
