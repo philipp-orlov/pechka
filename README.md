@@ -25,7 +25,8 @@ is made to hold its memory flat for months of uptime. On JetStream 3, libscript 
 faster than JavaScriptCore (Bun's engine) and has 5.5 times less memory at its peak (2026-12-01).
 
 **Contents:** [The numbers](#-the-numbers) · [Use it in place of Bun](#-use-it-in-place-of-bun) ·
-[Build](#-build) · [Use](#-use) · [What works](#-what-works-m1-in-progress) · [How it is made](#-how-it-is-made) ·
+[Build](#-build) · [Use](#-use) · [What works](#-what-works-m1-in-progress) · [macOS](#-macos) ·
+[How it is made](#-how-it-is-made) ·
 [The numbers in detail](#-the-numbers-in-detail) · [Where Bun is ahead](#-where-bun-is-ahead)
 
 ## 🏁 The numbers
@@ -128,8 +129,8 @@ What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's mo
 
 ## 🔧 Build
 
-pechka builds on Linux with GCC or Clang (C++17), and on Windows x64 with clang-cl ([Build on
-Windows](#build-on-windows)). The figures in this document come from GCC 13.3 on arm64. The libraries it is made of
+pechka builds on Linux with GCC or Clang (C++17), on Windows x64 with clang-cl ([Build on
+Windows](#build-on-windows)), and on macOS arm64 with Apple clang ([Build on macOS](#build-on-macos)). The figures in this document come from GCC 13.3 on arm64. The libraries it is made of
 are git submodules in `deps/`: you need no other checkout.
 
 ### What you need
@@ -214,6 +215,23 @@ are git submodules in `deps/`: you need no other checkout.
 
 4. Run `cmake --build build`. Find the executable at `build\pechka.exe` (17.6 MB).
 5. Run the tests from Git Bash: `tests/run_js_tests.sh build/pechka.exe`. See [Windows](#-windows) for what to expect.
+
+### Build on macOS
+
+Tested on macOS 26 on Apple silicon with Apple clang 21, with the libraries in folders next to pechka's
+(`../libscript`, `../libcore`, `../libhttp`, `../libsql`, `../libnosql`). The scripts build into `../build`.
+
+1. Install the Xcode command line tools, and then CMake, Ninja and OpenSSL 3: `brew install cmake ninja openssl@3`.
+2. Run `tests/scripts/mac_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
+   `../build/macprefix`.
+3. Run `tests/scripts/mac_cfg_release.sh`, and then `tests/scripts/mac_build_release.sh`. Find the executable at
+   `../build/pechka-mac/pechka` (20.7 MB).
+4. Run `tests/scripts/mac_test.sh`. It runs the three test scripts, with a stand-in for GNU `timeout`, which macOS
+   does not have. Expect 74 of 74.
+
+With the submodules in `deps/`, configure with
+`-DCMAKE_PREFIX_PATH="<the prefix of the four libraries>;$(brew --prefix openssl@3)"` and build as on Linux. See
+[macOS](#-macos) for what differs.
 
 ### Tests that need services
 
@@ -332,7 +350,7 @@ executable, a command line tool, and a WebSocket chat.
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
   `Request`, `Response`.
 
-Linux (arm64 and x64) and Windows x64; macOS later (D12).
+Linux (arm64 and x64), Windows x64 and macOS arm64.
 
 ## 🪟 Windows
 
@@ -368,6 +386,42 @@ Speed against Linux x64 on the same machine (an i7-1165G7 laptop, Linux in WSL 2
 Most of the gap is in Windows itself, measured without pechka. A loopback TCP round trip takes 15.7 us, more than
 pechka's whole WebSocket round trip on Linux (9.6 us). Creating 2,000 small files takes 470 to 1,200 ms with Defender
 on, from C++ and from Node alike. One Git for Windows `true` or `echo` costs about 19 ms to start, in Node too.
+
+## 🍎 macOS
+
+pechka runs on macOS arm64 since 2026-12-02. It is the same program: the JIT writes the code of Linux arm64, and the
+event loop is kqueue.
+
+- **The JIT's memory.** macOS does not let a page be writable and executable at once. The code region is mapped two
+  times: one view to write, one to run. The hardened runtime refuses this, so a notarized build needs another way
+  (`MAP_JIT`) that is not written yet.
+- **macOS behavior.** `process.platform` is `darwin`. Children start with `posix_spawn`, and a child's exit comes
+  through kqueue. Memory that is given back leaves the footprint at once (`MADV_FREE_REUSABLE`).
+- **Not done yet.** `PECHKA_FAST_START` does nothing on macOS. A worker's loop does not wait for its next message
+  before it sleeps: that wait makes round trips slower there.
+- **Tests.** 74 of the 74 JavaScript tests, and the serve and compile tests. The libraries' own tests pass too:
+  libscript 56, libcore 54, libhttp 37.
+
+Speed against Bun 1.4.5 on the same machine (an M4 Pro, macOS 26.6, 2026-12-02; best of 7 runs, ms):
+
+| | pechka | Bun 1.4.5 |
+|---|--:|--:|
+| start (`console.log`) | **4.1** | 5.1 |
+| shell | **144** | 192 |
+| spawn (400 processes) | 332 | 334 |
+| file_io | 209 | 213 |
+| fetch_loop | 182 | 183 |
+| websocket | 846 | 835 |
+| hashing | 133 | 124 |
+| buffers | 69 | **50.5** |
+| compression | 67.5 | **38.6** |
+| workers | 551 | **473** |
+| `Bun.serve`, 32 connections (requests/s) | 164,000 | 164,000 |
+
+The macOS loopback holds every server at about 165,000 requests/s: a C program with a thread for each connection
+gets 171,000. The engine's kernels take the same time as on Linux arm64 on this machine. Two gaps are not in
+pechka's code: libdeflate's gzip takes 38 ms from Apple clang and 27 ms from GCC, and the first write to 64 MB of new
+memory takes 4.3 ms, because macOS has no huge pages for it.
 
 ## 🧱 How it is made
 
