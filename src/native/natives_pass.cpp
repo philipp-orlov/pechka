@@ -1,12 +1,17 @@
 // Copyright (c) 2026 Philipp Orlov
 // SPDX-License-Identifier: Apache-2.0
 
-// Bun.password on libcore's libpass (Argon2 and bcrypt); the salts from OpenSSL's random source.
+// Bun.password on libcore's libpass (Argon2 and bcrypt); the salts from OpenSSL's random source (CNG's on Windows).
 //   hash(password, algorithm, memoryCost, timeCost, cost, callback?) -> the encoded hash, or callback(error, hash)
 //     algorithm: 0 bcrypt, 1 argon2d, 2 argon2i, 3 argon2id
 //   verify(password, encoded, callback?) -> bool, or callback(error, bool)
 // With a callback the work runs on the pool: a hash takes tens of milliseconds by design.
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#else
 #include <openssl/rand.h>
+#endif
 
 #include <memory>
 #include <stdexcept>
@@ -26,6 +31,16 @@ template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+/// Random bytes for a salt; false when the system has none.
+bool randomSalt(std::string& salt)
+{
+#ifdef _WIN32
+    return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&salt[0]), ULONG(salt.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+#else
+    return RAND_bytes(reinterpret_cast<unsigned char*>(&salt[0]), int(salt.size())) == 1;
+#endif
 }
 
 std::string bytesOf(const Value& v)
@@ -50,7 +65,7 @@ struct HashJob
         try {
             if (algorithm == 0) {
                 std::string salt(16, '\0');
-                if (RAND_bytes(reinterpret_cast<unsigned char*>(&salt[0]), 16) != 1)
+                if (!randomSalt(salt))
                     throw std::runtime_error("no random bytes for the salt");
                 result = pass::bcrypt(password, cost, salt);
                 return;
@@ -60,7 +75,7 @@ struct HashJob
             p.memoryKiB = memoryCost;
             p.passes = timeCost;
             std::string salt(32, '\0');
-            if (RAND_bytes(reinterpret_cast<unsigned char*>(&salt[0]), 32) != 1)
+            if (!randomSalt(salt))
                 throw std::runtime_error("no random bytes for the salt");
             result = pass::argon2Encoded(password, salt, p);
         } catch (const std::exception& e) {

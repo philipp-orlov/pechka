@@ -13,10 +13,21 @@
 //   cipher(name, key, iv, decrypt) -> c | null   cipherUpdate(c, data) -> Uint8Array   cipherFinal(c) -> Uint8Array | null
 //   cipherSetAAD(c, data)  cipherGetTag(c, length) -> Uint8Array   cipherSetTag(c, tag)   cipherSetPadding(c, on)
 //   digestNames() -> [names]   cipherNames() -> [names]
+// On Windows the same natives are on CNG and libhash (natives_crypto_cng.inc): no OpenSSL there.
+#ifndef _WIN32
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/rand.h>
+#else
+#include <windows.h>
+#include <bcrypt.h>
+
+#include <type_traits>
+#include <vector>
+
+#include "hash/digests.hpp"
+#endif
 
 #include <cstring>
 #include <memory>
@@ -39,6 +50,7 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+#ifndef _WIN32
 struct Digest
 {
     std::unique_ptr<hash::Md5> md5;  ///< MD5 is libhash's, faster than OpenSSL 3.0's; then `md` and `mac` are null
@@ -74,6 +86,7 @@ const void* cipherKey() { return &kCipherKey; }
 
 void freeDigest(void* p) { delete static_cast<Digest*>(p); }
 void freeCipher(void* p) { delete static_cast<Cipher*>(p); }
+#endif
 
 /// The bytes of a string (UTF-8) or a view, kept for the call.
 struct Bytes
@@ -138,6 +151,7 @@ Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t s
     return bytesValue(ctx, data, size);
 }
 
+#ifndef _WIN32
 /// Node's names for digests, as OpenSSL takes them.
 std::string digestName(std::string name)
 {
@@ -458,5 +472,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
         return ctx.array(names);
     }, 0);
 }
+#else
+#include "natives_crypto_cng.inc"
+#endif
 
 }  // namespace pechka

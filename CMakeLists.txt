@@ -56,8 +56,7 @@ endforeach()
 if(PECHKA_STATIC_DEPS)
     # Before the siblings look for them: FindOpenSSL takes the .a files, and FindZLIB and libzip's find_library keep a
     # path already in the cache.
-    # On Windows the static zlib and zstd are zlibstatic.lib and zstd_static.lib, and OpenSSL is the DLL of its
-    # installer (C:/lib/OpenSSL or OPENSSL_ROOT_DIR).
+    # On Windows the static zlib and zstd are zlibstatic.lib and zstd_static.lib; there is no OpenSSL (below).
     if(NOT MSVC)
         set(OPENSSL_USE_STATIC_LIBS TRUE)
     endif()
@@ -70,8 +69,14 @@ if(PECHKA_STATIC_DEPS)
     set(ZLIB_LIBRARY "${PECHKA_ZLIB_STATIC}" CACHE FILEPATH "" FORCE)
     set(ZSTD_LIBRARY "${PECHKA_ZSTD_STATIC}" CACHE FILEPATH "" FORCE)
 endif()
-# OpenSSL 3 (libcrypto) for node:crypto and TLS: the system's, linked as PECHKA_STATIC_DEPS says.
-find_package(OpenSSL 3 REQUIRED)
+# OpenSSL 3 (libcrypto) for node:crypto and TLS: the system's, linked as PECHKA_STATIC_DEPS says. Windows has its own:
+# CNG for node:crypto (src/native/natives_crypto_cng.inc) and SChannel for TLS (libhttp's HTTP_TLS_SCHANNEL).
+if(WIN32)
+    set(PECHKA_CRYPTO_LIBRARY "")
+else()
+    find_package(OpenSSL 3 REQUIRED)
+    set(PECHKA_CRYPTO_LIBRARY OpenSSL::Crypto)
+endif()
 
 # --- siblings -----------------------------------------------------------------------------------------------
 if(NOT TARGET core::mem)
@@ -104,6 +109,7 @@ if(NOT TARGET http)
     set(HTTP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(HTTP_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
     set(HTTP_WITH_SSL ON CACHE BOOL "" FORCE)  # https in fetch and node:https: the TLS client
+    set(HTTP_TLS_SCHANNEL ON CACHE BOOL "" FORCE)  # on Windows: SChannel, not OpenSSL
     add_subdirectory("${PECHKA_HTTP_DIR}" libhttp)
 endif()
 
@@ -168,11 +174,11 @@ add_library(pechka_rt STATIC
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql)
+target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql)
 if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
     target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
-    target_link_libraries(pechka_rt PUBLIC ws2_32 dnsapi)
+    target_link_libraries(pechka_rt PUBLIC ws2_32 dnsapi bcrypt)
 else()
     target_link_libraries(pechka_rt PUBLIC resolv)
 endif()
@@ -183,9 +189,10 @@ target_link_libraries(pechka PRIVATE pechka_rt)
 if(WIN32)
     # UTF-8 as the process's code page and long paths (src/pechka.manifest), as on the other systems.
     target_sources(pechka PRIVATE src/pechka.manifest)
-    # OpenSSL's and the DNS resolver's libraries are loaded at their first use, not at every start (3.5 ms of a start
-    # of 10 ms).
-    target_link_options(pechka PRIVATE /DELAYLOAD:libcrypto-3-x64.dll /DELAYLOAD:libssl-3-x64.dll /DELAYLOAD:DNSAPI.dll)
+    # The DNS resolver's, TLS's and CNG's libraries are loaded at their first use, not at every start (together about
+    # 11 ms of a start of 21 ms).
+    target_link_options(pechka PRIVATE /DELAYLOAD:DNSAPI.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:Secur32.dll /DELAYLOAD:CRYPT32.dll
+                        /DELAYLOAD:ncrypt.dll)
     target_link_libraries(pechka PRIVATE delayimp)
 endif()
 target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
