@@ -444,7 +444,8 @@ class ClientRequest extends OutgoingMessage {
             (code, message) => {
                 if (done) return;
                 const [name] = native.fs.errname(-code);
-                const e = new Error(code === 111 ? `connect ECONNREFUSED ${this.host}:${this.port}` : `${message}`);
+                const refused = code === native.fs.errno.ECONNREFUSED;
+                const e = new Error(refused ? `connect ECONNREFUSED ${this.host}:${this.port}` : `${message}`);
                 e.code = name;
                 const tls = /^certificate verify failed: (.*)$/.exec(message || '');
                 if (tls) {
@@ -457,7 +458,7 @@ class ClientRequest extends OutgoingMessage {
                         : /has expired/.test(tls[1]) ? 'CERT_HAS_EXPIRED' : 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
                 }
                 e.errno = -code;
-                e.syscall = code === 111 ? 'connect' : 'read';
+                e.syscall = refused ? 'connect' : 'read';
                 e.address = this.host;
                 e.port = this.port;
                 if (this.aborted) return;

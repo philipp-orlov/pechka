@@ -10,9 +10,22 @@
 //   close(fd)               stop watching and close.
 //   spawn(options, onExit)  {pid, stdin, stdout, stderr} or -errno; onExit(exitCode, signal) once.
 //   spawnSync(options)      {status, signal, stdout, stderr, timedOut, overflow} or -errno.
+//
+// On Windows a descriptor has no readiness to watch: a pipe made for a child is overlapped, with a read and a write in
+// flight on the loop's completion port; any other (a console, a pipe or a file the process was given) is read by a
+// thread of its own, as libuv reads them, and written at once. A child's exit is a wait in the system's thread pool.
 #include <fcntl.h>
 #include <signal.h>
+#if defined(_WIN32)
+#include <io.h>
+#include <windows.h>
+
+#include <mutex>
+#include <set>
+#include <thread>
+#else
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -23,8 +36,10 @@
 #include <system_error>
 
 #include "net/io_loop.hpp"
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "sys/child.hpp"
+#include "sys/errno.hpp"
 
 namespace pechka {
 
@@ -32,6 +47,315 @@ namespace {
 
 using script::CallInfo;
 using script::Value;
+
+#if defined(_WIN32)
+
+struct Io;
+
+/// What a thread that reads a descriptor without overlapped I/O has read, for the loop to take.
+struct ThreadReader
+{
+    std::mutex lock;
+    std::deque<std::string> chunks;
+    bool ended = false;
+    int error = 0;
+    bool posted = false;  ///< a delivery is queued on the loop
+};
+
+struct Pipe : std::enable_shared_from_this<Pipe>
+{
+    int fd = -1;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    bool overlapped = false;  ///< a pipe of a child's: on the loop's port
+    Value onData;
+    bool reading = false;
+    bool refHeld = false;
+    bool closed = false;
+    struct Pending
+    {
+        std::string data;
+        std::size_t offset = 0;
+        Value cb;
+    };
+    std::deque<Pending> writes;
+    // Overlapped: one read and one write in flight at most.
+    net::Completion readOp, writeOp;
+    bool readBusy = false, writeBusy = false;
+    std::unique_ptr<unsigned char[]> readBuffer;
+    // Not overlapped: the reader thread's output.
+    std::shared_ptr<ThreadReader> reader;
+};
+
+struct Io : std::enable_shared_from_this<Io>
+{
+    Runtime& rt;
+    std::map<int, std::shared_ptr<Pipe>> pipes;
+    std::set<int> overlappedFds;  ///< the parent's ends of the pipes spawn made
+    explicit Io(Runtime& r) : rt(r) {}
+
+    Pipe& pipe(int fd)
+    {
+        auto& p = pipes[fd];
+        if (!p) {
+            p = std::make_shared<Pipe>();
+            p->fd = fd;
+            p->h = HANDLE(::_get_osfhandle(fd));
+            p->overlapped = overlappedFds.count(fd) != 0;
+            if (p->overlapped)
+                rt.loop().associate(p->h);
+        }
+        return *p;
+    }
+
+    /// Hold the loop while the pipe reads or has writes waiting.
+    void rearm(Pipe& p)
+    {
+        const bool wantRef = p.reading || !p.writes.empty();
+        if (wantRef != p.refHeld) {
+            wantRef ? rt.ref() : rt.unref();
+            p.refHeld = wantRef;
+        }
+        if (p.reading)
+            startReading(p);
+    }
+
+    void startReading(Pipe& p)
+    {
+        if (p.overlapped) {
+            if (!p.readBusy)
+                submitRead(p);
+            return;
+        }
+        if (p.reader)
+            return;
+        // A thread for the life of the descriptor, reading as far ahead as the system lets it; what it read waits in
+        // `chunks` while the program has paused.
+        auto reader = std::make_shared<ThreadReader>();
+        p.reader = reader;
+        std::weak_ptr<Io> weak = shared_from_this();
+        net::IoLoop* loop = &rt.loop();
+        const int fd = p.fd;
+        const HANDLE h = p.h;
+        std::thread([reader, weak, loop, fd, h] {
+            std::string buffer(65536, '\0');
+            for (;;) {
+                DWORD n = 0;
+                const BOOL ok = ::ReadFile(h, buffer.data(), DWORD(buffer.size()), &n, nullptr);
+                const DWORD e = ok ? 0 : ::GetLastError();
+                bool post;
+                {
+                    std::lock_guard<std::mutex> lock(reader->lock);
+                    if (ok && n > 0)
+                        reader->chunks.emplace_back(buffer.data(), n);
+                    else if (ok || e == ERROR_BROKEN_PIPE || e == ERROR_HANDLE_EOF)
+                        reader->ended = true;
+                    else
+                        reader->error = sys::errnoOfWin32(e);
+                    post = !reader->posted;
+                    reader->posted = true;
+                }
+                if (post)
+                    loop->tryPost([weak, fd] {
+                        if (auto io = weak.lock())
+                            io->deliverThreadReads(fd);
+                    });
+                if (!(ok && n > 0))
+                    return;
+            }
+        }).detach();
+    }
+
+    void deliverThreadReads(int fd)
+    {
+        auto it = pipes.find(fd);
+        if (it == pipes.end())
+            return;
+        std::shared_ptr<Pipe> p = it->second;
+        const std::shared_ptr<ThreadReader> reader = p->reader;
+        for (;;) {
+            if (!p->reading || p->closed)
+                break;  // paused: the rest waits for readStart
+            std::string chunk;
+            bool ended = false;
+            int error = 0;
+            {
+                std::lock_guard<std::mutex> lock(reader->lock);
+                if (!reader->chunks.empty()) {
+                    chunk = std::move(reader->chunks.front());
+                    reader->chunks.pop_front();
+                } else {
+                    ended = reader->ended;
+                    error = reader->error;
+                    reader->posted = false;
+                    if (!ended && !error)
+                        return;
+                    reader->ended = false;
+                    reader->error = 0;
+                }
+            }
+            if (!chunk.empty()) {
+                Value view = rt.context().newUint8Array(chunk.size());
+                std::memcpy(view.bytes().data, chunk.data(), chunk.size());
+                const Value cb = p->onData;
+                rt.callback(cb, {view});
+                continue;
+            }
+            p->reading = false;
+            rearm(*p);
+            const Value cb = p->onData;
+            rt.callback(cb, {error ? Value(-error) : Value::null()});
+            return;
+        }
+        std::lock_guard<std::mutex> lock(reader->lock);
+        reader->posted = false;
+    }
+
+    void submitRead(Pipe& p)
+    {
+        if (!p.readBuffer)
+            p.readBuffer.reset(new unsigned char[65536]);
+        p.readOp.reset();
+        std::shared_ptr<Pipe> self = p.shared_from_this();
+        std::weak_ptr<Io> weak = shared_from_this();
+        p.readOp.done = [self, weak](unsigned long bytes, unsigned long error) {
+            self->readBusy = false;
+            auto io = weak.lock();
+            if (!io || self->closed)
+                return;
+            io->onRead(*self, bytes, error);
+        };
+        p.readBusy = true;
+        // No completion comes for a call that failed: its error goes out on a later turn, as a completion would.
+        if (!::ReadFile(p.h, p.readBuffer.get(), 65536, nullptr, &p.readOp) && ::GetLastError() != ERROR_IO_PENDING)
+            rt.loop().postCompletion(&p.readOp, 0, ::GetLastError());
+    }
+
+    void onRead(Pipe& p, unsigned long bytes, unsigned long error)
+    {
+        if (!p.reading)
+            return;
+        if (error || bytes == 0) {
+            p.reading = false;
+            rearm(p);
+            const Value cb = p.onData;
+            const bool atEnd = !error || error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF;
+            rt.callback(cb, {atEnd ? Value::null() : Value(-sys::errnoOfWin32(error))});
+            return;
+        }
+        Value view = rt.context().newUint8Array(std::size_t(bytes));
+        std::memcpy(view.bytes().data, p.readBuffer.get(), std::size_t(bytes));
+        const Value cb = p.onData;
+        std::shared_ptr<Pipe> keep = p.shared_from_this();
+        rt.callback(cb, {view});
+        if (keep->reading && !keep->closed && !keep->readBusy)
+            submitRead(*keep);
+    }
+
+    void flushWrites(int fd)
+    {
+        auto it = pipes.find(fd);
+        if (it == pipes.end())
+            return;
+        std::shared_ptr<Pipe> p = it->second;
+        if (p->overlapped) {
+            if (!p->writeBusy)
+                submitWrite(*p);
+            return;
+        }
+        // Not overlapped: each write goes out now, all of it (a console or a pipe the process was given).
+        while (!p->writes.empty() && !p->closed) {
+            Pipe::Pending w = std::move(p->writes.front());
+            p->writes.pop_front();
+            int e = 0;
+            while (w.offset < w.data.size()) {
+                DWORD n = 0;
+                if (!::WriteFile(p->h, w.data.data() + w.offset, DWORD(std::min<std::size_t>(w.data.size() - w.offset, 1u << 30)), &n, nullptr)) {
+                    e = sys::errnoOfWin32(::GetLastError());
+                    break;
+                }
+                w.offset += n;
+            }
+            if (p->writes.empty())
+                rearm(*p);
+            if (w.cb.isFunction())
+                rt.callback(w.cb, {e ? Value(-e) : Value::null()});
+        }
+    }
+
+    void submitWrite(Pipe& p)
+    {
+        if (p.writes.empty() || p.closed) {
+            rearm(p);
+            return;
+        }
+        Pipe::Pending& w = p.writes.front();
+        p.writeOp.reset();
+        std::shared_ptr<Pipe> self = p.shared_from_this();
+        std::weak_ptr<Io> weak = shared_from_this();
+        p.writeOp.done = [self, weak](unsigned long bytes, unsigned long error) {
+            self->writeBusy = false;
+            auto io = weak.lock();
+            if (!io || self->closed)
+                return;
+            io->onWritten(*self, bytes, error);
+        };
+        p.writeBusy = true;
+        const DWORD ask = DWORD(std::min<std::size_t>(w.data.size() - w.offset, 1u << 30));
+        if (!::WriteFile(p.h, w.data.data() + w.offset, ask, nullptr, &p.writeOp) && ::GetLastError() != ERROR_IO_PENDING)
+            rt.loop().postCompletion(&p.writeOp, 0, ::GetLastError());
+    }
+
+    void onWritten(Pipe& p, unsigned long bytes, unsigned long error)
+    {
+        if (error) {
+            // Every write waiting fails with this error.
+            std::deque<Pipe::Pending> failed;
+            failed.swap(p.writes);
+            rearm(p);
+            const int e = sys::errnoOfWin32(error);
+            for (Pipe::Pending& f : failed)
+                if (f.cb.isFunction())
+                    rt.callback(f.cb, {Value(-e)});
+            return;
+        }
+        Pipe::Pending& w = p.writes.front();
+        w.offset += bytes;
+        if (w.offset < w.data.size()) {
+            submitWrite(p);
+            return;
+        }
+        const Value cb = w.cb;
+        p.writes.pop_front();
+        std::shared_ptr<Pipe> keep = p.shared_from_this();
+        if (cb.isFunction())
+            rt.callback(cb, {Value::null()});
+        if (!keep->closed && !keep->writeBusy)
+            submitWrite(*keep);
+    }
+
+    void close(int fd)
+    {
+        auto it = pipes.find(fd);
+        if (it != pipes.end()) {
+            std::shared_ptr<Pipe> p = it->second;
+            p->closed = true;
+            if (p->overlapped && (p->readBusy || p->writeBusy))
+                ::CancelIoEx(p->h, nullptr);  // each completes, aborted; its closure holds the Pipe until then
+            if (p->refHeld)
+                rt.unref();
+            p->refHeld = false;
+            p->onData = Value();
+            p->writes.clear();
+            pipes.erase(it);
+        }
+        overlappedFds.erase(fd);
+        // A thread blocked reading the descriptor keeps its handle; it ends with the read.
+        if (fd > 2)
+            ::_close(fd);
+    }
+};
+
+#else
 
 struct Pipe
 {
@@ -214,6 +538,8 @@ struct Io
     }
 };
 
+#endif
+
 template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
@@ -252,12 +578,46 @@ sys::SpawnOptions spawnOptions(const Value& o)
             s.stdioFd[i] = fds.get(i).toInt();
     }
     s.detached = o.get("detached").toBool();
+    s.verbatimArguments = o.get("verbatim").toBool();
     if (o.get("uid").isNumber())
         s.uid = o.get("uid").toInt();
     if (o.get("gid").isNumber())
         s.gid = o.get("gid").toInt();
     return s;
 }
+
+#if defined(_WIN32)
+
+/// A child's exit: a wait on its process handle in the system's thread pool, which posts to the loop.
+struct ExitWatch
+{
+    Runtime* rt = nullptr;
+    int pid = -1;
+    HANDLE wait = nullptr;
+    net::Completion exited;
+    Value onExit;
+};
+
+void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all)
+{
+    if (w->wait)
+        ::UnregisterWaitEx(w->wait, nullptr);
+    w->wait = nullptr;
+    sys::ChildStatus st;
+    sys::waitChild(w->pid, true, st);
+    all.erase(w->pid);
+    w->rt->unref();
+    const Value cb = w->onExit;
+    w->rt->callback(cb, {st.signal ? Value::null() : Value(st.exitCode), st.signal ? Value(st.signal) : Value::null()});
+}
+
+void CALLBACK processEnded(void* context, BOOLEAN)
+{
+    auto* w = static_cast<ExitWatch*>(context);
+    w->rt->loop().postCompletion(&w->exited, 0, 0);
+}
+
+#else
 
 /// A child's exit, watched on its pidfd (or, without one, asked every 20 ms).
 struct ExitWatch
@@ -296,6 +656,8 @@ void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<Exit
     w->rt->callback(cb, {st.signal ? Value::null() : Value(st.exitCode), st.signal ? Value(st.signal) : Value::null()});
 }
 
+#endif
+
 }  // namespace
 
 void installIoNatives(Runtime& rt, Value& native)
@@ -307,16 +669,27 @@ void installIoNatives(Runtime& rt, Value& native)
     native.set("io", n);
     rt.atShutdown([io, exits] {
         for (auto& [fd, p] : io->pipes) {
+#if defined(_WIN32)
+            p->closed = true;
+#else
             p->watcher->stop();
             p->watcher.reset();
+#endif
             p->onData = Value();
             p->writes.clear();
         }
         io->pipes.clear();
         for (auto& [pid, w] : *exits) {
+#if defined(_WIN32)
+            if (w->wait)
+                ::UnregisterWaitEx(w->wait, INVALID_HANDLE_VALUE);
+            w->wait = nullptr;
+            w->exited.done = nullptr;
+#else
             if (w->watcher)
                 w->watcher->stop();
             w->watcher.reset();
+#endif
             w->onExit = Value();
         }
         exits->clear();
@@ -328,6 +701,11 @@ void installIoNatives(Runtime& rt, Value& native)
         p.onData = ci.arg(1);
         p.reading = true;
         io->rearm(p);
+#if defined(_WIN32)
+        // What a reader thread read while the program had paused.
+        if (p.reader)
+            io->deliverThreadReads(fd);
+#endif
         return Value::undefined();
     }, 2);
     def(ctx, n, "readStop", [io](CallInfo& ci) -> Value {
@@ -346,6 +724,9 @@ void installIoNatives(Runtime& rt, Value& native)
         w.cb = ci.arg(2);
         const bool idle = p.writes.empty();
         p.writes.push_back(std::move(w));
+#if defined(_WIN32)
+        io->rearm(p);
+#endif
         if (idle)
             io->flushWrites(fd);  // most writes go out now
         return Value::undefined();
@@ -366,15 +747,24 @@ void installIoNatives(Runtime& rt, Value& native)
     // its end through dup2), or a negative errno.
     def(ctx, n, "pipe", [&ctx](CallInfo&) -> Value {
         int fds[2];
+#if defined(_WIN32)
+        // Not inherited: a child gets its end as a standard handle (sys::spawnChild duplicates it).
+        HANDLE r = nullptr, w = nullptr;
+        if (!::CreatePipe(&r, &w, nullptr, 65536))
+            return Value(-sys::errnoOfWin32(::GetLastError()));
+        fds[0] = ::_open_osfhandle(intptr_t(r), _O_RDONLY | _O_BINARY);
+        fds[1] = ::_open_osfhandle(intptr_t(w), _O_WRONLY | _O_BINARY);
+#else
         if (::pipe2(fds, O_CLOEXEC) != 0)
             return Value(-errno);
+#endif
         Value out = ctx.array();
         out.push(Value(fds[0]));
         out.push(Value(fds[1]));
         return out;
     }, 0);
 
-    def(ctx, n, "spawn", [&rt, &ctx, exits](CallInfo& ci) -> Value {
+    def(ctx, n, "spawn", [&rt, &ctx, io, exits](CallInfo& ci) -> Value {
         const sys::SpawnOptions o = spawnOptions(ci.arg(0));
         sys::SpawnResult r;
         if (const int e = sys::spawnChild(o, r))
@@ -382,17 +772,30 @@ void installIoNatives(Runtime& rt, Value& native)
         auto w = std::make_shared<ExitWatch>();
         w->rt = &rt;
         w->pid = r.pid;
-        w->pidFd = r.pidFd;
         w->onExit = ci.arg(1);
         (*exits)[r.pid] = w;
         rt.ref();
         auto& all = *exits;
+#if defined(_WIN32)
+        for (int fd : {r.stdinFd, r.stdoutFd, r.stderrFd})
+            if (fd >= 0)
+                io->overlappedFds.insert(fd);
+        w->exited.done = [w, &all](unsigned long, unsigned long) { finishExit(w, all); };
+        if (!::RegisterWaitForSingleObject(&w->wait, HANDLE(sys::childHandle(r.pid)), processEnded, w.get(), INFINITE,
+                                           WT_EXECUTEONLYONCE | WT_EXECUTEINWAITTHREAD)) {
+            w->wait = nullptr;
+            rt.loop().postCompletion(&w->exited, 0, 0);  // cannot wait: take its status now (it blocks until the end)
+        }
+#else
+        (void)io;
+        w->pidFd = r.pidFd;
         if (r.pidFd >= 0) {
             w->watcher = std::make_unique<net::FdWatcher>(rt.loop(), r.pidFd);
             w->watcher->start(net::FdWatcher::Readable, [w, &all](std::uint32_t) { finishExit(w, all); });
         } else {
             pollExit(w, all);
         }
+#endif
         Value out = ctx.object();
         out.set("pid", Value(r.pid));
         out.set("stdin", Value(r.stdinFd));
@@ -408,7 +811,16 @@ void installIoNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 2);
     def(ctx, n, "kill", [](CallInfo& ci) -> Value {
+#if defined(_WIN32)
+        // A child of this process reports the signal it was ended with; another is only ended.
+        const int pid = ci.arg(0).toInt(), signal = ci.arg(1).toInt();
+        int e = sys::killChild(pid, signal);
+        if (e == ESRCH && !sys::childHandle(pid))
+            e = os::killProcess(pid, signal);
+        return Value(e ? -e : 0);
+#else
         return Value(::kill(pid_t(ci.arg(0).toInt()), ci.arg(1).toInt()) == 0 ? 0 : -errno);
+#endif
     }, 2);
     def(ctx, n, "spawnSync", [&ctx](CallInfo& ci) -> Value {
         const Value o = ci.arg(0);

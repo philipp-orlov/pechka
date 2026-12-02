@@ -258,20 +258,20 @@ function bundleOne(entry, o, assets) {
     // `optional`: a require() only inside try or catch blocks; one that does not resolve is left for the run, as Bun.
     function resolveDep(spec, from, esm, optional) {
         if (isExternal(spec, o.external)) return spec;
-        const key = (esm ? 'i' : 'r') + from.slice(0, from.lastIndexOf('/')) + '\0' + spec;
+        const key = (esm ? 'i' : 'r') + path.dirname(from) + '\0' + spec;
         let file = resolved.get(key);
-        if (file !== undefined) return file.startsWith('/') ? add(file) : file;
+        if (file !== undefined) return path.isAbsolute(file) ? add(file) : file;
         try {
             file = loader.resolve(spec, from, esm, conditionsFor(esm));
             resolved.set(key, file);
         } catch {
             if (optional) return spec;
-            const pkg = !spec.startsWith('.') && !spec.startsWith('/');
+            const pkg = !spec.startsWith('.') && !path.isAbsolute(spec);
             errors.push(new ResolveMessage(`Could not resolve: "${spec}"${pkg ? '. Maybe you need to "bun install"?' : ''}`, spec, from,
                 esm ? 'import-statement' : 'require-call'));
             return spec;
         }
-        if (!file.startsWith('/')) return file.startsWith('node:') || !file.includes(':') ? file : file;  // a builtin
+        if (!path.isAbsolute(file)) return file;  // a builtin
         return add(file);
     }
 
@@ -496,7 +496,7 @@ function definesOf(define) {
 function commonDir(files) {
     let dir = path.dirname(files[0]);
     for (const f of files.slice(1)) {
-        while (!(f + '/').startsWith(dir === '/' ? '/' : dir + '/')) dir = path.dirname(dir);
+        while (!(f + path.sep).startsWith(path.dirname(dir) === dir ? dir : dir + path.sep)) dir = path.dirname(dir);
     }
     return dir;
 }

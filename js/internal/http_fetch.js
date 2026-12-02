@@ -49,7 +49,8 @@ function fetchError(code, message, url) {
     // Bun's wording and codes.
     const tls = /^certificate verify failed: (.*)$/.exec(message || '');
     let e;
-    if (code === 113 && /^Unable to resolve the host/.test(message || '')) {
+    const E = native.fs.errno;  // the system's numbers (Windows numbers the network's errors its own way)
+    if (code === E.EHOSTUNREACH && /^Unable to resolve the host/.test(message || '')) {
         let hostname = '';
         try { hostname = new URL(url).hostname; } catch {}
         e = new TypeError(`getaddrinfo ENOTFOUND ${hostname}`);
@@ -60,10 +61,10 @@ function fetchError(code, message, url) {
         e.errno = 4;
         return e;
     }
-    if (code === 111) {
+    if (code === E.ECONNREFUSED) {
         e = new TypeError('ECONNREFUSED: Unable to connect. Is the computer able to access the url?');
         e.code = 'ECONNREFUSED';
-    } else if (code === 110) {
+    } else if (code === E.ETIMEDOUT) {
         e = new Error('The operation timed out.');
         e.code = 'ETIMEDOUT';
     } else if (tls) {

@@ -791,10 +791,12 @@ function runScript(dir, pkg, name, root) {
     const script = pkg.scripts && pkg.scripts[name];
     if (!script) return;
     const env = Object.assign({}, process.env, {
-        PATH: `${path.join(dir, 'node_modules/.bin')}:${path.join(root, 'node_modules/.bin')}:${process.env.PATH || ''}`,
+        PATH: [path.join(dir, 'node_modules/.bin'), path.join(root, 'node_modules/.bin'), process.env.PATH || ''].join(path.delimiter),
         npm_lifecycle_event: name, npm_package_name: pkg.name || '', npm_package_version: pkg.version || '',
     });
-    const r = require('node/child_process').spawnSync('sh', ['-c', script], { cwd: dir, env, stdio: 'inherit' });
+    const { spawnSync, shellOf } = require('node/child_process');
+    const sh = shellOf(process.platform === 'win32' ? undefined : 'sh', script);
+    const r = spawnSync(sh.file, sh.args, { cwd: dir, env, stdio: 'inherit', windowsVerbatimArguments: sh.verbatim });
     if (r.status !== 0) throw new InstallError(`error: ${name} script from "${pkg.name || 'root'}" exited with ${r.status}`);
 }
 

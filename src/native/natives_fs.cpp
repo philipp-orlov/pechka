@@ -4,8 +4,15 @@
 // The file system natives, on sys::fs. Each runs now, or on the pool when its last argument is a callback, which then
 // gets (error, result). An error is a negative errno: the JavaScript side makes Node's error object of it.
 #include <fcntl.h>
-#include <unistd.h>
+#if defined(_WIN32)
+#include <windows.h>
 
+#include "pechka/rt/os.hpp"
+#else
+#include <unistd.h>
+#endif
+
+#include <cerrno>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -142,6 +149,14 @@ void installFsNatives(Runtime& rt, Value& native)
     }, 1);
     // kind(path): 0 missing, 1 file, 2 directory, 3 other. For the module resolver: no object is made.
     def(ctx, fs, "kind", [](CallInfo& ci) -> Value {
+#if defined(_WIN32)
+        // One call, no handle: the attributes say it all but for a link, which is asked where it leads.
+        const DWORD a = ::GetFileAttributesW(os::widen(ci.arg(0).toString()).c_str());
+        if (a == INVALID_FILE_ATTRIBUTES)
+            return Value(0);
+        if (!(a & FILE_ATTRIBUTE_REPARSE_POINT))
+            return Value((a & FILE_ATTRIBUTE_DIRECTORY) ? 2 : 1);
+#endif
         sys::fs::Stat st;
         if (sys::fs::stat(ci.arg(0).toString().c_str(), st) != 0)
             return Value(0);
@@ -374,6 +389,25 @@ void installFsNatives(Runtime& rt, Value& native)
     }, 3);
 
     Value constants = ctx.object();
+#if defined(_WIN32)
+    // Node's values on Windows (libuv's UV_FS_O_*): the C runtime's, and O_SYNC of its own; the rest are not there.
+    constants.set("O_RDONLY", Value(_O_RDONLY));
+    constants.set("O_WRONLY", Value(_O_WRONLY));
+    constants.set("O_RDWR", Value(_O_RDWR));
+    constants.set("O_CREAT", Value(_O_CREAT));
+    constants.set("O_EXCL", Value(_O_EXCL));
+    constants.set("O_TRUNC", Value(_O_TRUNC));
+    constants.set("O_APPEND", Value(_O_APPEND));
+    constants.set("O_SYNC", Value(0x08000000));
+    constants.set("O_NOFOLLOW", Value(0));
+    constants.set("O_DIRECTORY", Value(0));
+    constants.set("O_NONBLOCK", Value(0));
+    constants.set("O_NOCTTY", Value(0));
+    constants.set("F_OK", Value(0));
+    constants.set("R_OK", Value(4));
+    constants.set("W_OK", Value(2));
+    constants.set("X_OK", Value(1));
+#else
     constants.set("O_RDONLY", Value(O_RDONLY));
     constants.set("O_WRONLY", Value(O_WRONLY));
     constants.set("O_RDWR", Value(O_RDWR));
@@ -390,7 +424,15 @@ void installFsNatives(Runtime& rt, Value& native)
     constants.set("R_OK", Value(R_OK));
     constants.set("W_OK", Value(W_OK));
     constants.set("X_OK", Value(X_OK));
+#endif
     fs.set("constants", constants);
+    // The system's numbers of the errors the JavaScript side tells apart by name (Windows numbers the network's own).
+    Value errnos = ctx.object();
+    for (const auto& [name, value] : {std::pair<const char*, int>{"ENOENT", ENOENT}, {"EISDIR", EISDIR}, {"EPERM", EPERM},
+                                      {"EADDRINUSE", EADDRINUSE}, {"ECONNREFUSED", ECONNREFUSED}, {"ECONNRESET", ECONNRESET},
+                                      {"ETIMEDOUT", ETIMEDOUT}, {"EHOSTUNREACH", EHOSTUNREACH}, {"ENOTCONN", ENOTCONN}})
+        errnos.set(name, Value(value));
+    fs.set("errno", errnos);
 }
 
 }  // namespace pechka

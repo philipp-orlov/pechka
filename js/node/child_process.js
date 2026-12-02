@@ -56,7 +56,19 @@ function nativeOptions(file, args, options) {
         stdio, fds, detached: !!options.detached, uid: options.uid, gid: options.gid,
         input: options.input, timeout: options.timeout, maxBuffer: options.maxBuffer,
         killSignal: options.killSignal === undefined ? undefined : signalNumber(options.killSignal),
+        verbatim: !!options.windowsVerbatimArguments,
     };
+}
+
+/// The shell that runs `command` and its arguments: /bin/sh -c, or on Windows %ComSpec% /d /s /c "command" with the
+/// line as it is (Node's windowsVerbatimArguments).
+function shellOf(shellOption, command) {
+    if (process.platform === 'win32') {
+        const shell = typeof shellOption === 'string' ? shellOption : process.env.ComSpec || 'cmd.exe';
+        if (/(^|[\\/])cmd(\.exe)?$/i.test(shell)) return { file: shell, args: ['/d', '/s', '/c', `"${command}"`], verbatim: true };
+        return { file: shell, args: ['-c', command], verbatim: false };
+    }
+    return { file: typeof shellOption === 'string' ? shellOption : '/bin/sh', args: ['-c', command], verbatim: false };
 }
 
 function normalizeSpawnArguments(file, args, options) {
@@ -64,10 +76,10 @@ function normalizeSpawnArguments(file, args, options) {
     if (!Array.isArray(args)) { options = args; args = []; }
     options = Object.assign({}, options);
     if (options.shell) {
-        const command = [file, ...args].join(' ');
-        const shell = typeof options.shell === 'string' ? options.shell : '/bin/sh';
-        file = shell;
-        args = ['-c', command];
+        const sh = shellOf(options.shell, [file, ...args].join(' '));
+        file = sh.file;
+        args = sh.args;
+        if (sh.verbatim) options.windowsVerbatimArguments = true;
     }
     return { file, args, options };
 }
@@ -220,9 +232,10 @@ function execFile(file, args, options, callback) {
 function exec(command, options, callback) {
     if (typeof options === 'function') { callback = options; options = {}; }
     options = Object.assign({}, options);
-    const shell = typeof options.shell === 'string' ? options.shell : '/bin/sh';
+    const sh = shellOf(options.shell, command);
     delete options.shell;
-    return execFile(shell, ['-c', command], options, callback);
+    if (sh.verbatim) options.windowsVerbatimArguments = true;
+    return execFile(sh.file, sh.args, options, callback);
 }
 
 function spawnSync(file, args, options) {
@@ -266,8 +279,8 @@ function execFileSync(file, args, options) {
 
 function execSync(command, options) {
     options = Object.assign({ stdio: [options && options.input !== undefined ? 'pipe' : 'inherit', 'pipe', 'inherit'] }, options);
-    const shell = typeof options.shell === 'string' ? options.shell : '/bin/sh';
-    const r = spawnSync(shell, ['-c', command], Object.assign({}, options, { shell: false }));
+    const sh = shellOf(options.shell, command);
+    const r = spawnSync(sh.file, sh.args, Object.assign({}, options, { shell: false, windowsVerbatimArguments: sh.verbatim || options.windowsVerbatimArguments }));
     return checkSync(r, command, options);
 }
 
@@ -286,3 +299,5 @@ Object.defineProperty(execFile, promisify.custom, {
 });
 
 module.exports = { ChildProcess, spawn, exec, execFile, spawnSync, execSync, execFileSync, fork, _forkChild() {} };
+// For the script runners (internal/scripts.js, internal/install.js): not one of Node's names, so not enumerable.
+Object.defineProperty(module.exports, 'shellOf', { value: shellOf });

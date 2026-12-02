@@ -4,13 +4,12 @@
 #include "base/utf16.hpp"
 #include "pechka/rt/runtime.hpp"
 
-#include <unistd.h>
-
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 
 #include "pechka/rt/embed.hpp"
+#include "pechka/rt/os.hpp"
 
 namespace pechka {
 
@@ -387,7 +386,7 @@ void Runtime::exit(int code)
     }
     std::fflush(stdout);
     std::fflush(stderr);
-    ::_exit(code);
+    os::quickExit(code);
 }
 
 std::string wellFormedUtf8(const script::Value& text)

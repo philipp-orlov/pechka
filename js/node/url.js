@@ -12,6 +12,24 @@ function fileURLToPath(url) {
         e.code = 'ERR_INVALID_URL_SCHEME';
         throw e;
     }
+    if (process.platform === 'win32') {
+        // C:\x for file:///C:/x, and \\host\x for file://host/x, as Node has them on Windows.
+        let p = url.pathname;
+        if (/%2f|%5c/i.test(p)) {
+            const e = new TypeError('File URL path must not include encoded \\ or / characters');
+            e.code = 'ERR_INVALID_FILE_URL_PATH';
+            throw e;
+        }
+        p = decodeURIComponent(p.replace(/\//g, '\\'));
+        if (url.hostname !== '') return `\\\\${url.hostname}${p}`;
+        const letter = p.charCodeAt(1) | 0x20;
+        if (!(letter >= 97 && letter <= 122) || p[2] !== ':') {
+            const e = new TypeError('File URL path must be absolute');
+            e.code = 'ERR_INVALID_FILE_URL_PATH';
+            throw e;
+        }
+        return p.slice(1);
+    }
     if (url.hostname !== '') {
         const e = new TypeError(`File URL host must be "localhost" or empty on ${process.platform}`);
         e.code = 'ERR_INVALID_FILE_URL_HOST';
@@ -26,6 +44,20 @@ function fileURLToPath(url) {
     return decodeURIComponent(p);
 }
 function pathToFileURL(filepath) {
+    if (process.platform === 'win32') {
+        const u = new URL('file://');
+        if (filepath.startsWith('\\\\') && !filepath.startsWith('\\\\?\\') && !filepath.startsWith('\\\\.\\')) {
+            // \\host\share\x: the host, and the rest as the path.
+            const at = filepath.indexOf('\\', 2);
+            u.hostname = at < 0 ? filepath.slice(2) : filepath.slice(2, at);
+            u.pathname = at < 0 ? '/' : filepath.slice(at).replace(/\\/g, '/').replace(/%/g, '%25');
+            return u;
+        }
+        let resolved = path.resolve(filepath);
+        if ((filepath.endsWith('\\') || filepath.endsWith('/')) && !resolved.endsWith('\\')) resolved += '\\';
+        u.pathname = resolved.replace(/\\/g, '/').replace(/%/g, '%25').replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/\t/g, '%09');
+        return u;
+    }
     let resolved = path.resolve(filepath);
     if (filepath.endsWith('/') && !resolved.endsWith('/')) resolved += '/';
     const u = new URL('file://');

@@ -5,8 +5,11 @@
 #if defined(__linux__)
 #include <malloc.h>  // mallopt with glibc
 #endif
-#include <pthread.h>
-#include <unistd.h>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +18,7 @@
 #include <memory>
 #include <string>
 
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 
 namespace {
@@ -22,11 +26,18 @@ namespace {
 constexpr const char* kVersion = "0.1.0";
 constexpr const char* kBunVersion = "1.4.5";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
 
-/// Whether the program was started under the name `name` (the last part of argv[0]).
+/// Whether the program was started under the name `name` (the last part of argv[0]; on Windows also `name.exe`).
 bool calledAs(const char* argv0, const char* name)
 {
     const char* slash = std::strrchr(argv0, '/');
+#if defined(_WIN32)
+    if (const char* back = std::strrchr(argv0, '\\'); back && (!slash || back > slash))
+        slash = back;
+    const char* last = slash ? slash + 1 : argv0;
+    return _stricmp(last, name) == 0 || _stricmp(last, (std::string(name) + ".exe").c_str()) == 0;
+#else
     return std::strcmp(slash ? slash + 1 : argv0, name) == 0;
+#endif
 }
 
 void usage(std::FILE* out)
@@ -57,7 +68,7 @@ struct Job
     int code = 0;
 };
 
-void* runJob(void* p)
+void runJob(void* p)
 {
     Job& job = *static_cast<Job*>(p);
     try {
@@ -69,13 +80,12 @@ void* runJob(void* p)
         const char* full = std::getenv("PECHKA_FULL_EXIT");
         if (!full || std::strcmp(full, "1") != 0) {
             std::fflush(nullptr);
-            ::_exit(job.code);
+            pechka::os::quickExit(job.code);
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "pechka: %s\n", e.what());
         job.code = 1;
     }
-    return nullptr;
 }
 
 /// The C++ side's allocator (the libraries' buffers and tables) with fixed limits. glibc raises its limit for a block
@@ -95,6 +105,13 @@ void fixAllocatorLimits()
 
 int main(int argc, char** argv)
 {
+#if defined(_WIN32)
+    // The manifest (pechka.manifest) makes UTF-8 the process's code page: argv, getenv and the C runtime's paths are
+    // UTF-8. The console too, and stdio in binary mode: a "\n" written is a "\n", as on the other systems and in Bun.
+    ::SetConsoleOutputCP(CP_UTF8);
+    for (int fd = 0; fd < 3; ++fd)
+        ::_setmode(fd, _O_BINARY);
+#endif
     fixAllocatorLimits();
     Job job;
     job.options.argv.push_back(argv[0]);
@@ -103,7 +120,7 @@ int main(int argc, char** argv)
     // Bun, BUN_BE_BUN=1 makes it the runtime again (a program that starts `process.execPath` as pechka).
     auto program = std::make_shared<pechka::standalone::Program>();
     const char* beRuntime = std::getenv("BUN_BE_BUN");
-    if (!(beRuntime && *beRuntime && std::strcmp(beRuntime, "0") != 0) && pechka::standalone::read("/proc/self/exe", *program)) {
+    if (!(beRuntime && *beRuntime && std::strcmp(beRuntime, "0") != 0) && pechka::standalone::read(pechka::os::exePath().c_str(), *program)) {
         job.options.argv.push_back(std::string(pechka::standalone::kRoot) + std::string(program->name));
         job.options.program = std::move(program);
         for (; i < argc; ++i)
@@ -174,15 +191,7 @@ int main(int argc, char** argv)
         job.options.argv.push_back(argv[i]);
 
     // JavaScript recursion is deep: a thread with a large stack (reserved, not committed) runs the program.
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, std::size_t(256) << 20);
-    pthread_t thread;
-    if (pthread_create(&thread, &attr, runJob, &job) != 0) {
+    if (!pechka::os::startThread(std::size_t(256) << 20, runJob, &job, true))
         runJob(&job);
-    } else {
-        pthread_join(thread, nullptr);
-    }
-    pthread_attr_destroy(&attr);
     return job.code;
 }

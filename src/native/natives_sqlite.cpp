@@ -18,7 +18,14 @@
 // params: an array (by position) or an object (by name, its keys with or without `$`, `:`, `@`).
 // An error is thrown with the message "CODE\x01message", code as SQLite names it ("SQLITE_CONSTRAINT_NOTNULL"):
 // bun:sqlite makes the SQLiteError of it.
+#if defined(_WIN32)
+#include <io.h>
+#include <process.h>
+#define getpid _getpid
+#define unlink _unlink
+#else
 #include <unistd.h>
+#endif
 
 #include <cmath>
 #include <cstdlib>
@@ -319,8 +326,14 @@ void installSqliteNatives(Runtime& rt, Value& native)
             std::string path = ci.arg(0).toString();
             auto d = std::make_shared<Db>();
             if (path.empty() || path == ":memory:") {
+#if defined(_WIN32)
+                const char* tmp = std::getenv("TEMP");
+                const char* kTmp = ".";
+#else
                 const char* tmp = std::getenv("TMPDIR");
-                d->temp = std::string(tmp && *tmp ? tmp : "/tmp") + "/pechka-sqlite-" + std::to_string(::getpid()) + "-" +
+                const char* kTmp = "/tmp";
+#endif
+                d->temp = std::string(tmp && *tmp ? tmp : kTmp) + "/pechka-sqlite-" + std::to_string(::getpid()) + "-" +
                           std::to_string(std::uint64_t(st->next)) + ".db";
                 ::unlink(d->temp.c_str());
                 path = d->temp;

@@ -46,7 +46,7 @@ endif()
 # A build directory configured before with the other choice keeps the libraries it found in the cache: those of the
 # wrong kind are found again.
 foreach(var OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY ZLIB_LIBRARY ZLIB_LIBRARY_RELEASE ZSTD_LIBRARY)
-    if(DEFINED CACHE{${var}})
+    if(DEFINED CACHE{${var}} AND NOT MSVC)
         string(REGEX MATCH "\\.a$" pechka_is_static "${${var}}")
         if((PECHKA_STATIC_DEPS AND NOT pechka_is_static) OR (NOT PECHKA_STATIC_DEPS AND pechka_is_static))
             unset(${var} CACHE)
@@ -56,11 +56,15 @@ endforeach()
 if(PECHKA_STATIC_DEPS)
     # Before the siblings look for them: FindOpenSSL takes the .a files, and FindZLIB and libzip's find_library keep a
     # path already in the cache.
-    set(OPENSSL_USE_STATIC_LIBS TRUE)
-    find_library(PECHKA_ZLIB_STATIC NAMES libz.a)
-    find_library(PECHKA_ZSTD_STATIC NAMES libzstd.a)
+    # On Windows the static zlib and zstd are zlibstatic.lib and zstd_static.lib, and OpenSSL is the DLL of its
+    # installer (C:/lib/OpenSSL or OPENSSL_ROOT_DIR).
+    if(NOT MSVC)
+        set(OPENSSL_USE_STATIC_LIBS TRUE)
+    endif()
+    find_library(PECHKA_ZLIB_STATIC NAMES libz.a zlibstatic)
+    find_library(PECHKA_ZSTD_STATIC NAMES libzstd.a zstd_static)
     if(NOT PECHKA_ZLIB_STATIC OR NOT PECHKA_ZSTD_STATIC)
-        message(FATAL_ERROR "PECHKA_STATIC_DEPS: libz.a or libzstd.a not found (install the -dev packages, or set "
+        message(FATAL_ERROR "PECHKA_STATIC_DEPS: the static zlib or zstd not found (install the -dev packages, or set "
                             "-DPECHKA_STATIC_DEPS=OFF)")
     endif()
     set(ZLIB_LIBRARY "${PECHKA_ZLIB_STATIC}" CACHE FILEPATH "" FORCE)
@@ -142,6 +146,7 @@ endif()
 # --- the runtime -------------------------------------------------------------------------------------------
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
+    src/rt/os.cpp
     src/rt/standalone.cpp
     src/native/natives_core.cpp
     src/native/bundle_graph.cpp
@@ -163,11 +168,26 @@ add_library(pechka_rt STATIC
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads resolv sql)
+target_link_libraries(pechka_rt PUBLIC script::script http OpenSSL::Crypto core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql)
+if(WIN32)
+    # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
+    target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(pechka_rt PUBLIC ws2_32 dnsapi)
+else()
+    target_link_libraries(pechka_rt PUBLIC resolv)
+endif()
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 add_executable(pechka src/main.cpp)
 target_link_libraries(pechka PRIVATE pechka_rt)
+if(WIN32)
+    # UTF-8 as the process's code page and long paths (src/pechka.manifest), as on the other systems.
+    target_sources(pechka PRIVATE src/pechka.manifest)
+    # OpenSSL's and the DNS resolver's libraries are loaded at their first use, not at every start (3.5 ms of a start
+    # of 10 ms).
+    target_link_options(pechka PRIVATE /DELAYLOAD:libcrypto-3-x64.dll /DELAYLOAD:libssl-3-x64.dll /DELAYLOAD:DNSAPI.dll)
+    target_link_libraries(pechka PRIVATE delayimp)
+endif()
 target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
 if(PECHKA_BUILD_TESTS)

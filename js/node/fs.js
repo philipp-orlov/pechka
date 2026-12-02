@@ -21,7 +21,7 @@ function toPath(p, name = 'path') {
     if (typeof p === 'string') return p;
     if (p instanceof URL) {
         if (p.protocol !== 'file:') throw codes.ERR_INVALID_ARG_VALUE(name, p, 'must be a file URL');
-        return decodeURIComponent(p.pathname);
+        return process.platform === 'win32' ? require('node/url').fileURLToPath(p) : decodeURIComponent(p.pathname);
     }
     if (p instanceof Uint8Array) return Buffer.from(p).toString();
     throw codes.ERR_INVALID_ARG_TYPE(name, 'string or an instance of Buffer or URL', p);

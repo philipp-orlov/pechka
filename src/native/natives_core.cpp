@@ -4,16 +4,24 @@
 // The natives of the process: output, timers, the environment, module compilation, and a look inside values.
 #if defined(__linux__)
 #include <fcntl.h>
+#if !defined(_WIN32)
 #include <sys/uio.h>
+#endif
 #include <deque>
 #include <malloc.h>  // mallinfo2 with glibc
 #endif
 #include <signal.h>
+#include <sys/stat.h>
+#if defined(_WIN32)
+#include <direct.h>
+#include <io.h>
+#include <process.h>
+#else
 #include <sys/ioctl.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -28,13 +36,18 @@
 #include <vector>
 
 #include "pechka/native/bundle_graph.hpp"
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "pechka/rt/standalone.hpp"
 #include "json/json.hpp"
 #include "script/transpile.hpp"
 #include "sys/fs.hpp"
 
+#if defined(_WIN32)
+#define environ _environ
+#else
 extern char** environ;
+#endif
 
 namespace pechka {
 
@@ -71,10 +84,14 @@ Value strings(script::Context& ctx, const std::vector<std::string>& items)
 
 std::uint64_t residentBytes()
 {
+#if defined(_WIN32)
+    return os::residentBytes();
+#else
     std::ifstream in("/proc/self/statm");
     std::uint64_t pages = 0, resident = 0;
     in >> pages >> resident;
     return resident * std::uint64_t(::sysconf(_SC_PAGESIZE));
+#endif
 }
 
 /// What `Context::compileModule` and `script::transpile` say of a module, as the loader reads it.
@@ -157,6 +174,18 @@ void installCoreNatives(Runtime& rt, Value& native)
         const int e = sys::fs::writeAll(ci.arg(0).toInt(), data.data(), data.size());
         return Value(e ? -e : std::int32_t(data.size()));
     }, 2);
+#if defined(_WIN32)
+    def(ctx, native, "isatty", [](CallInfo& ci) -> Value { return Value(::_isatty(ci.arg(0).toInt()) != 0); }, 1);
+    def(ctx, native, "terminalSize", [&ctx](CallInfo& ci) -> Value {
+        int columns = 0, rows = 0;
+        if (!os::terminalSize(ci.arg(0).toInt(), columns, rows))
+            return Value::undefined();
+        Value out = ctx.array();
+        out.push(Value(std::int32_t(columns)));
+        out.push(Value(std::int32_t(rows)));
+        return out;
+    }, 1);
+#else
     def(ctx, native, "isatty", [](CallInfo& ci) -> Value { return Value(::isatty(ci.arg(0).toInt()) == 1); }, 1);
     def(ctx, native, "terminalSize", [&ctx](CallInfo& ci) -> Value {
         struct winsize ws;
@@ -167,6 +196,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.push(Value(std::int32_t(ws.ws_row)));
         return out;
     }, 1);
+#endif
 
     // ---- the loop ----
     def(ctx, native, "now", [&rt](CallInfo&) -> Value { return Value(rt.nowMs()); });
@@ -225,11 +255,15 @@ void installCoreNatives(Runtime& rt, Value& native)
 
     // ---- the process ----
     native.set("argv", strings(ctx, rt.options().argv));
+#if defined(_WIN32)
+    native.set("execPath", ctx.str(os::exePath()));
+#else
     {
         char path[PATH_MAX];
         const ssize_t n = ::readlink("/proc/self/exe", path, sizeof path - 1);
         native.set("execPath", ctx.str(n > 0 ? std::string(path, std::size_t(n)) : rt.options().argv.at(0)));
     }
+#endif
     native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
     native.set("printResult", Value(rt.options().printResult));
     native.set("command", ctx.str(rt.options().command));
@@ -299,8 +333,13 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("bytecode", Value(!p.image.empty()));
         return out;
     }, 5);
+#if defined(_WIN32)
+    native.set("pid", Value(std::int32_t(::_getpid())));
+    native.set("ppid", Value(std::int32_t(os::parentProcessId())));
+#else
     native.set("pid", Value(std::int32_t(::getpid())));
     native.set("ppid", Value(std::int32_t(::getppid())));
+#endif
 #if defined(__aarch64__)
     native.set("arch", ctx.str("arm64"));
 #elif defined(__x86_64__)
@@ -312,6 +351,8 @@ void installCoreNatives(Runtime& rt, Value& native)
     native.set("platform", ctx.str("linux"));
 #elif defined(__APPLE__)
     native.set("platform", ctx.str("darwin"));
+#elif defined(_WIN32)
+    native.set("platform", ctx.str("win32"));
 #else
     native.set("platform", ctx.str("unknown"));
 #endif
@@ -319,6 +360,17 @@ void installCoreNatives(Runtime& rt, Value& native)
         const char* v = std::getenv(ci.arg(0).toString().c_str());
         return v ? ctx.str(v) : Value::undefined();
     }, 1);
+#if defined(_WIN32)
+    def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
+        ::_putenv_s(ci.arg(0).toString().c_str(), ci.arg(1).toString().c_str());
+        return Value::undefined();
+    }, 2);
+    // An empty value removes the variable from the C runtime's environment.
+    def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
+        ::_putenv_s(ci.arg(0).toString().c_str(), "");
+        return Value::undefined();
+    }, 1);
+#else
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
         ::setenv(ci.arg(0).toString().c_str(), ci.arg(1).toString().c_str(), 1);
         return Value::undefined();
@@ -327,14 +379,49 @@ void installCoreNatives(Runtime& rt, Value& native)
         ::unsetenv(ci.arg(0).toString().c_str());
         return Value::undefined();
     }, 1);
+#endif
     def(ctx, native, "envKeys", [&ctx](CallInfo&) -> Value {
         Value out = ctx.array();
         for (char** e = environ; e && *e; ++e) {
+#if defined(_WIN32)
+            if (**e == '=')
+                continue;  // the current directory of each drive ("=C:"), hidden as in Node
+#endif
             const char* eq = std::strchr(*e, '=');
             out.push(ctx.str(eq ? std::string_view(*e, std::size_t(eq - *e)) : std::string_view(*e)));
         }
         return out;
     });
+#if defined(_WIN32)
+    def(ctx, native, "cwd", [&ctx](CallInfo&) -> Value {
+        char* buf = ::_getcwd(nullptr, 0);
+        Value out = buf ? ctx.str(buf) : Value::undefined();
+        std::free(buf);
+        return out;
+    });
+    def(ctx, native, "chdir", [](CallInfo& ci) -> Value {
+        return Value(::_chdir(ci.arg(0).toString().c_str()) == 0 ? 0 : -errno);
+    }, 1);
+    def(ctx, native, "umask", [](CallInfo& ci) -> Value {
+        if (ci.arg(0).isUndefined()) {
+            const int old = ::_umask(0);
+            ::_umask(old);
+            return Value(std::int32_t(old));
+        }
+        return Value(std::int32_t(::_umask(ci.arg(0).toInt() & (_S_IREAD | _S_IWRITE))));
+    }, 1);
+    def(ctx, native, "kill", [](CallInfo& ci) -> Value {
+        const int e = os::killProcess(ci.arg(0).toInt(), ci.arg(1).toInt());
+        return Value(e ? -e : 0);
+    }, 2);
+    // Windows has no user and group numbers: -1, as Node's os.userInfo() says there.
+    def(ctx, native, "ids", [&ctx](CallInfo&) -> Value {
+        Value out = ctx.array();
+        for (int k = 0; k < 4; ++k)
+            out.push(Value(-1));
+        return out;
+    });
+#else
     def(ctx, native, "cwd", [&ctx](CallInfo&) -> Value {
         char buf[PATH_MAX];
         return ::getcwd(buf, sizeof buf) ? ctx.str(buf) : Value::undefined();
@@ -361,6 +448,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.push(Value(std::int32_t(::getegid())));
         return out;
     });
+#endif
     // The engine's async context (AsyncLocalStorage, js/internal/async_context.js): promise jobs carry it themselves.
     def(ctx, native, "getAsyncContext", [&ctx](CallInfo&) -> Value { return ctx.asyncContext(); });
     def(ctx, native, "setAsyncContext", [&ctx](CallInfo& ci) -> Value {
@@ -385,6 +473,34 @@ void installCoreNatives(Runtime& rt, Value& native)
 #endif
         return out;
     });
+#if defined(_WIN32)
+    def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
+        const os::Usage u = os::usage();
+        Value out = ctx.array();
+        out.push(Value(u.userMicros));
+        out.push(Value(u.systemMicros));
+        out.push(Value(u.maxResidentKb));
+        return out;
+    });
+    def(ctx, native, "osInfo", [&ctx](CallInfo&) -> Value {
+        const os::Info i = os::info();
+        Value out = ctx.object();
+        out.set("sysname", ctx.str("Windows_NT"));
+        out.set("release", ctx.str(i.release));
+        out.set("version", ctx.str(i.version));
+        out.set("machine", ctx.str("x86_64"));
+        out.set("hostname", ctx.str(i.hostname));
+        out.set("cpus", Value(std::int32_t(i.cpus)));
+        out.set("totalmem", Value(i.totalBytes));
+        out.set("freemem", Value(i.freeBytes));
+        out.set("uptime", Value(i.uptimeSeconds));
+        Value l = ctx.array();
+        for (int k = 0; k < 3; ++k)
+            l.push(Value(0.0));  // Windows has no load average: [0, 0, 0], as in Node
+        out.set("loadavg", l);
+        return out;
+    });
+#else
     def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
         struct rusage ru;
         ::getrusage(RUSAGE_SELF, &ru);
@@ -420,6 +536,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("loadavg", l);
         return out;
     });
+#endif
 
     // ---- modules ----
     // compile(source, name, typescript, scriptParams) -> { fn, requests, imports, exports, stars, isModule, isAsync }
@@ -689,6 +806,17 @@ void installCoreNatives(Runtime& rt, Value& native)
         std::vector<std::string> texts;
         std::vector<std::string_view> pieces;
         const std::size_t total = piecesOf(ci.arg(1), texts, pieces);
+        const std::string file = ci.arg(0).toString();
+#if defined(_WIN32)
+        // One write of the pieces joined: a call to the system costs more here than the copy.
+        std::string joined;
+        joined.reserve(total);
+        for (const std::string_view piece : pieces)
+            joined.append(piece.data(), piece.size());
+        const int e = sys::fs::writeFile(file.c_str(), joined.data(), joined.size());
+        done();
+        return e == 0 ? Value(double(total)) : ctx.str(sys::fs::errorText(e));
+#else
         // The pieces that follow one another in memory (the statements of a module that stay) go as one.
         std::vector<iovec> vectors;
         for (const std::string_view piece : pieces) {
@@ -699,7 +827,6 @@ void installCoreNatives(Runtime& rt, Value& native)
             else
                 vectors.push_back(iovec{const_cast<char*>(piece.data()), piece.size()});
         }
-        const std::string file = ci.arg(0).toString();
         const int fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
         std::string error;
         if (fd < 0)
@@ -724,6 +851,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             ::close(fd);
         done();
         return error.empty() ? Value(double(total)) : ctx.str(error);
+#endif
     }, 2);
     // bundleGraph(entry, options) -> leaves | null: the module graph of a bundle, walked on all cores (see
     // native/bundle_graph.hpp) and shaken; null when it gives up (the bundler then walks it in JavaScript). options:

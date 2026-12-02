@@ -9,6 +9,25 @@
 const path = require('node/path');
 const fsn = native.fs;
 
+// Paths as the system writes them: "/" on POSIX; on Windows "\" (and "/" read as one too).
+const kWindows = process.platform === 'win32';
+const kSep = path.sep;
+/// Where the last separator of `p` is, or -1.
+function lastSeparator(p) { return kWindows ? Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) : p.lastIndexOf('/'); }
+/// Whether `d` is a root ("/", "C:\"), which has no directory above it.
+function isRoot(d) { return kWindows ? path.dirname(d) === d : d === '/'; }
+/// Whether a specifier names a file by its path: relative ("./x", "../x"; on Windows also ".\x") or absolute.
+function isPathSpecifier(s) {
+    if (s.startsWith('./') || s.startsWith('../') || s === '.' || s === '..') return true;
+    if (kWindows) return s.startsWith('.\\') || s.startsWith('..\\') || path.isAbsolute(s);
+    return s.startsWith('/');
+}
+/// An absolute path as its file: URL.
+function fileUrlOf(p) {
+    if (kWindows) return require('node/url').pathToFileURL(p).href;
+    return 'file://' + encodeURI(p).replace(/[?#]/g, encodeURIComponent);
+}
+
 const kScriptParams = ['exports', 'require', 'module', '__filename', '__dirname'];
 const registry = new Map();  // absolute path -> Module
 const builtinCache = new Map();
@@ -125,7 +144,7 @@ function kind(p) {
     if (k === undefined) {
         k = -1;
         if (dirListings !== null) {
-            const slash = p.lastIndexOf('/');
+            const slash = lastSeparator(p);
             if (slash > 0) {
                 const names = listingOf(p.slice(0, slash));
                 if (names !== null) {
@@ -142,7 +161,7 @@ function kind(p) {
 }
 
 function readPackageJson(dir) {
-    const file = dir + '/package.json';
+    const file = dir + kSep + 'package.json';
     let pj = packageJsonCache.get(file);
     if (pj !== undefined) return pj;
     pj = null;
@@ -167,7 +186,7 @@ function packageScope(dir) {
         if (path.basename(d) === 'node_modules') return null;
         const pj = readPackageJson(d);
         if (pj) return [d, pj];
-        if (d === '/') return null;
+        if (isRoot(d)) return null;
     }
 }
 
@@ -179,7 +198,7 @@ function tryFile(p) {
 function tryExtensions(p) {
     if (dirListings !== null) {
         // One look at the directory's listing for all the extensions.
-        const slash = p.lastIndexOf('/');
+        const slash = lastSeparator(p);
         const names = slash > 0 ? listingOf(p.slice(0, slash)) : null;
         if (names !== null) {
             const base = p.slice(slash + 1);
@@ -294,7 +313,7 @@ class ResolveMessage extends Error {}
 Object.defineProperty(ResolveMessage.prototype, 'name', { value: 'ResolveMessage', writable: true, configurable: true });
 
 function notFound(specifier, from, esm, kind) {
-    const pathLike = specifier.startsWith('.') || specifier.startsWith('/');
+    const pathLike = specifier.startsWith('.') || isPathSpecifier(specifier);
     let message, code = esm ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
     if (specifier.startsWith('node:') && kind !== 'require-resolve') {
         message = `No such built-in module: ${specifier}`;
@@ -325,8 +344,9 @@ function resolve(specifier, fromFile, esm, conds) {
     if (b) return b;
     const fromDir = fromFile ? path.dirname(fromFile) : process.cwd();
     const conditions = conds || conditionsFor(esm);
-    if (specifier.startsWith('file://')) specifier = decodeURIComponent(new URL(specifier).pathname);
-    if (specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..' || specifier.startsWith('/')) {
+    if (specifier.startsWith('file://'))
+        specifier = kWindows ? require('node/url').fileURLToPath(specifier) : decodeURIComponent(new URL(specifier).pathname);
+    if (isPathSpecifier(specifier)) {
         const p = path.resolve(fromDir, specifier);
         const f = resolvePath(p, conditions);
         if (f) return f;
@@ -341,7 +361,7 @@ function resolve(specifier, fromFile, esm, conds) {
                     const f = resolvePath(path.resolve(scope[0], target), conditions);
                     if (f) return f;
                 } else {
-                    return resolve(target, scope[0] + '/package.json', esm, conds);
+                    return resolve(target, scope[0] + kSep + 'package.json', esm, conds);
                 }
             }
         }
@@ -366,18 +386,18 @@ function resolve(specifier, fromFile, esm, conds) {
     }
     for (let d = fromDir; ; d = path.dirname(d)) {
         if (path.basename(d) !== 'node_modules') {
-            const dir = d + '/node_modules/' + name;
+            const dir = (isRoot(d) ? d.slice(0, -1) : d) + kSep + 'node_modules' + kSep + (kWindows ? name.replace('/', '\\') : name);
             if (kind(dir) === 2) {
                 const pj = readPackageJson(dir);
                 const r = resolvePackage(dir, pj, subpath, conditions);
                 if (r) return r;
             }
         }
-        if (d === '/') break;
+        if (isRoot(d)) break;
     }
     const nodePath = process.env.NODE_PATH;
     if (nodePath) {
-        for (const base of nodePath.split(':')) {
+        for (const base of nodePath.split(path.delimiter)) {
             if (!base) continue;
             const f = resolvePath(path.resolve(base, specifier), conditions);
             if (f) return f;
@@ -413,7 +433,7 @@ class Module {
         this.parent = parent;
         this.children = [];
         this.loaded = false;
-        this.paths = id && id[0] === '/' ? nodeModulePaths(path.dirname(id)) : [];
+        this.paths = id && path.isAbsolute(id) ? nodeModulePaths(path.dirname(id)) : [];
         this.kind = 'cjs';
         this.state = kNew;
         this.ns = null;
@@ -440,7 +460,7 @@ Module._nodeModulePaths = nodeModulePaths;
 Module.isBuiltin = (s) => builtinId(s) !== null;
 Module.createRequire = (filename) => {
     if (filename instanceof URL || (typeof filename === 'string' && filename.startsWith('file:')))
-        filename = decodeURIComponent(new URL(filename).pathname);
+        filename = kWindows ? require('node/url').fileURLToPath(filename) : decodeURIComponent(new URL(filename).pathname);
     const m = new Module(filename, null);
     return makeRequire(m);
 };
@@ -453,8 +473,8 @@ function nodeModulePaths(from) {
     const out = [];
     from = path.resolve(from);
     for (let d = from; ; d = path.dirname(d)) {
-        if (path.basename(d) !== 'node_modules') out.push(d === '/' ? '/node_modules' : d + '/node_modules');
-        if (d === '/') break;
+        if (path.basename(d) !== 'node_modules') out.push(isRoot(d) ? d.slice(0, -1) + kSep + 'node_modules' : d + kSep + 'node_modules');
+        if (isRoot(d)) break;
     }
     return out;
 }
@@ -653,7 +673,7 @@ function load(filename, parent) {
 function moduleFor(specifier, parent, esm) {
     if (pluginModules.size !== 0 && pluginModules.has(specifier))
         return registry.get(specifier) || pluginRecord(specifier, pluginResult(pluginModules.get(specifier)()), parent);
-    if (pluginResolves.length !== 0 && (specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/'))) {
+    if (pluginResolves.length !== 0 && isPathSpecifier(specifier)) {
         // A specifier that is a path may be sent elsewhere (Bun asks its run time plugins about these only).
         for (let i = 0; i < pluginResolves.length; i++) {
             if (!pluginResolves[i][0].test(specifier)) continue;
@@ -665,7 +685,7 @@ function moduleFor(specifier, parent, esm) {
         }
     }
     const id = resolve(specifier, parent && parent.filename, esm);
-    if (!id.startsWith('/')) return loadBuiltin(id);
+    if (!path.isAbsolute(id)) return loadBuiltin(id);
     return load(id, parent);
 }
 
@@ -693,7 +713,7 @@ class ModuleHost {
     get meta() {
         const m = this.m;
         const meta = {
-            url: 'file://' + encodeURI(m.filename).replace(/[?#]/g, encodeURIComponent),
+            url: fileUrlOf(m.filename),
             path: m.filename,
             dir: m.path,
             file: path.basename(m.filename),
@@ -708,10 +728,10 @@ class ModuleHost {
                 } catch (e) {
                     // A path that names no file is still a URL, as in Bun.
                     if (s.startsWith('node:') || s.startsWith('bun:')) return s;
-                    if (!(s.startsWith('./') || s.startsWith('../') || s.startsWith('/'))) throw e;
+                    if (!isPathSpecifier(s)) throw e;
                     r = path.resolve(m.path, s);
                 }
-                return r.startsWith('/') ? 'file://' + r : r;
+                return path.isAbsolute(r) ? (kWindows ? fileUrlOf(r) : 'file://' + r) : r;
             },
             require: makeRequire(m),
             env: process.env,
@@ -941,11 +961,11 @@ function runMain(file) {
         filename = resolvePath(p, kImportConditions);
     } catch {}
     if (!filename) {
-        if (!file.startsWith('.') && !file.startsWith('/')) {
+        if (!file.startsWith('.') && !path.isAbsolute(file)) {
             try { filename = resolve(file, null, true); } catch {}
         }
     }
-    if (!filename || !filename.startsWith('/')) {
+    if (!filename || !path.isAbsolute(filename)) {
         const e = new Error(`Module not found "${file}"`);
         e.code = 'ERR_MODULE_NOT_FOUND';
         throw e;

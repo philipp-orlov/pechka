@@ -127,7 +127,7 @@ class Socket extends Duplex {
     }
     _final(cb) {
         if (this._id === null) { this.once('connect', () => this._final(cb)); return; }
-        nnet.shutdown(this._id, (err) => cb(err && err !== 107 ? errnoError(err, 'shutdown') : null));  // ENOTCONN: already gone
+        nnet.shutdown(this._id, (err) => cb(err && err !== native.fs.errno.ENOTCONN ? errnoError(err, 'shutdown') : null));  // already gone
     }
     _destroy(err, cb) {
         this._clearTimer();
@@ -238,7 +238,8 @@ class Server extends EventEmitter {
             const p = require('node/path').resolve(String(socketPath));
             const r = nnet.listen(p, 0, (socketId) => this._onConnection(socketId), this._tlsOptions);
             if (r[0] < 0) {
-                const e = errnoError(-r[0] === 1 ? 98 : -r[0], 'listen', p);  // a path already there: EADDRINUSE
+                const E = native.fs.errno;
+                const e = errnoError(-r[0] === E.EPERM ? E.EADDRINUSE : -r[0], 'listen', p);  // a path already there
                 process.nextTick(() => this.emit('error', e));
                 return this;
             }

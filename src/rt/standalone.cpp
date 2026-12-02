@@ -4,14 +4,21 @@
 #include "pechka/rt/standalone.hpp"
 
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <io.h>
+#include <windows.h>
+#else
+#include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+
+#include "pechka/rt/os.hpp"
 
 namespace pechka {
 namespace standalone {
@@ -34,6 +41,73 @@ void store64(unsigned char* p, std::uint64_t v)
 {
     for (int i = 0; i < 8; ++i)
         p[i] = static_cast<unsigned char>(v >> (8 * i));
+}
+
+#if defined(_WIN32)
+// The C runtime's descriptors in binary mode, and a positional read through the handle beneath one.
+int openRead(const char* path) { return ::_wopen(os::widen(path).c_str(), _O_RDONLY | _O_BINARY | _O_NOINHERIT); }
+int openWrite(const char* path)
+{
+    return ::_wopen(os::widen(path).c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+}
+void closeFd(int fd) { ::_close(fd); }
+std::uint64_t sizeOf(int fd) { return std::uint64_t(::_filelengthi64(fd)); }
+
+bool preadAll(int fd, void* to, std::size_t bytes, std::uint64_t at)
+{
+    auto* p = static_cast<char*>(to);
+    const HANDLE h = HANDLE(::_get_osfhandle(fd));
+    while (bytes > 0) {
+        OVERLAPPED o{};
+        o.Offset = DWORD(at);
+        o.OffsetHigh = DWORD(at >> 32);
+        DWORD n = 0;
+        if (!::ReadFile(h, p, DWORD(std::min<std::size_t>(bytes, 1u << 30)), &n, &o) || n == 0)
+            return false;
+        p += n;
+        at += n;
+        bytes -= n;
+    }
+    return true;
+}
+
+bool writeAll(int fd, const void* from, std::size_t bytes)
+{
+    auto* p = static_cast<const char*>(from);
+    while (bytes > 0) {
+        const int n = ::_write(fd, p, unsigned(std::min<std::size_t>(bytes, 1u << 30)));
+        if (n <= 0)
+            return false;
+        p += n;
+        bytes -= std::size_t(n);
+    }
+    return true;
+}
+
+void* mapAll(int fd, std::size_t bytes)
+{
+    const HANDLE mapping = ::CreateFileMappingW(HANDLE(::_get_osfhandle(fd)), nullptr, PAGE_READONLY, 0, 0, nullptr);
+    if (!mapping)
+        return nullptr;
+    void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, bytes);
+    ::CloseHandle(mapping);  // the view keeps the mapping
+    return view;
+}
+void unmapAll(void* map, std::size_t) { ::UnmapViewOfFile(map); }
+bool finishExecutable(int fd) { return ::_close(fd) == 0; }
+bool replace(const std::string& from, const std::string& to)
+{
+    return ::MoveFileExW(os::widen(from).c_str(), os::widen(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+void removeFile(const std::string& path) { ::_wunlink(os::widen(path).c_str()); }
+#else
+int openRead(const char* path) { return ::open(path, O_RDONLY | O_CLOEXEC); }
+int openWrite(const char* path) { return ::open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755); }
+void closeFd(int fd) { ::close(fd); }
+std::uint64_t sizeOf(int fd)
+{
+    struct stat st;
+    return ::fstat(fd, &st) == 0 ? std::uint64_t(st.st_size) : ~std::uint64_t(0);
 }
 
 bool preadAll(int fd, void* to, std::size_t bytes, std::uint64_t at)
@@ -67,13 +141,25 @@ bool writeAll(int fd, const void* from, std::size_t bytes)
     return true;
 }
 
+void* mapAll(int fd, std::size_t bytes)
+{
+    void* map = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    return map == MAP_FAILED ? nullptr : map;
+}
+void unmapAll(void* map, std::size_t bytes) { ::munmap(map, bytes); }
+/// The umask may have taken bits away from 0755.
+bool finishExecutable(int fd) { return ::fchmod(fd, 0755) == 0 && ::close(fd) == 0; }
+bool replace(const std::string& from, const std::string& to) { return ::rename(from.c_str(), to.c_str()) == 0; }
+void removeFile(const std::string& path) { ::unlink(path.c_str()); }
+#endif
+
 struct Fd
 {
     int fd;
     ~Fd()
     {
         if (fd >= 0)
-            ::close(fd);
+            closeFd(fd);
     }
 };
 
@@ -82,16 +168,17 @@ struct Fd
 Program::~Program()
 {
     if (map)
-        ::munmap(map, mapBytes);
+        unmapAll(map, mapBytes);
 }
 
 bool read(const char* path, Program& out, std::uint64_t* runnerBytes)
 {
-    Fd f{::open(path, O_RDONLY | O_CLOEXEC)};
-    struct stat st;
-    if (f.fd < 0 || ::fstat(f.fd, &st) != 0)
+    Fd f{openRead(path)};
+    if (f.fd < 0)
         return false;
-    const std::uint64_t size = std::uint64_t(st.st_size);
+    const std::uint64_t size = sizeOf(f.fd);
+    if (size == ~std::uint64_t(0))
+        return false;
     if (runnerBytes)
         *runnerBytes = size;
     unsigned char trailer[kTrailerBytes];
@@ -108,8 +195,8 @@ bool read(const char* path, Program& out, std::uint64_t* runnerBytes)
     }
     if (runner > size || total != size - kTrailerBytes - runner)
         return false;
-    void* map = ::mmap(nullptr, std::size_t(size), PROT_READ, MAP_PRIVATE, f.fd, 0);
-    if (map == MAP_FAILED)
+    void* map = mapAll(f.fd, std::size_t(size));
+    if (!map)
         return false;
     out.map = map;
     out.mapBytes = std::size_t(size);
@@ -129,18 +216,19 @@ std::string write(const std::string& outfile, const Payload& payload, std::uint6
     // The runner is the running executable without a payload of its own.
     Program own;
     std::uint64_t runner = 0;
-    read("/proc/self/exe", own, &runner);
-    Fd in{::open("/proc/self/exe", O_RDONLY | O_CLOEXEC)};
+    const std::string self = os::exePath();
+    read(self.c_str(), own, &runner);
+    Fd in{openRead(self.c_str())};
     if (in.fd < 0)
         return std::string("cannot read the pechka executable: ") + std::strerror(errno);
     // Into a temporary file next to the output, then renamed: a running copy of the output is not changed under it.
     const std::string temp = outfile + ".pechka-tmp";
-    Fd out{::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755)};
+    Fd out{openWrite(temp.c_str())};
     if (out.fd < 0)
         return "cannot write " + outfile + ": " + std::strerror(errno);
     auto fail = [&](const char* what) {
         const std::string text = std::string(what) + " " + outfile + ": " + std::strerror(errno);
-        ::unlink(temp.c_str());
+        removeFile(temp);
         return text;
     };
     std::string buffer(std::size_t(1) << 20, '\0');
@@ -163,13 +251,12 @@ std::string write(const std::string& outfile, const Payload& payload, std::uint6
     std::memcpy(trailer + kTrailerBytes - sizeof kMagic, kMagic, sizeof kMagic);
     if (!writeAll(out.fd, trailer, kTrailerBytes))
         return fail("cannot write");
-    // The umask may have taken bits away from 0755.
-    if (::fchmod(out.fd, 0755) != 0 || ::close(out.fd) != 0) {
+    if (!finishExecutable(out.fd)) {
         out.fd = -1;
         return fail("cannot write");
     }
     out.fd = -1;
-    if (::rename(temp.c_str(), outfile.c_str()) != 0)
+    if (!replace(temp, outfile))
         return fail("cannot write");
     return std::string();
 }

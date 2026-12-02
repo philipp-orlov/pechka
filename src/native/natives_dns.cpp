@@ -8,12 +8,18 @@
 //     A, AAAA, CNAME, NS, PTR: strings; MX: [priority, exchange]; TXT: [strings]; SRV: [priority, weight, port, name];
 //     SOA: [nsname, hostmaster, serial, refresh, retry, expire, minttl]; CAA: [critical, tag, value]
 // err is node's code ("ENOTFOUND", "ENODATA", ...).
+#if defined(_WIN32)
+#include "sys/net.hpp"
+
+#include <windns.h>
+#else
 #include <arpa/inet.h>
 #include <arpa/nameser.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <resolv.h>
 #include <sys/socket.h>
+#endif
 
 #include <cstring>
 #include <memory>
@@ -39,7 +45,7 @@ const char* gaiCode(int rc)
 {
     switch (rc) {
         case EAI_NONAME:
-#ifdef EAI_NODATA
+#if defined(EAI_NODATA) && EAI_NODATA != EAI_NONAME
         case EAI_NODATA:
 #endif
             return "ENOTFOUND";
@@ -56,6 +62,95 @@ struct Record
     std::vector<double> numbers;
 };
 
+#if defined(_WIN32)
+// The record types' numbers, as arpa/nameser.h names them (Windows: the same numbers, DNS_TYPE_*).
+enum
+{
+    ns_t_a = DNS_TYPE_A,
+    ns_t_ns = DNS_TYPE_NS,
+    ns_t_cname = DNS_TYPE_CNAME,
+    ns_t_soa = DNS_TYPE_SOA,
+    ns_t_ptr = DNS_TYPE_PTR,
+    ns_t_mx = DNS_TYPE_MX,
+    ns_t_txt = DNS_TYPE_TEXT,
+    ns_t_aaaa = DNS_TYPE_AAAA,
+    ns_t_srv = DNS_TYPE_SRV,
+};
+
+/// The records of `type` that the system's resolver answers for `name` (DnsQuery), as parseAnswer gives them.
+void queryRecords(const std::string& name, int type, std::vector<Record>& out, std::string& code)
+{
+    DNS_RECORDA* list = nullptr;
+    const DNS_STATUS status =
+        ::DnsQuery_UTF8(name.c_str(), WORD(type), DNS_QUERY_STANDARD, nullptr, reinterpret_cast<PDNS_RECORD*>(&list), nullptr);
+    if (status != 0) {
+        code = status == DNS_ERROR_RCODE_NAME_ERROR ? "ENOTFOUND"
+               : status == DNS_INFO_NO_RECORDS      ? "ENODATA"
+               : status == ERROR_TIMEOUT            ? "ETIMEOUT"
+                                                    : "ESERVFAIL";
+        return;
+    }
+    for (const DNS_RECORDA* rec = list; rec; rec = rec->pNext) {
+        if (rec->wType != type || rec->Flags.S.Section != DnsSectionAnswer)
+            continue;
+        Record r;
+        switch (type) {
+            case ns_t_a: {
+                char text[INET_ADDRSTRLEN];
+                IN_ADDR a;
+                a.S_un.S_addr = rec->Data.A.IpAddress;
+                if (inet_ntop(AF_INET, &a, text, sizeof text))
+                    r.strings.push_back(text);
+                break;
+            }
+            case ns_t_aaaa: {
+                char text[INET6_ADDRSTRLEN];
+                if (inet_ntop(AF_INET6, &rec->Data.AAAA.Ip6Address, text, sizeof text))
+                    r.strings.push_back(text);
+                break;
+            }
+            case ns_t_cname:
+            case ns_t_ns:
+            case ns_t_ptr: r.strings.push_back(rec->Data.PTR.pNameHost ? rec->Data.PTR.pNameHost : ""); break;
+            case ns_t_mx:
+                r.numbers.push_back(rec->Data.MX.wPreference);
+                r.strings.push_back(rec->Data.MX.pNameExchange ? rec->Data.MX.pNameExchange : "");
+                break;
+            case ns_t_txt:
+                for (DWORD k = 0; k < rec->Data.TXT.dwStringCount; ++k)
+                    r.strings.push_back(rec->Data.TXT.pStringArray[k] ? rec->Data.TXT.pStringArray[k] : "");
+                break;
+            case ns_t_srv:
+                r.numbers = {double(rec->Data.SRV.wPriority), double(rec->Data.SRV.wWeight), double(rec->Data.SRV.wPort)};
+                r.strings.push_back(rec->Data.SRV.pNameTarget ? rec->Data.SRV.pNameTarget : "");
+                break;
+            case ns_t_soa:
+                r.strings.push_back(rec->Data.SOA.pNamePrimaryServer ? rec->Data.SOA.pNamePrimaryServer : "");
+                r.strings.push_back(rec->Data.SOA.pNameAdministrator ? rec->Data.SOA.pNameAdministrator : "");
+                r.numbers = {double(rec->Data.SOA.dwSerialNo), double(rec->Data.SOA.dwRefresh), double(rec->Data.SOA.dwRetry),
+                             double(rec->Data.SOA.dwExpire), double(rec->Data.SOA.dwDefaultTtl)};
+                break;
+            case 257: {
+                // CAA has no parsed form here: its data as the server sent it.
+                const DWORD size = rec->Data.Null.dwByteCount;
+                const unsigned char* data = rec->Data.Null.Data;
+                if (size >= 2 && 2u + data[1] <= size) {
+                    r.numbers.push_back(data[0] & 0x80 ? 128 : 0);
+                    r.strings.emplace_back(reinterpret_cast<const char*>(data + 2), data[1]);
+                    r.strings.emplace_back(reinterpret_cast<const char*>(data + 2 + data[1]), std::size_t(size - 2 - data[1]));
+                }
+                break;
+            }
+            default: break;
+        }
+        out.push_back(std::move(r));
+    }
+    ::DnsRecordListFree(reinterpret_cast<PDNS_RECORD>(list), DnsFreeRecordList);
+    if (out.empty())
+        code = "ENODATA";
+}
+#endif
+
 int typeOf(const std::string& t)
 {
     static const struct
@@ -70,6 +165,7 @@ int typeOf(const std::string& t)
     return -1;
 }
 
+#if !defined(_WIN32)
 /// The records of `type` in an answer; false (and `code`) when there are none or the answer is bad.
 bool parseAnswer(const unsigned char* msg, int len, int type, std::vector<Record>& out, std::string& code)
 {
@@ -162,6 +258,7 @@ bool parseAnswer(const unsigned char* msg, int len, int type, std::vector<Record
     }
     return true;
 }
+#endif
 
 }  // namespace
 
@@ -290,6 +387,9 @@ void installDnsNatives(Runtime& rt, Value& native)
             ci.fail(script::ErrorCode::TypeError, "unknown record type " + ci.arg(1).toString());
         rt.runBlocking(
             [out] {
+#if defined(_WIN32)
+                queryRecords(out->name, out->type, out->records, out->code);
+#else
                 struct __res_state state;
                 std::memset(&state, 0, sizeof state);
                 if (res_ninit(&state) != 0) {
@@ -309,6 +409,7 @@ void installDnsNatives(Runtime& rt, Value& native)
                     parseAnswer(answer.data(), len, out->type, out->records, out->code);
                 }
                 res_nclose(&state);
+#endif
             },
             [&rt, out, cb] {
                 script::Context& c = rt.context();

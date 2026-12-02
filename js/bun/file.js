@@ -1,6 +1,9 @@
 // Bun.file, Bun.write, Bun.stdin/stdout/stderr (match-bun.md T13-02): a BunFile is a Blob read from disk when asked.
 'use strict';
 
+/// The path of a file: URL (on Windows C:\x for file:///C:/x).
+const pathOfFileUrl = (u) => (process.platform === 'win32' ? require('node/url').fileURLToPath(u) : decodeURIComponent(new URL(u).pathname));
+
 const { Blob, Response } = require('web/fetch_types');
 const { ReadableStream } = require('web/streams');
 const { mimeOf } = require('bun/mime');
@@ -17,8 +20,8 @@ function call(fn, args, syscall, path) {
 class BunFile extends Blob {
     constructor(target, options = {}, start = 0, end = Infinity) {
         super([]);
-        if (target instanceof URL) target = decodeURIComponent(target.pathname);
-        if (typeof target === 'string' && target.startsWith('file://')) target = decodeURIComponent(new URL(target).pathname);
+        if (target instanceof URL) target = pathOfFileUrl(target);
+        if (typeof target === 'string' && target.startsWith('file://')) target = pathOfFileUrl(target);
         this._fd = typeof target === 'number' ? target : null;
         this._path = typeof target === 'number' ? null : String(target);
         this._start = start;
@@ -192,7 +195,7 @@ async function bytesOfData(data) {
 }
 
 async function write(dest, data, options = {}) {
-    if (dest instanceof URL) dest = decodeURIComponent(dest.pathname);
+    if (dest instanceof URL) dest = pathOfFileUrl(dest);
     if (dest instanceof BunFile) dest = dest._path === null ? dest._fd : dest._path;
     // File to file: the kernel copies.
     if (data instanceof BunFile && data._path !== null && typeof dest === 'string' && data._start === 0 && data._end === Infinity) {

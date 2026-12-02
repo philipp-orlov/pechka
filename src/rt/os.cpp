@@ -1,0 +1,251 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+#include "pechka/rt/os.hpp"
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#include <psapi.h>
+#include <stdlib.h>
+#include <tlhelp32.h>
+
+#include <cerrno>
+#else
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <thread>
+
+namespace pechka {
+namespace os {
+
+#if defined(_WIN32)
+
+namespace {
+
+struct Start
+{
+    void (*fn)(void*);
+    void* arg;
+};
+
+unsigned __stdcall threadMain(void* p)
+{
+    const Start s = *static_cast<Start*>(p);
+    delete static_cast<Start*>(p);
+    s.fn(s.arg);
+    return 0;
+}
+
+}  // namespace
+
+bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join)
+{
+    auto* s = new Start{fn, arg};
+    const uintptr_t h = ::_beginthreadex(nullptr, unsigned(stackBytes), threadMain, s, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!h) {
+        delete s;
+        return false;
+    }
+    if (join)
+        ::WaitForSingleObject(HANDLE(h), INFINITE);
+    ::CloseHandle(HANDLE(h));
+    return true;
+}
+
+std::string exePath()
+{
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD n = ::GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+        if (n < path.size()) {
+            path.resize(n);
+            return narrow(path);
+        }
+        path.resize(path.size() * 2);
+    }
+}
+
+void quickExit(int code) { ::_exit(code); }
+
+std::size_t usableCores()
+{
+    DWORD_PTR process = 0, system = 0;
+    if (::GetProcessAffinityMask(::GetCurrentProcess(), &process, &system) && process)
+        return std::size_t(__builtin_popcountll(process));
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+
+int parentProcessId()
+{
+    const DWORD self = ::GetCurrentProcessId();
+    const HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return 0;
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    int parent = 0;
+    for (BOOL ok = ::Process32FirstW(snap, &e); ok; ok = ::Process32NextW(snap, &e))
+        if (e.th32ProcessID == self) {
+            parent = int(e.th32ParentProcessID);
+            break;
+        }
+    ::CloseHandle(snap);
+    return parent;
+}
+
+std::uint64_t residentBytes()
+{
+    PROCESS_MEMORY_COUNTERS c{};
+    return ::GetProcessMemoryInfo(::GetCurrentProcess(), &c, sizeof c) ? std::uint64_t(c.WorkingSetSize) : 0;
+}
+
+bool terminalSize(int fd, int& columns, int& rows)
+{
+    CONSOLE_SCREEN_BUFFER_INFO b;
+    if (!::GetConsoleScreenBufferInfo(HANDLE(::_get_osfhandle(fd)), &b))
+        return false;
+    columns = b.srWindow.Right - b.srWindow.Left + 1;
+    rows = b.srWindow.Bottom - b.srWindow.Top + 1;
+    return true;
+}
+
+int killProcess(int pid, int signal)
+{
+    const HANDLE h = ::OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!h)
+        return ::GetLastError() == ERROR_INVALID_PARAMETER ? ESRCH : EPERM;
+    int result = 0;
+    DWORD code = 0;
+    if (::GetExitCodeProcess(h, &code) && code != STILL_ACTIVE)
+        result = ESRCH;
+    else if (signal != 0 && !::TerminateProcess(h, 1))
+        result = EPERM;
+    ::CloseHandle(h);
+    return result;
+}
+
+Usage usage()
+{
+    Usage u;
+    FILETIME created, exited, kernel, user;
+    if (::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        const auto micros = [](const FILETIME& t) {
+            return double((std::uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 10.0;
+        };
+        u.userMicros = micros(user);
+        u.systemMicros = micros(kernel);
+    }
+    PROCESS_MEMORY_COUNTERS c{};
+    if (::GetProcessMemoryInfo(::GetCurrentProcess(), &c, sizeof c))
+        u.maxResidentKb = double(c.PeakWorkingSetSize) / 1024.0;
+    return u;
+}
+
+Info info()
+{
+    Info i;
+    // The version as the system reports it, not as the compatibility layer would (RtlGetVersion, as libuv).
+    using RtlGetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW v{};
+    v.dwOSVersionInfoSize = sizeof v;
+    if (const auto get = reinterpret_cast<RtlGetVersion>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")))
+        get(&v);
+    i.release = std::to_string(v.dwMajorVersion) + "." + std::to_string(v.dwMinorVersion) + "." + std::to_string(v.dwBuildNumber);
+    i.version = v.dwMajorVersion >= 10 && v.dwBuildNumber >= 22000 ? "Windows 11" : "Windows " + std::to_string(v.dwMajorVersion);
+    wchar_t host[256];
+    DWORD hostLength = 256;
+    if (::GetComputerNameExW(ComputerNameDnsHostname, host, &hostLength))
+        i.hostname = narrow(std::wstring_view(host, hostLength));
+    i.cpus = int(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof m;
+    if (::GlobalMemoryStatusEx(&m)) {
+        i.totalBytes = double(m.ullTotalPhys);
+        i.freeBytes = double(m.ullAvailPhys);
+    }
+    i.uptimeSeconds = double(::GetTickCount64()) / 1000.0;
+    return i;
+}
+
+std::wstring widen(std::string_view utf8)
+{
+    if (utf8.empty())
+        return std::wstring();
+    const int n = ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0);
+    std::wstring out(std::size_t(n), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), out.data(), n);
+    return out;
+}
+
+std::string narrow(std::wstring_view utf16)
+{
+    if (utf16.empty())
+        return std::string();
+    const int n = ::WideCharToMultiByte(CP_UTF8, 0, utf16.data(), int(utf16.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(std::size_t(n), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, utf16.data(), int(utf16.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+#else
+
+namespace {
+
+struct Start
+{
+    void (*fn)(void*);
+    void* arg;
+};
+
+void* threadMain(void* p)
+{
+    const Start s = *static_cast<Start*>(p);
+    delete static_cast<Start*>(p);
+    s.fn(s.arg);
+    return nullptr;
+}
+
+}  // namespace
+
+bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join)
+{
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, stackBytes);
+    if (!join)
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto* s = new Start{fn, arg};
+    pthread_t thread;
+    const int err = pthread_create(&thread, &attr, threadMain, s);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        delete s;
+        return false;
+    }
+    if (join)
+        pthread_join(thread, nullptr);
+    return true;
+}
+
+std::string exePath() { return "/proc/self/exe"; }
+
+std::size_t usableCores()
+{
+    cpu_set_t set;
+    if (::sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0)
+        return std::size_t(CPU_COUNT(&set));
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+
+void quickExit(int code) { ::_exit(code); }
+
+#endif
+
+}  // namespace os
+}  // namespace pechka

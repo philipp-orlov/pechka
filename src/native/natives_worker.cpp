@@ -7,8 +7,6 @@
 //            onEvent(kind, payload): 0 online, 1 message (Uint8Array), 2 error (Uint8Array), 3 exit (code),
 //            4 the worker could not start (a message)
 //   worker:  isWorker, threadId, data; post(bytes); error(bytes); onMessage(fn); keepAlive(on)
-#include <pthread.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -19,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 
 namespace pechka {
@@ -177,7 +176,7 @@ struct StartInfo
     std::shared_ptr<WorkerLink> link;
 };
 
-void* workerThread(void* p)
+void workerThread(void* p)
 {
     std::unique_ptr<StartInfo> start(static_cast<StartInfo*>(p));
     const std::shared_ptr<WorkerLink> link = start->link;
@@ -213,7 +212,6 @@ void* workerThread(void* p)
     if (!fatal.empty())
         sendToParent(link, 4, fatal);
     sendToParent(link, 3, std::to_string(code));
-    return nullptr;
 }
 
 /// The parent's side: its workers by id.
@@ -308,15 +306,8 @@ void installWorkerNatives(Runtime& rt, Value& native)
         };
         rt.ref();
         // A JavaScript program recurses deeply: the thread gets a large stack (reserved, not committed), as the main one.
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setstacksize(&attr, std::size_t(256) << 20);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        pthread_t thread;
         StartInfo* raw = start.release();
-        const int err = pthread_create(&thread, &attr, workerThread, raw);
-        pthread_attr_destroy(&attr);
-        if (err != 0) {
+        if (!os::startThread(std::size_t(256) << 20, workerThread, raw, false)) {
             delete raw;
             rt.unref();
             ps->workers.erase(id);

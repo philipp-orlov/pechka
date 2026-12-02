@@ -15,12 +15,17 @@
 //     the files of `from` (copies when `copy`, or where a link cannot be made; node_modules and .git are left out of a
 //     copy), on as many threads as there are cores
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
-#include <dirent.h>
 #include <fcntl.h>
-#include <sched.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <windows.h>
+
+#include "sys/fs.hpp"
+#else
+#include <dirent.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -31,6 +36,7 @@
 #include <thread>
 #include <vector>
 
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "tar/tar.hpp"
 #include "zip/zip.hpp"
@@ -136,7 +142,11 @@ void makeDirs(const std::string& dir, std::set<std::string>& made)
     const std::size_t slash = dir.rfind('/');
     if (slash != std::string::npos && slash > 0)
         makeDirs(dir.substr(0, slash), made);
+#if defined(_WIN32)
+    sys::fs::makeDirectory(dir.c_str(), 0755, false);
+#else
     ::mkdir(dir.c_str(), 0755);
+#endif
     made.insert(dir);
 }
 
@@ -170,6 +180,12 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
             const std::size_t slash = path.rfind('/');
             makeDirs(path.substr(0, slash), made);
             const base::Slice data = reader.payload(e);
+#if defined(_WIN32)
+            if (const int err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), (e.mode | 0644) & 0777))
+                return "cannot write " + path + ": " + sys::fs::errorText(err);
+            ++files;
+            continue;
+#else
             const mode_t mode = (e.mode | 0644) & 0777;
             const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
             if (fd < 0)
@@ -190,6 +206,7 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
             ::fchmod(fd, mode);
             ::close(fd);
             ++files;
+#endif
         }
     } catch (const std::exception& ex) {
         return ex.what();
@@ -197,6 +214,54 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
     return {};
 }
 
+
+#if defined(_WIN32)
+
+/// `to` made again as `from`, by path (Windows has no calls relative to a directory's descriptor): directories made,
+/// files hard-linked (or copied: `copy`, or another volume), links made again.
+std::string linkDir(const std::string& from, const std::string& to, std::size_t& files, bool copy)
+{
+    std::vector<sys::fs::DirEntry> entries;
+    if (const int e = sys::fs::readDirectory(from.c_str(), entries))
+        return "cannot read " + from + ": " + sys::fs::errorText(e);
+    for (const sys::fs::DirEntry& entry : entries) {
+        if (copy && (entry.name == "node_modules" || entry.name == ".git"))
+            continue;
+        const std::string f = from + "/" + entry.name, t = to + "/" + entry.name;
+        if (entry.type == sys::fs::EntryType::Directory) {
+            if (const int e = sys::fs::makeDirectory(t.c_str(), 0755, false); e && e != EEXIST)
+                return "cannot make " + t + ": " + sys::fs::errorText(e);
+            const std::string error = linkDir(f, t, files, copy);
+            if (!error.empty())
+                return error;
+        } else if (entry.type == sys::fs::EntryType::Symlink) {
+            std::string target;
+            if (sys::fs::readLink(f.c_str(), target) == 0)
+                if (const int e = sys::fs::symlink(target.c_str(), t.c_str()); e && e != EEXIST)
+                    return "cannot link " + t + ": " + sys::fs::errorText(e);
+        } else if (entry.type == sys::fs::EntryType::File) {
+            int e = copy ? EXDEV : sys::fs::link(f.c_str(), t.c_str());
+            if (e == EEXIST) {
+                sys::fs::unlink(t.c_str());
+                e = sys::fs::link(f.c_str(), t.c_str());
+            }
+            if (e && (e = sys::fs::copyFile(f.c_str(), t.c_str(), false)) != 0)
+                return "cannot write " + t + ": " + sys::fs::errorText(e);
+            ++files;
+        }
+    }
+    return {};
+}
+
+/// `to` made again as `from` (see linkDir). The directories above `to` are made when they are not there.
+std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
+{
+    if (const int e = sys::fs::makeDirectory(to.c_str(), 0755, true); e)
+        return "cannot make " + to + ": " + sys::fs::errorText(e);
+    return linkDir(from, to, files, copy);
+}
+
+#else
 
 /// A copy of the file `from` at `to`, with its mode: when no hard link can be made (another file system).
 std::string copyFile(const std::string& from, const std::string& to, mode_t mode)
@@ -348,6 +413,8 @@ std::string linkTree(const std::string& from, const std::string& to, std::size_t
     return error;
 }
 
+#endif
+
 /// The string that the top-level key "version" of the JSON object `t` holds, or empty: when there is none, when it
 /// has an escape in it, or when the brackets and strings of `t` do not close (not JSON). The whole text is walked, a
 /// package.json being a few KB; `JSON.parse` of each cost `install` most of the time of a run with nothing to do.
@@ -407,6 +474,43 @@ std::string topLevelVersion(std::string_view t)
 /// the target for a link. A package's own node_modules follows it. Entries that start with a dot (`.bin`, `.cache`)
 /// are left out. The directory is `name` under the open directory `parent`: every call is relative to a descriptor,
 /// so the kernel does not walk the long path of the project again for each of some hundreds of packages.
+#if defined(_WIN32)
+void listPackages(const std::string& dir, const std::string& prefix, std::string& out)
+{
+    std::vector<sys::fs::DirEntry> entries;
+    if (sys::fs::readDirectory(dir.c_str(), entries) != 0)
+        return;
+    std::sort(entries.begin(), entries.end(), [](const sys::fs::DirEntry& a, const sys::fs::DirEntry& b) { return a.name < b.name; });
+    for (const sys::fs::DirEntry& e : entries) {
+        if (e.name[0] == '.')
+            continue;
+        const bool link = e.type == sys::fs::EntryType::Symlink, directory = e.type == sys::fs::EntryType::Directory;
+        if (e.name[0] == '@' && directory) {
+            listPackages(dir + "/" + e.name, prefix + e.name + "/", out);  // a scope: its packages
+            continue;
+        }
+        out += prefix;
+        out += e.name;
+        if (link) {
+            std::string target;
+            sys::fs::readLink((dir + "/" + e.name).c_str(), target);
+            out += "\t->";
+            out += target;
+            out += '\n';
+            continue;
+        }
+        out += '\t';
+        sys::fs::Stat st;
+        if (sys::fs::stat((dir + "/" + e.name + "/package.json").c_str(), st) == 0) {
+            out += std::to_string(st.size);
+            out += ':';
+            out += std::to_string(st.mtimeNs);
+        }
+        out += '\n';
+        listPackages(dir + "/" + e.name + "/node_modules", prefix + e.name + "/node_modules/", out);
+    }
+}
+#else
 void listPackages(int parent, const char* name, const std::string& prefix, std::string& out)
 {
     const int fd = ::openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -462,6 +566,7 @@ void listPackages(int parent, const char* name, const std::string& prefix, std::
     }
     ::closedir(d);  // closes fd
 }
+#endif
 
 }  // namespace
 
@@ -554,10 +659,7 @@ void installZipNatives(Runtime& rt, Value& native)
             };
             // As many threads as the cores this process may use (not the machine's: pinned to five of twenty, twenty threads
         // only take turns on the directory locks of the kernel).
-        cpu_set_t usable;
-        CPU_ZERO(&usable);
-        const std::size_t cores = ::sched_getaffinity(0, sizeof usable, &usable) == 0 ? std::size_t(CPU_COUNT(&usable))
-                                                                                        : std::thread::hardware_concurrency();
+        const std::size_t cores = os::usableCores();
         const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max<std::size_t>(1, cores));
             std::vector<std::thread> pool;
             for (std::size_t t = 1; t < threads; ++t)
@@ -620,7 +722,11 @@ void installZipNatives(Runtime& rt, Value& native)
     // last run and compares: the same text, package.json and lockfile mean that nothing is to do.
     def(ctx, n, "packageList", [&ctx](CallInfo& ci) -> Value {
         std::string out;
+#if defined(_WIN32)
+        listPackages(ci.arg(0).toString(), std::string(), out);
+#else
         listPackages(AT_FDCWD, ci.arg(0).toString().c_str(), std::string(), out);
+#endif
         return ctx.str(out);
     }, 1);
     // packageVersions(files) -> for each package.json path its top-level "version" string, or null (no file, not
@@ -651,7 +757,11 @@ void installZipNatives(Runtime& rt, Value& native)
         const std::uint32_t count = list.length();
         Value out = ctx.array(count);
         for (std::uint32_t i = 0; i < count; ++i)
+#if defined(_WIN32)
+            out.push(Value(sys::fs::access(list.get(i).toString().c_str(), 0) == 0));
+#else
             out.push(Value(::access(list.get(i).toString().c_str(), F_OK) == 0));
+#endif
         return out;
     }, 1);
     // installScripts(files) -> for each package.json whether it may have an install script: its text names

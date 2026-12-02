@@ -304,6 +304,8 @@ function namedZone(name) {
         !/^(Factory|localtime|posixrules|posix\/.*|right\/.*)$/.test(name)) {
         zone = readZone(kZoneDir + name);
     }
+    // UTC needs no file: a system without the zone files (Windows) still knows it.
+    if (zone === null && /^(etc\/)?(utc|uct|gmt|universal|zulu)$/.test(key)) zone = kUtc;
     zoneCache.set(key, zone);
     return zone;
 }

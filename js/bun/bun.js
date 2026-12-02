@@ -16,6 +16,11 @@ function sleep(ms) {
 const executable = (p) => native.fs.kind(p) === 1 && !(native.fs.access(p, 1) < 0);
 function which(command, options = {}) {
     const PATH = options.PATH || process.env.PATH || '';
+    if (process.platform === 'win32') {
+        // The system's search: PATHEXT's extensions, a name with a separator taken as a path.
+        const named = /[\\/]/.test(command) ? path.resolve(options.cwd || process.cwd(), command) : command;
+        return native.io.which(named, PATH);
+    }
     if (command.includes('/')) {
         const p = path.resolve(options.cwd || process.cwd(), command);
         return executable(p) ? p : null;

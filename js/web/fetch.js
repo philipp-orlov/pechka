@@ -54,7 +54,7 @@ function fetchData(url) {
 }
 
 async function fetchFile(url) {
-    const path = decodeURIComponent(url.pathname);
+    const path = process.platform === 'win32' ? require('node/url').fileURLToPath(url) : decodeURIComponent(url.pathname);
     const bytes = await new Promise((resolve, reject) => {
         native.fs.readFile(path, false, (err, data) => (err ? reject(require('internal/errors').uvException(err, 'open', path)) : resolve(data)));
     });

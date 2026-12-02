@@ -16,12 +16,19 @@
 //   startTls(socketId, serverName, insecure) -> true, or an error message: from now on the socket's bytes go through
 //   libhttp's TLS client (SNI, the system's roots, the name checked unless insecure); for tls.connect, also over a
 //   socket that spoke plain TCP first (STARTTLS)
+#if defined(_WIN32)
+#include "sys/errno.hpp"
+#include "sys/fs.hpp"
+#include "sys/net.hpp"
+#define SHUT_WR SD_SEND
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -41,6 +48,23 @@ namespace {
 
 using script::CallInfo;
 using script::Value;
+
+#if defined(_WIN32)
+int socketError() { return sys::errnoOfWin32(WSAGetLastError()); }
+void closeSocket(int fd) { ::closesocket(SOCKET(fd)); }
+/// What C's strerror says on Linux (the C runtime of Windows has no text for the network's errors).
+std::string errorMessage(int e)
+{
+    std::string text = sys::fs::errorText(e);
+    if (!text.empty())
+        text[0] = char(text[0] - 'a' + 'A');
+    return text;
+}
+#else
+int socketError() { return errno; }
+void closeSocket(int fd) { ::close(fd); }
+std::string errorMessage(int e) { return std::strerror(e); }
+#endif
 
 template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
@@ -199,7 +223,7 @@ struct NetState
             if (s.tls) {
                 s.tls->close();  // close_notify: TLS has no half-close
             } else if (::shutdown(s.conn->nativeHandle(), SHUT_WR) != 0) {
-                err = errno;
+                err = socketError();
             }
             Value done = w.done;
             s.writes.pop_front();
@@ -299,11 +323,11 @@ void installNetNatives(Runtime& rt, Value& native)
                 const auto found = st->sockets.find(id);
                 if (found == st->sockets.end()) {
                     if (fd >= 0)
-                        ::close(fd);
+                        closeSocket(fd);
                     return;
                 }
                 if (error) {
-                    st->rt.callback(done, {Value(error), st->rt.context().str(std::strerror(error))});
+                    st->rt.callback(done, {Value(error), st->rt.context().str(errorMessage(error))});
                     return;
                 }
                 found->second->conn = std::make_shared<net::TcpConnection>(st->rt.loop(), fd);
@@ -366,7 +390,7 @@ void installNetNatives(Runtime& rt, Value& native)
         raw->listener->asyncAccept([st, id](net::socket_t fd) {
             const auto it = st->servers.find(id);
             if (it == st->servers.end()) {
-                ::close(fd);
+                closeSocket(int(fd));
                 return;
             }
             const double socketId = st->adopt(fd);
@@ -546,7 +570,7 @@ void installNetNatives(Runtime& rt, Value& native)
         const auto it = st->sockets.find(ci.arg(0).toDouble());
         if (it != st->sockets.end() && it->second->conn) {
             int on = ci.arg(1).toBool() ? 1 : 0;
-            ::setsockopt(it->second->conn->nativeHandle(), IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+            ::setsockopt(it->second->conn->nativeHandle(), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof on);
         }
         return Value::undefined();
     }, 2);
@@ -555,10 +579,10 @@ void installNetNatives(Runtime& rt, Value& native)
         if (it != st->sockets.end() && it->second->conn) {
             const int fd = it->second->conn->nativeHandle();
             int on = ci.arg(1).toBool() ? 1 : 0;
-            ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+            ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&on), sizeof on);
             if (on && ci.arg(2).isNumber() && ci.arg(2).toInt() > 0) {
                 int idle = ci.arg(2).toInt();
-                ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+                ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, reinterpret_cast<const char*>(&idle), sizeof idle);
             }
         }
         return Value::undefined();

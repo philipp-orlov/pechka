@@ -32,10 +32,10 @@
 #include <unordered_map>
 #include <utility>
 
-#include <sched.h>
 
 #include "http/raw_connection.hpp"
 #include "http/server.hpp"
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 
 namespace pechka {
@@ -528,8 +528,7 @@ void installServeNatives(Runtime& rt, Value& native)
         unsigned helpers = 0;
         if (served->lazyHead && !served->wsHooks.isObject() && !served->rawOn && !ci.arg(3).isObject()) {
             // The CPUs this process may run on: with one, a helper only takes turns with this thread.
-            cpu_set_t set;
-            const int cpus = sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : int(std::thread::hardware_concurrency());
+            const int cpus = int(os::usableCores());
             helpers = cpus > 1 ? unsigned(std::min(4, cpus - 1)) : 0;
             if (const char* e = std::getenv("PECHKA_SERVE_THREADS"))
                 helpers = unsigned(std::min(64, std::max(0, std::atoi(e))));

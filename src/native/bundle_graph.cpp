@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "pechka/native/bundle_graph.hpp"
+#include "pechka/rt/os.hpp"
 
+#if defined(_WIN32)
+#include <windows.h>
+
+#include "sys/fs.hpp"
+#else
 #include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <sched.h>
 #include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -128,6 +134,9 @@ std::string extname(const std::string& p)
 
 bool readText(const std::string& file, std::string& out)
 {
+#if defined(_WIN32)
+    return sys::fs::readFile(file.c_str(), out) == 0;
+#else
     const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return false;
@@ -153,6 +162,7 @@ bool readText(const std::string& file, std::string& out)
     out.resize(start + filled);
     ::close(fd);
     return ok;
+#endif
 }
 
 // ---- JSON values as JavaScript reads them ----
@@ -226,13 +236,7 @@ bool externalMatches(std::string_view spec, std::string_view pattern)
 }
 
 /// The cores this process may run on (taskset, a container's limit): more threads than that only take turns.
-std::size_t usableCores()
-{
-    cpu_set_t set;
-    if (::sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0)
-        return std::size_t(CPU_COUNT(&set));
-    return std::max(1u, std::thread::hardware_concurrency());
-}
+std::size_t usableCores() { return os::usableCores(); }
 
 class Graph
 {
@@ -277,6 +281,14 @@ private:
                 return it->second;
         }
         std::shared_ptr<Listing> names;
+#if defined(_WIN32)
+        std::vector<sys::fs::DirEntry> entries;
+        if (sys::fs::readDirectory(dir.c_str(), entries) == 0) {
+            names = std::make_shared<Listing>();
+            for (const sys::fs::DirEntry& e : entries)
+                (*names)[e.name] = e.type == sys::fs::EntryType::File ? 1 : e.type == sys::fs::EntryType::Directory ? 2 : 0;
+        }
+#else
         if (DIR* d = ::opendir(dir.c_str())) {
             names = std::make_shared<Listing>();
             while (const dirent* e = ::readdir(d)) {
@@ -286,6 +298,7 @@ private:
             }
             ::closedir(d);
         }
+#endif
         std::lock_guard<std::mutex> lock(fsMutex_);
         return listings_.emplace(dir, std::move(names)).first->second;
     }
@@ -303,10 +316,17 @@ private:
                     return it->second;
             }
         }
+#if defined(_WIN32)
+        sys::fs::Stat st;
+        if (sys::fs::stat(p.c_str(), st) != 0)
+            return 0;
+        return st.isFile() ? 1 : st.isDirectory() ? 2 : 3;
+#else
         struct stat st;
         if (::stat(p.c_str(), &st) != 0)
             return 0;
         return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+#endif
     }
 
     /// The package.json in `dir`, parsed (an object; another value counts as one with no keys), or null for none.
@@ -1465,6 +1485,13 @@ bool transpileFile(const std::string& path, const std::string& prefix, const scr
 bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, std::vector<BundleModule>& out,
                  std::string& why)
 {
+#if defined(_WIN32)
+    // The walk's paths are POSIX paths ("/" the root, "/" between the parts): on Windows the bundler walks the graph
+    // itself, through node:path.
+    (void)entry, (void)options, (void)out;
+    why = "the native walk takes POSIX paths";
+    return false;
+#endif
     auto graph = std::make_unique<Graph>(options);
     const bool ok = graph->run(entry, out, why);
     // The graph's own tables (the listings of the folders, the package.json files) are freed apart: the caller has

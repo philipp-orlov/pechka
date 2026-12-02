@@ -31,15 +31,16 @@ function pathFor(dir) {
         bins.push(path.join(d, 'node_modules', '.bin'));
         if (path.dirname(d) === d) break;
     }
-    return bins.concat(process.env.PATH ? [process.env.PATH] : []).join(':');
+    return bins.concat(process.env.PATH ? [process.env.PATH] : []).join(path.delimiter);
 }
 
 /// An argument as Bun writes it after a script: bare when it needs no quotes, else in double quotes.
 function quote(arg) { return /^[\w@%+=:,./-]+$/.test(arg) ? arg : '"' + String(arg).replace(/(["\\$`])/g, '\\$1') + '"'; }
 
 function shell(command, dir, env) {
-    const { spawnSync } = require('node/child_process');
-    const r = spawnSync('sh', ['-c', command], { cwd: dir, env, stdio: 'inherit' });
+    const { spawnSync, shellOf } = require('node/child_process');
+    const sh = shellOf(process.platform === 'win32' ? undefined : 'sh', command);
+    const r = spawnSync(sh.file, sh.args, { cwd: dir, env, stdio: 'inherit', windowsVerbatimArguments: sh.verbatim });
     return r.status === null ? 1 : r.status;
 }
 
@@ -118,7 +119,7 @@ async function runBinary(args) {
             return exec(path.join(binDir, all[0]), rest, env);
         }
     }
-    env.PATH = path.join(dir, 'node_modules', '.bin') + ':' + env.PATH;
+    env.PATH = path.join(dir, 'node_modules', '.bin') + path.delimiter + env.PATH;
     return exec(bin, rest, env);
 }
 
