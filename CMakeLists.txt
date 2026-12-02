@@ -9,6 +9,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# Windows: the C++ runtime is linked in (/MT), so pechka.exe needs no Visual C++ Redistributable. Every library linked
+# in must be built so too (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded): the sibling libraries take it from here. The
+# Universal CRT stays the system's (below).
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 option(PECHKA_BUILD_TESTS "Build the test suite" ON)
 # The libraries are git submodules in deps/. To build against another checkout of one (to work on it), set its
 # directory. libsql takes libnosql from the directory next to it.
@@ -189,8 +196,9 @@ target_link_libraries(pechka PRIVATE pechka_rt)
 if(WIN32)
     # UTF-8 as the process's code page and long paths (src/pechka.manifest), as on the other systems.
     target_sources(pechka PRIVATE src/pechka.manifest)
-    # The DNS resolver's, TLS's and CNG's libraries are loaded at their first use, not at every start (together about
-    # 11 ms of a start of 21 ms).
+    # The Universal CRT of Windows 10 and later, not a copy of it: the static C++ runtime then adds 66 KB, not 356 KB.
+    target_link_options(pechka PRIVATE /NODEFAULTLIB:libucrt.lib ucrt.lib)
+    # The DNS resolver's, TLS's and CNG's libraries are loaded at their first use, not at every start.
     target_link_options(pechka PRIVATE /DELAYLOAD:DNSAPI.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:Secur32.dll /DELAYLOAD:CRYPT32.dll
                         /DELAYLOAD:ncrypt.dll)
     target_link_libraries(pechka PRIVATE delayimp)

@@ -203,15 +203,16 @@ are git submodules in `deps/`: you need no other checkout.
    cmake --build <source>/b --target install
    ```
 
-   For zstd, also give `-DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF`. For libdeflate, also give
-   `-DLIBDEFLATE_BUILD_SHARED_LIB=OFF`. You need no OpenSSL.
+   Also give `-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`: pechka links the C++
+   runtime in, and the libraries must too. For zstd, also give `-DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF`. For
+   libdeflate, also give `-DLIBDEFLATE_BUILD_SHARED_LIB=OFF`. You need no OpenSSL.
 3. Open the "x64 Native Tools Command Prompt for VS 2022" and configure a release build:
 
    ```
    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib -DCMAKE_PREFIX_PATH=C:/deps
    ```
 
-4. Run `cmake --build build`. Find the executable at `build\pechka.exe` (17.5 MB).
+4. Run `cmake --build build`. Find the executable at `build\pechka.exe` (17.6 MB).
 5. Run the tests from Git Bash: `tests/run_js_tests.sh build/pechka.exe`. See [Windows](#-windows) for what to expect.
 
 ### Tests that need services
@@ -341,9 +342,8 @@ the event loop is IOCP.
 - **No OpenSSL.** `crypto` is on CNG, with libcore's libhash for the digests that CNG does not have. TLS is on SChannel
   and checks certificates against the Windows certificate store. Ciphers, HMACs, PBKDF2, scrypt and digests give the
   bytes that OpenSSL gives on Linux, and certificate errors have the same codes.
-- **One executable.** `pechka.exe` is 17.5 MB. It needs only the Microsoft Visual C++ runtime (`MSVCP140.dll` and
-  `VCRUNTIME140.dll`, from the Visual C++ Redistributable). The crypto, TLS and DNS libraries of Windows load at
-  their first use.
+- **One executable.** `pechka.exe` is 17.6 MB and needs nothing beside it: the C++ runtime is built in, and the C
+  runtime is the one in Windows 10 and later. The crypto, TLS and DNS libraries of Windows load at their first use.
 - **Windows behavior.** `process.platform` is `win32`, `path` is `path.win32`, and file names are UTF-8. The shell of
   `child_process` and of package scripts is `cmd.exe`. `build --compile` makes a `.exe`.
 - **A TLS server's key.** SChannel uses the key in another process (LSASS), so the key goes into the user's key store
