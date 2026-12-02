@@ -46,7 +46,8 @@ option(PECHKA_STATIC_DEPS "Link OpenSSL, zlib and zstd statically" ON)
 # the C++ runtime inside: a few hundred relocations against libc. The price is that the executable's own code is not
 # placed at random addresses (shared libraries and the stack still are). OFF builds a position-independent executable.
 option(PECHKA_FAST_START "Link pechka position-dependent, with the C++ runtime inside" ON)
-if(PECHKA_FAST_START AND NOT MSVC)
+# (macOS: an arm64 executable is always position-independent, and the system has no static C++ runtime.)
+if(PECHKA_FAST_START AND NOT MSVC AND NOT APPLE)
     add_compile_options(-fno-pie)
     add_link_options(-no-pie -static-libstdc++ -static-libgcc)
 endif()

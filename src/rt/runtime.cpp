@@ -65,7 +65,13 @@ script::Context::Options contextOptions()
 }  // namespace
 
 /// How long a worker's loop waits for a message after work before it sleeps (IoLoop::setSpin).
+#if defined(__APPLE__)
+// macOS wakes a sleeping thread late when the thread that wakes it stays on its core: the wait costs more than it
+// saves (8 workers' round trips: 730 ms with 20, 600 ms with 0; one worker: 484 ms and 214 ms).
+constexpr unsigned kWorkerSpinUs = 0;
+#else
 constexpr unsigned kWorkerSpinUs = 20;
+#endif
 
 Runtime::Runtime(Options options)
     : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),

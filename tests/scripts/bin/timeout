@@ -1,0 +1,10 @@
+#!/usr/bin/perl
+# timeout of GNU coreutils for macOS, as much as the test scripts use: timeout SECONDS COMMAND [ARG...]. Exit code 124
+# when the time is over.
+my $seconds = shift @ARGV;
+my $pid = fork();
+if ($pid == 0) { exec @ARGV or exit 127; }
+$SIG{ALRM} = sub { kill 'TERM', $pid; waitpid($pid, 0); exit 124; };
+alarm $seconds;
+waitpid($pid, 0);
+exit($? & 127 ? 128 + ($? & 127) : $? >> 8);

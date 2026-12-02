@@ -629,22 +629,27 @@ struct ExitWatch
     Value onExit;
 };
 
-void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all);
+void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all, const sys::ChildStatus* seen = nullptr);
 
 void pollExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all)
 {
     sys::ChildStatus st;
-    if (sys::waitChild(w->pid, false, st) == 0 && !st.exited) {
+    const int error = sys::waitChild(w->pid, false, st);
+    if (error == 0 && !st.exited) {
         w->rt->loop().addTimer(std::chrono::milliseconds(20), [w, &all] { pollExit(w, all); });
         return;
     }
-    finishExit(w, all);
+    // (The wait above took the status: a second wait would not find the child.)
+    finishExit(w, all, error == 0 ? &st : nullptr);
 }
 
-void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all)
+void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all, const sys::ChildStatus* seen)
 {
     sys::ChildStatus st;
-    sys::waitChild(w->pid, true, st);
+    if (seen)
+        st = *seen;
+    else
+        sys::waitChild(w->pid, true, st);
     if (w->watcher)
         w->watcher->stop();
     if (w->pidFd >= 0)
@@ -754,6 +759,12 @@ void installIoNatives(Runtime& rt, Value& native)
             return Value(-sys::errnoOfWin32(::GetLastError()));
         fds[0] = ::_open_osfhandle(intptr_t(r), _O_RDONLY | _O_BINARY);
         fds[1] = ::_open_osfhandle(intptr_t(w), _O_WRONLY | _O_BINARY);
+#elif defined(__APPLE__)
+        // pipe2 is not in every macOS that the SDK builds for.
+        if (::pipe(fds) != 0)
+            return Value(-errno);
+        ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+        ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 #else
         if (::pipe2(fds, O_CLOEXEC) != 0)
             return Value(-errno);

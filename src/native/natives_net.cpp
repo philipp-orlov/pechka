@@ -582,7 +582,11 @@ void installNetNatives(Runtime& rt, Value& native)
             ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&on), sizeof on);
             if (on && ci.arg(2).isNumber() && ci.arg(2).toInt() > 0) {
                 int idle = ci.arg(2).toInt();
+#if defined(__APPLE__)  // the name of the option on macOS
+                ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, reinterpret_cast<const char*>(&idle), sizeof idle);
+#else
                 ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, reinterpret_cast<const char*>(&idle), sizeof idle);
+#endif
             }
         }
         return Value::undefined();

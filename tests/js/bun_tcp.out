@@ -1,6 +1,6 @@
 number 127.0.0.1 []
 5 1 number 127.0.0.1
-[ "s:open string server", "c:open", "s:data hello true", "c:data echo:hello", "s:data bye true",
+[ "c:open", "s:open string server" ] [ "s:data hello true", "c:data echo:hello", "s:data bye true",
   "s:close undefined", "c:data echo:bye", "c:end", "c:close"
 ]
 refused Error ECONNREFUSED Failed to connect

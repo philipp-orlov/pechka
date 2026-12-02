@@ -26,7 +26,8 @@ console.log(client.write('hello'), client.readyState, typeof client.localPort, c
 await new Promise((r) => setTimeout(r, 30));
 client.write('bye');
 await fin;
-console.log(events);
+// The two ends open in the order the system reports them: Linux gives the server's first, macOS the client's.
+console.log(events.filter((e) => e.includes(':open')).sort(), events.filter((e) => !e.includes(':open')));
 try { await Bun.connect({ hostname: '127.0.0.1', port: 1, socket: { data() {} } }); } catch (e) { console.log('refused', e.name, e.code, e.message); }
 server.stop(true);
 console.log('stopped');

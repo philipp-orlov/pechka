@@ -5,7 +5,9 @@ PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
 HERE=$(pwd -P)
 # A folder of its own for the files the tests make, removed at the end.
+# (Its path with no links in it, as a program sees its own folder: macOS keeps the temporary folders behind a link.)
 TMPDIR=$(mktemp -d) || exit 1
+TMPDIR=$(cd "$TMPDIR" && pwd -P)
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 fail=0
@@ -18,7 +20,7 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
     actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
     # (So is the platform in the line Bun ends a crash report with: the expected output holds for every machine.)
-    actual=$(printf '%s\n' "$actual" | sed -e "s|$HERE/|<tests>/|g" -e 's/^\(Bun v[0-9.]*\) (Linux \(arm64\|x64\))$/\1 (<platform>)/')
+    actual=$(printf '%s\n' "$actual" | sed -e "s|$HERE/|<tests>/|g" -e 's/^\(Bun v[0-9.]*\) ([A-Za-z]* [a-z0-9]*)$/\1 (<platform>)/')
     if [ "$actual" != "$(cat "$expected")" ]; then
         echo "FAIL $t"
         printf '%s\n' "$actual" | diff "$expected" - | head -20

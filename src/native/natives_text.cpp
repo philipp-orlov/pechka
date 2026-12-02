@@ -211,7 +211,13 @@ void eachUnitCodePoint(std::u16string_view in, F&& f)
     const std::size_t n = in.size();
     for (std::size_t i = 0; i < n; ++i) {
         std::uint32_t c = in[i];
+#if defined(__clang__)
+        // No [[likely]] for clang: with it, clang's loop for the encoder is four times slower (arm64, 19 ms and 4.5 ms
+        // for 12 million units). GCC's is 1.6 times faster with it.
+        if (c < 0x80) {
+#else
         if (c < 0x80) [[likely]] {
+#endif
             f(c);
             continue;
         }

@@ -1,4 +1,4 @@
-esm_require.mjs js undefined undefined linux
+esm_require.mjs js undefined undefined true
 after await 42
 function
 exit 0

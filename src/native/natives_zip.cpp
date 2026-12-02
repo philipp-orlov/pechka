@@ -309,8 +309,42 @@ std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std
     alignas(8) char buf[8192];
     std::string error;
     const std::size_t fromSize = from.size(), toSize = to.size(), relSize = rel.size();
+#if defined(__APPLE__)
+    // macOS has no getdents64: the entries come from readdir, put in the same records. The stream owns a copy of the
+    // descriptor.
+    DIR* dir = ::fdopendir(::dup(in));
+    const auto readEntries = [&]() -> long {
+        if (!dir)
+            return -1;
+        std::size_t at = 0;
+        for (;;) {
+            const long before = ::telldir(dir);
+            errno = 0;
+            const dirent* e = ::readdir(dir);
+            if (!e)
+                return errno && at == 0 ? -1 : long(at);
+            const std::size_t length = std::strlen(e->d_name);
+            const std::size_t size = (offsetof(Dirent64, name) + length + 1 + 7) & ~std::size_t(7);
+            if (at + size > sizeof buf) {
+                ::seekdir(dir, before);
+                return long(at);
+            }
+            auto* out = reinterpret_cast<Dirent64*>(buf + at);
+            out->ino = e->d_ino;
+            out->off = 0;
+            out->reclen = static_cast<unsigned short>(size);
+            out->type = e->d_type;
+            std::memcpy(out->name, e->d_name, length + 1);
+            at += size;
+        }
+    };
+#endif
     for (;;) {
+#if defined(__APPLE__)
+        const long got = readEntries();
+#else
         const long got = ::syscall(SYS_getdents64, in, buf, sizeof buf);
+#endif
         if (got <= 0) {
             if (got < 0)
                 error = "cannot read " + from + ": " + std::strerror(errno);
@@ -381,6 +415,10 @@ std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std
         if (!error.empty())
             break;
     }
+#if defined(__APPLE__)
+    if (dir)
+        ::closedir(dir);
+#endif
     from.resize(fromSize);
     to.resize(toSize);
     rel.resize(relSize);
@@ -400,7 +438,11 @@ std::string linkTree(const std::string& from, const std::string& to, std::size_t
     const int in = ::open(from.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (in < 0)
         return "cannot read " + from + ": " + std::strerror(errno);
+#if defined(__APPLE__)  // (macOS has no O_PATH)
+    const int root = ::open(to.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#else
     const int root = ::open(to.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+#endif
     if (root < 0) {
         const std::string error = "cannot make " + to + ": " + std::strerror(errno);
         ::close(in);
@@ -558,7 +600,11 @@ void listPackages(int parent, const char* name, const std::string& prefix, std::
         if (::fstatat(fd, path.c_str(), &st, 0) == 0) {
             out += std::to_string(st.st_size);
             out += ':';
+#if defined(__APPLE__)
+            out += std::to_string(std::int64_t(st.st_mtimespec.tv_sec) * 1000000000 + st.st_mtimespec.tv_nsec);
+#else
             out += std::to_string(std::int64_t(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec);
+#endif
         }
         out += '\n';
         path.assign(entry).append("/node_modules");

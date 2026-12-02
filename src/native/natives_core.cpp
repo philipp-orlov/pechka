@@ -10,6 +10,15 @@
 #include <deque>
 #include <malloc.h>  // mallinfo2 with glibc
 #endif
+#if defined(__APPLE__)
+#include <fcntl.h>
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include <sys/uio.h>
+
+#include <deque>
+#endif
 #include <signal.h>
 #include <sys/stat.h>
 #if defined(_WIN32)
@@ -86,6 +95,12 @@ std::uint64_t residentBytes()
 {
 #if defined(_WIN32)
     return os::residentBytes();
+#elif defined(__APPLE__)
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (::task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return 0;
+    return info.resident_size;
 #else
     std::ifstream in("/proc/self/statm");
     std::uint64_t pages = 0, resident = 0;
@@ -255,7 +270,7 @@ void installCoreNatives(Runtime& rt, Value& native)
 
     // ---- the process ----
     native.set("argv", strings(ctx, rt.options().argv));
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__APPLE__)
     native.set("execPath", ctx.str(os::exePath()));
 #else
     {
@@ -523,10 +538,25 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("hostname", ctx.str(host));
         out.set("cpus", Value(std::int32_t(::sysconf(_SC_NPROCESSORS_ONLN))));
         out.set("totalmem", Value(double(::sysconf(_SC_PHYS_PAGES)) * double(::sysconf(_SC_PAGESIZE))));
+#if defined(__APPLE__)
+        // macOS has no _SC_AVPHYS_PAGES and no /proc: the free pages from the host's statistics, the uptime from the
+        // time of the start.
+        vm_statistics64 vm{};
+        mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+        ::host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &count);
+        out.set("freemem", Value(double(vm.free_count) * double(::sysconf(_SC_PAGESIZE))));
+        double uptime = 0;
+        timeval boot{}, now{};
+        std::size_t size = sizeof boot;
+        int name[2] = {CTL_KERN, KERN_BOOTTIME};
+        if (::sysctl(name, 2, &boot, &size, nullptr, 0) == 0 && ::gettimeofday(&now, nullptr) == 0)
+            uptime = double(now.tv_sec - boot.tv_sec) + double(now.tv_usec - boot.tv_usec) / 1e6;
+#else
         out.set("freemem", Value(double(::sysconf(_SC_AVPHYS_PAGES)) * double(::sysconf(_SC_PAGESIZE))));
         double uptime = 0;
         std::ifstream in("/proc/uptime");
         in >> uptime;
+#endif
         out.set("uptime", Value(uptime));
         double load[3] = {0, 0, 0};
         ::getloadavg(load, 3);

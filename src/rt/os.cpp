@@ -15,6 +15,12 @@
 #include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+
+#include <climits>
+#include <cstdlib>
+#endif
 #endif
 
 #include <algorithm>
@@ -234,6 +240,18 @@ bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join
     return true;
 }
 
+#if defined(__APPLE__)
+std::string exePath()
+{
+    char path[PATH_MAX], real[PATH_MAX];
+    std::uint32_t size = sizeof path;
+    if (::_NSGetExecutablePath(path, &size) != 0)
+        return {};
+    return ::realpath(path, real) ? real : path;
+}
+
+std::size_t usableCores() { return std::max(1u, std::thread::hardware_concurrency()); }
+#else
 std::string exePath() { return "/proc/self/exe"; }
 
 std::size_t usableCores()
@@ -243,6 +261,7 @@ std::size_t usableCores()
         return std::size_t(CPU_COUNT(&set));
     return std::max(1u, std::thread::hardware_concurrency());
 }
+#endif
 
 void quickExit(int code) { ::_exit(code); }
 
