@@ -729,21 +729,40 @@ void installCryptoNatives(Runtime& rt, Value& native)
             c->pending.insert(c->pending.end(), data.data, data.data + data.size);
             return ctx.newUint8Array(0);
         }
-        // Whole blocks now; a padded decryption keeps its last whole block for the final call.
+        // Whole blocks now; a padded decryption keeps its last whole block for the final call. The bytes go from the
+        // caller's view to the result with no copy between: only a block that began in an earlier call is put together.
         const std::size_t block = c->spec->block;
-        std::vector<unsigned char> in(c->pending);
-        in.insert(in.end(), data.data, data.data + data.size);
-        std::size_t take = in.size() / block * block;
-        if (c->decrypt && c->padding && mode != Mode::Gcm && take == in.size() && take)
+        const std::size_t total = c->pending.size() + data.size;
+        std::size_t take = total / block * block;
+        if (c->decrypt && c->padding && mode != Mode::Gcm && take == total && take)
             take -= block;
-        std::vector<unsigned char> out(take ? take : 1);
-        const bool ok = !take || (mode == Mode::Gcm ? aeadCall(*c, in.data(), take, out.data(), false)
-                                                   : crypt(*c, !c->decrypt, in.data(), take, out.data(), mode == Mode::Cbc));
+        if (!take) {
+            c->pending.insert(c->pending.end(), data.data, data.data + data.size);
+            return ctx.newUint8Array(0);
+        }
+        auto run = [&](const unsigned char* in, std::size_t size, unsigned char* out) {
+            return mode == Mode::Gcm ? aeadCall(*c, in, size, out, false) : crypt(*c, !c->decrypt, in, size, out, mode == Mode::Cbc);
+        };
+        Value u8 = ctx.newUint8Array(take);
+        unsigned char* out = u8.bytes().data;
+        std::size_t used = 0, done = 0;  // bytes of `data` taken, bytes of the result made
+        bool ok = true;
+        if (!c->pending.empty()) {
+            unsigned char head[32];
+            used = block - c->pending.size();  // 0 when a whole block was kept
+            std::memcpy(head, c->pending.data(), c->pending.size());
+            std::memcpy(head + c->pending.size(), data.data, used);
+            ok = run(head, block, out);
+            SecureZeroMemory(head, sizeof head);
+            done = block;
+        }
+        if (ok && take > done)
+            ok = run(data.data + used, take - done, out + done);
         if (!ok)
             ci.fail(script::ErrorCode::Exception, "cipher update failed");
-        c->pending.assign(in.begin() + std::ptrdiff_t(take), in.end());
-        SecureZeroMemory(in.data(), in.size());
-        return bytesValue(ctx, out.data(), take);
+        used += take - done;
+        c->pending.assign(data.data + used, data.data + data.size);
+        return u8;
     }, 2);
     def(ctx, n, "cipherFinal", [&ctx](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));

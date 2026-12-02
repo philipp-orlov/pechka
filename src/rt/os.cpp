@@ -9,7 +9,6 @@
 #include <process.h>
 #include <psapi.h>
 #include <stdlib.h>
-#include <tlhelp32.h>
 
 #include <cerrno>
 #else
@@ -83,20 +82,22 @@ std::size_t usableCores()
 
 int parentProcessId()
 {
-    const DWORD self = ::GetCurrentProcessId();
-    const HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE)
+    // The process's own record (ntdll): microseconds. A snapshot of all processes (Toolhelp) took 7 ms of each start.
+    struct Basic
+    {
+        void* exitStatus;
+        void* peb;
+        ULONG_PTR affinity;
+        ULONG_PTR priority;
+        ULONG_PTR id;
+        ULONG_PTR parent;
+    } basic{};
+    using Query = LONG(WINAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+    static const auto query = reinterpret_cast<Query>(
+        reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess")));
+    if (!query || query(::GetCurrentProcess(), 0 /*ProcessBasicInformation*/, &basic, sizeof basic, nullptr) < 0)
         return 0;
-    PROCESSENTRY32W e{};
-    e.dwSize = sizeof e;
-    int parent = 0;
-    for (BOOL ok = ::Process32FirstW(snap, &e); ok; ok = ::Process32NextW(snap, &e))
-        if (e.th32ProcessID == self) {
-            parent = int(e.th32ParentProcessID);
-            break;
-        }
-    ::CloseHandle(snap);
-    return parent;
+    return int(basic.parent);
 }
 
 std::uint64_t residentBytes()
