@@ -55,7 +55,8 @@ start, in `then` chains and `Promise.all`, in `install` from the cache, and in t
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22
   million requests at 736,000 requests/s: the resident size stays at 22.8 MB.
 - **One 18 MB executable (stripped) with nothing to install beside it** (Bun: 107 MB). OpenSSL, zlib, zstd, brotli,
-  the libsql engine and the C++ runtime are built in, as Bun has them.
+  the libsql engine and the C++ runtime are built in, as Bun has them. On Windows the system's CNG and SChannel do
+  OpenSSL's work.
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. The formats, messages
   and error codes are those of Bun 1.4.5 (`compat/BUN_VERSION`): the expected output of each test in `tests/js` is
   Bun 1.4.5's own output. What works today is listed below.
@@ -127,8 +128,9 @@ What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's mo
 
 ## 🔧 Build
 
-pechka builds on Linux with GCC or Clang (C++17). The figures in this document come from GCC 13.3 on arm64. The
-libraries it is made of are git submodules in `deps/`: you need no other checkout.
+pechka builds on Linux with GCC or Clang (C++17), and on Windows x64 with clang-cl ([Build on
+Windows](#build-on-windows)). The figures in this document come from GCC 13.3 on arm64. The libraries it is made of
+are git submodules in `deps/`: you need no other checkout.
 
 ### What you need
 
@@ -187,6 +189,30 @@ libraries it is made of are git submodules in `deps/`: you need no other checkou
 | `-DPECHKA_FAST_START=OFF` | `ON` | Builds a position-independent executable. `ON` links pechka position-dependent with the C++ runtime inside: the dynamic linker then resolves a few hundred relocations at the start, not 26,000. |
 | `-DPECHKA_BUILD_TESTS=OFF` | `ON` | Leaves the three tests out of `ctest`. |
 | `-DPECHKA_SCRIPT_DIR=<dir>`, `-DPECHKA_CORE_DIR=<dir>`, `-DPECHKA_HTTP_DIR=<dir>`, `-DPECHKA_SQL_DIR=<dir>` | `deps/<library>` | Builds against another checkout of libscript, libcore, libhttp or libsql. libsql takes libnosql from the directory next to it. |
+
+### Build on Windows
+
+1. Install Visual Studio 2022 or its Build Tools with the C++ workload and a Windows 11 SDK. Install CMake, Ninja,
+   Git for Windows and LLVM (clang-cl and lld-link; tested with LLVM 23.1.7).
+   MSVC's own compiler cannot build libscript: it has no computed goto and no `__int128`.
+2. Build zlib, zstd, brotli and libdeflate as static libraries into one prefix, for example `C:/deps`. For each, run
+   these two commands. The source of zstd's CMake build is `build/cmake`.
+
+   ```
+   cmake -S <source> -B <source>/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=C:/deps -DBUILD_SHARED_LIBS=OFF
+   cmake --build <source>/b --target install
+   ```
+
+   For zstd, also give `-DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF`. For libdeflate, also give
+   `-DLIBDEFLATE_BUILD_SHARED_LIB=OFF`. You need no OpenSSL.
+3. Open the "x64 Native Tools Command Prompt for VS 2022" and configure a release build:
+
+   ```
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib -DCMAKE_PREFIX_PATH=C:/deps
+   ```
+
+4. Run `cmake --build build`. Find the executable at `build\pechka.exe` (17.5 MB).
+5. Run the tests from Git Bash: `tests/run_js_tests.sh build/pechka.exe`. See [Windows](#-windows) for what to expect.
 
 ### Tests that need services
 
@@ -248,7 +274,8 @@ executable, a command line tool, and a WebSocket chat.
 - `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
-  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers on OpenSSL),
+  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers; on OpenSSL,
+  and on CNG on Windows),
   `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
   `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
   Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
@@ -304,7 +331,43 @@ executable, a command line tool, and a WebSocket chat.
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
   `Request`, `Response`.
 
-Linux only (macOS and Windows later, see D12).
+Linux (arm64 and x64) and Windows x64; macOS later (D12).
+
+## 🪟 Windows
+
+pechka runs on Windows x64 since 2026-12-01. It is the same program: the JIT writes the same code as on Linux x64, and
+the event loop is IOCP.
+
+- **No OpenSSL.** `crypto` is on CNG, with libcore's libhash for the digests that CNG does not have. TLS is on SChannel
+  and checks certificates against the Windows certificate store. Ciphers, HMACs, PBKDF2, scrypt and digests give the
+  bytes that OpenSSL gives on Linux, and certificate errors have the same codes.
+- **One executable.** `pechka.exe` is 17.5 MB. It needs only the Microsoft Visual C++ runtime (`MSVCP140.dll` and
+  `VCRUNTIME140.dll`, from the Visual C++ Redistributable). The crypto, TLS and DNS libraries of Windows load at
+  their first use.
+- **Windows behavior.** `process.platform` is `win32`, `path` is `path.win32`, and file names are UTF-8. The shell of
+  `child_process` and of package scripts is `cmd.exe`. `build --compile` makes a `.exe`.
+- **A TLS server's key.** SChannel uses the key in another process (LSASS), so the key goes into the user's key store
+  while the server runs, and is deleted after. If pechka crashes, the key stays there as `libhttp-tls-<pid>-...`.
+- **Not done yet.** `install` cannot link `node_modules/.bin`: Windows refuses symbolic links without Developer Mode,
+  and npm and Bun write `.cmd` files there instead. `Bun.cron` knows UTC but no named time zones. `net.listen` on a
+  path does not work. The bundler walks the module graph in JavaScript, not in C++.
+- **Tests.** 53 of the 74 JavaScript tests give Bun's Linux output. Most of the others expect `/` in paths, Unix file
+  modes, `linux` as the platform, or `sh` syntax.
+
+Speed against Linux x64 on the same machine (an i7-1165G7 laptop, Linux in WSL 2):
+
+| | Windows x64 | Linux x64 |
+|---|---|---|
+| JIT: numbers, floats, method calls (ms) | 58, 46, 34 | 58, 46, 34 |
+| JIT: arrays, JSON, regular expressions, Map (ms) | 138, 15, 39, 143 | 188, 83, 37, 133 |
+| hashing, compression, buffers (ms) | 251, 130, 163 | 228, 109, 127 |
+| fetch_loop, websocket (ms) | 315, 1,232 | 204, 481 |
+| file_io, spawn (ms) | 1,458, 8,040 | 121, 242 |
+| workers (ms) | 1,710 | 5,338 |
+
+Most of the gap is in Windows itself, measured without pechka. A loopback TCP round trip takes 15.7 us, more than
+pechka's whole WebSocket round trip on Linux (9.6 us). Creating 2,000 small files takes 470 to 1,200 ms with Defender
+on, from C++ and from Node alike. One Git for Windows `true` or `echo` costs about 19 ms to start, in Node too.
 
 ## 🧱 How it is made
 
