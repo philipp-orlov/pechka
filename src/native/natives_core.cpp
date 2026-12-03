@@ -387,7 +387,9 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
 #else
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
-        ::setenv(ci.arg(0).toString().c_str(), ci.arg(1).toString().c_str(), 1);
+        const std::string name = ci.arg(0).toString();
+        ::setenv(name.c_str(), ci.arg(1).toString().c_str(), 1);
+        if (name == "TZ") ::tzset();  // the C library reads TZ once: a program that sets it changes the zone of its dates
         return Value::undefined();
     }, 2);
     def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {

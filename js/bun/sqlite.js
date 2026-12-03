@@ -254,4 +254,4 @@ const constants = {
     SQLITE_OPEN_URI: 64, SQLITE_OPEN_NOMUTEX: 32768, SQLITE_OPEN_FULLMUTEX: 65536,
 };
 
-module.exports = { Database, Statement, SQLiteError, constants, default: Database };
+module.exports = { __esModule: true, Database, Statement, SQLiteError, constants, default: Database };

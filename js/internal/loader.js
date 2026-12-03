@@ -838,7 +838,7 @@ function namespaceOf(m) {
     if (m.state !== kEvaluated && m.state !== kEvaluating) evaluate(m);
     const ns = emptyNamespace();
     const ex = m.exports;
-    const interop = ex && (ex.__esModule || m.mock || m.objectLoader) && Object.prototype.hasOwnProperty.call(ex, 'default') && m.kind !== 'builtin';
+    const interop = ex && (ex.__esModule || m.mock || m.objectLoader) && Object.prototype.hasOwnProperty.call(ex, 'default') && (m.kind !== 'builtin' || ex.__esModule);
     Object.defineProperty(ns, 'default', { get: () => (interop ? m.exports.default : m.exports), enumerable: true });
     if (ex !== null && (typeof ex === 'object' || typeof ex === 'function')) {
         for (const k of Object.keys(ex)) {

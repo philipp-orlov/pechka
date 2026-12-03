@@ -1,0 +1,24 @@
+bytecodeOrderStats callerSourceOrigin codeCoverageForFile default describe describeArray deserialize drainMicrotasks edenGC estimateShallowMemoryUsageOf fullGC gcAndSweep generateHeapSnapshotForDebugging getProtectedObjects getRandomSeed heapSize heapStats isRope jscDescribe jscDescribeArray memoryUsage noFTL noInline noOSRExitFuzzing numberOfDFGCompiles optimizeNextInvocation percentAvailableMemoryInUse profile releaseWeakRefs reoptimizationRetryCount samplingProfilerStackTraces serialize setRandomSeed setTimeZone setTimezone startRemoteDebugger startSamplingProfiler totalCompileTime
+true
+true true [ "Database", "SQLiteError", "Statement", "__esModule", "constants", "default" ]
+SharedArrayBuffer true 0 2 true [ 1, "x" ]
+true text text
+serialize a function [ "DOMException", "DataCloneError" ]
+deserialize a string throws TypeError First argument must be an ArrayBuffer
+[ "number", "number", "number", "number", "number", "number", "number" ] object object true
+[ "current", "peak", "currentCommit", "peakCommit", "pageFaults" ] true true true
+number true number number number
+undefined 1
+America/New_York 19 Asia/Tokyo 9
+Etc/UTC 0
+no such zone throws TypeError Invalid timezone: "No/Such"
+no zone throws TypeError setTimeZone requires a timezone string
+Int32: 1 string string string string
+undefined undefined undefined undefined undefined
+0 0 0 false null
+undefined 42 true 0
+bun_jsc.mjs undefined object
+codeCoverageForFile throws Error No source for file
+[ "version", "type", "nodes", "nodeClassNames", "edges", "edgeTypes", "edgeNames", "roots", "labels" ]
+[ "functions", "bytecodes", "stackTraces" ] string string object [ 42 ]
+exit 0
