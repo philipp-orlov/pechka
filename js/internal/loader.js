@@ -47,9 +47,30 @@ const nodeBuiltins = {
     punycode: 'node/punycode', domain: 'node/domain', tls: 'node/tls', dgram: 'node/dgram', cluster: 'node/cluster',
     inspector: 'node/inspector', http2: 'node/http2', trace_events: 'node/trace_events', wasi: 'node/wasi', repl: 'node/repl',
     sqlite: 'node/sqlite', test: 'node/test',
+    'stream/consumers': 'node/stream_consumers', 'inspector/promises': 'node/inspector_promises',
+    _http_agent: 'node/_http_agent', _http_client: 'node/_http_client', _http_common: 'node/_http_common',
+    _http_incoming: 'node/_http_incoming', _http_outgoing: 'node/_http_outgoing', _http_server: 'node/_http_server',
+    _stream_duplex: 'node/_stream_duplex', _stream_passthrough: 'node/_stream_passthrough',
+    _stream_readable: 'node/_stream_readable', _stream_transform: 'node/_stream_transform', _stream_wrap: 'node/_stream_wrap',
+    _stream_writable: 'node/_stream_writable', _tls_common: 'node/_tls_common', _tls_wrap: 'node/_tls_wrap',
 };
 const bunBuiltins = { bun: 'bun/bun_module', 'bun:test': 'bun/test', 'bun:sqlite': 'bun/sqlite', 'bun:ffi': 'bun/ffi', 'bun:jsc': 'bun/jsc' };
-const builtinModules = Object.keys(nodeBuiltins);
+// Packages Bun answers from inside: ws and undici always, detect-libc when none is installed.
+bunBuiltins.ws = 'node/ws';
+bunBuiltins.undici = 'node/undici';
+const lateBuiltins = { 'detect-libc': 'node/detect_libc' };
+// (Bun's list, in its order.)
+const builtinModules = [
+    '_http_agent', '_http_client', '_http_common', '_http_incoming', '_http_outgoing', '_http_server',
+    '_stream_duplex', '_stream_passthrough', '_stream_readable', '_stream_transform', '_stream_wrap',
+    '_stream_writable', '_tls_common', '_tls_wrap', 'assert', 'assert/strict', 'async_hooks', 'buffer', 'bun:ffi',
+    'bun:jsc', 'bun:sqlite', 'bun:test', 'bun', 'child_process', 'cluster', 'console', 'constants', 'crypto', 'dgram',
+    'diagnostics_channel', 'dns', 'dns/promises', 'domain', 'events', 'fs', 'fs/promises', 'http', 'http2', 'https',
+    'inspector', 'inspector/promises', 'module', 'net', 'node:sqlite', 'os', 'path', 'path/posix', 'path/win32',
+    'perf_hooks', 'process', 'punycode', 'querystring', 'readline', 'readline/promises', 'repl', 'stream',
+    'stream/consumers', 'stream/promises', 'stream/web', 'string_decoder', 'sys', 'timers', 'timers/promises', 'tls',
+    'trace_events', 'tty', 'undici', 'url', 'util', 'util/types', 'v8', 'vm', 'wasi', 'worker_threads', 'ws', 'zlib',
+];
 
 function builtinId(specifier) {
     if (specifier.startsWith('node:')) {
@@ -97,7 +118,7 @@ function loadBuiltin(id) {
     if (mocked) return mocked;
     let m = builtinCache.get(id);
     if (m) return m;
-    const internalId = id.startsWith('node:') ? nodeBuiltins[id.slice(5)] : bunBuiltins[id];
+    const internalId = id.startsWith('node:') ? nodeBuiltins[id.slice(5)] : bunBuiltins[id] || lateBuiltins[id];
     if (internalId === undefined || !native.hasSource(internalId + '.js')) {
         const e = new Error(`pechka does not have the module '${id}' yet`);
         e.code = 'ERR_UNKNOWN_BUILTIN_MODULE';
@@ -398,6 +419,7 @@ function resolve(specifier, fromFile, esm, conds) {
             if (f) return f;
         }
     }
+    if (lateBuiltins[specifier]) return specifier;
     throw notFound(specifier, fromFile || fromDir, esm);
 }
 
