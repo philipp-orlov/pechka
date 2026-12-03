@@ -3,7 +3,7 @@
 'use strict';
 
 const path = require('node/path');
-const { serialize, deserialize, deserializeFrom } = require('internal/serialize');
+const { serialize, deserialize, deserializeFrom, lastPorts } = require('internal/serialize');
 
 /// A file: URL, a URL object or a path (relative to the working directory) as an absolute path.
 function scriptPath(target) {
@@ -19,10 +19,15 @@ function scriptPath(target) {
 /// `value` to worker `id`, as bytes.
 const sendBytes = (bytes, length) => native.worker.send(sendId, bytes, length);
 let sendId = 0;
-function sendTo(id, value) {
+function sendTo(id, value, transfer) {
     sendId = id;
-    require('internal/serialize').serializeFor(value, sendBytes);
+    if (transfer === undefined) return void require('internal/serialize').serializeFor(value, sendBytes);
+    const { moving, sendWith } = require('web/message');
+    sendWith(value, moving(transfer, null), sendBytes);
 }
+
+// node:worker_threads' environment data: a worker starts with a copy of it.
+const environment = new Map();
 
 /// start(target, { eval, argv, workerData }, handlers) -> { id, threadId }. handlers: online(), message(value),
 /// error(err), exit(code).
@@ -30,11 +35,21 @@ function startWorker(target, options, handlers) {
     const spec = { argv: (options.argv || []).map(String) };
     if (options.eval) spec.eval = String(target);
     else spec.file = scriptPath(target);
-    if (options.workerData !== undefined) spec.data = serialize(options.workerData);
+    if (options.transferList) spec.data = require('web/message').pack(options.workerData, options.transferList);
+    else if (options.workerData !== undefined) spec.data = serialize(options.workerData);
+    if (environment.size !== 0) {
+        // A first byte of 0 (no version of the format): the environment data follows, then the workerData.
+        const env = serialize(environment), data = spec.data || serialize(undefined);
+        const all = new Uint8Array(5 + env.length + data.length);
+        new DataView(all.buffer).setUint32(1, env.length);
+        all.set(env, 5);
+        all.set(data, 5 + env.length);
+        spec.data = all;
+    }
     const [id, threadId] = native.worker.start(spec, (kind, payload) => {
         switch (kind) {
             case 0: handlers.online(); break;
-            case 1: handlers.message(deserializeFrom(payload)); break;  // the bytes are in a buffer the next event overwrites
+            case 1: handlers.message(deserializeFrom(payload), lastPorts()); break;  // the bytes are in a buffer the next event overwrites
             case 2: handlers.error(deserializeFrom(payload)); break;
             case 3: handlers.exit(payload); break;
             case 4: handlers.error(new Error(payload)); break;
@@ -43,4 +58,4 @@ function startWorker(target, options, handlers) {
     return { id, threadId };
 }
 
-module.exports = { startWorker, sendTo, serialize, deserialize };
+module.exports = { startWorker, sendTo, serialize, deserialize, environment };

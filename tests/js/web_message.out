@@ -1,0 +1,93 @@
+0 0 1 true true
+port1:getEC port2:getEC
+onmessage:getsetEC onmessageerror:getsetEC postMessage:fn1/postMessageEC start:fn0/startEC ref:fn0/refEC unref:fn0/unrefEC hasRef:fn0/hasRefEC
+name:getEC onmessage:getsetEC onmessageerror:getsetEC postMessage:fn1/postMessageEC close:fn0/closeEC ref:fn0/refEC unref:fn0/unrefEC
+[object MessageChannel] MessagePort BroadcastChannel
+TypeError: Constructor cannot be called TypeError ERR_CONSTRUCT_CALL_INVALID | TypeError: Not enough arguments TypeError ERR_MISSING_ARGS
+true true null null false
+TypeError: Not enough arguments TypeError ERR_MISSING_ARGS | DOMException: The object can not be cloned. DataCloneError 25 | DOMException: Transfer list contains source port DataCloneError 25 | DOMException: Found invalid value in transferList. DataCloneError 25
+true function
+sync done
+got MessageEvent message {
+  a: 1,
+  m: Map(1) {
+    1: 2,
+  },
+  d: 1970-01-01T00:00:00.000Z,
+  big: 10n,
+  u8: Uint8Array(2) [ 1, 2 ],
+} "" "" null [] true true
+got MessageEvent message two "" "" null [] true true
+0 true
+got MessageEvent message ArrayBuffer(8) [ 0, 0, 0, 0, 0, 0, 0, 0 ] "" "" null [] true true
+got MessageEvent message {
+  z: 1,
+} "" "" null [] true true
+DOMException: Object that needs transfer was found in message but not listed in transferList DataCloneError 25
+undefined
+ports 1 true true
+mc2.port1 got via the moved port
+listener early
+listener later
+close event port1
+close event port2 Event close
+false undefined true undefined true undefined false
+message timeout0
+BroadcastChannel { name: 'ch', active: true } ch [object BroadcastChannel] 5 null null
+undefined TypeError: Not enough arguments TypeError ERR_MISSING_ARGS | DOMException: The object can not be cloned. DataCloneError 25
+b got MessageEvent {
+  x: 1,
+} "" null [] true
+b listener {
+  x: 1,
+}
+DOMException: This BroadcastChannel is closed InvalidStateError 11 undefined BroadcastChannel { name: 'ch', active: false }
+undefined true
+BroadcastChannel MessageChannel MessagePort SHARE_ENV Worker default getEnvironmentData isInternalThread isMainThread isMarkedAsUntransferable markAsUncloneable markAsUntransferable moveMessagePortToContext parentPort postMessageToThread receiveMessageOnPort resourceLimits setEnvironmentData threadId threadName workerData
+true true true
+getEnvironmentData 1 getEnvironmentData
+setEnvironmentData 2 setEnvironmentData
+isMarkedAsUntransferable 1 isMarkedAsUntransferable
+markAsUncloneable 1 markAsUncloneable
+markAsUntransferable 1 markAsUntransferable
+moveMessagePortToContext 2 moveMessagePortToContext
+postMessageToThread 4 postMessageToThread
+receiveMessageOnPort 1 receiveMessageOnPort
+false true 0 "" null null {}
+MessagePort [EventTarget] { active: true, refed: false } function function function function function function function function function function function
+addListener emit eventNames getMaxListeners listenerCount off on once removeAllListeners removeListener setMaxListeners true
+undefined
+{
+  message: {
+    a: 1,
+  },
+} {
+  message: 2,
+} undefined
+TypeError: The "port" argument must be a MessagePort instance TypeError ERR_INVALID_ARG_TYPE
+true true
+f 1
+once [ 1 ]
+listener 1
+f 2
+listener 2
+listener 3
+on close [ undefined ]
+MessagePort [EventTarget] { active: false, refed: false } false
+{
+  v: 1,
+} undefined
+false undefined true false
+DOMException: Cannot transfer object marked as untransferable DataCloneError 25 4
+Error: worker_threads.moveMessagePortToContext is not yet implemented in Bun. NotImplementedError ERR_NOT_IMPLEMENTED
+ERR_WORKER_MESSAGING_SAME_THREAD Cannot send a message to the same thread. | ERR_WORKER_MESSAGING_FAILED The destination thread no longer exists or is not listening for `workerMessage` events.
+first: env {"v":1} true
+DOMException: Object that needs transfer was found in message but not listed in transferList DataCloneError 25
+first: second port here
+second: pong hi
+bus: worker heard news
+second: pong bye
+second closed
+first closed
+worker exit 0
+exit 0

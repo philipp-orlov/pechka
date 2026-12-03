@@ -4,7 +4,7 @@
 'use strict';
 
 const EventEmitter = require('node/events');
-const { serialize, deserialize, serializeFor, deserializeFrom } = require('internal/serialize');
+const { serialize, deserialize, serializeFor, deserializeFrom, lastPorts } = require('internal/serialize');
 const postBytes = (bytes, length) => nw.post(bytes, length);
 const nw = native.worker;
 
@@ -17,11 +17,17 @@ class MessagePort extends EventEmitter {
         this.on('newListener', (name) => { if (name === 'message') process.nextTick(keep); });
         this.on('removeListener', (name) => { if (name === 'message') keep(); });
     }
-    postMessage(value) { serializeFor(value, postBytes); }
+    postMessage(value, transfer) { post(value, transfer); }
     close() { this.removeAllListeners('message'); keep(); }
     ref() { keep(); }
     unref() { nw.keepAlive(false); }
     start() {}
+}
+/// `value` to the parent; `transfer`: the buffers and ports that move with it.
+function post(value, transfer) {
+    if (transfer === undefined) return void serializeFor(value, postBytes);
+    const { moving, sendWith } = require('web/message');
+    sendWith(value, moving(transfer, null), postBytes);
 }
 const parentPort = new MessagePort();
 
@@ -51,7 +57,7 @@ for (const name of ['addEventListener', 'removeEventListener']) {
     });
 }
 Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, writable: true, value: (e) => scope.dispatchEvent(e) });
-Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value) => { serializeFor(value, postBytes); } });
+Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value, transfer) => { post(value, transfer); } });
 Object.defineProperty(globalThis, 'close', { configurable: true, writable: true, value: () => process.exit(0) });
 
 nw.onMessage((bytes) => {
@@ -59,7 +65,7 @@ nw.onMessage((bytes) => {
     parentPort.emit('message', value);
     if (onmessage || webListeners) {
         const { MessageEvent } = require('web/websocket');
-        const event = new MessageEvent('message', { data: value });
+        const event = new MessageEvent('message', { data: value, ports: lastPorts() });
         if (onmessage) onmessage.call(globalThis, event);
         scope.dispatchEvent(event);
     }
@@ -72,4 +78,15 @@ function reportToParent(e) {
     nw.error(bytes);
 }
 
-module.exports = { parentPort, workerData: nw.data === undefined ? undefined : deserialize(nw.data), reportToParent };
+// What the parent gave at the start: the workerData, with the environment data before it when there is some.
+let workerData, environmentData;
+if (nw.data !== undefined) {
+    if (nw.data[0] !== 0) workerData = deserialize(nw.data);
+    else {
+        const n = new DataView(nw.data.buffer, nw.data.byteOffset).getUint32(1);
+        environmentData = deserialize(nw.data.subarray(5, 5 + n));
+        workerData = deserialize(nw.data.subarray(5 + n));
+    }
+}
+
+module.exports = { parentPort, workerData, environmentData, reportToParent };

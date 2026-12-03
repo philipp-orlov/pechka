@@ -8,16 +8,22 @@
 const T = {
     undefined: 0, null: 1, true: 2, false: 3, int: 4, double: 5, string: 6, bigint: 7, array: 8, hole: 9, object: 10,
     ref: 11, date: 12, regexp: 13, map: 14, set: 15, arrayBuffer: 16, view: 17, error: 18, boolean: 19, number: 20,
-    stringObject: 21, bigintObject: 22, end: 23,
+    stringObject: 21, bigintObject: 22, end: 23, port: 24,
 };
 const kViews = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array,
     Float64Array, BigInt64Array, BigUint64Array, DataView];
 const kErrors = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 
-function dataCloneError(what) {
+function dataCloneError() {
     const { DOMException } = require('web/events');
-    return new DOMException(`${what} could not be cloned.`, 'DataCloneError');
+    return new DOMException('The object can not be cloned.', 'DataCloneError');
 }
+
+// Set by web/message once a program has a MessagePort: object(writer, v) writes v when it is a port of the message's
+// transfer list (true then); id(port) is its mailbox.
+const hooks = { object: null, id: null };
+// The ports that came with the message read last, or null.
+let received = null;
 
 class Writer {
     constructor() {
@@ -25,6 +31,7 @@ class Writer {
         this.dv = null;  // made for the first double
         this.at = 0;
         this.seen = new Map();
+        this.ports = null;  // the ports that move with the message: each is written as its index here
     }
     room(n) {
         if (this.at + n <= this.buf.length) return;
@@ -86,6 +93,7 @@ class Writer {
     }
 
     object(v) {
+        if (hooks.object !== null && hooks.object(this, v)) return;
         // The common case first: a plain object needs none of the class tests below.
         if (Object.getPrototypeOf(v) === Object.prototype && !(Symbol.toStringTag in v)) {
             this.byte(T.object);
@@ -161,6 +169,7 @@ class Reader {
         this.dv = null;  // made for the first double
         this.at = 0;
         this.objects = [];
+        this.ports = null;
     }
     byte() { return this.buf[this.at++]; }
     uint() {
@@ -246,6 +255,7 @@ class Reader {
             case T.number: return this.keep(Object(this.double()));
             case T.stringObject: return this.keep(Object(this.string()));
             case T.bigintObject: return this.keep(Object(hexBigInt(this.string())));
+            case T.port: return this.keep(this.ports[this.uint()]);
         }
         throw new Error(`the serialized data is damaged (tag ${tag})`);
     }
@@ -253,10 +263,30 @@ class Reader {
 
 function hexBigInt(hex) { return hex[0] === '-' ? -BigInt('0x' + hex.slice(1)) : BigInt('0x' + hex); }
 
-/// `value` as bytes: a Uint8Array of its own.
-function serialize(value) {
+/// The head of a message: the format's version; version 2 lists the mailboxes of the ports that move with it.
+function writeHead(w, ports) {
+    if (ports === undefined) return w.byte(1);
+    w.ports = ports;
+    w.byte(2);
+    w.uint(ports.length);
+    for (const p of ports) w.uint(hooks.id(p));
+}
+function readHead(r) {
+    const version = r.byte();
+    received = null;
+    if (version === 1) return;
+    if (version !== 2) throw new Error('the serialized data is of another version');
+    const { arrive } = require('web/message');
+    r.ports = received = [];
+    for (let n = r.uint(); n > 0; n--) received.push(arrive(r.uint()));
+}
+/// The ports that came with the message read last: a MessageEvent's `ports`.
+function lastPorts() { return received === null ? undefined : received; }
+
+/// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it.
+function serialize(value, ports) {
     const w = new Writer();
-    w.byte(1);  // the format's version
+    writeHead(w, ports);
     w.value(value);
     return w.buf.slice(0, w.at);
 }
@@ -264,7 +294,7 @@ function serialize(value) {
 function deserialize(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
     const r = new Reader(u8);
-    if (r.byte() !== 1) throw new Error('the serialized data is of another version');
+    readHead(r);
     return r.value();
 }
 
@@ -274,21 +304,22 @@ let sharedWriter = null;
 let writing = false;
 /// `send(buffer, length)` with `value` as the first `length` bytes of `buffer`, which is the writer's own: `send` copies
 /// what it keeps. Its result is given back.
-function serializeFor(value, send) {
+function serializeFor(value, send, ports) {
     if (writing) {
         // A getter of `value` sends a message of its own.
-        const bytes = serialize(value);
+        const bytes = serialize(value, ports);
         return send(bytes, bytes.length);
     }
     const w = sharedWriter || (sharedWriter = new Writer());
     writing = true;
     try {
         w.at = 0;
-        w.byte(1);
+        writeHead(w, ports);
         w.value(value);
         return send(w.buf, w.at);
     } finally {
         if (w.seen.size !== 0) w.seen.clear();
+        w.ports = null;
         if (w.buf.length > 65536) sharedWriter = null;  // a large message does not keep its buffer
         writing = false;
     }
@@ -302,8 +333,8 @@ function deserializeFrom(inbox) {
     if (r === null || r.buf !== inbox) r = sharedReader = new Reader(inbox);
     r.at = 0;
     if (r.objects.length !== 0) r.objects = [];
-    if (r.byte() !== 1) throw new Error('the serialized data is of another version');
+    readHead(r);
     return r.value();
 }
 
-module.exports = { serialize, deserialize, serializeFor, deserializeFrom };
+module.exports = { serialize, deserialize, serializeFor, deserializeFrom, lastPorts, hooks };

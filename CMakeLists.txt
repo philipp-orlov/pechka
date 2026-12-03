@@ -184,6 +184,7 @@ add_library(pechka_rt STATIC
     src/native/natives_ffi.cpp
     src/native/natives_secrets.cpp
     src/native/natives_worker.cpp
+    src/native/natives_channel.cpp
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

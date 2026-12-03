@@ -15,8 +15,8 @@ class Worker extends EventTarget {
         const { MessageEvent, ErrorEvent } = require('web/websocket');
         const handle = startWorker(url, options, {
             online: () => this.dispatchEvent(new Event('open')),
-            message: (data) => {
-                const e = new MessageEvent('message', { data });
+            message: (data, ports) => {
+                const e = new MessageEvent('message', { data, ports });
                 if (typeof this.onmessage === 'function') this.onmessage(e);
                 this.dispatchEvent(e);
             },
@@ -34,7 +34,7 @@ class Worker extends EventTarget {
         this._id = handle.id;
         this.threadId = handle.threadId;
     }
-    postMessage(value) { require('internal/worker_core').sendTo(this._id, value); }
+    postMessage(value, transfer) { require('internal/worker_core').sendTo(this._id, value, transfer); }
     terminate() { if (!this._exited) nw.terminate(this._id); }
     ref() { nw.ref(this._id, true); }
     unref() { nw.ref(this._id, false); }

@@ -87,6 +87,8 @@ lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 lazyGlobal('Worker', () => internalRequire('web/worker').Worker);
 for (const name of ['DisposableStack', 'AsyncDisposableStack', 'SuppressedError'])
     lazyGlobal(name, () => internalRequire('web/disposable')[name]);
+for (const name of ['MessageChannel', 'MessagePort', 'BroadcastChannel'])
+    lazyGlobal(name, () => internalRequire('web/message')[name]);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');

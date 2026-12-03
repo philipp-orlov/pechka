@@ -129,6 +129,7 @@ void Runtime::install()
     installFfiNatives(*this, native);
     installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
+    installChannelNatives(*this, native);
 #if defined(_WIN32)
     installZoneNatives(*this, native);
 #endif

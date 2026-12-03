@@ -131,6 +131,7 @@ void installCoreNatives(Runtime& rt, script::Value& native);
 void installFsNatives(Runtime& rt, script::Value& native);
 void installTextNatives(Runtime& rt, script::Value& native);
 void installWorkerNatives(Runtime& rt, script::Value& native);
+void installChannelNatives(Runtime& rt, script::Value& native);
 /// Bytes as a string by the WHATWG UTF-8 decoder (each bad sequence one U+FFFD), as node and Bun read text files.
 script::Value utf8String(script::Context& ctx, std::string_view bytes);
 void installIoNatives(Runtime& rt, script::Value& native);
