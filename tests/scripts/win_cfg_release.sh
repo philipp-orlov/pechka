@@ -5,5 +5,5 @@ set -e
 D="$(cygpath -m "$D")"
 vc cmake -G Ninja -S "$D/pechka" -B "$D/build/pechka-win64" -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib \
-  -DPECHKA_SCRIPT_DIR="$D/libscript" -DPECHKA_CORE_DIR="$D/libcore" -DPECHKA_HTTP_DIR="$D/libhttp" -DPECHKA_SQL_DIR="$D/libsql" \
+  -DPECHKA_SCRIPT_DIR="$D/libscript" -DPECHKA_CORE_DIR="$D/libcore" -DPECHKA_HTTP_DIR="$D/libhttp" -DPECHKA_SQL_DIR="$D/libsql" -DPECHKA_NOSQL_DIR="$D/libnosql" \
   -DCMAKE_PREFIX_PATH="$D/build/winprefix-mt" "$@"

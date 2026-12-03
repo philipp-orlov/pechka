@@ -18,12 +18,13 @@ endif()
 
 option(PECHKA_BUILD_TESTS "Build the test suite" ON)
 # The libraries are git submodules in deps/. To build against another checkout of one (to work on it), set its
-# directory. libsql takes libnosql from the directory next to it.
+# directory.
 set(PECHKA_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libscript" CACHE PATH "Source directory of libscript")
 set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libcore" CACHE PATH "Source directory of libcore")
 set(PECHKA_HTTP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libhttp" CACHE PATH "Source directory of libhttp")
 set(PECHKA_SQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libsql" CACHE PATH "Source directory of libsql")
-foreach(dir "${PECHKA_SCRIPT_DIR}" "${PECHKA_CORE_DIR}" "${PECHKA_HTTP_DIR}" "${PECHKA_SQL_DIR}")
+set(PECHKA_NOSQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libnosql" CACHE PATH "Source directory of libnosql")
+foreach(dir "${PECHKA_SCRIPT_DIR}" "${PECHKA_CORE_DIR}" "${PECHKA_HTTP_DIR}" "${PECHKA_SQL_DIR}" "${PECHKA_NOSQL_DIR}")
     if(NOT EXISTS "${dir}/CMakeLists.txt")
         message(FATAL_ERROR "${dir} is empty. Run: git submodule update --init")
     endif()
@@ -125,6 +126,7 @@ endif()
 # tools or tests.
 if(NOT TARGET sql)
     set(SQL_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
+    set(SQL_NOSQL_DIR "${PECHKA_NOSQL_DIR}" CACHE PATH "" FORCE)
     foreach(opt SQL_WITH_REMOTE SQL_WITH_REPORTS SQL_WITH_BUFS SQL_WITH_TLS SQL_BUILD_TESTS SQL_BUILD_EXAMPLES SQL_BUILD_TOOLS
                 SQL_BUILD_BENCHMARKS SQL_BUILD_CONFORMANCE SQL_BUILD_C_API SQL_BUILD_PYTHON)
         set(${opt} OFF CACHE BOOL "" FORCE)
