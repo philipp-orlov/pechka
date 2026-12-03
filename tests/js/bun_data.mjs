@@ -11,13 +11,13 @@ const cases = [
 ];
 console.log(cases.map(([p, s]) => (new Bun.Glob(p).match(s) ? 'y' : 'n')).join(''));
 const fs = require('fs'), path = require('path');
-const root = fs.mkdtempSync('/tmp/globt-');
+const root = fs.mkdtempSync(path.join(process.platform === 'win32' ? require('os').tmpdir() : '/tmp', 'globt-'));
 for (const f of ['a.ts', 'b.js', '.hid.ts', 'src/x.ts', 'src/deep/y.ts', 'src/deep/z.js', '.git/c.ts', 'node_modules/m/i.ts']) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), ''); }
 const g = new Bun.Glob('**/*.ts');
 console.log([...g.scanSync(root)].sort());
 console.log([...g.scanSync({ cwd: root, dot: true })].sort());
 console.log([...new Bun.Glob('src/*').scanSync({ cwd: root, onlyFiles: false })].sort());
-console.log([...new Bun.Glob('*.ts').scanSync({ cwd: root, absolute: true })].map((p) => p.replace(root, '<root>')));
+console.log([...new Bun.Glob('*.ts').scanSync({ cwd: root, absolute: true })].map((p) => p.replace(root, '<root>').split(path.sep).join('/')));
 { const out = []; for await (const f of new Bun.Glob('src/**/*.{ts,js}').scan(root)) out.push(f); console.log(out.sort()); fs.rmSync(root, { recursive: true }); }
 
 const t = Bun.TOML.parse(`

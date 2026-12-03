@@ -1,6 +1,8 @@
 const cp = require('child_process');
 const { promisify } = require('util');
-console.log(cp.execSync('echo sync; echo err >&2', { stdio: 'pipe' }).toString().trim());
+// (execSync and exec run the system's shell: cmd on Windows.)
+const win = process.platform === 'win32';
+console.log(cp.execSync(win ? 'echo sync& echo err >&2' : 'echo sync; echo err >&2', { stdio: 'pipe' }).toString().trim());
 const r = cp.spawnSync('sh', ['-c', 'cat; exit 4'], { input: 'fed', encoding: 'utf8' });
 console.log(r.status, r.stdout, r.signal);
 try { cp.execSync('exit 2', { stdio: 'pipe' }); } catch (e) { console.log('threw', e.status); }
@@ -12,8 +14,8 @@ child.stderr.on('data', (d) => (out += '[' + d.toString().trim() + ']'));
 child.on('exit', (code, sig) => console.log('exit', code, sig));
 child.on('close', (code) => {
     console.log('close', code, JSON.stringify(out));
-    cp.exec('echo $FOO', { env: { FOO: 'bar', PATH: process.env.PATH } }, (err, stdout) => {
-        console.log('exec', err, JSON.stringify(stdout));
+    cp.exec(win ? 'echo %FOO%' : 'echo $FOO', { env: { FOO: 'bar', PATH: process.env.PATH } }, (err, stdout) => {
+        console.log('exec', err, JSON.stringify(stdout.replace('\r', '')));
         const k = cp.spawn('sleep', ['10']);
         k.on('exit', (code, sig) => {
             console.log('killed', code, sig, k.killed);

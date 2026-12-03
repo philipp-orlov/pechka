@@ -86,6 +86,13 @@ async function run(...args) {
     return { code, stdout: clean(stdout), stderr };
 }
 const show = (r) => console.log(`exit ${r.code}\n${r.stdout.trimEnd()}`);
+// What a binary of node_modules/.bin leads to: a symbolic link; on Windows a .cmd, which must also run it.
+function binTarget(name) {
+    const link = join(dir, 'node_modules/.bin', name);
+    if (process.platform !== 'win32') return readlinkSync(link);
+    const ran = spawnSync(process.env.ComSpec, ['/d', '/c', link + '.cmd'], { encoding: 'utf8' }).stdout.trim();
+    return ran === 'tool ran' ? readFileSync(link + '.cmd', 'utf8').match(/%~dp0([^"]+)"/)[1].replace(/\\/g, '/') : ran;
+}
 const version = (p) => JSON.parse(readFileSync(join(dir, p, 'package.json'), 'utf8')).version;
 
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'lib-a': '^1.0.0', 'needs-b2': '1.0.0' }, devDependencies: { tool: '*' } }, null, 2));
@@ -102,7 +109,7 @@ function missing() {
 }
 console.log('missing', missing());
 console.log(version('node_modules/lib-a'), version('node_modules/lib-b'), version('node_modules/needs-b2/node_modules/lib-b'));
-console.log(readlinkSync(join(dir, 'node_modules/.bin/tool')));
+console.log(binTarget('tool'));
 console.log(readFileSync(join(dir, 'bun.lock'), 'utf8').replace(/sha512-[A-Za-z0-9+/=]+/g, 'sha512-…').replace(/127\.0\.0\.1:\d+/g, 'registry'));
 
 // Again: nothing to do; then from the lockfile, frozen, with node_modules gone.

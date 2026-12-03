@@ -1,6 +1,6 @@
 // Bun.build, `build` on the command line and Bun.Transpiler: what the bundles do when they run, not their text.
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
@@ -53,7 +53,7 @@ console.log(ns.out === undefined ? 'no out' : 'out ok', ns.default);
 
 // On disk, minified, and as CommonJS.
 const r2 = await Bun.build({ entrypoints: [join(dir, 'src/index.ts')], outdir: join(dir, 'out'), minify: true, target: 'bun' });
-console.log(r2.success, r2.outputs.map((o) => o.path.slice(dir.length)).join(), existsSync(join(dir, 'out/index.js')));
+console.log(r2.success, r2.outputs.map((o) => o.path.slice(dir.length).split(sep).join('/')).join(), existsSync(join(dir, 'out/index.js')));
 console.log(spawnSync(process.execPath, [join(dir, 'out/index.js')], { encoding: 'utf8' }).stdout.trim());
 const r3 = await Bun.build({ entrypoints: [join(dir, 'src/greet.ts')], outdir: join(dir, 'cjs'), format: 'cjs', target: 'node' });
 console.log(r3.success, typeof (await import(join(dir, 'cjs/greet.js'))).default.greet);
@@ -65,7 +65,7 @@ try {
     console.log(e.constructor.name, e.message, e.errors.length, e.errors[0].name, e.errors[0].message);
 }
 const r4 = await Bun.build({ entrypoints: [join(dir, 'src/missing.js')], throw: false });
-console.log(r4.success, r4.logs.length, r4.logs[0].level, r4.logs[0].message.replace(dir, '<dir>'));
+console.log(r4.success, r4.logs.length, r4.logs[0].level, r4.logs[0].message.replace(dir, '<dir>').split(sep).join('/'));
 
 // The command line.
 const cli = spawnSync(process.execPath, ['build', 'src/index.ts', '--outdir', 'cli-out', '--target', 'bun'], { cwd: dir, encoding: 'utf8' });

@@ -288,6 +288,12 @@ function loadZoneNames() {
     return names;
 }
 
+/// A zone as Windows' ICU gives it (src/native/natives_zone.cpp), or null. With no name, the system's zone.
+function icuZone(name) {
+    const z = native.zone(name);
+    return z === undefined ? null : { first: z[0], times: z[1], offsets: z[2], rule: null, last: null };
+}
+
 /// The zone for an IANA name in any letter case, or null.
 function namedZone(name) {
     const key = name.toLowerCase();
@@ -300,23 +306,25 @@ function namedZone(name) {
         if (typeof hit === 'string') zone = readZone(kZoneDir + hit);
         // A system without the legacy links has only the file of the target.
         else if (hit !== undefined) zone = readZone(kZoneDir + hit[0]) || readZone(kZoneDir + hit[1]);
+    } else if (native.zone !== undefined) {
+        zone = icuZone(name);  // Windows has no zone files
     } else if (/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/.test(name) &&
         !/^(Factory|localtime|posixrules|posix\/.*|right\/.*)$/.test(name)) {
         zone = readZone(kZoneDir + name);
     }
-    // UTC needs no file: a system without the zone files (Windows) still knows it.
+    // UTC needs no file: a system without zone data still knows it.
     if (zone === null && /^(etc\/)?(utc|uct|gmt|universal|zulu)$/.test(key)) zone = kUtc;
     zoneCache.set(key, zone);
     return zone;
 }
 
-/// The zone of the process: TZ, else /etc/localtime. UTC when that names no zone, as in Bun.
+/// The zone of the process: TZ, else /etc/localtime (on Windows the system's zone). UTC when that names no zone, as in Bun.
 function localZone() {
     const tz = process.env.TZ;
     const key = tz === undefined ? ':local' : ':' + tz;
     let zone = zoneCache.get(key);
     if (zone === undefined) {
-        zone = (tz === undefined ? readZone('/etc/localtime') : namedZone(tz.replace(/^:/, ''))) || kUtc;
+        zone = (tz !== undefined ? namedZone(tz.replace(/^:/, '')) : native.zone !== undefined ? icuZone() : readZone('/etc/localtime')) || kUtc;
         zoneCache.set(key, zone);
     }
     return zone;

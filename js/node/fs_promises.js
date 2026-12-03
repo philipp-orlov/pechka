@@ -131,7 +131,7 @@ const promises = {
     unlink(path) { path = toPath(path); return call(fsn.unlink, [path], 'unlink', path); },
     rename(from, to) { from = toPath(from); to = toPath(to); return call(fsn.rename, [from, to], 'rename', from, undefined, to); },
     link(from, to) { from = toPath(from); to = toPath(to); return call(fsn.link, [from, to], 'link', from, undefined, to); },
-    symlink(target, path) { target = toPath(target); path = toPath(path); return call(fsn.symlink, [target, path], 'symlink', target, undefined, path); },
+    symlink(target, path, type) { target = toPath(target); path = toPath(path); return call((type === 'junction' && fsn.junction) || fsn.symlink, [target, path], 'symlink', target, undefined, path); },
     readlink(path) { path = toPath(path); return call(fsn.readlink, [path], 'readlink', path); },
     realpath(path) { path = toPath(path); return call(fsn.realpath, [path], 'realpath', path); },
     chmod(path, mode) { path = toPath(path); return call(fsn.chmod, [path, modeOf(mode), true], 'chmod', path); },

@@ -1,1 +1,1 @@
-exports.v = require("path").sep + __filename.endsWith("e.js");
+exports.v = require("path").posix.sep + __filename.endsWith("e.js");

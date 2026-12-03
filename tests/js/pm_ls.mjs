@@ -1,7 +1,7 @@
 // pm ls, pm ls --all and pm bin from a lockfile, as Bun prints them (the expected output is Bun 1.3.0's; 1.4.5 says
 // "(6 installed)" in the first line). The lockfile is the one Bun 1.3.0's `bun init` wrote.
 import { mkdtempSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
@@ -11,6 +11,6 @@ writeFileSync(join(dir, 'bun.lock'), "{\n  \"lockfileVersion\": 1,\n  \"workspac
 for (const args of [['pm', 'ls'], ['pm', 'ls', '--all'], ['pm', 'bin']]) {
     const r = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
     console.log('>', args.join(' '), '| exit', r.status);
-    console.log((r.stdout + r.stderr).split(dir).join('<dir>').trim());
+    console.log((r.stdout + r.stderr).split(dir).join('<dir>').split(sep).join('/').trim());
 }
 rmSync(dir, { recursive: true, force: true });

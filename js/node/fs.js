@@ -277,7 +277,9 @@ function rmdirSync(path, options) {
 function unlinkSync(path) { path = toPath(path); check(fsn.unlink(path), 'unlink', path); }
 function renameSync(from, to) { from = toPath(from, 'oldPath'); to = toPath(to, 'newPath'); check(fsn.rename(from, to), 'rename', from, to); }
 function linkSync(from, to) { from = toPath(from, 'existingPath'); to = toPath(to, 'newPath'); check(fsn.link(from, to), 'link', from, to); }
-function symlinkSync(target, path) { target = toPath(target, 'target'); path = toPath(path); check(fsn.symlink(target, path), 'symlink', target, path); }
+/// The native that makes a link of `type`: on Windows a junction needs no privilege, a symbolic link does.
+const linkOf = (type) => (type === 'junction' && fsn.junction) || fsn.symlink;
+function symlinkSync(target, path, type) { target = toPath(target, 'target'); path = toPath(path); check(linkOf(type)(target, path), 'symlink', target, path); }
 function readlinkSync(path, options) {
     path = toPath(path);
     const r = check(fsn.readlink(path), 'readlink', path);
@@ -479,7 +481,7 @@ const link = simpleAsync('link', 'link', fsn.link);
 const symlink = (target, path, type, cb) => {
     if (typeof type === 'function') { cb = type; }
     target = toPath(target, 'target'); path = toPath(path);
-    fsn.symlink(target, path, nodeback(callbackOf(cb), 'symlink', target, undefined, path));
+    linkOf(type)(target, path, nodeback(callbackOf(cb), 'symlink', target, undefined, path));
 };
 const readlink = (path, options, cb) => {
     if (typeof options === 'function') cb = options;

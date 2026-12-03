@@ -22,7 +22,7 @@ const walk = (dir, base = dir) => {
     for (const name of fs.readdirSync(dir).sort()) {
         const p = path.join(dir, name);
         const st = fs.lstatSync(p);
-        const rel = path.relative(base, p);
+        const rel = path.relative(base, p).split(path.sep).join('/');
         if (st.isDirectory()) out.push(rel + '/ ' + (st.mode & 0o777).toString(8), ...walk(p, base));
         else if (st.isSymbolicLink()) out.push(rel + ' -> ' + fs.readlinkSync(p));
         else out.push(rel + ' ' + (st.mode & 0o777).toString(8) + ' ' + st.size);
@@ -265,7 +265,7 @@ await t('write gzip archive with gzip', async () => { await A.write(d('w10.tar')
 await t('write archive with gzip', async () => { await A.write(d('w11.tar'), new A({ a: 'x' }), { compress: 'gzip' }); return fs.readFileSync(d('w11.tar'))[0]; });
 await t('write over', async () => { fs.writeFileSync(d('w12.tar'), Buffer.alloc(30000)); await A.write(d('w12.tar'), { a: 'x' }); return fs.statSync(d('w12.tar')).size; });
 await t('write file blob', async () => { await A.write(d('w13.tar'), Bun.file(d('w1.tar'))); return fs.statSync(d('w13.tar')).size; });
-await t('write missing directory', async () => { try { await A.write(d('nodir/w.tar'), { a: 'x' }); } catch (e) { return [e.name, e.code, e.syscall, e.errno, path.relative(tmp, e.path)].join(); } });
+await t('write missing directory', async () => { try { await A.write(d('nodir/w.tar'), { a: 'x' }); } catch (e) { return [e.name, e.code, e.syscall, e.errno, path.relative(tmp, e.path).split(path.sep).join('/')].join(); } });
 await t('write to a directory', async () => { try { await A.write(tmp, { a: 'x' }); } catch (e) { return [e.name, e.code, e.syscall].join(); } });
 for (const [label, args] of [['no args', []], ['no data', [d('x.tar')]], ['number path', [1, {}]], ['file path', [Bun.file(d('x.tar')), {}]], ['string data', [d('x.tar'), 'str']], ['number data', [d('x.tar'), 5]], ['null data', [d('x.tar'), null]],
     ['bad compress', [d('x.tar'), {}, { compress: 'zstd' }]], ['number options', [d('x.tar'), {}, 5]], ['bad level', [d('x.tar'), {}, { compress: 'gzip', level: 99 }]], ['options first', [d('x.tar'), 'str', 5]]]) {

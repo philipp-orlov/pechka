@@ -26,7 +26,7 @@ most common: three (2), two (2)" "$(./wc --top 2 words.txt)"
 exit 1" "$(./wc nofile 2>&1; echo "exit $?")"
     echo 'console.log(JSON.stringify([process.argv, Bun.main, import.meta.url]))' > argv.js
     "$PECHKA" build --compile $flag argv.js --outfile elsewhere/argv >/dev/null || { echo "FAIL build argv $flag"; exit 1; }
-    check "argv $flag" '[["bun","/$bunfs/root/argv","x","--help"],"/$bunfs/root/argv","file:///$bunfs/root/argv"]' "$(elsewhere/argv x --help)"
+    check "argv $flag" '[["bun","/$bunfs/root/argv","x","--help"],"/$bunfs/root/argv","file:///$bunfs/root/argv"]' "$(elsewhere/argv x --help | sed 's|file:///[A-Z]:/|file:///|')"  # (a Windows file URL names a drive)
 
     check "BUN_BE_BUN $flag" "3" "$(BUN_BE_BUN=1 elsewhere/argv -p '1 + 2')"
 

@@ -6,18 +6,27 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
+// On Windows cmd runs a script: it writes a variable %name%, a binary is a .cmd, and echo keeps an argument's quotes.
+const win = process.platform === 'win32';
+const v = (name) => (win ? `%${name}%` : `$${name}`);
 const dir = mkdtempSync(join(tmpdir(), 'package-scripts-'));
 mkdirSync(join(dir, 'node_modules', '.bin'), { recursive: true });
-writeFileSync(join(dir, 'node_modules', '.bin', 'mytool'), '#!/bin/sh\necho "mytool: $@"\n');
-chmodSync(join(dir, 'node_modules', '.bin', 'mytool'), 0o755);
+const tool = join(dir, 'node_modules', '.bin', win ? 'mytool.cmd' : 'mytool');
+writeFileSync(tool, win ? '@echo mytool: %*\r\n' : '#!/bin/sh\necho "mytool: $@"\n');
+chmodSync(tool, 0o755);
 writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: 'scripts-test', version: '1.2.3',
-    scripts: { prehello: 'echo pre', hello: 'echo hello', posthello: 'echo post $npm_lifecycle_event', tool: 'mytool from-script', fail: 'exit 3', name: 'echo $npm_package_name $npm_package_version' },
+    scripts: { prehello: 'echo pre', hello: 'echo hello', posthello: `echo post ${v('npm_lifecycle_event')}`, tool: 'mytool from-script', fail: 'exit 3', name: `echo ${v('npm_package_name')} ${v('npm_package_version')}` },
 }));
 const run = (...args) => {
     const r = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
     console.log('>', args.join(' '), '| exit', r.status);
-    console.log((r.stdout + r.stderr).trim());
+    let { stdout, stderr } = r;
+    if (win) {
+        stdout = stdout.replace(/\r/g, '').replace(/^hello a "b c"$/m, 'hello a b c');
+        stderr = stderr.replace(/\r/g, '').replace(/%(\w+)%/g, '$$$1');
+    }
+    console.log((stdout + stderr).trim());
 };
 run('run', 'hello', 'a', 'b c');
 run('hello');

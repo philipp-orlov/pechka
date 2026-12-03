@@ -62,7 +62,7 @@ console.log(typeof plugin.clearAll, Bun.plugin === plugin);
 for (const s of ['nope-pkg', './nope.js', '@scope/nope/deep', 'node:nope']) {
     for (const [how, f] of [['import', () => import(s)], ['require', async () => require(s)], ['require.resolve', async () => require.resolve(s)]]) {
         try { await f(); console.log(how, s, 'ok'); } catch (e) {
-            console.log(how, s, '|', e.name, e.code, JSON.stringify(String(e.message).split(dir).join('D').replace(/ imported from .*| *- \/.*/s, '')), Object.keys(e).length, e.specifier, e.importKind, e.level, e.position);
+            console.log(how, s, '|', e.name, e.code, JSON.stringify(String(e.message).split(dir).join('D').replace(/ imported from .*| *- (\/|[A-Z]:\\).*/s, '')), Object.keys(e).length, e.specifier, e.importKind, e.level, e.position);
         }
     }
 }

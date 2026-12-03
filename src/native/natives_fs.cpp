@@ -255,6 +255,12 @@ void installFsNatives(Runtime& rt, Value& native)
         std::string target = ci.arg(0).toString(), path = ci.arg(1).toString();
         return run(rt, ci, 2, [target, path](Out& o) { o.err = sys::fs::symlink(target.c_str(), path.c_str()); });
     }, 3);
+#if defined(_WIN32)
+    def(ctx, fs, "junction", [&rt](CallInfo& ci) -> Value {
+        std::string target = ci.arg(0).toString(), path = ci.arg(1).toString();
+        return run(rt, ci, 2, [target, path](Out& o) { o.err = sys::fs::junction(target.c_str(), path.c_str()); });
+    }, 3);
+#endif
     def(ctx, fs, "readlink", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();
         return run(rt, ci, 1, [path](Out& o) {

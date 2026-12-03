@@ -1,0 +1,419 @@
+# shape
+typeof => ["function","FileSystemRouter",0,"[object FileSystemRouter]",[],true]
+proto => [["assetPrefix",true,false,"function","undefined",-1],["match",true,false,"undefined","undefined",1],["origin",true,false,"function","undefined",-1],["reload",true,false,"undefined","undefined",0],["routes",true,false,"function","undefined",-1],["style",true,false,"function","undefined",-1],["constructor",false,true,"undefined","undefined",0]]
+getters => ["nextjs",null,null,true]
+routes => {"/_hidden":"<dir>/pages/_hidden.tsx","/about":"<dir>/pages/about.tsx","/b":"<dir>/pages/b.js","/blog":"<dir>/pages/blog/index.tsx","/c":"<dir>/pages/c.jsx","/d":"<dir>/pages/d.ts","/d.d":"<dir>/pages/d.d.ts","/deep/a/b/c/d":"<dir>/pages/deep/a/b/c/d.tsx","/e":"<dir>/pages/e.mjs","/f":"<dir>/pages/f.cjs","/idx/Index":"<dir>/pages/idx/Index.tsx","/index":"<dir>/pages/index/index.tsx","/sp ace":"<dir>/pages/sp ace.tsx","/static/foo":"<dir>/pages/static/foo.tsx","/Upper/Case":"<dir>/pages/Upper/Case.tsx","/x.y":"<dir>/pages/x.y.tsx","/z2/a]b":"<dir>/pages/z2/a]b.tsx","/":"<dir>/pages/index.tsx","/blog/[slug]":"<dir>/pages/blog/[slug].tsx","/blog/[slug]/comments":"<dir>/pages/blog/[slug]/comments.tsx","/k/[id]":"<dir>/pages/k/[id]/index.tsx","/mid/[a]-[b]":"<dir>/pages/mid/[a]-[b].tsx","/one/[id]/x":"<dir>/pages/one/[id]/x.tsx","/pre-[id]":"<dir>/pages/pre-[id].tsx","/q/[x]":"<dir>/pages/q/[x].tsx","/q/[x]/[y]":"<dir>/pages/q/[x]/[y].tsx","/static/[id]":"<dir>/pages/static/[id].tsx","/Upper/[Id]":"<dir>/pages/Upper/[Id].tsx","/w/[a]/x/y":"<dir>/pages/w/[a]/x/y.tsx","/w/[a]/x/[b]":"<dir>/pages/w/[a]/x/[b].tsx","/z3/[a][b]":"<dir>/pages/z3/[a][b].tsx","/z5/[a]/[a]":"<dir>/pages/z5/[a]/[a].tsx","/z/[a]b":"<dir>/pages/z/[a]b.tsx","/[user]/[repo]":"<dir>/pages/[user]/[repo].tsx","/posts/[id]/[...rest]":"<dir>/pages/posts/[id]/[...rest].tsx","/docs/[...all]":"<dir>/pages/docs/[...all].tsx","/q/[...z]":"<dir>/pages/q/[...z].tsx","/z16/[...a]":"<dir>/pages/z16/[...a]/index.tsx","/v/[a]/[[...b]]":"<dir>/pages/v/[a]/[[...b]].tsx","/opt/[[...rest]]":"<dir>/pages/opt/[[...rest]].tsx"}
+route names => ["/_hidden","/about","/b","/blog","/c","/d","/d.d","/deep/a/b/c/d","/e","/f","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+match shape => ["[object MatchedRoute]",[],["filePath","kind","name","params","pathname","query","scriptSrc","src"],"Object"]
+match proto => [["filePath",true,false,"function","undefined"],["kind",true,false,"function","undefined"],["name",true,false,"function","undefined"],["params",true,false,"function","undefined"],["pathname",true,false,"function","undefined"],["query",true,false,"function","undefined"],["scriptSrc",true,false,"function","undefined"],["src",true,false,"function","undefined"]]
+match cache => [true,true,false]
+match fields => {"filePath":"<dir>/pages/blog/[slug].tsx","kind":"dynamic","name":"/blog/[slug]","pathname":"/blog/hello?x=1","src":"blog/[slug].tsx","scriptSrc":"blog/[slug].tsx","params":{"slug":"hello"},"query":{"slug":"hello","x":"1"}}
+getter on other object => THROW TypeError undefined "The MatchedRoute.params getter can only be used on instances of MatchedRoute"
+# match
+match "/" => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "" => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/index" => ["exact","/","/index","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/index/" => ["exact","/","/index/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/index/index" => ["exact","/","/index/index","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/." => ["exact","/","/.","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/./" => ["exact","/","/./","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "/about" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "/about/" => ["exact","/about","/about/","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "/about//" => ["exact","/about","/about//","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "//about" => ["exact","/about","//about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "/ABOUT" => null
+match "about" => null
+match "  /about" => null
+match "/about " => null
+match "/about.tsx" => null
+match "/about#h" => null
+match "/nope" => null
+match "/a" => null
+match "/b" => ["exact","/b","/b","<dir>/pages/b.js","b.js","b.js",{},{}]
+match "/c" => ["exact","/c","/c","<dir>/pages/c.jsx","c.jsx","c.jsx",{},{}]
+match "/d" => ["exact","/d","/d","<dir>/pages/d.ts","d.ts","d.ts",{},{}]
+match "/e" => ["exact","/e","/e","<dir>/pages/e.mjs","e.mjs","e.mjs",{},{}]
+match "/f" => ["exact","/f","/f","<dir>/pages/f.cjs","f.cjs","f.cjs",{},{}]
+match "/g" => null
+match "/cap" => null
+match "/d.d" => ["exact","/d.d","/d.d","<dir>/pages/d.d.ts","d.d.ts","d.d.ts",{},{}]
+match "/x.y" => ["exact","/x.y","/x.y","<dir>/pages/x.y.tsx","x.y.tsx","x.y.tsx",{},{}]
+match "/_hidden" => ["exact","/_hidden","/_hidden","<dir>/pages/_hidden.tsx","_hidden.tsx","_hidden.tsx",{},{}]
+match "/.dot" => null
+match "/.hid/x" => ["dynamic","/[user]/[repo]","/.hid/x","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":".hid","repo":"x"},{"user":".hid","repo":"x"}]
+match "/node_modules/x" => ["dynamic","/[user]/[repo]","/node_modules/x","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"node_modules","repo":"x"},{"user":"node_modules","repo":"x"}]
+match "/sp ace" => ["exact","/sp ace","/sp ace","<dir>/pages/sp ace.tsx","sp ace.tsx","sp ace.tsx",{},{}]
+match "/sp%20ace" => ["exact","/sp ace","/sp ace","<dir>/pages/sp ace.tsx","sp ace.tsx","sp ace.tsx",{},{}]
+match "/idx" => null
+match "/idx/index" => null
+match "/idx/Index" => ["exact","/idx/Index","/idx/Index","<dir>/pages/idx/Index.tsx","idx/Index.tsx","idx/Index.tsx",{},{}]
+match "/blog" => ["exact","/blog","/blog","<dir>/pages/blog/index.tsx","blog/index.tsx","blog/index.tsx",{},{}]
+match "/blog/" => ["exact","/blog","/blog/","<dir>/pages/blog/index.tsx","blog/index.tsx","blog/index.tsx",{},{}]
+match "/blog/index" => ["exact","/blog","/blog/index","<dir>/pages/blog/index.tsx","blog/index.tsx","blog/index.tsx",{},{}]
+match "/blog/index/index" => ["exact","/blog","/blog/index/index","<dir>/pages/blog/index.tsx","blog/index.tsx","blog/index.tsx",{},{}]
+match "/blog/hello" => ["dynamic","/blog/[slug]","/blog/hello","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"hello"},{"slug":"hello"}]
+match "/blog/Hello" => ["dynamic","/blog/[slug]","/blog/Hello","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"Hello"},{"slug":"Hello"}]
+match "/blog/hello/" => ["dynamic","/blog/[slug]","/blog/hello/","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"hello"},{"slug":"hello"}]
+match "/blog/x/index" => ["dynamic","/blog/[slug]","/blog/x/index","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"x"},{"slug":"x"}]
+match "/blog/hello/comments" => ["dynamic","/blog/[slug]/comments","/blog/hello/comments","<dir>/pages/blog/[slug]/comments.tsx","blog/[slug]/comments.tsx","blog/[slug]/comments.tsx",{"slug":"hello"},{"slug":"hello"}]
+match "/BLOG/hello" => ["dynamic","/[user]/[repo]","/BLOG/hello","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"BLOG","repo":"hello"},{"user":"BLOG","repo":"hello"}]
+match "/blog/hello%20world" => ["dynamic","/blog/[slug]","/blog/hello world","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"hello world"},{"slug":"hello world"}]
+match "/blog/%E4%BD%A0" => ["dynamic","/blog/[slug]","/blog/你","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"你"},{"slug":"你"}]
+match "/blog/%2541" => ["dynamic","/blog/[slug]","/blog/%41","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"%41"},{"slug":"%41"}]
+match "/blog/a%2Fb" => null
+match "/blog/a%3Fb" => ["dynamic","/blog/[slug]","/blog/a?b","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","b":""}]
+match "/blog/%3Fx=1" => ["exact","/blog","/blog/?x=1","<dir>/pages/blog/index.tsx","blog/index.tsx","blog/index.tsx",{},{"x":"1"}]
+match "/blog/%zz" => THROW Error undefined "DecodingError parsing path: /blog/%zz"
+match "/blog/%4" => THROW Error undefined "DecodingError parsing path: /blog/%4"
+match "/blog/%ff%41" => ["dynamic","/blog/[slug]","/blog/�A","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"�A"},{"slug":"�A"}]
+match "/blog/.." => ["dynamic","/blog/[slug]","/blog/..","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":".."},{"slug":".."}]
+match "/blog/../about" => null
+match "/./about" => ["dynamic","/[user]/[repo]","/./about","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":".","repo":"about"},{"user":".","repo":"about"}]
+match "/docs" => null
+match "/docs/" => null
+match "/docs/a" => ["dynamic","/[user]/[repo]","/docs/a","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"docs","repo":"a"},{"user":"docs","repo":"a"}]
+match "/docs/a/b/c" => ["catch-all","/docs/[...all]","/docs/a/b/c","<dir>/pages/docs/[...all].tsx","docs/[...all].tsx","docs/[...all].tsx",{"all":"a/b/c"},{"all":"a/b/c"}]
+match "/docs/a/b/c/" => ["catch-all","/docs/[...all]","/docs/a/b/c/","<dir>/pages/docs/[...all].tsx","docs/[...all].tsx","docs/[...all].tsx",{"all":"a/b/c"},{"all":"a/b/c"}]
+match "/docs/a//b" => ["catch-all","/docs/[...all]","/docs/a//b","<dir>/pages/docs/[...all].tsx","docs/[...all].tsx","docs/[...all].tsx",{"all":"a//b"},{"all":"a//b"}]
+match "/docs/A/B" => ["catch-all","/docs/[...all]","/docs/A/B","<dir>/pages/docs/[...all].tsx","docs/[...all].tsx","docs/[...all].tsx",{"all":"A/B"},{"all":"A/B"}]
+match "/opt" => ["optional-catch-all","/opt/[[...rest]]","/opt","<dir>/pages/opt/[[...rest]].tsx","opt/[[...rest]].tsx","opt/[[...rest]].tsx",{},{}]
+match "/opt/" => ["optional-catch-all","/opt/[[...rest]]","/opt/","<dir>/pages/opt/[[...rest]].tsx","opt/[[...rest]].tsx","opt/[[...rest]].tsx",{},{}]
+match "/opt/a" => ["dynamic","/[user]/[repo]","/opt/a","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"opt","repo":"a"},{"user":"opt","repo":"a"}]
+match "/opt/a/b" => ["optional-catch-all","/opt/[[...rest]]","/opt/a/b","<dir>/pages/opt/[[...rest]].tsx","opt/[[...rest]].tsx","opt/[[...rest]].tsx",{"rest":"a/b"},{"rest":"a/b"}]
+match "/u/r" => ["dynamic","/[user]/[repo]","/u/r","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"u","repo":"r"},{"user":"u","repo":"r"}]
+match "/u" => null
+match "/u/r/x" => null
+match "/Upper/Case" => ["exact","/Upper/Case","/Upper/Case","<dir>/pages/Upper/Case.tsx","Upper/Case.tsx","Upper/Case.tsx",{},{}]
+match "/upper/case" => ["exact","/Upper/Case","/upper/case","<dir>/pages/Upper/Case.tsx","Upper/Case.tsx","Upper/Case.tsx",{},{}]
+match "/UPPER/CASE" => ["dynamic","/[user]/[repo]","/UPPER/CASE","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"UPPER","repo":"CASE"},{"user":"UPPER","repo":"CASE"}]
+match "/Upper/case" => ["dynamic","/[user]/[repo]","/Upper/case","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"Upper","repo":"case"},{"user":"Upper","repo":"case"}]
+match "/upper/XyZ" => ["dynamic","/Upper/[Id]","/upper/XyZ","<dir>/pages/Upper/[Id].tsx","Upper/[Id].tsx","Upper/[Id].tsx",{"Id":"XyZ"},{"Id":"XyZ"}]
+match "/Upper/x" => ["dynamic","/[user]/[repo]","/Upper/x","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"Upper","repo":"x"},{"user":"Upper","repo":"x"}]
+match "/posts/1" => ["dynamic","/[user]/[repo]","/posts/1","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"posts","repo":"1"},{"user":"posts","repo":"1"}]
+match "/posts/1/a/b" => ["catch-all","/posts/[id]/[...rest]","/posts/1/a/b","<dir>/pages/posts/[id]/[...rest].tsx","posts/[id]/[...rest].tsx","posts/[id]/[...rest].tsx",{"id":"1","rest":"a/b"},{"id":"1","rest":"a/b"}]
+match "/static/foo" => ["exact","/static/foo","/static/foo","<dir>/pages/static/foo.tsx","static/foo.tsx","static/foo.tsx",{},{}]
+match "/static/Foo" => ["dynamic","/static/[id]","/static/Foo","<dir>/pages/static/[id].tsx","static/[id].tsx","static/[id].tsx",{"id":"Foo"},{"id":"Foo"}]
+match "/static/bar" => ["dynamic","/static/[id]","/static/bar","<dir>/pages/static/[id].tsx","static/[id].tsx","static/[id].tsx",{"id":"bar"},{"id":"bar"}]
+match "/Static/FOO" => ["dynamic","/[user]/[repo]","/Static/FOO","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"Static","repo":"FOO"},{"user":"Static","repo":"FOO"}]
+match "/deep/a/b/c/d" => ["exact","/deep/a/b/c/d","/deep/a/b/c/d","<dir>/pages/deep/a/b/c/d.tsx","deep/a/b/c/d.tsx","deep/a/b/c/d.tsx",{},{}]
+match "/q/1" => ["dynamic","/q/[x]","/q/1","<dir>/pages/q/[x].tsx","q/[x].tsx","q/[x].tsx",{"x":"1"},{"x":"1"}]
+match "/q/1/2" => ["dynamic","/q/[x]/[y]","/q/1/2","<dir>/pages/q/[x]/[y].tsx","q/[x]/[y].tsx","q/[x]/[y].tsx",{"x":"1","y":"2"},{"x":"1","y":"2"}]
+match "/q/1/2/3" => ["catch-all","/q/[...z]","/q/1/2/3","<dir>/pages/q/[...z].tsx","q/[...z].tsx","q/[...z].tsx",{"z":"1/2/3"},{"z":"1/2/3"}]
+match "/pre-5" => null
+match "/pre-" => ["dynamic","/pre-[id]","/pre-","<dir>/pages/pre-[id].tsx","pre-[id].tsx","pre-[id].tsx",{"id":""},{"id":""}]
+match "/pre-[id]" => null
+match "/mid/1-2" => ["dynamic","/[user]/[repo]","/mid/1-2","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"mid","repo":"1-2"},{"user":"mid","repo":"1-2"}]
+match "/z/xb" => ["dynamic","/z/[a]b","/z/xb","<dir>/pages/z/[a]b.tsx","z/[a]b.tsx","z/[a]b.tsx",{"a":"xb"},{"a":"xb"}]
+match "/z/[a]b" => ["dynamic","/z/[a]b","/z/[a]b","<dir>/pages/z/[a]b.tsx","z/[a]b.tsx","z/[a]b.tsx",{"a":"[a]b"},{"a":"[a]b"}]
+match "/z2/a]b" => ["exact","/z2/a]b","/z2/a]b","<dir>/pages/z2/a]b.tsx","z2/a]b.tsx","z2/a]b.tsx",{},{}]
+match "/z3/12" => ["dynamic","/[user]/[repo]","/z3/12","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"z3","repo":"12"},{"user":"z3","repo":"12"}]
+match "/z5/1/2" => ["dynamic","/z5/[a]/[a]","/z5/1/2","<dir>/pages/z5/[a]/[a].tsx","z5/[a]/[a].tsx","z5/[a]/[a].tsx",{"a":["1","2"]},{"a":["1","2"]}]
+match "/z16/1/2" => ["catch-all","/z16/[...a]","/z16/1/2","<dir>/pages/z16/[...a]/index.tsx","z16/[...a]/index.tsx","z16/[...a]/index.tsx",{"a":"1/2"},{"a":"1/2"}]
+match "/z16" => null
+match "/w/1/x/2" => ["dynamic","/w/[a]/x/[b]","/w/1/x/2","<dir>/pages/w/[a]/x/[b].tsx","w/[a]/x/[b].tsx","w/[a]/x/[b].tsx",{"a":"1","b":"2"},{"a":"1","b":"2"}]
+match "/w/1/x/y" => ["dynamic","/w/[a]/x/[b]","/w/1/x/y","<dir>/pages/w/[a]/x/[b].tsx","w/[a]/x/[b].tsx","w/[a]/x/[b].tsx",{"a":"1","b":"y"},{"a":"1","b":"y"}]
+match "/w/1/x" => ["dynamic","/w/[a]/x/y","/w/1/x","<dir>/pages/w/[a]/x/y.tsx","w/[a]/x/y.tsx","w/[a]/x/y.tsx",{"a":"1"},{"a":"1"}]
+match "/w/1/q/2" => null
+match "/w/1" => ["dynamic","/[user]/[repo]","/w/1","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"w","repo":"1"},{"user":"w","repo":"1"}]
+match "/v" => ["optional-catch-all","/v/[a]/[[...b]]","/v","<dir>/pages/v/[a]/[[...b]].tsx","v/[a]/[[...b]].tsx","v/[a]/[[...b]].tsx",{"a":""},{"a":""}]
+match "/v/1" => ["dynamic","/[user]/[repo]","/v/1","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"v","repo":"1"},{"user":"v","repo":"1"}]
+match "/v/1/2/3" => ["optional-catch-all","/v/[a]/[[...b]]","/v/1/2/3","<dir>/pages/v/[a]/[[...b]].tsx","v/[a]/[[...b]].tsx","v/[a]/[[...b]].tsx",{"a":"1","b":"2/3"},{"a":"1","b":"2/3"}]
+match "/k" => ["dynamic","/k/[id]","/k","<dir>/pages/k/[id]/index.tsx","k/[id]/index.tsx","k/[id]/index.tsx",{"id":""},{"id":""}]
+match "/k/5" => ["dynamic","/k/[id]","/k/5","<dir>/pages/k/[id]/index.tsx","k/[id]/index.tsx","k/[id]/index.tsx",{"id":"5"},{"id":"5"}]
+match "/k/5/" => ["dynamic","/k/[id]","/k/5/","<dir>/pages/k/[id]/index.tsx","k/[id]/index.tsx","k/[id]/index.tsx",{"id":"5"},{"id":"5"}]
+match "/one/5" => ["dynamic","/one/[id]/x","/one/5","<dir>/pages/one/[id]/x.tsx","one/[id]/x.tsx","one/[id]/x.tsx",{"id":"5"},{"id":"5"}]
+match "/one/5/x" => null
+match "/%PUBLIC_URL%/about" => ["exact","/about","//about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "/about%PUBLIC_URL%" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+# query
+match "/about?x=1&y=2" => ["exact","/about","/about?x=1&y=2","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{"x":"1","y":"2"}]
+match "/about?x=1#h" => ["exact","/about","/about?x=1#h","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{"x":"1#h"}]
+match "/about?x=1?y=2" => null
+match "/?x=1" => ["exact","/","/?x=1","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{"x":"1"}]
+match "?x=1" => null
+match "/blog/a?" => ["dynamic","/blog/[slug]","/blog/a?","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a"}]
+match "/blog/a??" => ["dynamic","/blog/[slug]","/blog/a??","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a?"},{"slug":"a?"}]
+match "/blog/a?=" => ["dynamic","/blog/[slug]","/blog/a?=","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a"}]
+match "/blog/a/?x=1" => ["dynamic","/blog/[slug]","/blog/a/?x=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"1"}]
+match "/blog/hello?slug=q&z=1" => ["dynamic","/blog/[slug]","/blog/hello?slug=q&z=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"hello"},{"slug":"hello","z":"1"}]
+match "/blog/a?slug=1&slug=2" => ["dynamic","/blog/[slug]","/blog/a?slug=1&slug=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a"}]
+match "/blog/a?slug" => ["dynamic","/blog/[slug]","/blog/a?slug","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a"}]
+match "/q/1?x=2&y=3" => ["dynamic","/q/[x]","/q/1?x=2&y=3","<dir>/pages/q/[x].tsx","q/[x].tsx","q/[x].tsx",{"x":"1"},{"x":"1","y":"3"}]
+match "/docs/a/b?all=z" => ["catch-all","/docs/[...all]","/docs/a/b?all=z","<dir>/pages/docs/[...all].tsx","docs/[...all].tsx","docs/[...all].tsx",{"all":"a/b"},{"all":"a/b"}]
+match "/z5/1/2?a=3&b=4" => ["dynamic","/z5/[a]/[a]","/z5/1/2?a=3&b=4","<dir>/pages/z5/[a]/[a].tsx","z5/[a]/[a].tsx","z5/[a]/[a].tsx",{"a":["1","2"]},{"a":["1","2"],"b":"4"}]
+match "/blog/a?a=1&a=2" => ["dynamic","/blog/[slug]","/blog/a?a=1&a=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":["1","2"]}]
+match "/blog/a?a=1&b=2&a=3&a=4" => ["dynamic","/blog/[slug]","/blog/a?a=1&b=2&a=3&a=4","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":["1","3","4"],"b":"2"}]
+match "/blog/a?x=1&x" => ["dynamic","/blog/[slug]","/blog/a?x=1&x","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":["1",""]}]
+match "/blog/a?x&x=1" => ["dynamic","/blog/[slug]","/blog/a?x&x=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":["","1"]}]
+match "/blog/a?x=&x=" => ["dynamic","/blog/[slug]","/blog/a?x=&x=","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":["",""]}]
+match "/blog/a?x[]=1&x[]=2" => ["dynamic","/blog/[slug]","/blog/a?x[]=1&x[]=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x[]":["1","2"]}]
+match "/blog/a?a=b+c&d=%20e&f&=g&h=" => ["dynamic","/blog/[slug]","/blog/a?a=b+c&d= e&f&=g&h=","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":"b+c","d":" e","f":"","h":""}]
+match "/blog/a?x==1" => ["dynamic","/blog/[slug]","/blog/a?x==1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"=1"}]
+match "/blog/a?a=1=2&b" => ["dynamic","/blog/[slug]","/blog/a?a=1=2&b","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":"1=2","b":""}]
+match "/blog/a?&&x=1&&" => ["dynamic","/blog/[slug]","/blog/a?&&x=1&&","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"1"}]
+match "/blog/a?x=1;y=2" => ["dynamic","/blog/[slug]","/blog/a?x=1;y=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"1;y=2"}]
+match "/blog/a?x=1&amp;y=2" => ["dynamic","/blog/[slug]","/blog/a?x=1&amp;y=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"1","amp;y":"2"}]
+match "/blog/a?x=A%2fB" => ["dynamic","/blog/[slug]","/blog/a?x=A/B","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"A/B"}]
+match "/blog/a?%61=1" => ["dynamic","/blog/[slug]","/blog/a?a=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":"1"}]
+match "/blog/a?x=%E4%BD%A0" => ["dynamic","/blog/[slug]","/blog/a?x=你","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"你"}]
+match "/blog/a?x=%ff" => ["dynamic","/blog/[slug]","/blog/a?x=�","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"�"}]
+match "/blog/a?x=%2541" => ["dynamic","/blog/[slug]","/blog/a?x=%41","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"A"}]
+match "/blog/a?x=%25zz&y=1" => ["dynamic","/blog/[slug]","/blog/a?x=%zz&y=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","y":"1"}]
+match "/blog/a?%2561=1" => ["dynamic","/blog/[slug]","/blog/a?%61=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":"1"}]
+match "/blog/a?a%3D1=2" => ["dynamic","/blog/[slug]","/blog/a?a=1=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","a":"1=2"}]
+match "/blog/a?a%261=2" => ["dynamic","/blog/[slug]","/blog/a?a&1=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"1":"2","slug":"a","a":""}]
+match "/blog/a?x=1%26y=2" => ["dynamic","/blog/[slug]","/blog/a?x=1&y=2","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","x":"1","y":"2"}]
+match "/about?x=a%26b&y=%zz" => THROW Error undefined "DecodingError parsing path: /about?x=a%26b&y=%zz"
+match "/a.b?c.d=1" => null
+match "/blog/a?__proto__=1&constructor=2&toString=3" => ["dynamic","/blog/[slug]","/blog/a?__proto__=1&constructor=2&toString=3","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a"},{"slug":"a","__proto__":"1","constructor":"2","toString":"3"}]
+# URL, Request, Response
+match "http://example.com/about?q=1" => ["exact","/about","/about?q=1","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{"q":"1"}]
+match "https://x.y/blog/zz?a=b" => ["dynamic","/blog/[slug]","/blog/zz?a=b","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"zz"},{"slug":"zz","a":"b"}]
+match "http://x.y" => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "http://x.y/" => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "http://x.y?q=1" => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+match "http://x.y/about?q=1#h" => ["exact","/about","/about?q=1","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{"q":"1"}]
+match "http://x.y/about#h" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "http://x.y//about" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "http://x.y/blog/a%20b?c=%20d" => ["dynamic","/blog/[slug]","/blog/a b?c= d","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"a b"},{"slug":"a b","c":" d"}]
+match "https://u:p@x.y:99/about" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "file:///about" => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+match "HTTP://x.y/about" => null
+match "ftp://x.y/about" => null
+match "//host/about" => ["dynamic","/[user]/[repo]","//host/about","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"host","repo":"about"},{"user":"host","repo":"about"}]
+Request => ["dynamic","/blog/[slug]","/blog/abc?q=1","<dir>/pages/blog/[slug].tsx","blog/[slug].tsx","blog/[slug].tsx",{"slug":"abc"},{"slug":"abc","q":"1"}]
+Request 2 => ["dynamic","/[user]/[repo]","/Blog/A B/?q=1","<dir>/pages/[user]/[repo].tsx","[user]/[repo].tsx","[user]/[repo].tsx",{"user":"Blog","repo":"A B"},{"user":"Blog","repo":"A B","q":"1"}]
+Response => ["exact","/","/","<dir>/pages/index.tsx","index.tsx","index.tsx",{},{}]
+String object => ["exact","/about","/about","<dir>/pages/about.tsx","about.tsx","about.tsx",{},{}]
+no argument => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match undefined => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match null => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match 1 => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match true => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match {} => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match [] => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match "http://a/about" => THROW TypeError ERR_INVALID_ARG_TYPE "Expected string, Request or Response"
+match on other object => THROW TypeError ERR_INVALID_THIS "Expected this to be instanceof FileSystemRouter, but received an instance of Object"
+reload on other object => THROW TypeError ERR_INVALID_THIS "Expected this to be instanceof FileSystemRouter, but received an instance of Object"
+routes on prototype => THROW TypeError undefined "The FileSystemRouter.routes getter can only be used on instances of FileSystemRouter"
+# origin and assetPrefix
+origin undefined assetPrefix undefined => [null,null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "" => [null,null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "_next/static/" => [null,"_next/static/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "/assets" => [null,"/assets","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "/a//b/" => [null,"/a//b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "a/../b/" => [null,"a/../b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "../x/" => [null,"../x/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "./y/" => [null,"./y/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "/" => [null,"/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin undefined assetPrefix "http://cdn.com/p/" => [null,"http://cdn.com/p/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix undefined => [null,null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "" => [null,null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "_next/static/" => [null,"_next/static/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "/assets" => [null,"/assets","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "/a//b/" => [null,"/a//b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "a/../b/" => [null,"a/../b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "../x/" => [null,"../x/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "./y/" => [null,"./y/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "/" => [null,"/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "" assetPrefix "http://cdn.com/p/" => [null,"http://cdn.com/p/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "https://ex.com" assetPrefix undefined => ["https://ex.com",null,"https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com" assetPrefix "" => ["https://ex.com",null,"https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com" assetPrefix "_next/static/" => ["https://ex.com","_next/static/","https://ex.com/_next/static/blog/[slug].tsx","https://ex.com/_next/static/blog/[slug].tsx","https://ex.com/_next/static/about.tsx"]
+origin "https://ex.com" assetPrefix "/assets" => ["https://ex.com","/assets","https://ex.com/assetsblog/[slug].tsx","https://ex.com/assetsblog/[slug].tsx","https://ex.com/assetsabout.tsx"]
+origin "https://ex.com" assetPrefix "/a//b/" => ["https://ex.com","/a//b/","https://ex.com/a/b/blog/[slug].tsx","https://ex.com/a/b/blog/[slug].tsx","https://ex.com/a/b/about.tsx"]
+origin "https://ex.com" assetPrefix "a/../b/" => ["https://ex.com","a/../b/","https://ex.com/b/blog/[slug].tsx","https://ex.com/b/blog/[slug].tsx","https://ex.com/b/about.tsx"]
+origin "https://ex.com" assetPrefix "../x/" => ["https://ex.com","../x/","https://ex.com/x/blog/[slug].tsx","https://ex.com/x/blog/[slug].tsx","https://ex.com/x/about.tsx"]
+origin "https://ex.com" assetPrefix "./y/" => ["https://ex.com","./y/","https://ex.com/y/blog/[slug].tsx","https://ex.com/y/blog/[slug].tsx","https://ex.com/y/about.tsx"]
+origin "https://ex.com" assetPrefix "/" => ["https://ex.com","/","https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com" assetPrefix "http://cdn.com/p/" => ["https://ex.com","http://cdn.com/p/","https://ex.com/http:/cdn.com/p/blog/[slug].tsx","https://ex.com/http:/cdn.com/p/blog/[slug].tsx","https://ex.com/http:/cdn.com/p/about.tsx"]
+origin "https://ex.com/" assetPrefix undefined => ["https://ex.com/",null,"https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com/" assetPrefix "" => ["https://ex.com/",null,"https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com/" assetPrefix "_next/static/" => ["https://ex.com/","_next/static/","https://ex.com/_next/static/blog/[slug].tsx","https://ex.com/_next/static/blog/[slug].tsx","https://ex.com/_next/static/about.tsx"]
+origin "https://ex.com/" assetPrefix "/assets" => ["https://ex.com/","/assets","https://ex.com/assetsblog/[slug].tsx","https://ex.com/assetsblog/[slug].tsx","https://ex.com/assetsabout.tsx"]
+origin "https://ex.com/" assetPrefix "/a//b/" => ["https://ex.com/","/a//b/","https://ex.com/a/b/blog/[slug].tsx","https://ex.com/a/b/blog/[slug].tsx","https://ex.com/a/b/about.tsx"]
+origin "https://ex.com/" assetPrefix "a/../b/" => ["https://ex.com/","a/../b/","https://ex.com/b/blog/[slug].tsx","https://ex.com/b/blog/[slug].tsx","https://ex.com/b/about.tsx"]
+origin "https://ex.com/" assetPrefix "../x/" => ["https://ex.com/","../x/","https://ex.com/x/blog/[slug].tsx","https://ex.com/x/blog/[slug].tsx","https://ex.com/x/about.tsx"]
+origin "https://ex.com/" assetPrefix "./y/" => ["https://ex.com/","./y/","https://ex.com/y/blog/[slug].tsx","https://ex.com/y/blog/[slug].tsx","https://ex.com/y/about.tsx"]
+origin "https://ex.com/" assetPrefix "/" => ["https://ex.com/","/","https://ex.com/blog/[slug].tsx","https://ex.com/blog/[slug].tsx","https://ex.com/about.tsx"]
+origin "https://ex.com/" assetPrefix "http://cdn.com/p/" => ["https://ex.com/","http://cdn.com/p/","https://ex.com/http:/cdn.com/p/blog/[slug].tsx","https://ex.com/http:/cdn.com/p/blog/[slug].tsx","https://ex.com/http:/cdn.com/p/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix undefined => ["http://o.com:1/base/x?q=1#h",null,"http://o.com:1/blog/[slug].tsx","http://o.com:1/blog/[slug].tsx","http://o.com:1/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "" => ["http://o.com:1/base/x?q=1#h",null,"http://o.com:1/blog/[slug].tsx","http://o.com:1/blog/[slug].tsx","http://o.com:1/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "_next/static/" => ["http://o.com:1/base/x?q=1#h","_next/static/","http://o.com:1/_next/static/blog/[slug].tsx","http://o.com:1/_next/static/blog/[slug].tsx","http://o.com:1/_next/static/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "/assets" => ["http://o.com:1/base/x?q=1#h","/assets","http://o.com:1/assetsblog/[slug].tsx","http://o.com:1/assetsblog/[slug].tsx","http://o.com:1/assetsabout.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "/a//b/" => ["http://o.com:1/base/x?q=1#h","/a//b/","http://o.com:1/a/b/blog/[slug].tsx","http://o.com:1/a/b/blog/[slug].tsx","http://o.com:1/a/b/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "a/../b/" => ["http://o.com:1/base/x?q=1#h","a/../b/","http://o.com:1/b/blog/[slug].tsx","http://o.com:1/b/blog/[slug].tsx","http://o.com:1/b/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "../x/" => ["http://o.com:1/base/x?q=1#h","../x/","http://o.com:1/x/blog/[slug].tsx","http://o.com:1/x/blog/[slug].tsx","http://o.com:1/x/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "./y/" => ["http://o.com:1/base/x?q=1#h","./y/","http://o.com:1/y/blog/[slug].tsx","http://o.com:1/y/blog/[slug].tsx","http://o.com:1/y/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "/" => ["http://o.com:1/base/x?q=1#h","/","http://o.com:1/blog/[slug].tsx","http://o.com:1/blog/[slug].tsx","http://o.com:1/about.tsx"]
+origin "http://o.com:1/base/x?q=1#h" assetPrefix "http://cdn.com/p/" => ["http://o.com:1/base/x?q=1#h","http://cdn.com/p/","http://o.com:1/http:/cdn.com/p/blog/[slug].tsx","http://o.com:1/http:/cdn.com/p/blog/[slug].tsx","http://o.com:1/http:/cdn.com/p/about.tsx"]
+origin "ex.com" assetPrefix undefined => ["ex.com",null,"ex.com/blog/[slug].tsx","ex.com/blog/[slug].tsx","ex.com/about.tsx"]
+origin "ex.com" assetPrefix "" => ["ex.com",null,"ex.com/blog/[slug].tsx","ex.com/blog/[slug].tsx","ex.com/about.tsx"]
+origin "ex.com" assetPrefix "_next/static/" => ["ex.com","_next/static/","ex.com/_next/static/blog/[slug].tsx","ex.com/_next/static/blog/[slug].tsx","ex.com/_next/static/about.tsx"]
+origin "ex.com" assetPrefix "/assets" => ["ex.com","/assets","ex.com/assetsblog/[slug].tsx","ex.com/assetsblog/[slug].tsx","ex.com/assetsabout.tsx"]
+origin "ex.com" assetPrefix "/a//b/" => ["ex.com","/a//b/","ex.com/a/b/blog/[slug].tsx","ex.com/a/b/blog/[slug].tsx","ex.com/a/b/about.tsx"]
+origin "ex.com" assetPrefix "a/../b/" => ["ex.com","a/../b/","ex.com/b/blog/[slug].tsx","ex.com/b/blog/[slug].tsx","ex.com/b/about.tsx"]
+origin "ex.com" assetPrefix "../x/" => ["ex.com","../x/","ex.com/x/blog/[slug].tsx","ex.com/x/blog/[slug].tsx","ex.com/x/about.tsx"]
+origin "ex.com" assetPrefix "./y/" => ["ex.com","./y/","ex.com/y/blog/[slug].tsx","ex.com/y/blog/[slug].tsx","ex.com/y/about.tsx"]
+origin "ex.com" assetPrefix "/" => ["ex.com","/","ex.com/blog/[slug].tsx","ex.com/blog/[slug].tsx","ex.com/about.tsx"]
+origin "ex.com" assetPrefix "http://cdn.com/p/" => ["ex.com","http://cdn.com/p/","ex.com/http:/cdn.com/p/blog/[slug].tsx","ex.com/http:/cdn.com/p/blog/[slug].tsx","ex.com/http:/cdn.com/p/about.tsx"]
+origin "//ex.com" assetPrefix undefined => ["//ex.com",null,"//ex.com/blog/[slug].tsx","//ex.com/blog/[slug].tsx","//ex.com/about.tsx"]
+origin "//ex.com" assetPrefix "" => ["//ex.com",null,"//ex.com/blog/[slug].tsx","//ex.com/blog/[slug].tsx","//ex.com/about.tsx"]
+origin "//ex.com" assetPrefix "_next/static/" => ["//ex.com","_next/static/","//ex.com/_next/static/blog/[slug].tsx","//ex.com/_next/static/blog/[slug].tsx","//ex.com/_next/static/about.tsx"]
+origin "//ex.com" assetPrefix "/assets" => ["//ex.com","/assets","//ex.com/assetsblog/[slug].tsx","//ex.com/assetsblog/[slug].tsx","//ex.com/assetsabout.tsx"]
+origin "//ex.com" assetPrefix "/a//b/" => ["//ex.com","/a//b/","//ex.com/a/b/blog/[slug].tsx","//ex.com/a/b/blog/[slug].tsx","//ex.com/a/b/about.tsx"]
+origin "//ex.com" assetPrefix "a/../b/" => ["//ex.com","a/../b/","//ex.com/b/blog/[slug].tsx","//ex.com/b/blog/[slug].tsx","//ex.com/b/about.tsx"]
+origin "//ex.com" assetPrefix "../x/" => ["//ex.com","../x/","//ex.com/x/blog/[slug].tsx","//ex.com/x/blog/[slug].tsx","//ex.com/x/about.tsx"]
+origin "//ex.com" assetPrefix "./y/" => ["//ex.com","./y/","//ex.com/y/blog/[slug].tsx","//ex.com/y/blog/[slug].tsx","//ex.com/y/about.tsx"]
+origin "//ex.com" assetPrefix "/" => ["//ex.com","/","//ex.com/blog/[slug].tsx","//ex.com/blog/[slug].tsx","//ex.com/about.tsx"]
+origin "//ex.com" assetPrefix "http://cdn.com/p/" => ["//ex.com","http://cdn.com/p/","//ex.com/http:/cdn.com/p/blog/[slug].tsx","//ex.com/http:/cdn.com/p/blog/[slug].tsx","//ex.com/http:/cdn.com/p/about.tsx"]
+origin "localhost:3000" assetPrefix undefined => ["localhost:3000",null,"localhost:3000/blog/[slug].tsx","localhost:3000/blog/[slug].tsx","localhost:3000/about.tsx"]
+origin "localhost:3000" assetPrefix "" => ["localhost:3000",null,"localhost:3000/blog/[slug].tsx","localhost:3000/blog/[slug].tsx","localhost:3000/about.tsx"]
+origin "localhost:3000" assetPrefix "_next/static/" => ["localhost:3000","_next/static/","localhost:3000/_next/static/blog/[slug].tsx","localhost:3000/_next/static/blog/[slug].tsx","localhost:3000/_next/static/about.tsx"]
+origin "localhost:3000" assetPrefix "/assets" => ["localhost:3000","/assets","localhost:3000/assetsblog/[slug].tsx","localhost:3000/assetsblog/[slug].tsx","localhost:3000/assetsabout.tsx"]
+origin "localhost:3000" assetPrefix "/a//b/" => ["localhost:3000","/a//b/","localhost:3000/a/b/blog/[slug].tsx","localhost:3000/a/b/blog/[slug].tsx","localhost:3000/a/b/about.tsx"]
+origin "localhost:3000" assetPrefix "a/../b/" => ["localhost:3000","a/../b/","localhost:3000/b/blog/[slug].tsx","localhost:3000/b/blog/[slug].tsx","localhost:3000/b/about.tsx"]
+origin "localhost:3000" assetPrefix "../x/" => ["localhost:3000","../x/","localhost:3000/x/blog/[slug].tsx","localhost:3000/x/blog/[slug].tsx","localhost:3000/x/about.tsx"]
+origin "localhost:3000" assetPrefix "./y/" => ["localhost:3000","./y/","localhost:3000/y/blog/[slug].tsx","localhost:3000/y/blog/[slug].tsx","localhost:3000/y/about.tsx"]
+origin "localhost:3000" assetPrefix "/" => ["localhost:3000","/","localhost:3000/blog/[slug].tsx","localhost:3000/blog/[slug].tsx","localhost:3000/about.tsx"]
+origin "localhost:3000" assetPrefix "http://cdn.com/p/" => ["localhost:3000","http://cdn.com/p/","localhost:3000/http:/cdn.com/p/blog/[slug].tsx","localhost:3000/http:/cdn.com/p/blog/[slug].tsx","localhost:3000/http:/cdn.com/p/about.tsx"]
+origin "http://" assetPrefix undefined => ["http://",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "" => ["http://",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "_next/static/" => ["http://","_next/static/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "/assets" => ["http://","/assets","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "/a//b/" => ["http://","/a//b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "a/../b/" => ["http://","a/../b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "../x/" => ["http://","../x/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "./y/" => ["http://","./y/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "/" => ["http://","/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "http://" assetPrefix "http://cdn.com/p/" => ["http://","http://cdn.com/p/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix undefined => ["/rel",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "" => ["/rel",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "_next/static/" => ["/rel","_next/static/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "/assets" => ["/rel","/assets","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "/a//b/" => ["/rel","/a//b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "a/../b/" => ["/rel","a/../b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "../x/" => ["/rel","../x/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "./y/" => ["/rel","./y/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "/" => ["/rel","/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "/rel" assetPrefix "http://cdn.com/p/" => ["/rel","http://cdn.com/p/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix undefined => ["file:///x/y",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "" => ["file:///x/y",null,"blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "_next/static/" => ["file:///x/y","_next/static/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "/assets" => ["file:///x/y","/assets","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "/a//b/" => ["file:///x/y","/a//b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "a/../b/" => ["file:///x/y","a/../b/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "../x/" => ["file:///x/y","../x/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "./y/" => ["file:///x/y","./y/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "/" => ["file:///x/y","/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "file:///x/y" assetPrefix "http://cdn.com/p/" => ["file:///x/y","http://cdn.com/p/","blog/[slug].tsx","blog/[slug].tsx","about.tsx"]
+origin "HTTP://UP.com" assetPrefix undefined => ["HTTP://UP.com",null,"HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "" => ["HTTP://UP.com",null,"HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "_next/static/" => ["HTTP://UP.com","_next/static/","HTTP://UP.com/_next/static/blog/[slug].tsx","HTTP://UP.com/_next/static/blog/[slug].tsx","HTTP://UP.com/_next/static/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "/assets" => ["HTTP://UP.com","/assets","HTTP://UP.com/assetsblog/[slug].tsx","HTTP://UP.com/assetsblog/[slug].tsx","HTTP://UP.com/assetsabout.tsx"]
+origin "HTTP://UP.com" assetPrefix "/a//b/" => ["HTTP://UP.com","/a//b/","HTTP://UP.com/a/b/blog/[slug].tsx","HTTP://UP.com/a/b/blog/[slug].tsx","HTTP://UP.com/a/b/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "a/../b/" => ["HTTP://UP.com","a/../b/","HTTP://UP.com/b/blog/[slug].tsx","HTTP://UP.com/b/blog/[slug].tsx","HTTP://UP.com/b/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "../x/" => ["HTTP://UP.com","../x/","HTTP://UP.com/x/blog/[slug].tsx","HTTP://UP.com/x/blog/[slug].tsx","HTTP://UP.com/x/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "./y/" => ["HTTP://UP.com","./y/","HTTP://UP.com/y/blog/[slug].tsx","HTTP://UP.com/y/blog/[slug].tsx","HTTP://UP.com/y/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "/" => ["HTTP://UP.com","/","HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/blog/[slug].tsx","HTTP://UP.com/about.tsx"]
+origin "HTTP://UP.com" assetPrefix "http://cdn.com/p/" => ["HTTP://UP.com","http://cdn.com/p/","HTTP://UP.com/http:/cdn.com/p/blog/[slug].tsx","HTTP://UP.com/http:/cdn.com/p/blog/[slug].tsx","HTTP://UP.com/http:/cdn.com/p/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix undefined => ["http://user:pw@h.com:80/",null,"http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "" => ["http://user:pw@h.com:80/",null,"http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "_next/static/" => ["http://user:pw@h.com:80/","_next/static/","http://user:pw@h.com:80/_next/static/blog/[slug].tsx","http://user:pw@h.com:80/_next/static/blog/[slug].tsx","http://user:pw@h.com:80/_next/static/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "/assets" => ["http://user:pw@h.com:80/","/assets","http://user:pw@h.com:80/assetsblog/[slug].tsx","http://user:pw@h.com:80/assetsblog/[slug].tsx","http://user:pw@h.com:80/assetsabout.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "/a//b/" => ["http://user:pw@h.com:80/","/a//b/","http://user:pw@h.com:80/a/b/blog/[slug].tsx","http://user:pw@h.com:80/a/b/blog/[slug].tsx","http://user:pw@h.com:80/a/b/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "a/../b/" => ["http://user:pw@h.com:80/","a/../b/","http://user:pw@h.com:80/b/blog/[slug].tsx","http://user:pw@h.com:80/b/blog/[slug].tsx","http://user:pw@h.com:80/b/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "../x/" => ["http://user:pw@h.com:80/","../x/","http://user:pw@h.com:80/x/blog/[slug].tsx","http://user:pw@h.com:80/x/blog/[slug].tsx","http://user:pw@h.com:80/x/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "./y/" => ["http://user:pw@h.com:80/","./y/","http://user:pw@h.com:80/y/blog/[slug].tsx","http://user:pw@h.com:80/y/blog/[slug].tsx","http://user:pw@h.com:80/y/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "/" => ["http://user:pw@h.com:80/","/","http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/blog/[slug].tsx","http://user:pw@h.com:80/about.tsx"]
+origin "http://user:pw@h.com:80/" assetPrefix "http://cdn.com/p/" => ["http://user:pw@h.com:80/","http://cdn.com/p/","http://user:pw@h.com:80/http:/cdn.com/p/blog/[slug].tsx","http://user:pw@h.com:80/http:/cdn.com/p/blog/[slug].tsx","http://user:pw@h.com:80/http:/cdn.com/p/about.tsx"]
+# fileExtensions
+fileExtensions undefined => ["/_hidden","/about","/b","/blog","/c","/d","/d.d","/deep/a/b/c/d","/e","/f","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+fileExtensions [] => ["/_hidden","/about","/b","/blog","/c","/d","/d.d","/deep/a/b/c/d","/e","/f","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+fileExtensions [""] => ["/_hidden","/about","/b","/blog","/c","/d","/d.d","/deep/a/b/c/d","/e","/f","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+fileExtensions [".tsx"] => ["/_hidden","/about","/blog","/deep/a/b/c/d","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+fileExtensions [".tsx",""] => ["/_hidden","/about","/blog","/deep/a/b/c/d","/idx/Index","/index","/sp ace","/static/foo","/Upper/Case","/x.y","/z2/a]b","/","/blog/[slug]","/blog/[slug]/comments","/k/[id]","/mid/[a]-[b]","/one/[id]/x","/pre-[id]","/q/[x]","/q/[x]/[y]","/static/[id]","/Upper/[Id]","/w/[a]/x/y","/w/[a]/x/[b]","/z3/[a][b]","/z5/[a]/[a]","/z/[a]b","/[user]/[repo]","/posts/[id]/[...rest]","/docs/[...all]","/q/[...z]","/z16/[...a]","/v/[a]/[[...b]]","/opt/[[...rest]]"]
+fileExtensions [".css","ts",".TSX",".d.ts"] => ["/a","/CAP"]
+fileExtensions ["css",".js"] => ["/b"]
+fileExtensions ["xjs"] => ["/b"]
+fileExtensions ["."] => []
+fileExtensions ["..js"] => []
+fileExtensions [".js",".js"] => ["/b"]
+fileExtensions [".mts",".cjs"] => ["/f","/g"]
+# dir
+trailing slashes => {"/":"<dir>/pages/blog/index.tsx","/[slug]":"<dir>/pages/blog/[slug].tsx","/[slug]/comments":"<dir>/pages/blog/[slug]/comments.tsx"}
+dot segments => {"/foo":"<dir>/pages/static/foo.tsx","/[id]":"<dir>/pages/static/[id].tsx"}
+missing => THROW Error undefined "Unable to find directory: <dir>/zzz"
+missing with slashes => THROW Error undefined "Unable to find directory: <dir>/zz/"
+a file => THROW Error undefined "Unable to find directory: <dir>/pages/about.tsx"
+relative => 40
+relative 2 => {"/":"<dir>/pages/blog/index.tsx","/[slug]":"<dir>/pages/blog/[slug].tsx","/[slug]/comments":"<dir>/pages/blog/[slug]/comments.tsx"}
+empty => ["/pages","/pages/_hidden","/pages/about","/pages/b","/pages/blog","/pages/c","/pages/d","/pages/d.d","/pages/deep/a/b/c/d","/pages/e","/pages/f","/pages/idx/Index","/pages/index","/pages/sp ace","/pages/static/foo","/pages/Upper/Case","/pages/x.y","/pages/z2/a]b","/pages/blog/[slug]","/pages/blog/[slug]/comments","/pages/k/[id]","/pages/mid/[a]-[b]","/pages/one/[id]/x","/pages/pre-[id]","/pages/q/[x]","/pages/q/[x]/[y]","/pages/static/[id]","/pages/Upper/[Id]","/pages/w/[a]/x/y","/pages/w/[a]/x/[b]","/pages/z3/[a][b]","/pages/z5/[a]/[a]","/pages/z/[a]b","/pages/[user]/[repo]","/pages/posts/[id]/[...rest]","/pages/docs/[...all]","/pages/q/[...z]","/pages/z16/[...a]","/pages/v/[a]/[[...b]]","/pages/opt/[[...rest]]"]
+relative missing => THROW Error undefined "Unable to find directory: <dir>/zzz/q"
+relative missing 2 => THROW Error undefined "Unable to find directory: <dir>/yy/"
+# bad options
+new undefined => THROW TypeError ERR_INVALID_ARG_TYPE "Expected object"
+new null => THROW TypeError ERR_INVALID_ARG_TYPE "Expected object"
+new string => THROW TypeError ERR_INVALID_ARG_TYPE "Expected object"
+new number => THROW TypeError ERR_INVALID_ARG_TYPE "Expected object"
+new array => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir is required"
+new function => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir is required"
+new {} => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir is required"
+new no style => THROW TypeError ERR_INVALID_ARG_TYPE "Expected 'style' option (ex: \"style\": \"nextjs\")"
+new style undefined => THROW TypeError ERR_INVALID_ARG_TYPE "Expected 'style' option (ex: \"style\": \"nextjs\")"
+new style null => THROW TypeError ERR_INVALID_ARG_TYPE "Only 'nextjs' style is currently implemented"
+new style x => THROW TypeError ERR_INVALID_ARG_TYPE "Only 'nextjs' style is currently implemented"
+new style 1 => THROW TypeError ERR_INVALID_ARG_TYPE "Only 'nextjs' style is currently implemented"
+new style NextJS => THROW TypeError ERR_INVALID_ARG_TYPE "Only 'nextjs' style is currently implemented"
+new style x, no dir => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir is required"
+new style x, dir 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir must be a string"
+new style x, missing dir => THROW TypeError ERR_INVALID_ARG_TYPE "Only 'nextjs' style is currently implemented"
+new no dir => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir is required"
+new dir 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir must be a string"
+new dir 1, no style => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir must be a string"
+new dir null => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.dir must be a string"
+new origin 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.origin must be a string"
+new origin null => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.origin must be a string"
+new assetPrefix 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.assetPrefix must be a string"
+new assetPrefix null => ["nextjs",null,null,40]
+new fileExtensions string => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.fileExtensions must be an array of string"
+new fileExtensions null => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.fileExtensions must be an array of string"
+new fileExtensions [1] => THROW TypeError ERR_INVALID_ARG_TYPE "element of FileSystemRouterOptions.fileExtensions must be a string"
+new fileExtensions [.js, 1] => THROW TypeError ERR_INVALID_ARG_TYPE "element of FileSystemRouterOptions.fileExtensions must be a string"
+new all bad => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.fileExtensions must be an array of string"
+new origin and assetPrefix bad => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.assetPrefix must be a string"
+new fileExtensions and assetPrefix bad => THROW TypeError ERR_INVALID_ARG_TYPE "element of FileSystemRouterOptions.fileExtensions must be a string"
+new missing dir, origin 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.origin must be a string"
+new missing dir, fileExtensions 1 => THROW TypeError ERR_INVALID_ARG_TYPE "FileSystemRouterOptions.fileExtensions must be an array of string"
+new undefined options => ["nextjs",null,null,40]
+without new => THROW TypeError ERR_ILLEGAL_CONSTRUCTOR "FileSystemRouter constructor cannot be invoked without 'new'"
+# invalid routes
+bad/[...x]/y => THROW ["BuildMessage","Catch-all route must be at the end of the path",true,"error",{"lineText":"","file":"bad/[...x]/y","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[unclosed => THROW ["BuildMessage","Route is missing a closing bracket]",true,"error",{"lineText":"","file":"bad/[unclosed","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[] => THROW ["BuildMessage","Invalid dynamic route",true,"error",{"lineText":"","file":"bad/[]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[]/x => THROW ["BuildMessage","Route is missing a parameter name, e.g. [param]",true,"error",{"lineText":"","file":"bad/[]/x","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[ => [["/bad/["],null,null]
+bad/[/x => THROW ["BuildMessage","Route is missing a parameter name, e.g. [param]",true,"error",{"lineText":"","file":"bad/[/x","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[opt]] => THROW ["BuildMessage","Invalid optional catch-all route, e.g. should be [[...param]]",true,"error",{"lineText":"","file":"bad/[[opt]]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[...] => THROW ["BuildMessage","Route is missing a closing bracket]",true,"error",{"lineText":"","file":"bad/[...]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[...]] => THROW ["BuildMessage","Route is missing a closing bracket]",true,"error",{"lineText":"","file":"bad/[[...]]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[...a]]/x => THROW ["BuildMessage","Catch-all route must be at the end of the path",true,"error",{"lineText":"","file":"bad/[[...a]]/x","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[a] => THROW ["BuildMessage","Invalid optional catch-all route, e.g. should be [[...param]]",true,"error",{"lineText":"","file":"bad/[[a]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[...a]] => THROW ["BuildMessage","Catch-all route must be at the end of the path",true,"error",{"lineText":"","file":"bad/[...a]]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[. ..a] => THROW ["BuildMessage","Invalid catch-all route, e.g. should be [...param]",true,"error",{"lineText":"","file":"bad/[. ..a]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[..a] => THROW ["BuildMessage","Invalid catch-all route, e.g. should be [...param]",true,"error",{"lineText":"","file":"bad/[..a]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[..a]] => THROW ["BuildMessage","Invalid optional catch-all route, e.g. should be [[...param]]",true,"error",{"lineText":"","file":"bad/[[..a]]","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/[[...a]]x => THROW ["BuildMessage","Catch-all route must be at the end of the path",true,"error",{"lineText":"","file":"bad/[[...a]]x","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+bad/ü => THROW ["BuildMessage","Route name must be plaintext",true,"error",{"lineText":"","file":"bad/ü","namespace":"file","line":-1,"column":-1,"length":0,"offset":0},"[object BuildMessage]"]
+ok/[a b] => [["/ok/[a b]"],["dynamic","/ok/[a b]","/ok/1","<dir>/one/ok/[a b].tsx","ok/[a b].tsx","ok/[a b].tsx",{"a b":"1"},{"a b":"1"}],null]
+ok/[a.b] => [["/ok/[a.b]"],["dynamic","/ok/[a.b]","/ok/1","<dir>/one/ok/[a.b].tsx","ok/[a.b].tsx","ok/[a.b].tsx",{"a.b":"1"},{"a.b":"1"}],null]
+ok/[a-b] => [["/ok/[a-b]"],["dynamic","/ok/[a-b]","/ok/1","<dir>/one/ok/[a-b].tsx","ok/[a-b].tsx","ok/[a-b].tsx",{"a-b":"1"},{"a-b":"1"}],null]
+ok/b[A]./[ => [["/ok/b[A]/["],null,null]
+ok/[A]/]..a[ => [["/ok/[A]/]..a["],null,null]
+# reload
+before => [["dynamic","/[id]","/new","<dir>/pages/static/[id].tsx","[id].tsx","[id].tsx",{"id":"new"},{"id":"new"}],["exact","/foo","/foo","<dir>/pages/static/foo.tsx","foo.tsx","foo.tsx",{},{}],null,{"/foo":"<dir>/pages/static/foo.tsx","/[id]":"<dir>/pages/static/[id].tsx"}]
+reload => [true,false,{"/foo":"<dir>/pages/static/foo.tsx","/[id]":"<dir>/pages/static/[id].tsx"}]
+after => [["exact","/new","/new","<dir>/pages/static/new.tsx","new.tsx","new.tsx",{},{}],["dynamic","/[id]","/foo","<dir>/pages/static/[id].tsx","[id].tsx","[id].tsx",{"id":"foo"},{"id":"foo"}],["dynamic","/more/[id]","/more/1","<dir>/pages/static/more/[id].tsx","more/[id].tsx","more/[id].tsx",{"id":"1"},{"id":"1"}],{"/new":"<dir>/pages/static/new.tsx","/more/[id]":"<dir>/pages/static/more/[id].tsx","/[id]":"<dir>/pages/static/[id].tsx"}]
+reload with an invalid route => [true,{"/new":"<dir>/pages/static/new.tsx","/more/[id]":"<dir>/pages/static/more/[id].tsx","/[id]":"<dir>/pages/static/[id].tsx"},["exact","/new","/new","<dir>/pages/static/new.tsx","new.tsx","new.tsx",{},{}]]
+new with an invalid route => THROW BuildMessage undefined "Route is missing a closing bracket]"
+exit 0

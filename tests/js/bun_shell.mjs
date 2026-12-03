@@ -2,6 +2,9 @@
 // redirects to files and from a Buffer, cd, env, $VAR, NAME=value, quiet, nothrow, ShellError, text, json, lines.
 // Bun 1.3.0 prints the same but for 'err' (its echo ignores 1>&2).
 import { $ } from 'bun';
+import { tmpdir } from 'node:os';
+// (Windows has no /tmp: the system's temporary folder stands for it.)
+const tmp = process.platform === 'win32' ? tmpdir() : '/tmp';
 const name = "a b'c";
 console.log(JSON.stringify(await $`echo hello ${name}`.text()));
 console.log(JSON.stringify(await $`echo ${['x y', 'z']} | tr a-z A-Z`.text()));
@@ -15,10 +18,10 @@ console.log(JSON.stringify(await $`echo one && echo two || echo three; echo four
 console.log(JSON.stringify(await $`false || echo fallback`.text()));
 await $`echo written > out.txt && echo more >> out.txt`;
 console.log(JSON.stringify(await $`cat < out.txt`.text()));
-console.log(JSON.stringify(await $`pwd`.cwd('/tmp').text()));
+console.log(JSON.stringify((await $`pwd`.cwd(tmp).text()).replace(tmp, '/tmp')));
 console.log(JSON.stringify(await $`echo $FOO-$HOME_NOT_SET-end`.env({ FOO: 'bar' }).text()));
 console.log(JSON.stringify(await $`FOO=inline sh -c 'echo $FOO'`.text()));
-console.log(JSON.stringify(await $`cd /tmp && pwd`.text()));
+console.log(JSON.stringify((await $`cd ${tmp} && pwd`.text()).replace(tmp, '/tmp')));
 console.log(JSON.stringify($.escape("it's $HOME")));
 console.log(JSON.stringify(await $`echo ${'$(rm -rf /)'} ${1 + 1}`.text()));
 console.log(JSON.stringify(await $`echo "double $FOO" 'single $FOO'`.env({ FOO: 'v' }).text()));

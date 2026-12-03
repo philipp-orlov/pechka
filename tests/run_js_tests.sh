@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run every tests/js/*.js (and .cjs, .mjs, .ts, .jsx, .tsx) with pechka and compare its output with the .out file next to it.
 # usage: tests/run_js_tests.sh path/to/pechka
+# On Windows (Git Bash) a test whose output is another there has it in <name>.win32.out.
 PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
 HERE=$(pwd -P)
@@ -10,15 +11,35 @@ TMPDIR=$(mktemp -d) || exit 1
 TMPDIR=$(cd "$TMPDIR" && pwd -P)
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
+case "$(uname -s)" in
+MINGW* | MSYS*)
+    WIN=1
+    # (pechka prints the folder of the tests as C:/x or C:\x, not as the shell's /c/x.)
+    MIXED=$(cygpath -m "$HERE")
+    BACK=$(cygpath -w "$HERE" | sed 's/\\/\\\\/g')
+    ;;
+*) WIN= ;;
+esac
 fail=0
+skip=0
 n=0
 for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     [ -f "$t" ] || continue
     expected="${t%.*}.out"
     [ -f "$expected" ] || continue
+    if [ -n "$WIN" ]; then
+        [ -f "${t%.*}.win32.out" ] && expected="${t%.*}.win32.out"
+        # (net.listen on a path is a named pipe on Windows, which pechka does not have.)
+        if [ "$t" = unix_sockets.cjs ]; then
+            echo "SKIP $t (Unix domain sockets)"
+            skip=$((skip + 1))
+            continue
+        fi
+    fi
     n=$((n + 1))
     # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
     actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
+    [ -n "$WIN" ] && actual=$(printf '%s\n' "$actual" | sed -e "s|$MIXED/|<tests>/|g" -e "s|$BACK\\\\|<tests>/|g")
     # (So is the platform in the line Bun ends a crash report with: the expected output holds for every machine.)
     actual=$(printf '%s\n' "$actual" | sed -e "s|$HERE/|<tests>/|g" -e 's/^\(Bun v[0-9.]*\) ([A-Za-z]* [a-z0-9]*)$/\1 (<platform>)/')
     if [ "$actual" != "$(cat "$expected")" ]; then
@@ -41,5 +62,6 @@ if ls "$TMPDIR" | grep -q '^pechka-sqlite-[0-9]'; then
     echo "FAIL files of in-memory databases left in TMPDIR"
     fail=$((fail + 1))
 fi
+[ "$skip" -eq 0 ] || echo "$skip skipped"
 echo "$((n - fail))/$n passed"
 [ "$fail" -eq 0 ]

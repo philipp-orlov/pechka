@@ -187,6 +187,7 @@ if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
     target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(pechka_rt PUBLIC ws2_32 dnsapi bcrypt)
+    target_sources(pechka_rt PRIVATE src/native/natives_zone.cpp)  # time zones: Windows has no zone files
 else()
     target_link_libraries(pechka_rt PUBLIC resolv)
 endif()

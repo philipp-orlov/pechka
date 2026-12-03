@@ -14,6 +14,6 @@ console.log(u.href, u.host, u.pathname, u.searchParams.get('y'), u.origin);
 u.searchParams.append('z', 'a b');
 console.log(u.search, new URL('../d', 'http://h/a/b/c').href, URL.canParse('nope'), new URL('file:///tmp/x y').pathname);
 console.log(new URLSearchParams({ a: '1', b: 'x&y' }).toString(), [...new URLSearchParams('a=1&a=2&b=%20')]);
-const path = require('path');
+const path = require('path').posix;
 console.log(path.join('/a/b', '../c', './d'), path.resolve('/x', 'y', '..', 'z'), path.relative('/a/b/c', '/a/d'), path.parse('/home/u/f.tar.gz'));
 console.log(path.extname('a.b.c'), path.basename('/x/y.js', '.js'), path.dirname('/a/b/'), path.normalize('a//b/../c/'));

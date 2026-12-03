@@ -193,28 +193,22 @@ are git submodules in `deps/`: you need no other checkout.
 
 ### Build on Windows
 
-1. Install Visual Studio 2022 or its Build Tools with the C++ workload and a Windows 11 SDK. Install CMake, Ninja,
-   Git for Windows and LLVM (clang-cl and lld-link; tested with LLVM 23.1.7).
-   MSVC's own compiler cannot build libscript: it has no computed goto and no `__int128`.
-2. Build zlib, zstd, brotli and libdeflate as static libraries into one prefix, for example `C:/deps`. For each, run
-   these two commands. The source of zstd's CMake build is `build/cmake`.
+Tested on Windows 11 x64 with Visual Studio 2022, LLVM 23.1.7 and Git for Windows, with the libraries in folders next
+to pechka's (`../libscript`, `../libcore`, `../libhttp`, `../libsql`, `../libnosql`). Run the scripts from Git Bash.
+They build into `../build`.
 
-   ```
-   cmake -S <source> -B <source>/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=C:/deps -DBUILD_SHARED_LIBS=OFF
-   cmake --build <source>/b --target install
-   ```
+1. Install Visual Studio 2022 or its Build Tools with the C++ workload and a Windows 11 SDK.
+2. Install CMake, Ninja 1.10 or later and Git for Windows.
+3. Install LLVM, or unpack it into `../build/llvm`. MSVC's own compiler cannot build libscript.
+4. Run `tests/scripts/win_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
+   `../build/winprefix-mt`. You need no OpenSSL.
+5. Run `tests/scripts/win_cfg_release.sh`. Run it again after a change of a `CMakeLists.txt`.
+6. Run `tests/scripts/win_build_release.sh`. Find the executable at `../build/pechka-win64/pechka.exe` (17.7 MB).
+7. Run `tests/scripts/win_test.sh`. It runs the JavaScript, serve and compile tests. See [Windows](#-windows).
 
-   Also give `-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`: pechka links the C++
-   runtime in, and the libraries must too. For zstd, also give `-DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF`. For
-   libdeflate, also give `-DLIBDEFLATE_BUILD_SHARED_LIB=OFF`. You need no OpenSSL.
-3. Open the "x64 Native Tools Command Prompt for VS 2022" and configure a release build:
-
-   ```
-   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib -DCMAKE_PREFIX_PATH=C:/deps
-   ```
-
-4. Run `cmake --build build`. Find the executable at `build\pechka.exe` (17.6 MB).
-5. Run the tests from Git Bash: `tests/run_js_tests.sh build/pechka.exe`. See [Windows](#-windows) for what to expect.
+With the submodules in `deps/`, open the "x64 Native Tools Command Prompt for VS 2022". Configure with `-G Ninja
+-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link
+-DCMAKE_AR=llvm-lib -DCMAKE_PREFIX_PATH=<the prefix of the four libraries>` and build as on Linux.
 
 ### Build on macOS
 
@@ -360,17 +354,25 @@ the event loop is IOCP.
 - **No OpenSSL.** `crypto` is on CNG, with libcore's libhash for the digests that CNG does not have. TLS is on SChannel
   and checks certificates against the Windows certificate store. Ciphers, HMACs, PBKDF2, scrypt and digests give the
   bytes that OpenSSL gives on Linux, and certificate errors have the same codes.
-- **One executable.** `pechka.exe` is 17.6 MB and needs nothing beside it: the C++ runtime is built in, and the C
+- **One executable.** `pechka.exe` is 17.7 MB and needs nothing beside it: the C++ runtime is built in, and the C
   runtime is the one in Windows 10 and later. The crypto, TLS and DNS libraries of Windows load at their first use.
 - **Windows behavior.** `process.platform` is `win32`, `path` is `path.win32`, and file names are UTF-8. The shell of
   `child_process` and of package scripts is `cmd.exe`. `build --compile` makes a `.exe`.
 - **A TLS server's key.** SChannel uses the key in another process (LSASS), so the key goes into the user's key store
   while the server runs, and is deleted after. If pechka crashes, the key stays there as `libhttp-tls-<pid>-...`.
-- **Not done yet.** `install` cannot link `node_modules/.bin`: Windows refuses symbolic links without Developer Mode,
-  and npm and Bun write `.cmd` files there instead. `Bun.cron` knows UTC but no named time zones. `net.listen` on a
-  path does not work. The bundler walks the module graph in JavaScript, not in C++.
-- **Tests.** 53 of the 74 JavaScript tests give Bun's Linux output. Most of the others expect `/` in paths, Unix file
-  modes, `linux` as the platform, or `sh` syntax.
+- **Package binaries and workspaces.** Windows gives symbolic links only with Developer Mode. `install` writes
+  `node_modules/.bin/<name>.cmd` for each binary. For a `node` or `bun` shebang, the `.cmd` runs pechka. A workspace is
+  a junction. `fs.symlink` makes a junction for the type `junction`.
+- **Time zones.** `Bun.cron` reads named time zones from the system's ICU (`icu.dll`, Windows 10 1903 and later).
+- **Archives.** `Bun.Archive` keeps only the read-only bit of a file mode. It makes symbolic links only with Developer
+  Mode. Windows removes a dot at the end of a name, so extraction of an entry named `...` fails.
+- **Not done yet.** `net.listen` on a path does not work. The bundler walks the module graph in JavaScript, not in C++.
+- **Tests.** 73 of the 74 JavaScript tests pass, and the serve and compile tests pass (2026-12-02). The runner skips
+  `unix_sockets`. Three tests have their Windows output in `<name>.win32.out`:
+  - `archive`: file modes, symbolic links and names with a dot at the end.
+  - `bun_tcp`: the order of the server's close and the client's data.
+  - `fs_router`: a directory name with a dot at the end.
+- `archive.win32.out` is correct for an account without Developer Mode.
 
 Speed against Linux x64 on the same machine (an i7-1165G7 laptop, Linux in WSL 2):
 

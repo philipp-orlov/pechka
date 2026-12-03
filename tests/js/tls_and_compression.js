@@ -2,7 +2,8 @@
 import { readFileSync } from 'fs';
 import https from 'https';
 import zlib from 'zlib';
-const dir = new URL('./fixtures/', import.meta.url).pathname;
+import { fileURLToPath } from 'url';
+const dir = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const cert = readFileSync(dir + 'test-cert.pem', 'utf8');
 const key = readFileSync(dir + 'test-key.pem', 'utf8');
 const text = 'compressible line\n'.repeat(5000);

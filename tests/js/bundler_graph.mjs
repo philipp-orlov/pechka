@@ -17,12 +17,12 @@ import { util } from '#util';
 import cond from 'cond';
 import legacy from 'legacy';
 import data from './data.json';
-import { join } from 'node:path';
+import { posix } from 'node:path';
 import { view } from './view.jsx';
 import ext from 'outside';
 const lazy = await import('./lazy.js');
 const req = (await import('./cjs.cjs')).default;
-console.log(util(), cond, legacy, data.n, join('a', 'b'), view(), typeof ext, lazy.lazy, req.r, String.raw\`x
+console.log(util(), cond, legacy, data.n, posix.join('a', 'b'), view(), typeof ext, lazy.lazy, req.r, String.raw\`x
 y\`.length);
 `);
 put('src/util.ts', 'export const util = (): string => "util";\n');

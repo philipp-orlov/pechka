@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'x-'));
 const pages = path.join(dir, 'pages');
-const show = (v) => JSON.stringify(v, (k, x) => (typeof x === 'string' ? x.split(dir).join('<dir>') : x));
+const show = (v) => JSON.stringify(v, (k, x) => (typeof x === 'string' && x.includes(dir) ? x.split(dir).join('<dir>').split(path.sep).join('/') : x));
 const mk = (f) => {
     const p = path.join(pages, f);
     fs.mkdirSync(path.dirname(p), { recursive: true });

@@ -91,7 +91,7 @@ async function runBinary(args) {
     const binName = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
     const env = Object.assign({}, process.env, { PATH: pathFor(process.cwd()) });
     for (let d = process.cwd(); ; d = path.dirname(d)) {
-        const local = path.join(d, 'node_modules', '.bin', binName);
+        const local = binFile(path.join(d, 'node_modules', '.bin', binName));
         if (at <= 0 && fs.existsSync(local)) return exec(local, rest, env);
         if (path.dirname(d) === d) break;
     }
@@ -99,7 +99,7 @@ async function runBinary(args) {
     const home = process.env.BUN_INSTALL_CACHE_DIR || process.env.PECHKA_INSTALL_CACHE_DIR ||
         path.join(require('node/os').homedir(), '.pechka', 'install', 'cache');
     const dir = path.join(home, '.x', (name + '@' + version).replace(/\//g, '+'));
-    const bin = path.join(dir, 'node_modules', '.bin', binName);
+    const bin = binFile(path.join(dir, 'node_modules', '.bin', binName));
     if (!fs.existsSync(bin)) {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'pechka-x', private: true, dependencies: { [name]: version } }));
@@ -116,16 +116,33 @@ async function runBinary(args) {
                 process.stderr.write(`error: could not determine executable to run for package ${name}\n`);
                 return 1;
             }
-            return exec(path.join(binDir, all[0]), rest, env);
+            return exec(binFile(path.join(binDir, all[0])), rest, env);
         }
     }
     env.PATH = path.join(dir, 'node_modules', '.bin') + path.delimiter + env.PATH;
     return exec(bin, rest, env);
 }
 
+/// The file that runs a binary of node_modules/.bin: on Windows its .cmd.
+function binFile(file) { return process.platform === 'win32' && !file.endsWith('.cmd') ? file + '.cmd' : file; }
+
+/// An argument for a .cmd that passes %* on: quoted for the program, and each of cmd's characters escaped twice, once
+/// for each time cmd reads the line.
+function cmdArg(arg) {
+    if (/^[\w@+:./\\-]+$/.test(arg)) return arg;
+    const quoted = '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1') + '"';
+    const meta = /([()\][%!^"`<>&|;, *?])/g;
+    return quoted.replace(meta, '^$1').replace(meta, '^$1');
+}
+
 function exec(file, args, env) {
-    const { spawnSync } = require('node/child_process');
-    const r = spawnSync(file, args, { stdio: 'inherit', env });
+    const { spawnSync, shellOf } = require('node/child_process');
+    let options = { stdio: 'inherit', env };
+    if (process.platform === 'win32' && file.endsWith('.cmd')) {
+        const sh = shellOf(undefined, [`"${file}"`, ...args.map(cmdArg)].join(' '));
+        [file, args, options] = [sh.file, sh.args, { ...options, windowsVerbatimArguments: sh.verbatim }];
+    }
+    const r = spawnSync(file, args, options);
     if (r.error) {
         process.stderr.write(`error: ${r.error.message}\n`);
         return 1;

@@ -126,6 +126,9 @@ void Runtime::install()
     installHashNatives(*this, native);
     installProtoNatives(*this, native);
     installWorkerNatives(*this, native);
+#if defined(_WIN32)
+    installZoneNatives(*this, native);
+#endif
 
     // source(name): an embedded source as a string, made when the loader first asks for it.
     native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {

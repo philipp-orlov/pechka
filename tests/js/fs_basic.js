@@ -11,7 +11,7 @@ fs.mkdirSync(path.join(dir, 'x/y/z'), { recursive: true });
 fs.writeFileSync(path.join(dir, 'x/y/b.bin'), Buffer.from([1, 2, 3]));
 console.log(fs.readdirSync(dir).sort(), fs.readdirSync(path.join(dir, 'x'), { recursive: true }).sort());
 console.log(fs.readdirSync(path.join(dir, 'x/y'), { withFileTypes: true }).map((d) => `${d.name}:${d.isDirectory()}`).sort());
-try { fs.readFileSync(path.join(dir, 'missing')); } catch (e) { console.log(e.code, e.syscall, e.errno, e.message.replace(dir, 'DIR')); }
+try { fs.readFileSync(path.join(dir, 'missing')); } catch (e) { console.log(e.code, e.syscall, e.errno, e.message.replace(dir, 'DIR').split(path.sep).join('/')); }
 const fd = fs.openSync(f, 'r+');
 const b = Buffer.alloc(5);
 console.log(fs.readSync(fd, b, 0, 5, 0), b.toString());

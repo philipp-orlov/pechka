@@ -767,6 +767,14 @@ function tarballUrl(config, name, version) {
 }
 
 // ---- installing ----
+/// Windows has no symbolic link without privilege, and runs no shebang: <link>.cmd starts the binary with the program
+/// its shebang names (for node and bun, pechka itself).
+function binShim(link, target) {
+    const m = /^#!\s*(?:\S*\/)?(?:env\s+(?:-S\s+)?)?([^\s\/]+)/.exec(fs.readFileSync(target, 'utf8').split('\n', 1)[0]);
+    const runner = !m ? '' : /^(node|bun)$/.test(m[1]) ? `"${process.execPath}" ` : `${m[1]} `;
+    fs.writeFileSync(link + '.cmd', `@${runner}"%~dp0${path.relative(path.dirname(link), target)}" %*\r\n`);
+}
+
 function linkBins(root, nodes) {
     for (const n of nodes) {
         const bin = n.meta.info.bin;
@@ -779,6 +787,7 @@ function linkBins(root, nodes) {
             const link = path.join(binDir, name);
             try {
                 fs.mkdirSync(binDir, { recursive: true });
+                if (process.platform === 'win32') { binShim(link, target); continue; }
                 try { fs.unlinkSync(link); } catch {}
                 fs.symlinkSync(path.relative(binDir, target), link);
                 fs.chmodSync(target, 0o755);
@@ -985,13 +994,15 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     const workspaceNodes = nodes.filter((n) => n.meta.workspace || n.meta.local === 'link');
     for (const n of workspaceNodes) {
         const at = n.dir(root);
-        const target = path.relative(path.dirname(at), n.meta.dir);
+        // (On Windows a junction, which needs no privilege; it holds the absolute path.)
+        const win = process.platform === 'win32';
+        const target = win ? path.resolve(n.meta.dir) : path.relative(path.dirname(at), n.meta.dir);
         let current = null;
         try { current = fs.readlinkSync(at); } catch {}
         if (current === target) continue;
         fs.rmSync(at, { recursive: true, force: true });
         fs.mkdirSync(path.dirname(at), { recursive: true });
-        fs.symlinkSync(target, at);
+        fs.symlinkSync(target, at, win ? 'junction' : undefined);
     }
     // (The version each package has on disk, all read in one native call: most runs find nothing to do.)
     const packages = nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link');

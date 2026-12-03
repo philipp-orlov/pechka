@@ -8,7 +8,7 @@ async function request(id) {
     note(`start ${id}`);
     await null;
     note(`await ${id}`);
-    await new Promise((r) => setTimeout(r, id === 1 ? 5 : 1));
+    await new Promise((r) => setTimeout(r, id === 1 ? 40 : 1));  // (apart by more than Windows' timer tick)
     note(`timer ${id}`);
     setImmediate(() => note(`immediate ${id}`));
     process.nextTick(() => note(`tick ${id}`));
