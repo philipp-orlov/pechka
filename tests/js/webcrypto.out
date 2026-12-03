@@ -1,0 +1,354 @@
+function function function true true true
+getRandomValues(1) randomUUID(0) timingSafeEqual(2) constructor(0) subtle<get>
+constructor(0) encrypt(3) decrypt(3) sign(3) verify(4) digest(2) generateKey(3) deriveKey(5) deriveBits(2) importKey(5) exportKey(2) wrapKey(4) unwrapKey(7) getPublicKey(2) encapsulateBits(2) encapsulateKey(5) decapsulateBits(3) decapsulateKey(6)
+constructor(0) type<get> extractable<get> algorithm<get> usages<get>
+[object Crypto] [object SubtleCrypto] [] []
+Crypto 0 TypeError Illegal constructor
+SubtleCrypto 0 TypeError Illegal constructor
+CryptoKey 0 TypeError Illegal constructor
+true false
+70000 36
+SHA-1 a9993e364706816aba3e25717850c26c9cd0d89d
+SHA-224 23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7
+SHA-256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+SHA-384 cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+SHA-512 ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+SHA3-256 3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532
+SHA3-384 ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25
+SHA3-512 b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0
+true 1489f923c4dca729178b3e3233458550d8dddf29
+CryptoKey {
+  type: 'secret',
+  extractable: true,
+  algorithm: { name: 'HMAC', hash: [Object], length: 24 },
+  usages: [ 'sign', 'verify' ]
+}
+f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8 true false
+{
+  alg: "HS256",
+  ext: true,
+  k: "a2V5",
+  key_ops: [ "sign", "verify" ],
+  kty: "oct",
+} 6b6579
+SHA-1 24 false 104152c5bfdca07bc633eebd46199f0255c9f49d
+SHA-384 24 false c5f97ad9fd1020c174d7dc02cf83c4c1bf15ee20ec555b690ad58e62da8a00ee44ccdb65cb8c80acfd127ebee568958a
+SHA-512 24 false 3c5953a18f7303ec653ba170ae334fafa08e3846f2efe317b87efce82376253cb52a8c31ddcde5a3a2eee183c2b34cb91f85e64ddbc325f7692b199473579c58
+SHA3-256 24 false b102a8999ec7667682d13c250db75c1fe88632bc807d915ecb7599375c2a393a
+{
+  name: "HMAC",
+  hash: {
+    name: "SHA-512",
+  },
+  length: 1024,
+} 128 HS512
+CryptoKey {
+  type: 'secret',
+  extractable: true,
+  algorithm: { name: 'AES-GCM', length: 128 },
+  usages: [ 'encrypt', 'decrypt' ]
+} true true [] {} [object CryptoKey]
+ac4b6fc3606fc18065b1395ceb66db48cb41ff3c1827028a0850c1 hello world
+138fb39fea1848d5b11fe28d2b99feb16486f84f66c27f hello world
+{
+  alg: "A128GCM",
+  ext: true,
+  k: "AAECAwQFBgcICQoLDA0ODw",
+  key_ops: [ "encrypt", "decrypt" ],
+  kty: "oct",
+}
+192 4a09259f1967850d9de1482c42006c7f199a243bf1d88d03215699185d8da7df sixteen byte msg A192CBC
+256 b0f7e914324ed71c2866ba6428e3838f7a56dbb98128f3cc09adead0ade1d7ec sixteen byte msg A256CBC
+ctr 128 3c441f32ce07822364d7a2990e50bb13c6a13b37878f5b826f4f8162a1c8d8797346139595c0b41e497bbde365f42d0a49d6 true
+ctr 64 3c441f32ce07822364d7a2990e50bb1325d4e948bd5e1296afc0bf87095a724826f577083a172c86663a550c15a73a4ef776 true
+ctr 4 3c441f32ce07822364d7a2990e50bb13ef85273d86198e1749fea5cc339f50d39a5cceca64afca4860fadc137e6d96f466e0 true
+ctr 2 3c441f32ce07822364d7a2990e50bb130eb80c5a254156bb0468c2775a00447c76414946ae401144547973499ecdbbc3b6b5 true
+1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5 CryptoKey {
+  type: 'secret',
+  extractable: true,
+  algorithm: { name: 'AES-CBC', length: 128 },
+  usages: [ 'decrypt' ]
+} 00112233445566778899aabbccddeeff
+959796b2189c6c87b6435dcc26cbf1836626e96b24841fb69f8eb7c0dd8b5410c9e7c4add5a4644221300d349e798d653a66b36a6a0d3a5bcda231a809bd6b3c2816cfeb69573d692535b533e3c370619c5ab603f768c25ffc17dd5cbcad072bf6b3cb8658a5bfd3 {
+  alg: "A128CBC",
+  ext: true,
+  k: "ABEiM0RVZneImaq7zN3u_w",
+  key_ops: [ "encrypt" ],
+  kty: "oct",
+}
+bf0c62c3686d8ccd5f8e6fc0f105c71c5fc400a50c8019cae0e70b7a453f33cce08f141dad8490799affbab8a9f26b40abcb984c97e197ca1d705fdfe1e964c5727a79d05bb547b9a1e30e62d0749826d8a2d3ee98bef086cfa4d0a9ac [
+  "verify"
+]
+CryptoKey {
+  type: 'private',
+  extractable: true,
+  algorithm: {
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 1024,
+    publicExponent: [Uint8Array],
+    hash: [Object]
+  },
+  usages: [ 'sign' ]
+} Uint8Array(3) [ 1, 0, 1 ] {
+  name: "SHA-256",
+}
+3ff300a30f939c347cd038f0891358c946c56d89b2c872e45dae692b297f8eb0a4faa2b3624aee5c47815d4c21e05676ab6309982ee9a859bb3cc7fa574a9eb9b1f65d4a55a44ac974f6c49521f8c4b435ec9fa9e0e09ab9b70c51186bc9402fc2d9284b3a28ab2573577bae3b67bd9605199bef5e74281699ec0ce3739a073b true false
+30819f300d06092a864886f70d010101050003818d0030818902818100aa4123fbf52f3e9e7bc90c71c459443c288ec254b0788fc4d1fd27f17a58adc8787f9aa8b58a81662558b3223094a5ac2c0d5f6ce03bddb4a10ef351c0c9c6211557479dc1ab014bcad122377222f8dd44aa6dbbacabfba3ffe07bfb676fa138b64c3e47d197fbfccc66b6a473ba61e4c4baf9e1efc6a7626e8ac2f025e1917b0203010001 dceaabe9200dd0cf54b567c3229768e51fa6677f907c29922546dd07c36284b8 true
+{
+  alg: "RS256",
+  e: "AQAB",
+  ext: true,
+  key_ops: [ "verify" ],
+  kty: "RSA",
+  n: "qkEj-_UvPp57yQxxxFlEPCiOwlSweI_E0f0n8XpYrch4f5qotYqBZiVYsyIwlKWsLA1fbOA73bShDvNRwMnGIRVXR53BqwFLytEiN3Ii-N1Eqm27rKv7o__ge_tnb6E4tkw-R9GX-_zMZrakc7ph5MS6-eHvxqdiborC8CXhkXs",
+} alg,d,dp,dq,e,ext,key_ops,kty,n,p,q,qi false
+CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: {
+    name: 'RSA-PSS',
+    modulusLength: 1024,
+    publicExponent: [Uint8Array],
+    hash: [Object]
+  },
+  usages: [ 'sign' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: {
+    name: 'RSA-PSS',
+    modulusLength: 1024,
+    publicExponent: [Uint8Array],
+    hash: [Object]
+  },
+  usages: [ 'verify' ]
+} true true false PS256
+secret round trip RSA-OAEP-256 [ "encrypt", "wrapKey" ]
+128 000102030405060708090a0b0c0d0e0f
+{
+  privateKey: CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: {
+    name: 'RSA-OAEP',
+    modulusLength: 1024,
+    publicExponent: [Uint8Array],
+    hash: [Object]
+  },
+  usages: [ 'decrypt' ]
+},
+  publicKey: CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: {
+    name: 'RSA-OAEP',
+    modulusLength: 1024,
+    publicExponent: [Uint8Array],
+    hash: [Object]
+  },
+  usages: [ 'encrypt' ]
+},
+} 162
+P-256 {
+  name: "ECDSA",
+  namedCurve: "P-256",
+} 64 true false true
+042cd289de85a460af2b21ef10e220fd8839791435cf28d1f9cb28d3d4042b7b5d2b3c3bbf8342203c9f154a5a49fd2dcc48e132b398568b855887fe4c2dbdc6b9 3059301306072a8648ce3d020106082a8648ce3d030107034200042cd289de85a460af2b21ef10e220fd8839791435cf28d1f9cb28d3d4042b7b5d2b3c3bbf8342203c9f154a5a49fd2dcc48e132b398568b855887fe4c2dbdc6b9 cb10d5d13518748b7550258525585a5879f5990b
+false {
+  crv: "P-256",
+  ext: true,
+  key_ops: [ "verify" ],
+  kty: "EC",
+  x: "LNKJ3oWkYK8rIe8Q4iD9iDl5FDXPKNH5yyjT1AQre10",
+  y: "Kzw7v4NCIDyfFUpaSf0tzEjhMrOYVouFWIf-TC29xrk",
+}
+c5af696dcb4ddfa8459f33c627875834ed6e286958a4b72939f987b597c50c06 c5af696dcb4ddfa8459f33c627875834 CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: { name: 'ECDH', namedCurve: 'P-256' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'ECDH', namedCurve: 'P-256' },
+  usages: []
+}
+{
+  name: "AES-GCM",
+  length: 256,
+} c5af696dcb4ddfa8459f33c627875834ed6e286958a4b72939f987b597c50c06
+P-384 {
+  name: "ECDSA",
+  namedCurve: "P-384",
+} 96 true false true
+041c444bf420776809947ce792292556fa0f7fba9c54e3fd09c0c38bd5e50042e0fa5511a011278038839a95353dcbefdfabef00b5010abbea1cf9a555f99f4be34df6b6b091a1696f5fc3e57f68bd97fd1789b2e0ea2e28ed6119bd81f20708ca 3076301006072a8648ce3d020106052b81040022036200041c444bf420776809947ce792292556fa0f7fba9c54e3fd09c0c38bd5e50042e0fa5511a011278038839a95353dcbefdfabef00b5010abbea1cf9a555f99f4be34df6b6b091a1696f5fc3e57f68bd97fd1789b2e0ea2e28ed6119bd81f20708ca 7aa9c1623a88089a63bda1a8ddf9f4b2b3498830
+false {
+  crv: "P-384",
+  ext: true,
+  key_ops: [ "verify" ],
+  kty: "EC",
+  x: "HERL9CB3aAmUfOeSKSVW-g9_upxU4_0JwMOL1eUAQuD6VRGgESeAOIOalTU9y-_f",
+  y: "q-8AtQEKu-oc-aVV-Z9L4032trCRoWlvX8Plf2i9l_0XibLg6i4o7WEZvYHyBwjK",
+}
+7e43dae9980abdd5bdb336df62ee4ed240432a2178c545152431b6c9d1eae936214922afbdb10ec46cf67aa28070b487 7e43dae9980abdd5bdb336df62ee4ed2 CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: { name: 'ECDH', namedCurve: 'P-384' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'ECDH', namedCurve: 'P-384' },
+  usages: []
+}
+{
+  name: "AES-GCM",
+  length: 256,
+} 7e43dae9980abdd5bdb336df62ee4ed240432a2178c545152431b6c9d1eae936
+P-521 {
+  name: "ECDSA",
+  namedCurve: "P-521",
+} 132 true false true
+04017aade68d40e78ef4e0c2e46797f48e3f5868652646d0512aadc8adeb0b03c9b9d20ee5a3ec175977fc0a6080e464d7162d354a27485314cf6f30e95dfeb1f253d101d87a007adc37a793148b21d63b92fae74a00a995381373c1d0f08d082b24eda881b754babf5a59395478a8005c6b28cb823c233663e7adc88a45b0b86f99d8a74f 30819b301006072a8648ce3d020106052b810400230381860004017aade68d40e78ef4e0c2e46797f48e3f5868652646d0512aadc8adeb0b03c9b9d20ee5a3ec175977fc0a6080e464d7162d354a27485314cf6f30e95dfeb1f253d101d87a007adc37a793148b21d63b92fae74a00a995381373c1d0f08d082b24eda881b754babf5a59395478a8005c6b28cb823c233663e7adc88a45b0b86f99d8a74f 8435154042d577f79b74d7eaf0fab81836a292de
+false {
+  crv: "P-521",
+  ext: true,
+  key_ops: [ "verify" ],
+  kty: "EC",
+  x: "AXqt5o1A54704MLkZ5f0jj9YaGUmRtBRKq3IresLA8m50g7lo-wXWXf8CmCA5GTXFi01SidIUxTPbzDpXf6x8lPR",
+  y: "Adh6AHrcN6eTFIsh1juS-udKAKmVOBNzwdDwjQgrJO2ogbdUur9aWTlUeKgAXGsoy4I8IzZj563IikWwuG-Z2KdP",
+}
+00c4ed89912bbe57701feab08e313d8536338bb8428743f6554b31c7827114c8b2f7561836781051c7c6d2e3f28e97486386bfd20ad5c4df26d83274c1b5ad5f35e9 00c4ed89912bbe57701feab08e313d85 CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: { name: 'ECDH', namedCurve: 'P-521' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'ECDH', namedCurve: 'P-521' },
+  usages: []
+}
+{
+  name: "AES-GCM",
+  length: 256,
+} 00c4ed89912bbe57701feab08e313d8536338bb8428743f6554b31c7827114c8
+{
+  privateKey: CryptoKey {
+  type: 'private',
+  extractable: true,
+  algorithm: { name: 'ECDSA', namedCurve: 'P-384' },
+  usages: [ 'sign' ]
+},
+  publicKey: CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'ECDSA', namedCurve: 'P-384' },
+  usages: [ 'verify' ]
+},
+} true CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'ECDSA', namedCurve: 'P-384' },
+  usages: [ 'verify' ]
+}
+CryptoKey {
+  type: 'private',
+  extractable: true,
+  algorithm: { name: 'Ed25519' },
+  usages: [ 'sign' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'Ed25519' },
+  usages: [ 'verify' ]
+} 92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00 true false
+{
+  alg: "Ed25519",
+  crv: "Ed25519",
+  d: "TM0Imyj_ltqdtsNG7BFOD1uKMZ81q6Yk2oz27U-4pvs",
+  ext: true,
+  key_ops: [ "sign" ],
+  kty: "OKP",
+  x: "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+} {
+  alg: "Ed25519",
+  crv: "Ed25519",
+  ext: true,
+  key_ops: [ "verify" ],
+  kty: "OKP",
+  x: "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+} 302e020100300506032b6570042204204ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb 302a300506032b65700321003d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c 3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c
+true public
+CryptoKey {
+  type: 'private',
+  extractable: true,
+  algorithm: { name: 'X25519' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'X25519' },
+  usages: []
+} 4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742 4a5d9d5ba4ce2de1
+{
+  crv: "X25519",
+  d: "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo",
+  ext: true,
+  key_ops: [ "deriveKey", "deriveBits" ],
+  kty: "OKP",
+  x: "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo",
+} 302e020100300506032b656e0422042077076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a 302a300506032b656e032100de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f
+{
+  privateKey: CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: { name: 'X25519' },
+  usages: [ 'deriveKey' ]
+},
+  publicKey: CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'X25519' },
+  usages: []
+},
+} {
+  privateKey: CryptoKey {
+  type: 'private',
+  extractable: false,
+  algorithm: { name: 'Ed25519' },
+  usages: [ 'sign' ]
+},
+  publicKey: CryptoKey {
+  type: 'public',
+  extractable: true,
+  algorithm: { name: 'Ed25519' },
+  usages: [ 'verify' ]
+},
+}
+CryptoKey {
+  type: 'secret',
+  extractable: false,
+  algorithm: { name: 'HKDF' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} 3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+f5fa02b18298a72a
+CryptoKey {
+  type: 'secret',
+  extractable: false,
+  algorithm: { name: 'PBKDF2' },
+  usages: [ 'deriveKey', 'deriveBits' ]
+} ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957 afe6c5530785b6cc6b1c6453384731bd
+CryptoKey {
+  type: 'secret',
+  extractable: true,
+  algorithm: { name: 'AES-CBC', length: 192 },
+  usages: [ 'encrypt', 'decrypt' ]
+} 07e6997180cf7f12904f04100d405d34888fdf62af6d506a {
+  name: "HMAC",
+  hash: {
+    name: "SHA-1",
+  },
+  length: 512,
+} de7387f74207b9e97806df0a7b39f85da38fda14496545f9d0578f345b3ec9042016c93d09c35b255ea7acbb50df2ed47a35a09014d67956af1718629bf8df9a
+exit 0

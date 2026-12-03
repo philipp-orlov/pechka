@@ -1,32 +1,42 @@
-// Web Crypto (match-bun.md T4-08): getRandomValues, randomUUID, and subtle.digest so far.
+// Web Crypto (match-bun.md T4-08): the crypto object. SubtleCrypto and CryptoKey are in web/subtle, loaded at the first
+// use of crypto.subtle.
 'use strict';
 
-const kNames = { 'SHA-1': 'sha1', 'SHA-256': 'sha256', 'SHA-384': 'sha384', 'SHA-512': 'sha512' };
+const kToken = {};
 
-const subtle = {
-    async digest(algorithm, data) {
-        const name = typeof algorithm === 'string' ? algorithm : algorithm && algorithm.name;
-        const n = kNames[String(name).toUpperCase()];
-        if (!n) {
-            const { DOMException } = require('web/events');
-            throw new DOMException('Unrecognized algorithm name', 'NotSupportedError');
-        }
-        const h = native.crypto.hash(n);
-        const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        native.crypto.hashUpdate(h, bytes);
-        const out = native.crypto.hashDigest(h);
-        return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-    },
-};
-for (const m of ['encrypt', 'decrypt', 'sign', 'verify', 'generateKey', 'deriveKey', 'deriveBits', 'importKey', 'exportKey', 'wrapKey', 'unwrapKey']) {
-    subtle[m] = async () => { throw require('internal/errors').notImplemented(`crypto.subtle.${m}`); };
+function invalidThis(self) {
+    const e = new TypeError(`Expected this to be instanceof Crypto, but received ${self === undefined || self === null ? String(self) : 'an instance of ' + (self.constructor ? self.constructor.name : 'Object')}`);
+    e.code = 'ERR_INVALID_THIS';
+    return e;
 }
 
-const crypto = {
-    getRandomValues: (v) => require('node/crypto').getRandomValues(v),
-    randomUUID: () => require('node/crypto').randomUUID(),
-    subtle,
-    get [Symbol.toStringTag]() { return 'Crypto'; },
-};
+class Crypto {
+    constructor() {
+        if (arguments[0] !== kToken) throw new TypeError('Illegal constructor');
+    }
+    getRandomValues(typedArray) {
+        if (!(this instanceof Crypto)) throw invalidThis(this);
+        return require('node/crypto').getRandomValues(typedArray);
+    }
+    randomUUID() {
+        if (!(this instanceof Crypto)) throw invalidThis(this);
+        return native.crypto.randomUUID();
+    }
+    timingSafeEqual(a, b) {
+        return require('node/crypto').timingSafeEqual(a, b);
+    }
+    get [Symbol.toStringTag]() { return 'Crypto'; }
+}
+// The members in WebKit's order: the constructor after the methods, then subtle.
+delete Crypto.prototype.constructor;
+Object.defineProperty(Crypto.prototype, 'constructor', { value: Crypto, writable: true, configurable: true });
+Object.defineProperty(Crypto.prototype, 'subtle', { get() { return require('web/subtle').subtle; }, configurable: true });
 
-module.exports = { crypto, subtle };
+const crypto = new Crypto(kToken);
+
+module.exports = {
+    crypto, Crypto,
+    get subtle() { return crypto.subtle; },
+    get SubtleCrypto() { return require('web/subtle').SubtleCrypto; },
+    get CryptoKey() { return require('web/subtle').CryptoKey; },
+};

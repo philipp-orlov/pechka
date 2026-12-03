@@ -1,0 +1,311 @@
+gen {"name":"AES-GCM","length":128} sign ERR SyntaxError undefined "Unsupported key usage for an AES key"
+gen {"name":"AES-KW","length":128} encrypt ERR SyntaxError undefined "Unsupported key usage for an AES key"
+gen {"name":"HMAC","hash":"SHA-1"} encrypt ERR SyntaxError undefined "Unsupported key usage for an HMAC key"
+gen {"name":"ECDSA","namedCurve":"P-256"} deriveBits ERR SyntaxError undefined "A required parameter was missing or out-of-range"
+gen {"name":"ECDH","namedCurve":"P-256"} sign ERR SyntaxError undefined "A required parameter was missing or out-of-range"
+gen "Ed25519" encrypt ERR SyntaxError undefined "A required parameter was missing or out-of-range"
+gen "X25519" sign ERR SyntaxError undefined "A required parameter was missing or out-of-range"
+gen {"name":"RSA-OAEP","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} sign ERR SyntaxError undefined "Unsupported key usage for a RSA key"
+gen {"name":"RSA-PSS","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} encrypt ERR SyntaxError undefined "Unsupported key usage for a RSA key"
+gen {"name":"RSASSA-PKCS1-v1_5","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} encrypt ERR SyntaxError undefined "Unsupported key usage for a RSA key"
+gen {"name":"RSA-PSS","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} verify ERR SyntaxError undefined "Usages cannot be empty when creating a key."
+gen {"name":"ECDH","namedCurve":"P-256"}  ERR SyntaxError undefined "Usages cannot be empty when creating a key."
+gen "X25519"  ERR SyntaxError undefined "Usages cannot be empty when creating a key."
+gen "Ed25519" verify ERR SyntaxError undefined "Usages cannot be empty when creating a key."
+gen {"name":"RSA-OAEP","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} encrypt ERR SyntaxError undefined "Usages cannot be empty when creating a key."
+gen {"name":"RSA-PSS","modulusLength":1024,"publicExponent":{"0":1,"1":0,"2":1}} sign ERR TypeError ERR_MISSING_OPTION "Member RsaHashedKeyGenParams.hash is required and must be an instance of (object or DOMString)"
+gen {"name":"RSA-PSS","modulusLength":1024,"hash":"SHA-1"} sign ERR TypeError ERR_MISSING_OPTION "Member RsaHashedKeyGenParams.publicExponent is required and must be an instance of Uint8Array"
+gen {"name":"RSA-PSS","publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} sign ERR TypeError ERR_MISSING_OPTION "Member RsaHashedKeyGenParams.modulusLength is required and must be an instance of unsigned long"
+gen {"name":"RSA-PSS","modulusLength":1024,"publicExponent":{"0":2},"hash":"SHA-1"} sign ERR DOMException 0 "The operation failed for an operation-specific reason"
+gen {"name":"RSA-PSS","modulusLength":100,"publicExponent":{"0":1,"1":0,"2":1},"hash":"SHA-1"} sign ERR DOMException 0 "The operation failed for an operation-specific reason"
+gen {"name":"ECDSA"} sign ERR TypeError ERR_MISSING_OPTION "Member EcKeyParams.namedCurve is required and must be an instance of DOMString"
+gen {"name":"AES-GCM"} encrypt ERR TypeError ERR_MISSING_OPTION "Member AesKeyParams.length is required and must be an instance of unsigned short"
+gen {"name":"HMAC","hash":"SHA-1","length":0} sign ERR DOMException 0 "The operation failed for an operation-specific reason"
+gen {"name":"HMAC","hash":"SHA-1","length":7} sign ERR DOMException 0 "The operation failed for an operation-specific reason"
+gen {"name":"HMAC","hash":"MD5"} sign ERR DOMException 9 "Unrecognized algorithm name"
+gen {"name":"HMAC","hash":"SHA-224"} sign => [
+  {
+    name: "HMAC",
+    hash: {
+      name: "SHA-224",
+    },
+    length: 512,
+  }, [ "sign" ]
+]
+gen {"name":"HMAC","hash":"SHA3-256"} sign => [
+  {
+    name: "HMAC",
+    hash: {
+      name: "SHA3-256",
+    },
+    length: 1088,
+  }, [ "sign" ]
+]
+gen {"name":"PBKDF2"} deriveBits ERR DOMException 9 "Unrecognized algorithm name"
+gen {"name":"SHA-1"} sign ERR DOMException 9 "Unrecognized algorithm name"
+gen usages not array ERR TypeError ERR_INVALID_ARG_TYPE "Value is not a sequence"
+gen 2 args ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+import raw "AES-KW" 16 encrypt ERR SyntaxError undefined "Unsupported key usage for an AES key"
+import raw {"name":"HMAC","hash":"SHA-1"} 16 encrypt ERR SyntaxError undefined "Unsupported key usage for HMAC key"
+import raw "PBKDF2" 16 sign ERR SyntaxError undefined "Unsupported key usage for a PBKDF2 key"
+import raw "HKDF" 16 sign ERR SyntaxError undefined "Unsupported key usage for a HKDF key"
+import raw "PBKDF2" 16 deriveBits ERR SyntaxError undefined "PBKDF2 keys are not extractable"
+import raw "PBKDF2" 16  ERR SyntaxError undefined "Usages cannot be empty when importing a secret key."
+import raw {"name":"ECDSA","namedCurve":"P-256"} 65 verify ERR DOMException 0 "Invalid keyData"
+import raw "Ed25519" 32 sign ERR SyntaxError undefined "Unsupported key usage for an Ed25519 key"
+import raw "Ed25519" 31 verify ERR DOMException 0 "Invalid keyData"
+import raw "X25519" 32 deriveBits ERR SyntaxError undefined "Unsupported key usage for an X25519 key"
+import raw "X25519" 32  => [ "public", {
+    name: "X25519",
+  }, [] ]
+import raw {"name":"RSA-PSS","hash":"SHA-1"} 16 verify ERR DOMException 9 "Unable to import RSA-PSS using raw format"
+import spki {"name":"RSA-PSS","hash":"SHA-1"} 16 verify ERR DOMException 0 "Invalid keyData"
+import pkcs8 {"name":"RSA-PSS","hash":"SHA-1"} 16 sign ERR DOMException 0 "Invalid keyData"
+import pkcs8 {"name":"ECDSA","namedCurve":"P-256"} 16 sign ERR DOMException 0 "Invalid keyData"
+import pkcs8 "Ed25519" 16 sign ERR DOMException 0 "Invalid keyData"
+import spki "AES-GCM" 16 encrypt ERR DOMException 9 "The algorithm is not supported"
+import jwk "AES-GCM" {} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"oct"} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"oct","k":"AAAAAAAAAAAAAAAAAAAAAA","alg":"A256GCM"} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"oct","k":"AAAAAAAAAAAAAAAAAAAAAA","use":"sig"} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"oct","k":"AAAAAAAAAAAAAAAAAAAAAA","key_ops":["decrypt"]} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"oct","k":"AAAAAAAAAAAAAAAAAAAAAA","ext":false} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" {"kty":"RSA","k":"AAAAAAAAAAAAAAAAAAAAAA"} encrypt ERR DOMException 0 "Data provided to an operation does not meet requirements"
+import jwk "AES-GCM" 3 encrypt ERR TypeError undefined "Type error"
+import raw "AES-GCM" {} encrypt ERR TypeError ERR_INVALID_ARG_TYPE "Failed to execute 'importKey' on 'SubtleCrypto': 2nd argument is not instance of ArrayBuffer, Buffer, TypedArray, or DataView."
+import jwk {"name":"HMAC","hash":"SHA-256"} {"kty":"oct","k":"AAAA"} sign => [ "secret",
+  {
+    name: "HMAC",
+    hash: {
+      name: "SHA-256",
+    },
+    length: 24,
+  }, [ "sign" ]
+]
+import jwk {"name":"HMAC","hash":"SHA-256"} {"kty":"oct","k":"AAAA","alg":"HS1"} sign ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import jwk {"name":"ECDSA","namedCurve":"P-256"} {"kty":"EC","crv":"P-256","x":"AAAA","y":"AAAA"} verify ERR DOMException 0 "Invalid keyData"
+import jwk {"name":"ECDSA","namedCurve":"P-256"} {"kty":"EC","crv":"P-384","x":"AAAA","y":"AAAA"} verify ERR DOMException 0 "JWK \"crv\" does not match the requested algorithm"
+import jwk "Ed25519" {"kty":"OKP","crv":"Ed25519","x":"AAAA"} verify ERR DOMException 0 "Invalid keyData"
+import jwk {"name":"RSA-PSS","hash":"SHA-256"} {"kty":"RSA","n":"AAAA","e":"AQAB"} verify => [
+  "public", {
+    name: "RSA-PSS",
+    modulusLength: 0,
+    publicExponent: Uint8Array(3) [ 1, 0, 1 ],
+    hash: {
+      name: "SHA-256",
+    },
+  }, [ "verify" ]
+]
+import jwk {"name":"RSA-PSS"} {"kty":"RSA","n":"AAAA","e":"AQAB"} verify ERR TypeError ERR_MISSING_OPTION "Member RsaHashedImportParams.hash is required and must be an instance of (object or DOMString)"
+cbc iv len ERR DOMException 0 "algorithm.iv must contain exactly 16 bytes"
+cbc no iv ERR TypeError ERR_MISSING_OPTION "Member AesCbcCfbParams.iv is required and must be an instance of (ArrayBufferView or ArrayBuffer)"
+cbc str ERR TypeError ERR_MISSING_OPTION "Member AesCbcCfbParams.iv is required and must be an instance of (ArrayBufferView or ArrayBuffer)"
+cbc dec bad ERR DOMException 0 "The operation failed for an operation-specific reason"
+cbc dec bad2 ERR DOMException 0 "The operation failed for an operation-specific reason"
+ctr no len ERR TypeError ERR_MISSING_OPTION "Member AesCtrParams.length is required and must be an instance of octet"
+ctr len 0 ERR DOMException 0 "The operation failed for an operation-specific reason"
+ctr len 129 ERR DOMException 0 "The operation failed for an operation-specific reason"
+ctr counter 15 ERR DOMException 0 "The operation failed for an operation-specific reason"
+ctr overflow ERR DOMException 0 "The operation failed for an operation-specific reason"
+gcm iv 0 ERR DOMException 0 "The operation failed for an operation-specific reason"
+gcm iv 1 => ArrayBuffer 17
+gcm tag 0 ERR DOMException 0 "0 is not a valid AES-GCM tag length"
+gcm tag 32 => ArrayBuffer 5
+kw encrypt ERR DOMException 9 "Unrecognized algorithm name"
+kw wrap raw => ArrayBuffer 24
+kw wrap self nonwrap ERR DOMException 15 "Unable to use this key to wrapKey"
+kw wrap jwk => ArrayBuffer 112
+kw unwrap bad ERR DOMException 0 "The operation failed for an operation-specific reason"
+kw unwrap len ERR DOMException 0 "The operation failed for an operation-specific reason"
+hmac sign => ArrayBuffer 32
+hmac sign obj => ArrayBuffer 32
+hmac verify => false
+hmac jwk => {
+  alg: "HS256",
+  ext: true,
+  k: "AAAAAA",
+  key_ops: [ "sign", "verify" ],
+  kty: "oct",
+}
+hmac alg => {
+  name: "HMAC",
+  hash: {
+    name: "SHA-256",
+  },
+  length: 32,
+}
+ecdsa no hash ERR TypeError ERR_MISSING_OPTION "Member EcdsaParams.hash is required and must be an instance of (object or DOMString)"
+ecdsa pub sign ERR DOMException 15 "Unable to use this key to sign"
+ecdsa verify w priv ERR DOMException 15 "Unable to use this key to verify"
+ecdsa verify bad len => false
+ecdsa export raw priv ERR DOMException 15 "The requested operation is not valid for the provided key"
+ecdsa export pkcs8 pub ERR DOMException 15 "The requested operation is not valid for the provided key"
+ecdsa export spki priv ERR DOMException 15 "The requested operation is not valid for the provided key"
+export bad fmt ERR TypeError ERR_INVALID_ARG_VALUE "Failed to execute 'exportKey' on 'SubtleCrypto': 1st argument 'x' is not a valid enum value of type KeyFormat."
+ecdh bits null => 32
+ecdh bits undefined => 32
+ecdh bits 0 => 0
+ecdh bits 9 => 2
+ecdh bits 257 ERR DOMException 0 "derived bit length is too small"
+ecdh mismatch curve ERR DOMException 15 "Named curve mismatch"
+ecdh pub not key ERR TypeError ERR_INVALID_ARG_TYPE "Member EcdhKeyDeriveParams.publicKey must be an instance of CryptoKey"
+ecdh no pub ERR TypeError ERR_MISSING_OPTION "Member EcdhKeyDeriveParams.publicKey is required and must be an instance of CryptoKey"
+ecdh pub is ecdsa ERR DOMException 15 "key algorithm mismatch"
+ecdh pub is priv ERR DOMException 15 "The requested operation is not valid for the provided key"
+ecdh base is pub ERR DOMException 15 "baseKey does not have deriveBits usage"
+hkdf => ArrayBuffer 8
+hkdf no salt ERR TypeError ERR_MISSING_OPTION "Member HkdfParams.salt is required and must be an instance of (ArrayBufferView or ArrayBuffer)"
+hkdf no info ERR TypeError ERR_MISSING_OPTION "Member HkdfParams.info is required and must be an instance of (ArrayBufferView or ArrayBuffer)"
+hkdf no hash ERR TypeError ERR_MISSING_OPTION "Member HkdfParams.hash is required and must be an instance of (object or DOMString)"
+hkdf len 0 => ArrayBuffer 0
+hkdf len null ERR DOMException 0 "length cannot be null"
+hkdf len 7 ERR DOMException 0 "length must be a multiple of 8"
+hkdf len big ERR DOMException 0 "The operation failed for an operation-specific reason"
+hkdf export ERR DOMException 9 "The operation is not supported."
+pbkdf2 => ArrayBuffer 8
+pbkdf2 iter 0 ERR DOMException 0 "The operation failed for an operation-specific reason"
+pbkdf2 no iter ERR TypeError ERR_MISSING_OPTION "Member Pbkdf2Params.iterations is required and must be an instance of unsigned long"
+pbkdf2 len 0 => ArrayBuffer 0
+pbkdf2 len 7 ERR DOMException 0 "length must be a multiple of 8"
+derivekey hmac => [
+  {
+    name: "HMAC",
+    hash: {
+      name: "SHA-256",
+    },
+    length: 512,
+  }, 64
+]
+derivekey hmac len => [
+  {
+    name: "HMAC",
+    hash: {
+      name: "SHA-256",
+    },
+    length: 80,
+  }, 10
+]
+derivekey aes nolen ERR TypeError ERR_MISSING_OPTION "Member AesKeyParams.length is required and must be an instance of unsigned short"
+derivekey aes 100 ERR DOMException 0 "Cannot get key length from derivedKeyType"
+derivekey hkdf ERR DOMException 0 "length cannot be null"
+derivekey ecdsa ERR DOMException 9 "Unrecognized algorithm name"
+derivekey usage ERR DOMException 15 "baseKey does not have deriveKey usage"
+derivebits usage ERR DOMException 15 "baseKey does not have deriveBits usage"
+pss no salt ERR TypeError ERR_MISSING_OPTION "Member RsaPssParams.saltLength is required and must be an instance of unsigned long"
+pss salt big ERR DOMException 0 "The operation failed for an operation-specific reason"
+pss alg => [
+  Uint8Array(3) [ 1, 0, 1 ], {
+    name: "SHA-256",
+  }, [ "name", "modulusLength", "publicExponent", "hash" ]
+]
+oaep usages => [
+  [ "encrypt", "wrapKey" ], [ "decrypt", "unwrapKey" ]
+]
+oaep too long ERR DOMException 0 "The operation failed for an operation-specific reason"
+oaep dec bad ERR DOMException 0 "The operation failed for an operation-specific reason"
+oaep enc w priv ERR DOMException 15 "Unable to use this key to encrypt"
+oaep jwk => RSA-OAEP-256
+x jwk => {
+  crv: "X25519",
+  ext: true,
+  key_ops: [ "deriveBits" ],
+  kty: "OKP",
+}
+x raw => 32
+x derive => 32
+x derive 100 => 13
+ed jwk => {
+  alg: "Ed25519",
+  crv: "Ed25519",
+  ext: true,
+  key_ops: [ "sign" ],
+  kty: "OKP",
+}
+ed sign => 64
+ed verify bad => false
+ed alg obj => 64
+names => [ "SHA-224", "SHA3-256", "SHA3-384", "SHA3-512" ]
+digest arg => ArrayBuffer 20
+exportKey not key ERR TypeError ERR_INVALID_ARG_TYPE "Argument 2 ('key') to SubtleCrypto.exportKey must be an instance of CryptoKey"
+wrap nonextract ERR DOMException 15 "key is not extractable"
+wrap key no wrap usage ERR DOMException 15 "Unable to use this key to wrapKey"
+sign alg missing ERR DOMException 9 "Unrecognized algorithm name"
+importKey 3 args ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+import2 ec priv verify ERR SyntaxError undefined "Unsupported key usage for an ECDSA key"
+import2 ec pub sign ERR SyntaxError undefined "Unsupported key usage for an ECDSA key"
+import2 ec priv none ERR SyntaxError undefined "Usages cannot be empty when importing a private key."
+import2 ec pub none => [ "public", [] ]
+import2 ecdh priv none ERR SyntaxError undefined "Usages cannot be empty when importing a private key."
+import2 ecdh pub derive ERR SyntaxError undefined "Unsupported key usage for an ECDH key"
+import2 ec bad d ERR DOMException 0 "Invalid keyData"
+import2 ec bad point ERR DOMException 0 "Invalid keyData"
+import2 ec no curve ERR TypeError ERR_MISSING_OPTION "Member EcKeyParams.namedCurve is required and must be an instance of DOMString"
+import2 ec use enc ERR DOMException 0 "Invalid JWK \"use\" Parameter"
+import2 ec use sig => [ "public", [ "verify" ] ]
+import2 ecdh use sig ERR DOMException 0 "Invalid JWK \"use\" Parameter"
+import2 ec key_ops ERR DOMException 0 "Invalid keyData"
+import2 ec ext ERR DOMException 0 "Invalid keyData"
+import2 ec ext ok => [ "public", [ "verify" ] ]
+import2 ec alg => [ "public", [ "verify" ] ]
+import2 ec alg wrong ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import2 ec kty ERR DOMException 0 "Invalid keyData"
+import2 ec as ed ERR DOMException 0 "JWK \"crv\" Parameter and algorithm name mismatch"
+import2 rsa pub sign ERR SyntaxError undefined "Unsupported key usage for an RSASSA-PKCS1-v1_5 key"
+import2 rsa priv none ERR SyntaxError undefined "Usages cannot be empty when importing a private key."
+import2 rsa priv verify ERR SyntaxError undefined "Unsupported key usage for an RSA-PSS key"
+import2 rsa oaep sign ERR SyntaxError undefined "Unsupported key usage for an RSA-OAEP key"
+import2 rsa oaep => [ "private", [ "decrypt", "unwrapKey" ] ]
+import2 rsa alg ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import2 rsa alg ps ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import2 rsa alg oaep ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import2 rsa sha1 => [ "public", [ "verify" ] ]
+import2 rsa no n ERR DOMException 0 "Invalid keyData"
+import2 rsa only d ERR DOMException 0 "Invalid keyData"
+import2 spki as pkcs8 ERR DOMException 0 "Invalid keyData"
+import2 pkcs8 as spki ERR DOMException 0 "Invalid keyData"
+import2 rsa spki as ec ERR DOMException 0 "Invalid key type"
+import2 rsa spki as ed ERR DOMException 0 "Invalid key type"
+import2 rsa spki sign ERR SyntaxError undefined "Unsupported key usage for an RSASSA-PKCS1-v1_5 key"
+import2 rsa pkcs8 none ERR SyntaxError undefined "Usages cannot be empty when importing a private key."
+import2 rsa spki none => [ "public", [] ]
+import2 rsa spki trailing => [ "public", [ "verify" ] ]
+import2 ec spki other curve ERR DOMException 0 "Named curve mismatch"
+import2 ec spki as ecdh => [ "public", [] ]
+import2 ec spki as ecdh derive ERR SyntaxError undefined "Unsupported key usage for an ECDH key"
+import2 ec pkcs8 verify ERR SyntaxError undefined "Unsupported key usage for an ECDSA key"
+import2 ec raw compressed => [ "public", [ "verify" ] ]
+import2 ec raw sign ERR SyntaxError undefined "Unsupported key usage for an ECDSA key"
+import2 ed jwk no x => [ "private", [ "sign" ] ]
+import2 ed jwk wrong x => [ "private", [ "sign" ] ]
+import2 ed jwk crv ERR DOMException 0 "JWK \"crv\" Parameter and algorithm name mismatch"
+import2 ed jwk alg => [ "public", [ "verify" ] ]
+import2 ed jwk alg2 ERR DOMException 0 "JWK \"alg\" does not match the requested algorithm"
+import2 ed priv none ERR SyntaxError undefined "Usages cannot be empty when importing a private key."
+import2 x priv sign ERR SyntaxError undefined "Unsupported key usage for an X25519 key"
+import2 x priv => [ "private", [ "deriveKey" ] ]
+getPublicKey of public ERR DOMException 15 "key must be a private key"
+getPublicKey usage ERR SyntaxError undefined "Unsupported key usage for an ECDSA key"
+getPublicKey secret ERR DOMException 9 "key must be a private key"
+getPublicKey => [ "public", true, [], {
+    name: "ECDSA",
+    namedCurve: "P-256",
+  } ]
+rsa sign sha => 128
+rsa sign as pss ERR DOMException 15 "Key algorithm mismatch"
+unwrap bad json ERR DOMException 0 "WrappedKey cannot be converted to a JSON object"
+unwrap usage ERR DOMException 15 "Unable to use this key to unwrapKey"
+unwrap bad alg ERR DOMException 9 "Unrecognized algorithm name"
+encap ERR DOMException 9 "Unrecognized algorithm name"
+encrypt() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+decrypt() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+sign() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+verify() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+digest() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+generateKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+deriveKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+deriveBits() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+importKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+exportKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+wrapKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+unwrapKey() ERR TypeError ERR_MISSING_ARGS "Not enough arguments"
+exit 0

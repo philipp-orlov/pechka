@@ -78,6 +78,8 @@ for (const name of ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableSt
 for (const name of ['Blob', 'File', 'FormData', 'Headers', 'Request', 'Response'])
     lazyGlobal(name, () => internalRequire('web/fetch_types')[name]);
 lazyGlobal('crypto', () => internalRequire('web/crypto').crypto);
+for (const name of ['Crypto', 'SubtleCrypto', 'CryptoKey'])
+    lazyGlobal(name, () => internalRequire('web/crypto')[name]);
 lazyGlobal('fetch', () => internalRequire('web/fetch').fetch);
 for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent', 'ErrorEvent'])
     lazyGlobal(name, () => internalRequire('web/websocket')[name]);

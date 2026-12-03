@@ -112,10 +112,6 @@ function getRandomValues(view) {
         const { DOMException } = require('web/events');
         throw new DOMException('The data argument must be an integer-type TypedArray', 'TypeMismatchError');
     }
-    if (view.byteLength > 65536) {
-        const { DOMException } = require('web/events');
-        throw new DOMException(`The ArrayBufferView's byte length (${view.byteLength}) exceeds the number of bytes of entropy available via this API (65536)`, 'QuotaExceededError');
-    }
     nc.random(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
     return view;
 }
@@ -200,7 +196,7 @@ const webcrypto = require('web/crypto').crypto;
 module.exports = {
     createHash, createHmac, hash, Hash, Hmac: Hash, randomBytes, randomFillSync, randomFill, randomUUID, randomInt,
     getRandomValues, pbkdf2, pbkdf2Sync, scrypt, scryptSync, createCipheriv, createDecipheriv, Cipheriv, Decipheriv: Cipheriv,
-    timingSafeEqual, KeyObject, createSecretKey, webcrypto, subtle: webcrypto.subtle,
+    timingSafeEqual, KeyObject, createSecretKey, webcrypto, get subtle() { return webcrypto.subtle; },
     getHashes: () => nc.digestNames(), getCiphers: () => nc.cipherNames(), getCurves: () => [],
     constants: {}, prng: randomBytes, pseudoRandomBytes: randomBytes, rng: randomBytes,
     getFips: () => 0, setFips: () => {},

@@ -117,6 +117,7 @@ void Runtime::install()
     installServeNatives(*this, native);
     installClientNatives(*this, native);
     installCryptoNatives(*this, native);
+    installPkeyNatives(*this, native);
     installZipNatives(*this, native);
     installPassNatives(*this, native);
     installNetNatives(*this, native);
