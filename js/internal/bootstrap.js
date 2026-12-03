@@ -85,6 +85,8 @@ for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent', 'ErrorEvent'])
     lazyGlobal(name, () => internalRequire('web/websocket')[name]);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 lazyGlobal('Worker', () => internalRequire('web/worker').Worker);
+for (const name of ['DisposableStack', 'AsyncDisposableStack', 'SuppressedError'])
+    lazyGlobal(name, () => internalRequire('web/disposable')[name]);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');

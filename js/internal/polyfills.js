@@ -8,6 +8,19 @@ function define(target, name, value) {
 
 if (typeof Symbol.dispose !== 'symbol') Object.defineProperty(Symbol, 'dispose', { value: Symbol('Symbol.dispose') });
 if (typeof Symbol.asyncDispose !== 'symbol') Object.defineProperty(Symbol, 'asyncDispose', { value: Symbol('Symbol.asyncDispose') });
+// An iterator is disposed by its return().
+define(Iterator.prototype, Symbol.dispose, {
+    [Symbol.dispose]() {
+        const end = this.return;
+        if (end !== undefined) end.call(this);
+    },
+}[Symbol.dispose]);
+define(Object.getPrototypeOf(Object.getPrototypeOf((async function* () {}).prototype)), Symbol.asyncDispose, {
+    async [Symbol.asyncDispose]() {
+        const end = this.return;
+        if (end !== undefined) await end.call(this);
+    },
+}[Symbol.asyncDispose]);
 
 define(Array, 'fromAsync', async function fromAsync(items, mapFn, thisArg) {
     const out = [];

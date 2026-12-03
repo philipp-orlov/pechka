@@ -1,0 +1,37 @@
+DisposableStack function 0 DisposableStack false
+ proto adopt:fn2/adoptWC constructor:fn0/DisposableStackWC defer:fn1/deferWC dispose:fn0/disposeWC disposed:getC move:fn0/moveWC use:fn1/useWC Symbol(Symbol.dispose):dispose Symbol(Symbol.toStringTag):DisposableStack
+AsyncDisposableStack function 0 AsyncDisposableStack false
+ proto adopt:fn2/adoptWC constructor:fn0/AsyncDisposableStackWC defer:fn1/deferWC disposeAsync:fn0/disposeAsyncWC disposed:getC move:fn0/moveWC use:fn1/useWC Symbol(Symbol.asyncDispose):disposeAsync Symbol(Symbol.toStringTag):AsyncDisposableStack
+SuppressedError function 3 SuppressedError false
+ proto constructor:fn3/SuppressedErrorWC message:stringWC name:stringWC 
+Symbol(Symbol.dispose) Symbol(Symbol.asyncDispose)
+true true
+[object DisposableStack] false
+TypeError: Disposable value must be an object | TypeError: @@dispose must not be undefined or null | TypeError: @@dispose must be callable | TypeError: DisposableStack.prototype.adopt requires that onDispose argument be a callable | TypeError: DisposableStack.prototype.defer requires that onDispose argument be a callable | null undefined
+true v undefined
+true false true undefined 0
+fn,defer,adopt v,r true undefined
+ReferenceError: DisposableStack.prototype.use requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.move requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.defer requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.adopt requires that |this| be a pending DisposableStack object
+TypeError: DisposableStack.prototype.dispose requires that |this| be a DisposableStack object | TypeError: DisposableStack.prototype.disposed getter requires that |this| be a DisposableStack object | TypeError: DisposableStack.prototype.use requires that |this| be a DisposableStack object
+true true "" a true b c false
+7
+1 2 m SuppressedError SuppressedError: m true true false true
+undefined {
+  value: 1,
+  writable: true,
+  enumerable: false,
+  configurable: true,
+} true string
+[object AsyncDisposableStack] false
+TypeError: Disposable value must be an object | TypeError: @@asyncDispose and @@dispose must not be undefined or null | TypeError: AsyncDisposableStack.prototype.adopt requires that onAsyncDispose argument be a callable | TypeError: AsyncDisposableStack.prototype.defer requires that onAsyncDispose argument be a callable | TypeError: @@asyncDispose must be callable
+def
+true true
+adopt 5
+async d
+sync d
+undefined undefined
+ReferenceError: AsyncDisposableStack.prototype.use requires that |this| be a pending AsyncDisposableStack object | ReferenceError: AsyncDisposableStack.prototype.move requires that |this| be a pending AsyncDisposableStack object | TypeError: AsyncDisposableStack.prototype.disposed getter requires that |this| be a DisposableStack object
+TypeError: AsyncDisposableStack.prototype.disposeAsync requires that |this| be a AsyncDisposableStack object
+true true [ "SuppressedError", 1, 2, "" ]
+function function
+exit 0
