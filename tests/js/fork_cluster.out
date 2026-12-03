@@ -1,0 +1,45 @@
+true function object 4 null 4 number
+parent got {
+  ready: [ true, "function", "function", "object", [ "forked", "x" ], "yes" ],
+} undefined
+send true
+parent got {
+  echo: {
+    n: 1,
+    s: "x",
+    a: [ 1, null ],
+    d: "1970-01-01T00:00:00.000Z",
+    long: 100000,
+  },
+} undefined
+disconnect false
+exit 0 null
+send after the end: ERR_IPC_CHANNEL_CLOSED Channel closed
+function function 4
+silent exit 0
+ERR_CHILD_PROCESS_IPC_REQUIRED Forked processes must have an IPC channel, missing value 'ipc' in options.stdio
+true [
+  "isWorker", "isMaster", "isPrimary", "Worker", "workers", "settings", "SCHED_NONE", "SCHED_RR",
+  "schedulingPolicy", "setupPrimary", "setupMaster", "fork", "disconnect"
+] true true false undefined 2 1 2
+[ "args", "exec", "execArgv", "silent" ] true
+setup [ "args", "exec", "execArgv", "silent" ] [ "a" ] true [] false
+true true 1 number [ "1" ]
+fork 1
+online 1 true false
+cluster message 1 [ "hello" ]
+worker message {
+  hello: "hi",
+}
+cluster message 1 [ "done", "in" ]
+worker message {
+  done: "hi",
+  in: [ true, false, 1, "undefined", "e" ],
+}
+worker disconnect
+cluster disconnect 1
+worker exit 0
+exit 1 0 null true []
+7 y
+all disconnected
+exit 0

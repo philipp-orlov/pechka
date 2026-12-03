@@ -195,6 +195,8 @@ return {
                 return;
             }
         }
+        // A child started with an IPC channel (child_process.fork): process.send and the 'message' event.
+        if (native.getenv('PECHKA_IPC_PATH') !== undefined) internalRequire('internal/ipc').connectParent();
         loader.runMain(native.argv[1]);
     },
     runTicks: processModule.runTicks,

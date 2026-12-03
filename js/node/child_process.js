@@ -38,7 +38,6 @@ function nativeOptions(file, args, options) {
             if (typeof v === 'number') { stdio[i] = 3; fds[i] = v; }
             else if (v === process.stdin || v === process.stdout || v === process.stderr) { stdio[i] = 3; fds[i] = v.fd; }
             else if (typeof v === 'object' && typeof v.fd === 'number') { stdio[i] = 3; fds[i] = v.fd; }
-            else if (v === 'ipc') throw require('internal/errors').notImplemented("stdio 'ipc'");
             else stdio[i] = kStdio[v] === undefined ? 1 : kStdio[v];
         }
     }
@@ -104,6 +103,10 @@ class ChildProcess extends EventEmitter {
     }
     spawn(options) {
         const n = nativeOptions(options.file, options.args, options);
+        if (Array.isArray(options.stdio) && options.stdio.includes('ipc')) {
+            if (!n.env) n.env = [];
+            this._channel = require('internal/ipc').serve(this, n.env);
+        }
         this.spawnfile = options.file;
         this.spawnargs = [n.argv[0], ...options.args];
         const r = io.spawn(n, (code, signal) => this._onExit(code, signal));
@@ -121,6 +124,7 @@ class ChildProcess extends EventEmitter {
         if (r.stdout >= 0) this.stdout = new FdReadable(r.stdout);
         if (r.stderr >= 0) this.stderr = new FdReadable(r.stderr);
         this.stdio = [this.stdin, this.stdout, this.stderr];
+        if (this._channel) this.stdio.push(null);
         // Node reads a child's pipes from the start; 'close' comes once the child exited and each pipe reached its
         // end (or closed), read or not.
         for (const s of [this.stdout, this.stderr]) {
@@ -159,8 +163,19 @@ class ChildProcess extends EventEmitter {
     }
     ref() { if (!this._refed && this.pid !== undefined) { this._refed = true; io.childRef(this.pid, true); } }
     unref() { if (this._refed && this.pid !== undefined) { this._refed = false; io.childRef(this.pid, false); } }
-    disconnect() {}
-    send() { throw require('internal/errors').notImplemented('child.send (IPC)'); }
+    disconnect() {
+        if (!this._channel || !this.connected) return this.emit('error', makeIpcError('ERR_IPC_DISCONNECTED', 'IPC channel is already disconnected'));
+        this._channel.disconnect();
+    }
+    send(message, handle, options, callback) {
+        const cb = [handle, options, callback].find((a) => typeof a === 'function');
+        if (!this._channel) {
+            const e = makeIpcError('ERR_IPC_CHANNEL_CLOSED', 'Channel closed');
+            if (cb) process.nextTick(cb, e); else process.nextTick(() => this.emit('error', e));
+            return false;
+        }
+        return this._channel.send(message, cb);
+    }
     [Symbol.dispose]() { if (!this.killed) this.kill(); }
 }
 
@@ -284,7 +299,19 @@ function execSync(command, options) {
     return checkSync(r, command, options);
 }
 
-function fork() { throw require('internal/errors').notImplemented('child_process.fork'); }
+function makeIpcError(code, message) { return require('internal/errors').makeError(Error, code, message); }
+
+/// A child that runs a module with this program, joined to the parent by an IPC channel.
+function fork(modulePath, args, options) {
+    if (modulePath instanceof URL) modulePath = require('node/url').fileURLToPath(modulePath);
+    if (!Array.isArray(args)) { options = args; args = []; }
+    options = Object.assign({}, options);
+    if (typeof options.stdio === 'string') options.stdio = [options.stdio, options.stdio, options.stdio, 'ipc'];
+    else if (!Array.isArray(options.stdio)) options.stdio = options.silent ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['inherit', 'inherit', 'inherit', 'ipc'];
+    else if (!options.stdio.includes('ipc')) throw makeIpcError('ERR_CHILD_PROCESS_IPC_REQUIRED', "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio");
+    const execArgv = options.execArgv || process.execArgv;
+    return spawn(options.execPath || process.execPath, [...execArgv, modulePath, ...args], options);
+}
 
 const { promisify } = require('node/util');
 Object.defineProperty(exec, promisify.custom, {
