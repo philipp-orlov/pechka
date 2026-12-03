@@ -1,0 +1,107 @@
+[ "DatabaseSync", "StatementSync", "Session", "constants", "backup" ] 45 2 1 33 function function
+true false null DatabaseSync
+exec undefined
+StatementSync true INSERT INTO t (name, score, data) VALUES (?, ?, ?) | INSERT INTO t (name, score, data) VALUES (NULL, NULL, NULL)
+run {
+  changes: 1,
+  lastInsertRowid: 1,
+}
+INSERT INTO t (name, score, data) VALUES ('a', 1.5, x'0102')
+run {
+  changes: 1,
+  lastInsertRowid: 2,
+}
+all [
+  [Object: null prototype] {
+    id: 1,
+    name: "a",
+    score: 1.5,
+    data: Uint8Array(2) [ 1, 2 ],
+  }, [Object: null prototype] {
+    id: 2,
+    name: "it's",
+    score: 2,
+    data: null,
+  }
+]
+get [Object: null prototype] {
+  id: 1,
+  name: "a",
+  score: 1.5,
+  data: Uint8Array(2) [ 1, 2 ],
+}
+get, no row undefined
+prototypes [ true, true ]
+iterate [ "function", "function", [ "a", "it's" ], "[object Iterator]" ]
+columns [ "id", "name", "score", "data" ]
+named $ [Object: null prototype] {
+  id: 1,
+}
+named, bare [Object: null prototype] {
+  id: 1,
+}
+named : and @ [Object: null prototype] {
+  id: 1,
+}
+named and positional [Object: null prototype] {
+  id: 1,
+}
+a name twice [Object: null prototype] {
+  a: "x",
+  b: "x",
+  c: "y",
+}
+a parameter in a string [Object: null prototype] {
+  a: "?",
+  b: ":x",
+  c: 7,
+}
+unknown name throws Error ERR_INVALID_STATE Unknown named parameter '$zzz'
+setAllowUnknownNamedParameters [ undefined, [Object: null prototype] {
+    id: 1,
+  } ]
+setAllowBareNamedParameters throws Error ERR_INVALID_STATE Unknown named parameter 'name'
+setReadBigInts [ undefined, [Object: null prototype] {
+    id: 1n,
+    score: 1.5,
+  } ]
+setReturnArrays [ undefined, [
+    [ 1, "a" ], [ 2, "it's" ]
+  ], [ 1, "a" ] ]
+bigint [Object: null prototype] {
+  v: 5,
+}
+boolean throws TypeError ERR_INVALID_ARG_TYPE Provided value cannot be bound to SQLite parameter 1.
+undefined throws TypeError ERR_INVALID_ARG_TYPE Provided value cannot be bound to SQLite parameter 1.
+too many throws Error ERR_SQLITE_ERROR column index out of range
+too few [Object: null prototype] {
+  v: 1,
+  w: null,
+}
+blob [ "Uint8Array", Uint8Array(2) [ 1, 2 ] ]
+syntax error throws Error ERR_SQLITE_ERROR near "SELEC": syntax error
+syntax error in prepare throws Error ERR_SQLITE_ERROR near "SELEC": syntax error
+the error [
+  [ "errcode", "errstr" ], 1, "SQL logic error", "Error"
+]
+exec a number throws TypeError ERR_INVALID_ARG_TYPE The "sql" argument must be a string.
+prepare a number throws TypeError ERR_INVALID_ARG_TYPE The "sql" argument must be a string.
+transaction [ true, false, 2 ]
+enableLoadExtension undefined
+loadExtension throws Error ERR_INVALID_STATE extension loading is not allowed
+setAuthorizer undefined
+tag store [ "SQLTagStore", [Object: null prototype] {
+    name: "a",
+  }, 2, 1, [ "tagged" ] ]
+no path throws TypeError ERR_INVALID_ARG_TYPE The "path" argument must be a string, Uint8Array, or URL without null bytes.
+open: false [ false, true, false ]
+returnArrays, readBigInts [ 1n, 2n ]
+new StatementSync throws TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+close undefined
+close twice throws Error ERR_INVALID_STATE database is not open
+exec after close throws Error ERR_INVALID_STATE database is not open
+statement after close throws Error ERR_INVALID_STATE statement has been finalized
+isOpen false
+isTransaction after close throws Error ERR_INVALID_STATE database is not open
+dispose false
+exit 0

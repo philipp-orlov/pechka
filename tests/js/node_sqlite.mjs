@@ -1,0 +1,64 @@
+// node:sqlite: DatabaseSync and StatementSync.
+import { DatabaseSync, StatementSync, Session, backup, constants } from 'node:sqlite';
+import sqlite from 'node:sqlite';
+
+const T = (label, f) => { try { console.log(label, f()); } catch (e) { console.log(label, 'throws', e.constructor.name, e.code, e.message); } };
+
+console.log(Object.keys(sqlite), Object.keys(constants).length, constants.SQLITE_CHANGESET_ABORT, constants.SQLITE_DENY, constants.SQLITE_RECURSIVE, typeof backup, typeof Session);
+const db = new DatabaseSync(':memory:');
+console.log(db.isOpen, db.isTransaction, db.location(), db.constructor.name);
+T('exec', () => db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, score REAL, data BLOB)'));
+const insert = db.prepare('INSERT INTO t (name, score, data) VALUES (?, ?, ?)');
+console.log(insert.constructor.name, insert instanceof StatementSync, insert.sourceSQL, '|', insert.expandedSQL);
+T('run', () => insert.run('a', 1.5, new Uint8Array([1, 2])));
+console.log(insert.expandedSQL);
+T('run', () => insert.run("it's", 2, null));
+const select = db.prepare('SELECT * FROM t ORDER BY id');
+T('all', () => select.all());
+T('get', () => select.get());
+T('get, no row', () => db.prepare('SELECT * FROM t WHERE id = ?').get(99));
+T('prototypes', () => [Object.getPrototypeOf(select.get()) === null, Array.isArray(select.all())]);
+T('iterate', () => { const it = select.iterate(); return [typeof it.next, typeof it[Symbol.iterator], [...it].map((r) => r.name), Object.prototype.toString.call(it)]; });
+T('columns', () => select.columns().map((c) => c.name));
+T('named $', () => db.prepare('SELECT id FROM t WHERE name = $name').get({ $name: 'a' }));
+T('named, bare', () => db.prepare('SELECT id FROM t WHERE name = $name').get({ name: 'a' }));
+T('named : and @', () => db.prepare('SELECT id FROM t WHERE name = :name AND id = @id').get({ name: 'a', id: 1 }));
+T('named and positional', () => db.prepare('SELECT id FROM t WHERE name = :name AND id = ?').get({ name: 'a' }, 1));
+T('a name twice', () => db.prepare('SELECT :v AS a, :v AS b, ? AS c').get({ v: 'x' }, 'y'));
+T('a parameter in a string', () => db.prepare("SELECT '?' AS a, ':x' AS b, ? AS c -- ?\n").get(7));
+T('unknown name', () => db.prepare('SELECT id FROM t WHERE name = $name').get({ $name: 'a', $zzz: 1 }));
+T('setAllowUnknownNamedParameters', () => { const s = db.prepare('SELECT id FROM t WHERE name = $name'); return [s.setAllowUnknownNamedParameters(true), s.get({ $name: 'a', $zzz: 1 })]; });
+T('setAllowBareNamedParameters', () => { const s = db.prepare('SELECT id FROM t WHERE name = $name'); s.setAllowBareNamedParameters(false); return s.get({ name: 'a' }); });
+T('setReadBigInts', () => { const s = db.prepare('SELECT id, score FROM t'); return [s.setReadBigInts(true), s.get()]; });
+T('setReturnArrays', () => { const s = db.prepare('SELECT id, name FROM t'); return [s.setReturnArrays(true), s.all(), s.get()]; });
+T('bigint', () => db.prepare('SELECT ? AS v').get(5n));
+T('boolean', () => db.prepare('SELECT ? AS v').get(true));
+T('undefined', () => db.prepare('SELECT ? AS v').get(undefined));
+T('too many', () => db.prepare('SELECT ? AS v').get(1, 2));
+T('too few', () => db.prepare('SELECT ? AS v, ? AS w').get(1));
+T('blob', () => { const v = db.prepare('SELECT data FROM t WHERE id = 1').get().data; return [v.constructor.name, v]; });
+T('syntax error', () => db.exec('SELEC 1'));
+T('syntax error in prepare', () => db.prepare('SELEC 1'));
+T('the error', () => { try { db.exec('SELEC 1'); } catch (e) { return [Object.keys(e), e.errcode, e.errstr, e.name]; } });
+T('exec a number', () => db.exec(5));
+T('prepare a number', () => db.prepare(5));
+T('transaction', () => { db.exec('BEGIN'); const inside = db.isTransaction; db.exec("INSERT INTO t (name) VALUES ('gone')"); db.exec('ROLLBACK'); return [inside, db.isTransaction, select.all().length]; });
+T('enableLoadExtension', () => db.enableLoadExtension(false));
+T('loadExtension', () => db.loadExtension('/no/such'));
+T('setAuthorizer', () => db.setAuthorizer(null));
+T('tag store', () => {
+    const sql = db.createTagStore();
+    return [sql.constructor.name, sql.get`SELECT name FROM t WHERE id = ${1}`, sql.all`SELECT id FROM t`.length,
+        sql.run`INSERT INTO t (name) VALUES (${'tagged'})`.changes, [...sql.iterate`SELECT name FROM t WHERE id > ${2}`].map((r) => r.name)];
+});
+T('no path', () => new DatabaseSync());
+T('open: false', () => { const d = new DatabaseSync(':memory:', { open: false }); const r = [d.isOpen]; d.open(); r.push(d.isOpen); d.close(); r.push(d.isOpen); return r; });
+T('returnArrays, readBigInts', () => new DatabaseSync(':memory:', { returnArrays: true, readBigInts: true }).prepare('SELECT 1 AS a, 2 AS b').get());
+T('new StatementSync', () => new StatementSync());
+T('close', () => db.close());
+T('close twice', () => db.close());
+T('exec after close', () => db.exec('SELECT 1'));
+T('statement after close', () => select.all());
+T('isOpen', () => db.isOpen);
+T('isTransaction after close', () => db.isTransaction);
+T('dispose', () => { const d = new DatabaseSync(':memory:'); d[Symbol.dispose](); return d.isOpen; });
