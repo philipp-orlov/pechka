@@ -145,6 +145,13 @@ class Formatter {
             try { return this.entries('URL', list, depth, indent); } finally { this.seen.pop(); }
         }
         if (typeof Blob === 'function' && v instanceof Blob) return blobText(v, indent);
+        // A class that Bun shows by the members of its prototype registers how (internal.inspectForms: prototype -> function).
+        const form = internal.inspectForms !== undefined ? internal.inspectForms.get(proto) : undefined;
+        if (form !== undefined) {
+            const shown = form(v);
+            this.seen.push(v);
+            try { return this.entries(proto.constructor.name, Reflect.ownKeys(shown).map((k) => [k, shown[k]]), depth, indent); } finally { this.seen.pop(); }
+        }
         const custom = v[kCustom];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||
             (typeof URLSearchParams === 'function' && v instanceof URLSearchParams);

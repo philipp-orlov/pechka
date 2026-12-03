@@ -40,7 +40,7 @@ function nativeOptions(cmd, options) {
         n: {
             argv: [options.argv0 !== undefined ? String(options.argv0) : String(cmd[0]), ...cmd.slice(1).map(String)],
             file: String(cmd[0]), env, inheritEnv: !env, cwd: options.cwd, stdio: s.map((x) => x.kind), fds: s.map((x) => (x.fd === undefined ? -1 : x.fd)),
-            detached: !!options.detached, timeout: options.timeout, maxBuffer: options.maxBuffer,
+            detached: !!options.detached, ctty: false, timeout: options.timeout, maxBuffer: options.maxBuffer,
             killSignal: options.killSignal === undefined ? undefined : signalNumber(options.killSignal),
         },
         stdio: s,
@@ -138,6 +138,7 @@ class Subprocess {
         this.stderr = r.stderr >= 0 ? fdStream(r.stderr) : undefined;
         this._onExit = options.onExit;
         this._refed = true;
+        this.terminal = undefined;
     }
     get exitCode() { return this._exitCode; }
     get signalCode() { return this._signalCode; }
@@ -155,10 +156,13 @@ class Subprocess {
     _exited(code, signal) {
         this._exitCode = code;
         this._signalCode = signal === null ? null : signalName(signal);
-        if (this._onExit) {
-            try { this._onExit(this, code, signal, undefined); } catch (e) { internal.onUncaught(e); }
-        }
         this._resolveExited(code === null ? 128 + signal : code);
+        // As Bun: what waits for `exited` goes first.
+        if (this._onExit) {
+            queueMicrotask(() => {
+                try { this._onExit(this, code, signal, undefined); } catch (e) { internal.onUncaught(e); }
+            });
+        }
     }
 }
 
@@ -166,14 +170,29 @@ function spawn(cmd, options) {
     if (cmd && !Array.isArray(cmd) && typeof cmd === 'object') { options = cmd; cmd = cmd.cmd; }
     options = Object.assign({ _stdinDefault: null, _stderrDefault: 'inherit' }, options);
     const { n, stdio } = nativeOptions(cmd, options);
+    // A terminal is the child's stdin, stdout and stderr, and the terminal of its own session.
+    let pty;
+    if (options.terminal !== undefined && options.terminal !== null) {
+        pty = require('bun/terminal').forSpawn(options.terminal);
+        n.stdio = [3, 3, 3];
+        n.fds = [pty.slave, pty.slave, pty.slave];
+        // (As Bun: only a terminal made for this child becomes the terminal of the child's session.)
+        n.detached = n.ctty = pty.own;
+        stdio[0] = { kind: 3 };
+    }
     let proc;
     const r = io.spawn(n, (code, signal) => proc._exited(code, signal));
+    if (pty !== undefined) pty.release();
     if (typeof r === 'number') {
         const e = uvException(r, 'posix_spawn', String(cmd[0]));
         e.message = `Executable not found in $PATH: "${cmd[0]}"`;
         throw e;
     }
     proc = new Subprocess(r, options);
+    if (pty !== undefined) {
+        proc.terminal = pty.terminal;
+        proc.stdin = proc.stdout = proc.stderr = null;
+    }
     const feed = stdio[0].feed;
     if (feed !== undefined && proc.stdin) {
         const w = proc.stdin;
@@ -196,6 +215,9 @@ function spawn(cmd, options) {
 function spawnSync(cmd, options) {
     if (cmd && !Array.isArray(cmd) && typeof cmd === 'object') { options = cmd; cmd = cmd.cmd; }
     options = Object.assign({ _stdinDefault: null, _stderrDefault: 'pipe' }, options);
+    if (options.terminal !== undefined && options.terminal !== null) {
+        throw require('internal/errors').makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'terminal option is only supported for Bun.spawn, not Bun.spawnSync');
+    }
     const { n, stdio } = nativeOptions(cmd, options);
     const feed = stdio[0].feed;
     if (feed !== undefined) {

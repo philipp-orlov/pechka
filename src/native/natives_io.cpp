@@ -10,6 +10,9 @@
 //   close(fd)               stop watching and close.
 //   spawn(options, onExit)  {pid, stdin, stdout, stderr} or -errno; onExit(exitCode, signal) once.
 //   spawnSync(options)      {status, signal, stdout, stderr, timedOut, overflow} or -errno.
+//   ptyOpen(cols, rows)     [master, slave] of a new pseudo-terminal or -errno (POSIX); ptyResize, ptyFlags,
+//                           ptySetFlag and ptyRaw work on the master (Bun.Terminal).
+//   readRef(fd, hold)       whether a descriptor that reads or writes holds the loop (POSIX).
 //
 // On Windows a descriptor has no readiness to watch: a pipe made for a child is overlapped, with a read and a write in
 // flight on the loop's completion port; any other (a console, a pipe or a file the process was given) is read by a
@@ -24,6 +27,8 @@
 #include <set>
 #include <thread>
 #else
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -364,6 +369,7 @@ struct Pipe
     Value onData;
     bool reading = false;
     bool refHeld = false;
+    bool unrefd = false;     ///< the program let go of it (readRef): it does not hold the loop
     bool pollable = true;    ///< epoll takes it; a regular file does not, and is read from posted tasks instead
     bool postQueued = false;
     struct Pending
@@ -396,7 +402,7 @@ struct Io
     void rearm(Pipe& p)
     {
         const std::uint32_t events = (p.reading ? net::FdWatcher::Readable : 0u) | (p.writes.empty() ? 0u : net::FdWatcher::Writable);
-        const bool wantRef = events != 0;
+        const bool wantRef = events != 0 && !p.unrefd;
         if (wantRef != p.refHeld) {
             wantRef ? rt.ref() : rt.unref();
             p.refHeld = wantRef;
@@ -578,6 +584,7 @@ sys::SpawnOptions spawnOptions(const Value& o)
             s.stdioFd[i] = fds.get(i).toInt();
     }
     s.detached = o.get("detached").toBool();
+    s.controllingTty = o.get("ctty").toBool();
     s.verbatimArguments = o.get("verbatim").toBool();
     if (o.get("uid").isNumber())
         s.uid = o.get("uid").toInt();
@@ -859,6 +866,99 @@ void installIoNatives(Runtime& rt, Value& native)
         out.set("overflow", Value(r.overflow));
         return out;
     }, 1);
+#if !defined(_WIN32)
+    def(ctx, n, "readRef", [io](CallInfo& ci) -> Value {
+        const auto it = io->pipes.find(ci.arg(0).toInt());
+        if (it != io->pipes.end()) {
+            it->second->unrefd = !ci.arg(1).toBool();
+            io->rearm(*it->second);
+        }
+        return Value::undefined();
+    }, 2);
+    // A pseudo-terminal with Bun's line settings: the system's defaults and BRKINT, IXANY, IMAXBEL and UTF-8 input.
+    // The master does not block and neither end passes to a child by itself (spawn gives the slave as 0, 1 and 2).
+    def(ctx, n, "ptyOpen", [&ctx](CallInfo& ci) -> Value {
+        const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+        if (master < 0)
+            return Value(-errno);
+        char name[128];
+        int slave = -1;
+#if defined(__APPLE__)
+        const bool named = ::grantpt(master) == 0 && ::unlockpt(master) == 0 && ::ioctl(master, TIOCPTYGNAME, name) == 0;
+#else
+        const bool named = ::grantpt(master) == 0 && ::unlockpt(master) == 0 && ::ptsname_r(master, name, sizeof name) == 0;
+#endif
+        if (named)
+            slave = ::open(name, O_RDWR | O_NOCTTY | O_CLOEXEC);
+        if (slave < 0) {
+            const int e = errno;
+            ::close(master);
+            return Value(-e);
+        }
+        ::fcntl(master, F_SETFD, FD_CLOEXEC);
+        ::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL) | O_NONBLOCK);
+        struct termios t;
+        if (::tcgetattr(slave, &t) == 0) {
+            t.c_iflag |= BRKINT | IXANY | IMAXBEL;
+            t.c_cflag |= HUPCL;
+#if defined(IUTF8)
+            t.c_iflag |= IUTF8;
+#endif
+            ::tcsetattr(slave, TCSANOW, &t);
+        }
+        struct winsize size = {};
+        size.ws_col = static_cast<unsigned short>(ci.arg(0).toInt());
+        size.ws_row = static_cast<unsigned short>(ci.arg(1).toInt());
+        ::ioctl(master, TIOCSWINSZ, &size);
+        Value out = ctx.array();
+        out.push(Value(master));
+        out.push(Value(slave));
+        return out;
+    }, 2);
+    def(ctx, n, "ptyResize", [](CallInfo& ci) -> Value {
+        struct winsize size = {};
+        size.ws_col = static_cast<unsigned short>(ci.arg(1).toInt());
+        size.ws_row = static_cast<unsigned short>(ci.arg(2).toInt());
+        return Value(::ioctl(ci.arg(0).toInt(), TIOCSWINSZ, &size) == 0 ? 0 : -errno);
+    }, 3);
+    // The termios flag words: [input, output, local, control].
+    def(ctx, n, "ptyFlags", [&ctx](CallInfo& ci) -> Value {
+        struct termios t;
+        if (::tcgetattr(ci.arg(0).toInt(), &t) != 0)
+            return Value(-errno);
+        Value out = ctx.array();
+        for (const tcflag_t f : {t.c_iflag, t.c_oflag, t.c_lflag, t.c_cflag})
+            out.push(Value(double(f)));
+        return out;
+    }, 1);
+    def(ctx, n, "ptySetFlag", [](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        struct termios t;
+        if (::tcgetattr(fd, &t) != 0)
+            return Value(-errno);
+        tcflag_t* const words[4] = {&t.c_iflag, &t.c_oflag, &t.c_lflag, &t.c_cflag};
+        *words[ci.arg(1).toInt() & 3] = tcflag_t(ci.arg(2).toDouble());
+        return Value(::tcsetattr(fd, TCSANOW, &t) == 0 ? 0 : -errno);
+    }, 3);
+    // Raw mode as Bun sets it: no line editing, echo, signals or input translation; output processing stays.
+    def(ctx, n, "ptyRaw", [](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        struct termios t;
+        if (::tcgetattr(fd, &t) != 0)
+            return Value(-errno);
+        const tcflag_t input = BRKINT | ICRNL | IXON, local = ISIG | ICANON | ECHO | IEXTEN;
+        if (ci.arg(1).toBool()) {
+            t.c_iflag &= ~input;
+            t.c_lflag &= ~local;
+            t.c_cc[VMIN] = 1;
+            t.c_cc[VTIME] = 0;
+        } else {
+            t.c_iflag |= input;
+            t.c_lflag |= local;
+        }
+        return Value(::tcsetattr(fd, TCSANOW, &t) == 0 ? 0 : -errno);
+    }, 2);
+#endif
     def(ctx, n, "which", [&ctx](CallInfo& ci) -> Value {
         const std::string found = sys::findProgram(ci.arg(0).toString(), ci.arg(1).toString());
         return found.empty() ? Value::null() : ctx.str(found);

@@ -1,0 +1,51 @@
+0 Terminal close closed controlFlags inputFlags localFlags outputFlags ref resize setRawMode unref write constructor Terminal
+TypeError ERR_ILLEGAL_CONSTRUCTOR Terminal constructor cannot be invoked without 'new'
+Error undefined Terminal constructor requires an options object
+Error undefined Terminal constructor requires an options object
+TypeError ERR_INVALID_ARG_TYPE The "name" property must be of type string, got number
+Terminal {
+  close: [Function: close],
+  closed: false,
+  controlFlags: 1215,
+  inputFlags: 27906,
+  localFlags: 35387,
+  outputFlags: 5,
+  ref: [Function: ref],
+  resize: [Function: resize],
+  setRawMode: [Function: setRawMode],
+  unref: [Function: unref],
+  write: [Function: write],
+  [Symbol(Symbol.asyncDispose)]: [Function: asyncDispose],
+}
+[object Terminal] [] false
+write 6 2 0
+"hello\r\nA\r\n" true
+Error write() requires data argument
+Error write() argument must be a string or ArrayBuffer
+Error resize() requires valid cols argument
+Error resize() requires valid cols argument
+Error resize() requires valid cols argument
+Error resize() requires valid cols argument
+Error resize() requires valid rows argument
+raw 26624 5 2608 1215
+cooked 27906 5 35387 1215
+no echo 35379
+undefined undefined undefined undefined
+null null null true
+code 0
+"40 120\r\nall-tty\r\ndumb\r\ndone1\r\n" false
+"second\r\n"
+exit true 0 null
+close undefined true undefined
+Error undefined Terminal is closed
+Error undefined Terminal is closed
+Error undefined Terminal is closed
+TypeError ERR_INVALID_ARG_TYPE terminal is closed
+flags 0 0 0 0
+null null null Terminal false
+code 3
+ended [ 1, null, true ] "abc\r\n20 90\r\ngot:abc\r\n"
+code 7 "ready\r\n20 90\r\nwinch\r\n^Cint\r\n"
+TypeError ERR_INVALID_ARG_TYPE terminal option is only supported for Bun.spawn, not Bun.spawnSync
+true undefined true
+exit 0
