@@ -169,6 +169,7 @@ class Run {
         st.assertionsExpected = null;
         st.hasAssertions = false;
         st.finishedHooks = [];
+        st.outcome = null;
         // Snapshot names: the describe blocks and the test, joined by spaces.
         st.testName = (() => { const parts = []; for (let n = t; n && n.parent; n = n.parent) parts.unshift(n.name); return parts.filter((x) => x !== '').join(' '); })();
         const start = now();
@@ -193,6 +194,12 @@ class Run {
         st.finishedHooks = null;
         this.expects += st.expectCalls;
         const time = now() - start;
+        // node:test: a test that calls t.skip() or t.todo() while it runs is counted as that.
+        if (st.outcome) {
+            this.counts[st.outcome]++;
+            if (!quiet) out(`${st.outcome === 'skip' ? yellow('»') : dim('✎')} ${dim(name)}`);
+            return;
+        }
         const inverted = mode === 'failing' || mode === 'todo';
         if (inverted) {
             if (error) { this.counts.pass++; if (!quiet) out(`${green('✓')} ${name} ${dim(ms(time))}`); return; }

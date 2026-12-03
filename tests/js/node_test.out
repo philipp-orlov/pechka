@@ -1,0 +1,92 @@
+true true true true undefined
+after afterEach assert before beforeEach describe getTestContext it mock only run skip snapshot suite test todo
+MockTracker constructor fn getter method module property reset restoreAll setter timers
+the todo suite is read
+before all
+add 2 callCount calls constructor mockImplementation mockImplementationOnce resetCalls restore
+[ "arguments", "error", "result", "stack", "target", "this" ] [ 3, 4 ] 7 undefined {
+  x: 1,
+} undefined object
+2 2
+once 2
+always
+0
+10
+undefined undefined
+boom true
+replaced original
+0 0 2 0
+3 A true true
+undefined 1
+mocked true 1
+orig2
+orig3 orig3
+orig4 false
+not a method throws TypeError ERR_INVALID_ARG_VALUE The argument 'methodName' must be a method. Received 'nope'
+42 1
+8 1
+1 4
+2 1 accessCount accesses constructor mockImplementation mockImplementationOnce resetAccesses restore
+1
+mock.module ERR_NOT_IMPLEMENTED
+MockTimers constructor enable reset runAll setTime tick
+i400 t500 i400
+i400 t500 i400 t1000
+i400 t500 i400 t1000 last
+the context the context sample.test.mjs false false null 0 undefined []
+after afterEach assert attempt before beforeEach constructor describe diagnostic error filePath fullName mock name passed plan runOnly signal skip tags test todo waitFor workerId
+true MockTracker false function false
+a diagnostic
+5 undefined undefined
+runOnly ERR_NOT_IMPLEMENTED
+assert.snapshot ERR_NOT_IMPLEMENTED
+child: child | the context > child
+true undefined
+the context > level 1 > level 2
+object
+inside ran
+t.after ran
+suite before
+beforeEach object one
+one
+afterEach one true
+beforeEach object two
+two
+afterEach two true
+beforeEach object deep
+nested beforeEach
+deep | a suite > nested > deep
+afterEach deep true
+suite after
+after all
+error: plan expected 2 assertions but received 1
+(fail) plan not met
+error: test timed out after 20ms
+(fail) too slow
+error: given to done
+(fail) done with an error
+(fail) fails
+ 11 pass
+ 5 skip
+ 4 todo
+ 4 fail
+Ran 24 tests across 1 file.
+status 1
+after afterEach assert before beforeEach default describe getTestContext it mock only run skip snapshot suite test todo
+test throws Error Cannot use test outside of the test runner. Run "bun test" to run tests.
+it throws Error Cannot use test outside of the test runner. Run "bun test" to run tests.
+describe throws Error Cannot use describe outside of the test runner. Run "bun test" to run tests.
+suite throws Error Cannot use describe outside of the test runner. Run "bun test" to run tests.
+before throws Error Cannot use beforeAll() outside of the test runner. Run "bun test" to run tests.
+after throws Error Cannot use afterAll() outside of the test runner. Run "bun test" to run tests.
+beforeEach undefined
+afterEach undefined
+test.skip throws Error Cannot use test.skip outside of the test runner. Run "bun test" to run tests.
+test.todo throws Error Cannot use test.todo outside of the test runner. Run "bun test" to run tests.
+test.only throws Error Cannot use test outside of the test runner. Run "bun test" to run tests.
+describe.skip throws Error Cannot use describe.skip outside of the test runner. Run "bun test" to run tests.
+mock.fn number
+getTestContext undefined
+run string
+snapshot string
+exit 0
