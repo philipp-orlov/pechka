@@ -49,6 +49,7 @@
 #include <openssl/x509v3.h>
 
 #include <cstring>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
@@ -388,11 +389,25 @@ void installPkeyNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("pkey", n);
 
+    // lastError() -> [code, message] as Node names an OpenSSL error: "ERR_OSSL_PEM_NO_START_LINE" and OpenSSL's line.
     def(ctx, n, "lastError", [&ctx](CallInfo&) -> Value {
         const unsigned long e = ERR_peek_last_error();
-        const char* reason = e ? ERR_reason_error_string(e) : nullptr;
         ERR_clear_error();
-        return ctx.str(reason ? reason : "");
+        if (!e)
+            return Value::null();
+        std::string code = "ERR_OSSL_";
+        const int lib = ERR_GET_LIB(e);
+        const char* prefix = lib == ERR_LIB_PEM ? "PEM_" : lib == ERR_LIB_EVP ? "EVP_" : lib == ERR_LIB_RSA ? "RSA_" : lib == ERR_LIB_EC ? "EC_"
+                           : lib == ERR_LIB_ASN1 ? "ASN1_" : lib == ERR_LIB_X509 ? "X509_" : lib == ERR_LIB_BN ? "BN_" : lib == ERR_LIB_DH ? "DH_"
+                           : lib == ERR_LIB_DSA ? "DSA_" : lib == ERR_LIB_PKCS12 ? "PKCS12_" : lib == ERR_LIB_CRYPTO ? "CRYPTO_" : "";
+        code += prefix;
+        const char* reason = ERR_reason_error_string(e);
+        for (const char* p = reason ? reason : "ERROR"; *p; ++p)
+            code += std::isalnum(static_cast<unsigned char>(*p)) ? char(std::toupper(static_cast<unsigned char>(*p))) : '_';
+        char line[256];
+        ERR_error_string_n(e, line, sizeof line);
+        const Value pair[] = {ctx.str(code), ctx.str(line)};
+        return ctx.array(pair, 2);
     }, 0);
 
     def(ctx, n, "parse", [&ctx](CallInfo& ci) -> Value {
@@ -619,10 +634,10 @@ void installPkeyNatives(Runtime& rt, Value& native)
         EVP_PKEY_CTX* pc = name ? EVP_PKEY_CTX_new_from_name(nullptr, name, nullptr) : nullptr;
         if (pc && params && EVP_PKEY_fromdata_init(pc) == 1 && EVP_PKEY_fromdata(pc, &pkey, priv ? EVP_PKEY_KEYPAIR : EVP_PKEY_PUBLIC_KEY, params) != 1)
             pkey = nullptr;
-        // A private number that does not give the public point is refused.
+        // A private number out of the curve's range, or one that does not give the public point, is refused.
         if (pkey && type == "ec" && priv) {
             EVP_PKEY_CTX* check = EVP_PKEY_CTX_new_from_pkey(nullptr, pkey, nullptr);
-            if (EVP_PKEY_pairwise_check(check) != 1) {
+            if (EVP_PKEY_check(check) != 1) {
                 EVP_PKEY_free(pkey);
                 pkey = nullptr;
             }
@@ -925,6 +940,14 @@ void installPkeyNatives(Runtime& rt, Value& native)
         o.set("infoAccess", extensionValue(ctx, x, NID_info_access));
         o.set("validFrom", timeValue(ctx, X509_get0_notBefore(x)));
         o.set("validTo", timeValue(ctx, X509_get0_notAfter(x)));
+        // The same two as milliseconds since 1970, for the Date properties.
+        const auto ms = [](const ASN1_TIME* t) {
+            std::tm tm{};
+            ASN1_TIME_to_tm(t, &tm);
+            return Value(double(timegm(&tm)) * 1000.0);
+        };
+        o.set("validFromMs", ms(X509_get0_notBefore(x)));
+        o.set("validToMs", ms(X509_get0_notAfter(x)));
         o.set("fingerprint", fingerprintValue(ctx, x, EVP_sha1()));
         o.set("fingerprint256", fingerprintValue(ctx, x, EVP_sha256()));
         o.set("fingerprint512", fingerprintValue(ctx, x, EVP_sha512()));

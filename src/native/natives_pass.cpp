@@ -5,6 +5,8 @@
 //   hash(password, algorithm, memoryCost, timeCost, cost, callback?) -> the encoded hash, or callback(error, hash)
 //     algorithm: 0 bcrypt, 1 argon2d, 2 argon2i, 3 argon2id
 //   verify(password, encoded, callback?) -> bool, or callback(error, bool)
+//   argon2(password, salt, type, memoryKiB, passes, lanes, tagLength, secret, associated, callback?) -> the raw tag
+//     (Uint8Array), or callback(error, tag); type: 0 argon2d, 1 argon2i, 2 argon2id (node:crypto's argon2)
 // With a callback the work runs on the pool: a hash takes tens of milliseconds by design.
 #ifdef _WIN32
 #include <windows.h>
@@ -13,6 +15,7 @@
 #include <openssl/rand.h>
 #endif
 
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -118,6 +121,55 @@ void installPassNatives(Runtime& rt, Value& native)
         });
         return Value::undefined();
     }, 6);
+
+    def(ctx, n, "argon2", [&rt](CallInfo& ci) -> Value {
+        struct TagJob
+        {
+            std::string password, salt, secret, associated, result, error;
+            pass::Argon2Params params;
+            void run()
+            {
+                try {
+                    result = pass::argon2(password, salt, params, secret, associated);
+                } catch (const std::exception& e) {
+                    error = e.what();
+                }
+            }
+        };
+        auto job = std::make_shared<TagJob>();
+        job->password = bytesOf(ci.arg(0));
+        job->salt = bytesOf(ci.arg(1));
+        const int type = ci.arg(2).toInt();
+        job->params.type = type == 0 ? pass::Argon2Type::D : type == 1 ? pass::Argon2Type::I : pass::Argon2Type::Id;
+        job->params.memoryKiB = std::uint32_t(ci.arg(3).toDouble());
+        job->params.passes = std::uint32_t(ci.arg(4).toDouble());
+        job->params.lanes = std::uint32_t(ci.arg(5).toDouble());
+        job->params.tagLength = std::uint32_t(ci.arg(6).toDouble());
+        if (!ci.arg(7).isNullish())
+            job->secret = bytesOf(ci.arg(7));
+        if (!ci.arg(8).isNullish())
+            job->associated = bytesOf(ci.arg(8));
+        const auto tag = [&rt](const std::string& bytes) {
+            Value u8 = rt.context().newUint8Array(bytes.size());
+            if (!bytes.empty())
+                std::memcpy(u8.bytes().data, bytes.data(), bytes.size());
+            return u8;
+        };
+        const Value cb = ci.arg(9);
+        if (!cb.isFunction()) {
+            job->run();
+            if (!job->error.empty())
+                ci.fail(script::ErrorCode::Exception, job->error);
+            return tag(job->result);
+        }
+        rt.runBlocking([job] { job->run(); }, [&rt, job, cb, tag] {
+            if (!job->error.empty())
+                cb.call({rt.context().str(job->error)});
+            else
+                cb.call({Value::null(), tag(job->result)});
+        });
+        return Value::undefined();
+    }, 10);
 
     def(ctx, n, "verify", [&rt](CallInfo& ci) -> Value {
         struct VerifyJob

@@ -1,0 +1,122 @@
+Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH Hash Hmac KeyObject Sign Verify X509Certificate argon2 argon2Sync checkPrime checkPrimeSync constants createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createHash createHmac createPrivateKey createPublicKey createSecretKey createSign createVerify diffieHellman generateKey generateKeyPair generateKeyPairSync generateKeySync generatePrime generatePrimeSync getCipherInfo getCiphers getCurves getDiffieHellman getFips getHashes getRandomValues hash hkdf hkdfSync pbkdf2 pbkdf2Sync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomBytes randomFill randomFillSync randomInt randomUUID randomUUIDv7 scrypt scryptSync secureHeapUsed setEngine setFips sign subtle timingSafeEqual verify webcrypto
+Hash 2 |  | constructor(2) copy(1) _transform(3) _flush(1) update(2) digest(1) | LazyTransform
+Hmac 3 |  | constructor(3) update(2) digest(1) _transform(3) _flush(1) | LazyTransform
+Cipheriv 4 |  | constructor(4) setAutoPadding(1) getAuthTag(0) setAAD(2) _transform(3) _flush(1) update(3) final(1) | LazyTransform
+Decipheriv 4 |  | constructor(4) setAutoPadding(1) setAuthTag(2) setAAD(2) _transform(3) _flush(1) update(3) final(1) | LazyTransform
+KeyObject 2 | from | equals(1) type<get> constructor(2) | Object
+Sign 2 |  | constructor(2) _write(3) update(2) sign(2) | Writable
+Verify 2 |  | constructor(2) _write(3) update(2) verify(3) | Writable
+ECDH 2 | convertKey | getPublicKey(2) getPrivateKey(1) setPublicKey(2) setPrivateKey(2) generateKeys(0) computeSecret(3) constructor(2) | Object
+DiffieHellman 2 |  | generateKeys(0) computeSecret(1) getPrime(0) getGenerator(0) getPublicKey(0) getPrivateKey(0) setPublicKey(1) setPrivateKey(1) constructor(2) | Object
+DiffieHellmanGroup 1 |  | generateKeys(0) computeSecret(1) getPrime(0) getGenerator(0) getPublicKey(0) getPrivateKey(0) constructor(1) | Object
+X509Certificate 1 |  | ca<get> checkEmail(2) checkHost(2) checkIP(1) checkIssued(1) checkPrivateKey(1) fingerprint<get> fingerprint256<get> fingerprint512<get> infoAccess<get> issuer<get> issuerCertificate<get> keyUsage<get> publicKey<get> raw<get> serialNumber<get> signatureAlgorithm<get> signatureAlgorithmOid<get> subject<get> subjectAltName<get> toJSON(0) toLegacyObject(0) toString(0) validFrom<get> validFromDate<get> validTo<get> validToDate<get> verify(1) constructor(1) | Object
+Certificate 0 | exportChallenge,exportPublicKey,verifySpkac |  | Object
+secret 16 undefined undefined <Buffer 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f> {
+  kty: "oct",
+  k: "AAECAwQFBgcICQoLDA0ODw",
+} [] [object KeyObject]
+true false true constructor,export,symmetricKeySize,toCryptoKey
+444dff8f11beaf9005fa2c4e7a45cceba6c85377b085b209d25f4bef40ffc4e3 281567ab2f4cf0d73d3198225b8b8393
+private rsa {
+  modulusLength: 1024,
+  publicExponent: 65537n,
+} undefined constructor,export,toCryptoKey true [] [object KeyObject]
+true true true true
+public rsa {
+  modulusLength: 1024,
+  publicExponent: 65537n,
+} true true true true
+true true 7576b455620b6dd351b7bba2dbd75802ae6c5054 8d228ba67c296f0305f9d78ffdc85ed71cec50f5 48aecd180f61259581cba3d8d3b701cd54477378 74dc4fe79835fea1e0cc15e09d547f21e2197266
+kty,n,e,d,p,q,dp,dq,qi {
+  kty: "RSA",
+  n: "0CtkBd-VS2Lu9rXbvM7FHATWHEhJtmTxaHTvla8Xym9A11a7iiqMDNPr1r87o5Sb-AvkgIbq5tZFPt5_Fk3jr53IHItoGGnT1P-hkeL72r78DpBmxzE20NO4SoNXZeWMC1EMdE3PH2VarW67BEDDr_VgqpmD0Z6Le8R5PbzAjdE",
+  e: "AQAB",
+} true true
+true true true true
+-----BEGIN ENCRYPTED PRIVATE KEY----- true -----BEGIN RSA PRIVATE KEY-----|Proc-Type: 4,ENCRYPTED
+private ec {
+  namedCurve: "prime256v1",
+} {
+  namedCurve: "prime256v1",
+} true true true true true
+kty,x,y,crv,d P-256 true true
+ed25519 {} true crv,d,x,kty Ed25519 true true
+x25519 X25519
+private from public pem ERR Error ERR_OSSL 
+private from garbage ERR Error ERR_OSSL 
+public from garbage ERR Error ERR_OSSL 
+encrypted, no passphrase ERR TypeError ERR_MISSING_PASSPHRASE "Passphrase required for encrypted key"
+encrypted, wrong passphrase ERR Error ERR_OSSL 
+private from number ERR TypeError ERR_INVALID_ARG_TYPE "The \"key\" argument must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView. Received type number (5)"
+public from secret ERR TypeError ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE "Invalid key object type secret, expected private."
+secret from number ERR TypeError ERR_INVALID_ARG_TYPE "The \"key\" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView. Received type number (5)"
+export sec1 of rsa ERR Error ERR_CRYPTO_INCOMPATIBLE_KEY_OPTIONS "The selected key encoding sec1 can only be used for EC keys."
+export no options ERR TypeError ERR_INVALID_ARG_TYPE "The \"options\" argument must be of type object. Received undefined"
+export public no type ERR TypeError ERR_INVALID_ARG_VALUE "The property 'options.type' is invalid. Received undefined"
+export bad format ERR TypeError ERR_INVALID_ARG_VALUE "The property 'options.format' is invalid. Received 'x'"
+der no type ERR TypeError ERR_INVALID_ARG_VALUE "The property 'options.type' is invalid. Received undefined"
+new KeyObject ERR TypeError ERR_INVALID_ARG_TYPE "The \"handle\" argument must be of type object. Received an instance of Object"
+new KeyObject bad ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'type' is invalid. Received 'foo'"
+secret 16 16
+{
+  namedCurve: "prime256v1",
+} public
+from non key ERR TypeError ERR_INVALID_ARG_TYPE "The \"key\" argument must be an instance of CryptoKey. Received an instance of Object"
+function
+41ef47c85ada50a34b4f7bcd45c4eed0f3918d2d7604842ece01899b4b11d4cea7ff8abe0bb272ae1f5736e9e65ddaf84ecd068cd228a0abb58422bf146745cec52839512cd74560aea5dc90691a8612e0303c5323ef073f44cb0c478027adafe293784d8ff39f3db33778afc1ca5c93470df3bd5c522072e7a154a768c76f3c true false true true true
+Dr/1PplqhMtOUtnh7C4/h4sZX2D0pLdaUFwB5QyAwEKZML0F5UZCO4A3lOtF4HKwb3VItqCmbZa1f2iA4YnT/Bf85Xh7A3TnKNatfqlQ5FtunliWRJNGZ9Ej/vHoK9YM687W9YEtyCq3QeIxF/mE1eu+Rx1983Hh3nvq/0ICJ3U= 128 true true
+true function true true
+true true true false
+128 true true false false true
+48 64 true true false false true
+63e20a695d5f733b4ca3f272d530a0ce987e494d9efaf88129473638583f799c9fda6b500e9fc18d36122af69bd83cf7b70e03be266ce6a24333259dd9f17209 true true false
+sign callback null true
+verify callback null true
+sign with public ERR TypeError ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE "Invalid key object type public, expected private."
+sign bad digest ERR TypeError ERR_CRYPTO_INVALID_DIGEST "Invalid digest: nope"
+sign ed with digest ERR Error ERR_OSSL 
+sign no key ERR Error ERR_CRYPTO_SIGN_KEY_REQUIRED "No key provided to sign"
+sign text => 128
+createSign bad ERR TypeError ERR_CRYPTO_INVALID_DIGEST "Invalid digest: nope"
+createSign none ERR TypeError ERR_INVALID_ARG_TYPE "The \"algorithm\" argument must be of type string. Received undefined"
+verify garbage key ERR Error ERR_OSSL 
+verify secret key ERR TypeError ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE "Invalid key object type secret, expected private or public."
+secret text secret text secret text 128
+8cb9baef85becabd62acc57c32eeb41818eaad01b15d323e3c72768ce12758e2cc46fcb2697e303a735487c453b2525b947b75d51eca5f9bf457c50f26c9f5c993be57fc33eaeebe465e310467a95df5eaed668230f5b3c7f02b82ddfe1e2508470a3f3465c4c471fbb33b46eaa665495754a757931ad74ebcf7ebc36120a75c secret text secret text true
+privateDecrypt garbage ERR Error ERR_OSSL 
+privateDecrypt with public ERR TypeError ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE "Invalid key object type public, expected private."
+publicEncrypt too long ERR Error ERR_OSSL 
+publicEncrypt ec ERR Error ERR_OSSL 
+wrong label ERR Error ERR_OSSL 
+[ "publicKey", "privateKey" ] public private {
+  modulusLength: 1024,
+  publicExponent: 65537n,
+} true
+string -----BEGIN PUBLIC KEY----- true {
+  modulusLength: 1024,
+  publicExponent: 3n,
+}
+120 -----BEGIN EC PRIVATE KEY----- {
+  namedCurve: "secp384r1",
+}
+generate ed25519 => [ "ed25519", {} ]
+generate x25519 => [ "x25519", {} ]
+generate ec prime256v1 => {
+  namedCurve: "prime256v1",
+}
+generate ec bad ERR TypeError ERR_CRYPTO_INVALID_CURVE "Invalid EC curve name"
+generate ec none ERR TypeError ERR_INVALID_ARG_TYPE "The \"options.namedCurve\" property must be of type string. Received undefined"
+generate rsa no options ERR TypeError ERR_INVALID_ARG_TYPE "The \"options\" argument must be of type object. Received undefined"
+generate rsa no length ERR TypeError ERR_INVALID_ARG_TYPE "The \"options.modulusLength\" property must be of type number. Received undefined"
+generate unknown ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'type' must be a supported key type. Received 'foo'"
+generate jwk => crv,d,x,kty
+generateKeyPair null public private
+generateKeyPair null -----BEGIN PUBLIC KEY----- -----BEGIN PRIVATE KEY-----
+thrown ERR_CRYPTO_INVALID_CURVE Invalid EC curve name
+secret 32 15
+generateKey aes 100 ERR TypeError ERR_INVALID_ARG_VALUE "The property 'options.length' must be one of: 128, 192, 256"
+generateKey hmac 4 ERR RangeError ERR_OUT_OF_RANGE "The value of \"options.length\" is out of range. It must be >= 8 && <= 2147483647. Received 4"
+generateKey foo ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'type' must be a supported key type. Received 'foo'"
+generateKey no options ERR TypeError ERR_INVALID_ARG_TYPE "The \"options\" argument must be of type object. Received undefined"
+generateKey null 8
+exit 0

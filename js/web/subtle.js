@@ -717,4 +717,4 @@ Object.defineProperty(SubtleCrypto.prototype.deriveBits, 'length', { value: 2 })
 
 const subtle = new SubtleCrypto(kToken);
 
-module.exports = { SubtleCrypto, CryptoKey, subtle, fields, makeKey, kUsages };
+module.exports = { SubtleCrypto, CryptoKey, subtle, fields, importAny };

@@ -64,4 +64,4 @@ const codes = {
 
 function notImplemented(what) { return codes.ERR_NOT_IMPLEMENTED(what); }
 
-module.exports = { uvException, makeError, codes, notImplemented };
+module.exports = { uvException, makeError, codes, notImplemented, describe };

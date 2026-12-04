@@ -1,0 +1,247 @@
+true <Buffer 02> 02 8 613402d74e85d89ed5f3b4c81347da20ba9dfde5a663c3bc6d22406e1182505055b0c0f48888bd1886fc461238b766ab086b3b533cbf7c40120ee9695c4c91bca8a3b632eb633c9016972de2017ac4ce118a4b7a246fc741c207fa675a1ab500 96 0303030303030303030303030303030303030303030303030303030303030303 true
+4e45ba97e7293362a018dc80dbee91fa3c4ab5b11e739af038eb26a9433478a7910a67d2002b5911934be90c210670e6da90fa3d1ba16ea1642a3a15243330207e3530e661c92219b871766b1105e0b3fa32c778deb576760391e3b6a4a0ba92 4e45ba97e7293362a018dc80dbee91fa3c4ab5b11e739af038eb26a9433478a7910a67d2002b5911934be90c210670e6da90fa3d1ba16ea1642a3a15243330207e3530e661c92219b871766b1105e0b3fa32c778deb576760391e3b6a4a0ba92
+<Buffer 05> 96 true false [ "verifyError" ]
+8 <Buffer 02> 0 true
+true b95c799aa5dd388c6df5e72398cb9d7df40519e4 02 8 256 256 true undefined
+modp1 ERR Error ERR_CRYPTO_UNKNOWN_DH_GROUP "Unknown DH group"
+modp2 ERR Error ERR_CRYPTO_UNKNOWN_DH_GROUP "Unknown DH group"
+modp5 => 49ecaba9727a1af0636082c467485a1a9a04b669
+modp15 => 941a047738fe55333369e2b386b6d618c9fca5ff
+true true true
+dh group unknown ERR Error ERR_CRYPTO_UNKNOWN_DH_GROUP "Unknown DH group"
+dh bad prime arg ERR TypeError ERR_INVALID_ARG_TYPE "The \"sizeOrKey\" argument must be of type number, string, ArrayBuffer, Buffer, TypedArray, or DataView. Received an instance of Object"
+dh secret before keys ERR Error ERR_CRYPTO_OPERATION_FAILED "Failed to compute shared secret"
+dh public before keys ERR Error ERR_CRYPTO_INVALID_STATE "No public key - did you forget to generate one?"
+dh bad public ERR RangeError ERR_CRYPTO_INVALID_KEYTYPE "Supplied key is invalid"
+dh big public ERR RangeError ERR_CRYPTO_INVALID_KEYTYPE "Supplied key is invalid"
+dh size small ERR Error ERR_OSSL 
+041e18532fd4754c02f3041d9c75ceb33b83ffd81ac7ce4fe882ccb1c98bc5896ea46c311c4e2ff40dd96a3653e6e45445d32dfe486eced75c7a90c6a18881c0a3 031e18532fd4754c02f3041d9c75ceb33b83ffd81ac7ce4fe882ccb1c98bc5896e 0707070707070707070707070707070707070707070707070707070707070707
+69d220c6ab7e6194927a8ca5da112e573c08dfccb743d3f7f76900484511feb5 69d220c6ab7e6194927a8ca5da112e573c08dfccb743d3f7f76900484511feb5
+97 98 48 48 133 []
+031e18532fd4754c02f3041d9c75ceb33b83ffd81ac7ce4fe882ccb1c98bc5896e true
+ecdh bad curve ERR TypeError ERR_CRYPTO_INVALID_CURVE "Invalid EC curve name"
+ecdh bad public ERR Error ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY "Public key is not valid for specified curve"
+ecdh other curve ERR Error ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY "Public key is not valid for specified curve"
+ecdh no keys ERR Error ERR_CRYPTO_INVALID_STATE "Failed to get ECDH public key"
+ecdh no private ERR Error ERR_CRYPTO_INVALID_STATE "Failed to get ECDH private key"
+ecdh bad private ERR RangeError ERR_CRYPTO_INVALID_KEYTYPE "Private key is not valid for specified curve"
+ecdh bad format ERR TypeError ERR_CRYPTO_ECDH_INVALID_FORMAT "Invalid ECDH format: nope"
+convertKey bad ERR Error ERR_CRYPTO_OPERATION_FAILED "Failed to convert Buffer to EC_POINT"
+1777fb18fcbc8005cb949e1826d5e336e662f13af7ebcaa89b5e9ff786f0542f 1777fb18fcbc8005cb949e1826d5e336e662f13af7ebcaa89b5e9ff786f0542f 76083e3ee58d42d1be2bafe7e69e91864bb06d60
+diffieHellman mixed => [ "TypeError", "ERR_INVALID_ARG_VALUE" ]
+diffieHellman no public ERR TypeError ERR_INVALID_ARG_VALUE "The property 'options.publicKey' is invalid. Received undefined"
+diffieHellman public as private ERR TypeError ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE "Invalid key object type public, expected private."
+diffieHellman rsa => [ "TypeError", "ERR_INVALID_ARG_VALUE" ]
+true 3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865 24156e2c35525baaf3d0fbb92b734c80 1673780341338b6e
+hkdf null true 9ca0d662557439e3b83365f2da4626d3
+hkdf bad digest ERR TypeError ERR_CRYPTO_INVALID_DIGEST "Invalid digest: nope"
+hkdf too long ERR RangeError ERR_CRYPTO_INVALID_KEYLEN "Invalid key length"
+hkdf bad key ERR TypeError ERR_INVALID_ARG_TYPE "The \"ikm\" argument must be of type string or an instance of SecretKeyObject, ArrayBuffer, TypedArray, DataView, or Buffer. Received type number (5)"
+hkdf no callback ERR TypeError ERR_INVALID_ARG_TYPE "The \"callback\" argument must be of type function. Received undefined"
+hkdf negative ERR RangeError ERR_OUT_OF_RANGE "The value of \"length\" is out of range. It must be >= 0 && <= 4294967296. Received -1"
+pbkdf2 null 72aecd14244887c316e24019c7e020b5
+scrypt undefined c5d06c368e4a07b8a98e9a06773fcf4a
+pbkdf2 bad digest ERR TypeError ERR_CRYPTO_INVALID_DIGEST "Invalid digest: nope"
+pbkdf2 no digest ERR TypeError ERR_INVALID_ARG_TYPE "The \"digest\" argument must be of type string. Received undefined"
+pbkdf2 iterations 0 ERR RangeError ERR_OUT_OF_RANGE "The value of \"iterations\" is out of range. It must be >= 1 and <= 2147483647. Received 0"
+scrypt bad N => [ "RangeError", "ERR_CRYPTO_INVALID_SCRYPT_PARAMS" ]
+true 8 true bigint true false true false
+true 11n
+generatePrime undefined 5
+checkPrime undefined true
+generatePrime 0 ERR RangeError ERR_OUT_OF_RANGE "The value of \"size\" is out of range. It must be >= 1 && <= 2147483647. Received 0"
+generatePrime text ERR TypeError ERR_INVALID_ARG_TYPE "The \"size\" argument must be of type number. Received type string ('a')"
+generatePrime bad add ERR RangeError ERR_OUT_OF_RANGE "invalid options.add"
+subject "C=US\nST=California\nL=San Francisco\nO=Example Org\nOU=Unit\nCN=example.com\nemailAddress=admin@example.com" "CN=leaf.example.com"
+issuer "C=US\nST=California\nL=San Francisco\nO=Example Org\nOU=Unit\nCN=example.com\nemailAddress=admin@example.com" "C=US\nST=California\nL=San Francisco\nO=Example Org\nOU=Unit\nCN=example.com\nemailAddress=admin@example.com"
+subjectAltName "DNS:example.com, DNS:*.example.org, IP Address:127.0.0.1, email:admin@example.com, URI:https://example.com/" undefined
+infoAccess "OCSP - URI:http://ocsp.example.com/\nCA Issuers - URI:http://ca.example.com/ca.crt\n" undefined
+validFrom "Dec  3 23:57:35 2026 GMT" "Dec  3 23:57:35 2026 GMT"
+validTo "Nov  9 23:57:35 2126 GMT" "Nov  9 23:57:35 2126 GMT"
+fingerprint "C2:4F:DE:34:BE:82:8F:60:A3:C3:3F:9B:A6:AC:6B:98:92:BA:D7:DF" "42:DB:D2:BC:03:01:CA:E7:F4:55:7E:56:32:6E:5F:CD:D4:F4:CE:10"
+fingerprint256 "0C:D6:07:DC:5D:15:91:60:52:7E:B0:4D:3D:06:20:01:57:7A:B2:56:1A:EF:F3:27:9C:4F:C1:29:BF:CE:71:E5" "A8:C9:9D:ED:0B:98:3F:93:00:95:C6:3F:AE:07:57:C5:49:40:F2:75:DE:56:A3:20:10:9E:E1:DC:23:6D:39:F7"
+fingerprint512 "5C:23:32:D7:DD:36:E0:6F:75:6A:A4:74:A3:A7:FF:B0:92:1F:BA:0B:14:10:54:FB:17:E4:CC:7C:7B:BC:C5:B1:F7:9D:16:92:2D:DC:CE:CE:48:CC:E3:CA:51:97:94:08:22:47:72:48:8A:8A:5E:95:FF:C1:57:ED:25:29:B4:35" "DD:DA:AA:BD:54:A4:EF:88:FF:42:A8:FE:C4:72:DF:0B:43:7C:83:10:0B:13:67:F8:DA:6A:CF:14:D0:A8:21:1B:AE:13:4F:04:43:93:4D:13:8D:07:4C:35:66:7C:0E:D6:66:48:C7:FF:3D:43:40:02:0D:00:E0:7E:4C:E4:11:87"
+serialNumber "1234ABCD" "4D"
+ca true false
+keyUsage ["1.3.6.1.5.5.7.3.1","1.3.6.1.5.5.7.3.2"] undefined
+signatureAlgorithm "sha256WithRSAEncryption" "sha256WithRSAEncryption"
+signatureAlgorithmOid "1.2.840.113549.1.1.11" "1.2.840.113549.1.1.11"
+issuerCertificate undefined undefined
+true 3153600000000 c24fde34be828f60a3c33f9ba6ac6b9892bad7df 987 public rsa {
+  namedCurve: "prime256v1",
+} true
+example.com *.example.org undefined undefined example.com undefined admin@example.com undefined 127.0.0.1 undefined leaf.example.com undefined
+true true false true false true true false
+true true [] [object X509Certificate] true
+subject,issuer,subjectaltname,infoAccess,modulus,exponent,bits,pubkey,valid_from,valid_to,fingerprint,fingerprint256,fingerprint512,ext_key_usage,serialNumber,raw,ca [Object: null prototype] {
+  C: "US",
+  ST: "California",
+  L: "San Francisco",
+  O: "Example Org",
+  OU: "Unit",
+  CN: "example.com",
+  emailAddress: "admin@example.com",
+} example.com DNS:example.com, DNS:*.example.org, IP Address:127.0.0.1, email:admin@example.com, URI:https://example.com/ [Object: null prototype] {
+  "OCSP - URI": [ "http://ocsp.example.com/" ],
+  "CA Issuers - URI": [ "http://ca.example.com/ca.crt" ],
+} true 1024 0x10001 Dec  3 23:57:35 2026 GMT Nov  9 23:57:35 2126 GMT true 1234ABCD [
+  "1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.2"
+] 256 162 true
+subject,issuer,subjectaltname,infoAccess,bits,pubkey,asn1Curve,nistCurve,valid_from,valid_to,fingerprint,fingerprint256,fingerprint512,ext_key_usage,serialNumber,raw,ca [Object: null prototype] {
+  CN: "leaf.example.com",
+} 256 prime256v1 P-256 65
+x509 garbage => [ "Error", "ERR_CRYPTO_INVALID_STATE" ]
+x509 number ERR TypeError ERR_INVALID_ARG_TYPE "X509Certificate constructor argument must be a Buffer, TypedArray, or string"
+x509 call ERR TypeError ERR_ILLEGAL_CONSTRUCTOR "X509Certificate constructor cannot be invoked without 'new'"
+x509 verify private => [ "TypeError", "ERR_INVALID_ARG_VALUE" ]
+x509 verify text ERR TypeError ERR_INVALID_ARG_TYPE "The \"pkey\" argument must be of type KeyObject. Received type string ('x')"
+x509 checkIssued text ERR TypeError ERR_INVALID_ARG_TYPE "issuer must be a JSX509Certificate"
+x509 checkPrivateKey public => [ "TypeError", "ERR_INVALID_ARG_VALUE" ]
+x509 checkHost number ERR TypeError ERR_INVALID_ARG_TYPE "host must be a string"
+x509 checkHost bad subject ERR TypeError ERR_INVALID_ARG_VALUE "subject must be 'always' or 'never'"
+true false this-is-a-challenge <Buffer 74 68 69 73 2d 69 73 2d 61 2d 63 68 61 6c 6c 65 6e 67 65> true  
+function function true true [ "verifySpkac", "exportPublicKey", "exportChallenge" ]
+spkac number ERR TypeError ERR_INVALID_ARG_TYPE "The \"spkac\" argument must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView. Received type number (5)"
+[ "secp224r1", "prime256v1", "secp384r1", "secp521r1" ] true true
+getCipherInfo aes-256-gcm => {
+  mode: "gcm",
+  name: "id-aes256-gcm",
+  nid: 901,
+  blockSize: 1,
+  ivLength: 12,
+  keyLength: 32,
+}
+getCipherInfo AES-128-CBC => {
+  mode: "cbc",
+  name: "aes-128-cbc",
+  nid: 419,
+  blockSize: 16,
+  ivLength: 16,
+  keyLength: 16,
+}
+getCipherInfo aes-128-ctr => {
+  mode: "ctr",
+  name: "aes-128-ctr",
+  nid: 904,
+  blockSize: 1,
+  ivLength: 16,
+  keyLength: 16,
+}
+getCipherInfo aes-192-ecb => {
+  mode: "ecb",
+  name: "aes-192-ecb",
+  nid: 422,
+  blockSize: 16,
+  keyLength: 24,
+}
+getCipherInfo des-ede3-cbc => {
+  mode: "cbc",
+  name: "des-ede3-cbc",
+  nid: 44,
+  blockSize: 8,
+  ivLength: 8,
+  keyLength: 24,
+}
+getCipherInfo aes-128-cfb => {
+  mode: "cfb",
+  name: "aes-128-cfb",
+  nid: 421,
+  blockSize: 1,
+  ivLength: 16,
+  keyLength: 16,
+}
+getCipherInfo aes-256-ofb => {
+  mode: "ofb",
+  name: "aes-256-ofb",
+  nid: 428,
+  blockSize: 1,
+  ivLength: 16,
+  keyLength: 32,
+}
+getCipherInfo nope => undefined
+getCipherInfo 419 => {
+  mode: "cbc",
+  name: "aes-128-cbc",
+  nid: 419,
+  blockSize: 16,
+  ivLength: 16,
+  keyLength: 16,
+}
+getCipherInfo 1 => undefined
+getCipherInfo aes128 => {
+  mode: "cbc",
+  name: "aes-128-cbc",
+  nid: 419,
+  blockSize: 16,
+  ivLength: 16,
+  keyLength: 16,
+}
+getCipherInfo keyLength => [
+  {
+    mode: "gcm",
+    name: "id-aes128-gcm",
+    nid: 895,
+    blockSize: 1,
+    ivLength: 16,
+    keyLength: 16,
+  }, undefined, undefined, {
+    mode: "cbc",
+    name: "aes-128-cbc",
+    nid: 419,
+    blockSize: 16,
+    ivLength: 16,
+    keyLength: 16,
+  }
+]
+getCipherInfo none ERR TypeError ERR_INVALID_ARG_TYPE "The \"nameOrNid\" argument must be of type string or number. Received undefined"
+undefined 0 0 undefined 72 6 2 null 24
+setEngine => [ "Error", "ERR_CRYPTO_CUSTOM_ENGINE_NOT_SUPPORTED" ]
+setFips true => undefined
+a9993e364706816aba3e25717850c26c9cd0d89d ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0= <Buffer 90 01 50 98 3c d2 4f b0 d6 96 3f 7d 28 e1 7f 72> qZk-NkcGgWq6PiVxeFDCbJzQ2J0
+hash bad ERR TypeError ERR_INVALID_ARG_TYPE "Unsupported algorithm \"nope\""
+hash bad data ERR TypeError ERR_INVALID_ARG_TYPE "input must be a string, ArrayBuffer, ArrayBufferView or Blob"
+hash bad encoding ERR TypeError ERR_INVALID_ARG_VALUE "Unknown encoding: nope"
+36 true 36 4 <Buffer 00 00 00 00> <Buffer 00 00 00 00> true 0 false false false
+randomFill null 4 0 0
+randomInt undefined 5
+randomBytes null 4
+randomFill bad ERR TypeError ERR_INVALID_ARG_TYPE "The \"buf\" argument must be of type ArrayBuffer or ArrayBufferView. Received type string ('x')"
+randomFill offset ERR RangeError ERR_OUT_OF_RANGE "The value of \"offset\" is out of range. It must be >= 0 && <= 4. Received 5"
+randomFill size ERR RangeError ERR_OUT_OF_RANGE "The value of \"size + offset\" is out of range. It must be <= 4. Received 6"
+randomInt range ERR RangeError ERR_OUT_OF_RANGE "The value of \"max\" is out of range. It must be greater than the value of \"min\" (5). Received 5"
+randomInt unsafe ERR TypeError ERR_INVALID_ARG_TYPE "The \"max\" argument must be a safe integer. Received type number (9007199254740992)"
+randomInt text ERR TypeError ERR_INVALID_ARG_TYPE "The \"max\" argument must be a safe integer. Received type string ('a')"
+randomBytes negative ERR RangeError ERR_OUT_OF_RANGE "The value of \"size\" is out of range. It must be >= 0 && <= 2147483647. Received -1"
+randomBytes text ERR TypeError ERR_INVALID_ARG_TYPE "The \"size\" argument must be of type number. Received type string ('a')"
+randomUUID bad ERR TypeError ERR_INVALID_ARG_TYPE "The \"options\" property must be of type object, got number"
+timingSafeEqual => [ true, true ]
+timingSafeEqual length ERR RangeError ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH "Input buffers must have the same byte length"
+timingSafeEqual text ERR TypeError ERR_INVALID_ARG_TYPE "The \"buf1\" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView."
+getRandomValues => 3
+argon2 => e2691bb9215199eb0747fd60782a231b
+argon2d => 9a9516bca352d677
+argon2 bad ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'algorithm' must be one of: 'argon2d', 'argon2i', 'argon2id'. Received 'nope'"
+argon2 no nonce ERR TypeError ERR_INVALID_ARG_TYPE "The \"parameters.nonce\" property must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView. Received undefined"
+argon2 null 6309865f71eac2364794391f10e59be4
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad true true
+f9bef091fe00d9f5128593836dba99e193f08174 20 a9993e364706816aba3e25717850c26c9cd0d89d 7f9c2ba4e88f827d616045507605853e 64
+digest twice ERR Error ERR_CRYPTO_HASH_FINALIZED "Digest already called"
+update after digest ERR Error ERR_CRYPTO_HASH_FINALIZED "Digest already called"
+hmac digest twice => 
+createHash bad ERR Error undefined "Digest method not supported"
+createHash none ERR TypeError ERR_INVALID_ARG_TYPE "The \"algorithm\" argument must be of type string. Received undefined"
+createHmac bad ERR TypeError ERR_CRYPTO_INVALID_DIGEST "Invalid digest: nope"
+createHmac no key ERR TypeError ERR_INVALID_ARG_TYPE "The \"key\" argument must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey. Received undefined"
+hash update number ERR TypeError ERR_INVALID_ARG_TYPE "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received type number (5)"
+true true true
+2744fc9b2379f312df9c9491361209cf 0123456789abcdef
+7fb3789f168942ff058531
+cipher bad name ERR Error ERR_CRYPTO_UNKNOWN_CIPHER "Unknown cipher"
+cipher bad key ERR RangeError ERR_CRYPTO_INVALID_KEYLEN "Invalid key length"
+cipher bad iv ERR TypeError ERR_CRYPTO_INVALID_IV "Invalid initialization vector"
+cipher final twice ERR Error ERR_CRYPTO_INVALID_STATE "Invalid state"
+cipher getAuthTag early ERR Error ERR_CRYPTO_INVALID_STATE "Invalid state for operation getAuthTag"
+decipher bad tag ERR TypeError ERR_CRYPTO_INVALID_AUTH_TAG "Invalid authentication tag length: 3"
+decipher bad final ERR Error ERR_OSSL 
+gcm tag length => 8
+exit 0
