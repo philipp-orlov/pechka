@@ -845,6 +845,12 @@ function namespaceOf(m) {
             if (k === 'default') continue;
             Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: true });
         }
+        if (m.id === 'node:process') {
+            // `process` is an EventEmitter: its methods are exports of node:process too.
+            for (const k of [...Object.keys(require('node/events').prototype), ...internal.processExtra]) {
+                if (k[0] !== '_' || internal.processExtra.has(k)) Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: true, configurable: true });
+            }
+        }
         if (m.kind === 'builtin' && typeof ex === 'object') {
             // Builtins export methods that are not enumerable on some classes; their own names are what Node offers.
             for (const k of Object.getOwnPropertyNames(ex)) {

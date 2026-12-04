@@ -123,6 +123,7 @@ void Runtime::install()
     installNetNatives(*this, native);
     installDnsNatives(*this, native);
     installUdpNatives(*this, native);
+    installProcessNatives(*this, native);
     installSqliteNatives(*this, native);
     installHashNatives(*this, native);
     installProtoNatives(*this, native);

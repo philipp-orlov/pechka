@@ -22,8 +22,8 @@ process.versions = {
 process.arch = native.arch;
 process.platform = native.platform;
 process.release = { name: 'node', sourceUrl: '', headersUrl: '' };
-process.config = { variables: {} };
-process.features = { inspector: false, debug: false, uv: true, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: true, tls: true, cached_builtins: true, typescript: 'transform' };
+process.config = { target_defaults: {}, variables: {} };
+process.features = { inspector: false, debug: false, uv: true, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: true, tls: true, cached_builtins: true, openssl_is_boringssl: false, quic: false, require_module: true, typescript: 'transform' };
 process.pid = native.pid;
 process.ppid = native.ppid;
 process.execPath = native.execPath;
@@ -31,7 +31,19 @@ process.execArgv = [];
 process.argv0 = native.argv[0];
 // A standalone executable's argv starts as Bun's: "bun", then the program's name under /$bunfs/root/.
 process.argv = [native.standalone ? 'bun' : native.execPath, ...native.argv.slice(1)];
-process.exitCode = undefined;
+let exitCode;
+Object.defineProperty(process, 'exitCode', {
+    enumerable: true, configurable: true,
+    get() { return exitCode; },
+    set(code) {
+        if (code !== undefined && code !== null) {
+            const { codes } = require('internal/errors');
+            if (typeof code !== 'number') throw codes.ERR_INVALID_ARG_TYPE('code', 'number', code);
+            if (!Number.isInteger(code)) throw codes.ERR_OUT_OF_RANGE('code', 'an integer', code);
+        }
+        exitCode = code === null ? undefined : code;
+    },
+});
 process.isBun = true;
 process.browser = false;
 process.revision = '';
@@ -65,11 +77,13 @@ process.env = new Proxy({}, {
 process.cwd = function cwd() { return native.cwd(); };
 process.chdir = function chdir(dir) {
     const r = native.chdir(String(dir));
-    if (r < 0) throw require('internal/errors').uvException(r, 'chdir', String(dir));
+    if (r < 0) throw require('internal/errors').uvException(r, 'chdir', native.cwd(), String(dir));
 };
 process.umask = function umask(mask) { return native.umask(mask === undefined ? undefined : typeof mask === 'string' ? parseInt(mask, 8) : mask); };
 process.uptime = function uptime() { return native.now() / 1000; };
-process.hrtime = function hrtime(prev) {
+process.hrtime = function hrtime() {
+    const prev = arguments[0];
+    if (prev !== undefined && !Array.isArray(prev)) throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('time', 'Array', prev);
     const ns = native.now() * 1e6 + kHrBase;
     let s = Math.floor(ns / 1e9), n = Math.floor(ns - s * 1e9);
     if (prev) {
@@ -93,16 +107,21 @@ process.cpuUsage = function cpuUsage(prev) {
     return out;
 };
 process.resourceUsage = function resourceUsage() {
-    const r = native.resourceUsage();
-    return { userCPUTime: r[0], systemCPUTime: r[1], maxRSS: r[2] };
+    const r = native.resourceUsage(), more = native.proc.usage();
+    const out = { userCPUTime: r[0], systemCPUTime: r[1], maxRSS: r[2] };
+    kUsageFields.forEach((name, i) => { out[name] = more[i] || 0; });
+    return out;
 };
-const ids = native.ids();
+const kUsageFields = ['sharedMemorySize', 'unsharedDataSize', 'unsharedStackSize', 'minorPageFault', 'majorPageFault', 'swappedOut', 'fsRead',
+    'fsWrite', 'ipcSent', 'ipcReceived', 'signalsCount', 'voluntaryContextSwitches', 'involuntaryContextSwitches'];
+const ids = internal.processIds = native.ids();  // (process.setuid and its kin write the new numbers here)
 process.getuid = () => ids[0];
 process.geteuid = () => ids[1];
 process.getgid = () => ids[2];
 process.getegid = () => ids[3];
-process.getgroups = () => [ids[2]];
-process.kill = function kill(pid, signal = 'SIGTERM') {
+process.kill = function kill(pid, signal) {
+    if (signal === undefined) signal = 'SIGTERM';
+    if (typeof pid !== 'number') throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('pid', 'number', pid);
     const os = require('node/os');
     const sig = typeof signal === 'number' ? signal : os.constants.signals[signal];
     if (sig === undefined) {
@@ -115,18 +134,42 @@ process.kill = function kill(pid, signal = 'SIGTERM') {
     return true;
 };
 process.binding = function binding(name) { throw new Error(`No such module: ${name}`); };
-process.emitWarning = function emitWarning(warning, type, code) {
-    if (typeof type === 'object' && type) { code = type.code; type = type.type; }
+process.emitWarning = function emitWarning(warning) {
+    let type = arguments[1], code = arguments[2];
+    let detail;
+    if (typeof type === 'object' && type) { code = type.code; detail = type.detail; type = type.type; }
     const w = typeof warning === 'string' ? new Error(warning) : warning;
     w.name = type || w.name || 'Warning';
     if (code) w.code = code;
-    if (process.listenerCount('warning')) {
+    if (detail) w.detail = detail;
+    // As Node: the warning is written, and the 'warning' listeners get it, after the code that made it.
+    process.nextTick(() => {
+        native.write(2, `(pechka:${process.pid}) ${code ? `[${code}] ` : ''}${w.name}: ${w.message}\n${detail ? detail + '\n' : ''}`);
         process.emit('warning', w);
-        return;
-    }
-    native.write(2, `(pechka:${process.pid}) ${code ? `[${code}] ` : ''}${w.name}: ${w.message}\n`);
+    });
 };
 process.abort = function abort() { native.exit(134); };
+// The members a program seldom reads are in internal/process_extra.js. An object between `process` and
+// EventEmitter.prototype answers for them: the first read of one loads the file and makes the member process's own.
+const kExtra = new Set(['_debugEnd', '_debugProcess', '_startProfilerIdleNotifier', '_stopProfilerIdleNotifier', '_linkedBinding', 'dlopen', '_fatalException', '_getActiveHandles', '_getActiveRequests', 'getActiveResourcesInfo', '_kill', '_rawDebug', '_tickCallback', 'assert', 'availableMemory', 'constrainedMemory', 'finalization', 'getBuiltinModule', 'hasUncaughtExceptionCaptureCallback', 'setUncaughtExceptionCaptureCallback', 'setuid', 'seteuid', 'setgid', 'setegid', 'setgroups', 'initgroups', 'getgroups', 'loadEnvFile', 'openStdin', 'ref', 'unref', 'report', 'setSourceMapsEnabled', 'threadCpuUsage', 'execve', 'allowedNodeEnvironmentFlags']);
+internal.processExtra = kExtra;
+Object.setPrototypeOf(process, new Proxy(Object.create(EventEmitter.prototype), {
+    get(target, key, receiver) {
+        if (!kExtra.has(key)) return Reflect.get(target, key, receiver);
+        const value = require('internal/process_extra')[key];
+        Object.defineProperty(process, key, { value, writable: true, configurable: true, enumerable: true });
+        return value;
+    },
+    has(target, key) { return kExtra.has(key) || key in target; },
+}));
+// (No IPC channel, unless internal/ipc.js gives one to a forked child.)
+process.channel = process.send = process.disconnect = undefined;
+process.connected = false;
+process._eval = undefined;
+process._exiting = false;
+process._preload_modules = [];
+process.moduleLoadList = [];
+process.debugPort = 9229;
 process.reallyExit = function reallyExit(code) { native.exit(code | 0); };
 process.exit = function exit(code) {
     if (code !== undefined) process.exitCode = code;
@@ -187,9 +230,7 @@ let ticks = [];
 let tickHead = 0;
 process.nextTick = function nextTick(callback, ...args) {
     if (typeof callback !== 'function') {
-        const e = new TypeError(`The "callback" argument must be of type function. Received ${typeof callback}`);
-        e.code = 'ERR_INVALID_ARG_TYPE';
-        throw e;
+        throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('callback', 'function', callback);
     }
     // A bare function when there is nothing else to keep: most ticks.
     const context = asyncContext.used ? native.getAsyncContext() : undefined;
@@ -225,6 +266,7 @@ function reportError(e) {
     native.write(2, formatError(e) + '\n');
 }
 function onUncaught(e) {
+    if (internal.uncaughtCapture) return void internal.uncaughtCapture(e);
     if (process.listenerCount('uncaughtException') > 0) {
         process.emit('uncaughtException', e, 'uncaughtException');
         return;
