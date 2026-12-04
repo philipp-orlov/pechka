@@ -1813,10 +1813,13 @@ function react(input, components, options) {
         Symbol.for(legacy ? 'react.element' : 'react.transitional.element'));
 }
 
-/// Not implemented: the terminal renderer of Bun (word wrap, box drawing, syntax highlighting).
-function ansi(input, theme) {
-    toSource(input);
-    throw new Error('Bun.markdown.ansi is not implemented');
+/// The terminal renderer (bun/markdown_ansi). Its options are not the parser's: links are found in plain text.
+function ansi(input, options) {
+    const src = toSource(input);
+    const opt = parseOptions({ autolinks: true });
+    const refs = new Map();
+    const doc = parseBlocks(src, opt, refs);
+    return require('bun/markdown_ansi').render(doc, makeInlineParser(refs, opt), options, { plainText, language, cellSource, trimEnd });
 }
 
 module.exports = { markdown: { html, ansi, render, react } };
