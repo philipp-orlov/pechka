@@ -95,6 +95,7 @@ for (const name of ['CompressionStream', 'DecompressionStream'])
 for (const name of ['performance', 'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure', 'PerformanceObserver',
     'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming', 'PerformanceTiming'])
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
+lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');

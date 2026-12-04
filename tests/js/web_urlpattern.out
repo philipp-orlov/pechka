@@ -1,0 +1,270 @@
+0 URLPattern [object URLPattern] []
+protocol function undefined undefined true true
+username function undefined undefined true true
+password function undefined undefined true true
+hostname function undefined undefined true true
+port function undefined undefined true true
+pathname function undefined undefined true true
+search function undefined undefined true true
+hash function undefined undefined true true
+hasRegExpGroups function undefined undefined true true
+test undefined function 0 true true
+exec undefined function 0 true true
+"https://example.com/books/:id" => https | * | * | example.com |  | /books/:id | * | *
+"https://example.com/books/:id?q=*#h" => https | * | * | example.com |  | /books/:id?q=* |  | h
+"https://*.example.com:8080/*" => https | * | * | *.example.com | 8080 | /* | * | *
+"http{s}?://{*.}?example.com/:product/:endpoint" => http{s}? | * | * | {*.}?example.com |  | /:product/:endpoint | * | *
+"https://user:pass@example.com/" => https | user:pass | * | example.com |  | / | * | *
+"https://example.com:443/" => https | * | * | example.com |  | / | * | *
+"http://example.com:80/x" => http | * | * | example.com |  | /x | * | *
+"https://example.com:80/" => https | * | * | example.com | 80 | / | * | *
+"https://example.com/a?b#c" => https | * | * | example.com |  | /a | b | c
+"https://example.com?q" => https | * | * | example.com |  | / | q | *
+"https://example.com#frag" => https | * | * | example.com |  | / |  | frag
+"https://example.com" => https | * | * | example.com |  | * | * | *
+"data\\:text/plain,*" => data | * | * |  |  | text/plain,* | * | *
+"about\\:blank" => about | * | * |  |  | blank | * | *
+"https://example.com/:a(\\d+)/:b?/*" => https | * | * | example.com |  | /:a(\d+)/:b?/* | * | * (regexp)
+"https://[\\:\\:1]:8080/" => https | * | * | [\:\:1] | 8080 | / | * | *
+"https://example.com/café/:x" => https | * | * | example.com |  | /caf%C3%A9/:x | * | *
+"https://xn--caf-dma.example/" => https | * | * | xn--caf-dma.example |  | / | * | *
+"https://EXAMPLE.com/Path" => https | * | * | example.com |  | /Path | * | *
+"https://example.com/a/../b/./c" => https | * | * | example.com |  | /b/c | * | *
+"https://example.com/a b?c d#e f" => https | * | * | example.com |  | /a%20b | c%20d | e%20f
+"https://example.com/foo/{bar}?" => https | * | * | example.com |  | /foo/{bar}? | * | *
+"https://example.com/{foo}" => https | * | * | example.com |  | /foo | * | *
+"https://example.com/*.png" => https | * | * | example.com |  | /*.png | * | *
+"https://example.com/:name.:ext" => https | * | * | example.com |  | /:name.:ext | * | *
+"https://example.com/(\\d+)x" => https | * | * | example.com |  | /(\d+)x | * | * (regexp)
+"https://example.com/:id+" => https | * | * | example.com |  | /:id+ | * | *
+"https://example.com/:id*" => https | * | * | example.com |  | /:id* | * | *
+"https://{:sub.}?example.com/" => https | * | * | {:sub.}?example.com |  | / | * | *
+"https://example.com/a{/:b}*" => https | * | * | example.com |  | /a/:b* | * | *
+"https://example.com/:a-:b" => https | * | * | example.com |  | /:a-:b | * | *
+"https://example.com/:a{-:b}?" => https | * | * | example.com |  | /:a{-:b}? | * | *
+"https://example.com/{:a}b" => https | * | * | example.com |  | /{:a}b | * | *
+"https://example.com/:a\\b" => https | * | * | example.com |  | {/:a}b | * | *
+"https://example.com/(.*)" => https | * | * | example.com |  | /* | * | *
+"https://example.com/*?" => https | * | * | example.com |  | /*? | * | *
+"https://example.com/:x(.*)" => https | * | * | example.com |  | /:x(.*) | * | *
+"https://example.com/([^\\/]+?)" => https | * | * | example.com |  | /([^\/]+?) | * | *
+"https://example.com/:x([^\\/]+?)" => https | * | * | example.com |  | /:x | * | *
+"https://example.com/a/(.*)/b" => https | * | * | example.com |  | /a/*/b | * | *
+"https://example.com/{a:x}" => https | * | * | example.com |  | /{a:x} | * | *
+"https://example.com/:x:y" => https | * | * | example.com |  | /:x:y | * | *
+"https://example.com/:x(a)(b)" => https | * | * | example.com |  | /:x(a)(b) | * | * (regexp)
+"https://example.com/**" => https | * | * | example.com |  | /** | * | *
+"https://example.com/{}+" => https | * | * | example.com |  | / | * | *
+"/rel" => TypeError: Relative constructor string must have additional baseURL argument.
+"://x" => TypeError: Relative constructor string must have additional baseURL argument.
+"not a url" => TypeError: Relative constructor string must have additional baseURL argument.
+"https://exa mple.com/" => TypeError: Invalid input to canonicalize a URL host string.
+"https://(" => TypeError: Current open token does not have a corresponding close token.
+"https://[::1]/" => TypeError: Name position 2 is less than name start 2
+"/books/:id" "https://example.com" => https | * | * | example.com |  | /books/:id | * | *
+"../x/:y" "https://example.com/a/b/c?q#h" => https | * | * | example.com |  | /a/x/:y | * | *
+"?q=:v" "https://example.com/p" => https | * | * | example.com |  | /p | q=:v | *
+"#:h" "https://example.com/p?q" => https | * | * | example.com |  | /p | q | :h
+":rel" "https://example.com/dir/file" => https | * | * | example.com |  | /dir/:rel | * | *
+"*" "https://example.com/dir/file" => https | * | * | example.com |  | /dir/* | * | *
+"{/a}?" "https://example.com/dir/file" => https | * | * | example.com |  | {/a}? | * | *
+"/x" "nope" => TypeError: Invalid baseURL.
+"https://other.org/y" "https://example.com/" => https | * | * | other.org |  | /y | * | *
+"/a+b" "https://example.com/x+y/z" => TypeError: Null token was produced when consuming a required token.
+{} => * | * | * | * | * | * | * | *
+{"pathname":"/users/:id"} => * | * | * | * | * | /users/:id | * | *
+{"protocol":"https:","hostname":"Example.COM","port":"443"} => https | * | * | example.com |  | * | * | *
+{"protocol":"http","port":"80"} => http | * | * | * |  | * | * | *
+{"protocol":"http{s}?","port":"80"} => http{s}? | * | * | * | 80 | * | * | *
+{"hostname":"*.example.com"} => * | * | * | *.example.com | * | * | * | *
+{"hostname":"{*.}?example.com"} => * | * | * | {*.}?example.com | * | * | * | *
+{"hostname":"café.example"} => * | * | * | xn--caf-dma.example | * | * | * | *
+{"hostname":"[\\:\\:1]"} => * | * | * | [\:\:1] | * | * | * | *
+{"hostname":"[zz]"} => TypeError: Invalid input to canonicalize a URL IPv6 host string.
+{"hostname":"a b"} => TypeError: Invalid input to canonicalize a URL host string.
+{"port":"8080"} => * | * | * | * | 8080 | * | * | *
+{"port":"abc"} => TypeError: Invalid input to canonicalize a URL port string.
+{"port":"99999"} => TypeError: Invalid input to canonicalize a URL port string.
+{"port":":p"} => * | * | * | * | :p | * | * | *
+{"pathname":"rel/:x"} => * | * | * | * | * | rel/:x | * | *
+{"pathname":"/a/./b/../c"} => * | * | * | * | * | /a/c | * | *
+{"pathname":"/café x"} => * | * | * | * | * | /caf%C3%A9%20x | * | *
+{"pathname":"/%41"} => * | * | * | * | * | /%41 | * | *
+{"protocol":"data","pathname":"a b/:x"} => data | * | * | * | * | a b/:x | * | *
+{"protocol":"data","pathname":"/a/../b"} => data | * | * | * | * | /b | * | *
+{"protocol":"foo","pathname":"/a/./b/:x/../c d"} => foo | * | * | * | * | /a/b/:x/c%20d | * | *
+{"protocol":"foo","pathname":"x y/café"} => foo | * | * | * | * | x y/caf%C3%A9 | * | *
+{"search":"?q=:v&x=*"} => * | * | * | * | * | * | q=:v&x=* | *
+{"search":"a b"} => * | * | * | * | * | * | a%20b | *
+{"hash":"#x y"} => * | * | * | * | * | * | * | x%20y
+{"username":"us er","password":"p:w"} => * | us%20er | p:w | * | * | * | * | *
+{"protocol":"ht tp"} => TypeError: Invalid input to canonicalize a URL protocol string.
+{"baseURL":"https://example.com/a/b?q#h"} => https | * | * | example.com |  | /a/b | q | h
+{"baseURL":"https://example.com/a/b?q#h","pathname":"c"} => https | * | * | example.com |  | /a/c | * | *
+{"baseURL":"https://example.com/a/b?q#h","pathname":"/c"} => https | * | * | example.com |  | /c | * | *
+{"baseURL":"https://example.com/a+b/c","pathname":":d"} => https | * | * | example.com |  | /a\+b/:d | * | *
+{"baseURL":"https://example.com/a/b?q#h","search":"z"} => https | * | * | example.com |  | /a/b | z | *
+{"baseURL":"https://u:p@example.com:8080/a","hostname":"other"} => https | * | * | other | * | * | * | *
+{"baseURL":"data:text/plain,x","pathname":"y"} => data | * | * |  |  | y | * | *
+{"baseURL":"nope"} => TypeError: Invalid baseURL.
+{"pathname":"/:id(\\d+)"} => * | * | * | * | * | /:id(\d+) | * | * (regexp)
+{"pathname":"/:a/:a"} => TypeError: Duplicate name token produced when adding to parser part list.
+{"pathname":"/("} => TypeError: Current open token does not have a corresponding close token.
+{"pathname":"/{a"} => TypeError: Null token was produced when consuming a required token.
+{"pathname":"/:"} => TypeError: Name position 2 is less than name start 2
+{"pathname":"/(?:x)"} => TypeError: Regex cannot start with modifier.
+{"pathname":"/((x))"} => TypeError: Required OtherModifier token is not provided in regex.
+{"pathname":"/\\"} => TypeError: No character is provided after escape.
+{"pathname":"/(café)"} => TypeError: Current codepoint is not ascii
+{"pathname":"/+"} => TypeError: Null token was produced when consuming a required token.
+{"pathname":"/()"} => * | * | * | * | * | /() | * | * (regexp)
+{"pathname":"/(a"} => TypeError: Current open token does not have a corresponding close token.
+{"pathname":"/([)"} => TypeError: Unable to create RegExp object regular expression from provided URLPattern string.
+TypeError: Invalid baseURL. | https | * | * | a.com |  | * | * | * | * | * | * | * | * | * | * | * | TypeError: Constructor with a URLPatternInit should have a null baseURL argument. | TypeError: Constructor with a URLPatternInit should have a null baseURL argument. | TypeError: Relative constructor string must have additional baseURL argument.
+true false true true true
+{"pathname":"/users/:id"} * | * | * | * | * | /users/:id | * | *
+   "https://x.com/users/5" true pathname={"id":"5"}
+   "https://x.com/users/" false null
+   "https://x.com/users/5/6" false null
+   {"pathname":"/users/7"} true pathname={"id":"7"}
+   "/users/8" false null
+{"pathname":"/files/*"} * | * | * | * | * | /files/* | * | *
+   "https://x.com/files/a/b.png" true pathname={"0":"a/b.png"}
+   "https://x.com/files" false null
+   "https://x.com/files/" true pathname={"0":""}
+{"pathname":"/:a/:b?"} * | * | * | * | * | /:a/:b? | * | *
+   "https://x.com/1" true pathname={"a":"1"}
+   "https://x.com/1/2" true pathname={"a":"1","b":"2"}
+   "https://x.com/1/2/3" false null
+{"pathname":"/:segs+"} * | * | * | * | * | /:segs+ | * | *
+   "https://x.com/1/2/3" true pathname={"segs":"1/2/3"}
+   "https://x.com/" false null
+{"pathname":"/:segs*"} * | * | * | * | * | /:segs* | * | *
+   "https://x.com/1/2/3" true pathname={"segs":"1/2/3"}
+   "https://x.com/" false null
+   "https://x.com" false null
+{"pathname":"/a{/:b}*"} * | * | * | * | * | /a/:b* | * | *
+   "https://x.com/a" true pathname={}
+   "https://x.com/a/1/2" true pathname={"b":"1/2"}
+   "https://x.com/ab" false null
+{"pathname":"/:name.:ext"} * | * | * | * | * | /:name.:ext | * | *
+   "https://x.com/photo.final.png" true pathname={"name":"photo","ext":"final.png"}
+   "https://x.com/photo" false null
+{"pathname":"/:id(\\d+)"} * | * | * | * | * | /:id(\d+) | * | * (regexp)
+   "https://x.com/123" true pathname={"id":"123"}
+   "https://x.com/abc" false null
+{"pathname":"/(a|b)/:x(c|d)?"} * | * | * | * | * | /(a|b)/:x(c|d)? | * | * (regexp)
+   "https://x.com/a" true pathname={"0":"a"}
+   "https://x.com/b/d" true pathname={"0":"b","x":"d"}
+   "https://x.com/c" false null
+{"pathname":"/{:a}-{:b}"} * | * | * | * | * | /{:a}-:b | * | *
+   "https://x.com/1-2" true pathname={"a":"1","b":"2"}
+   "https://x.com/1-2-3" true pathname={"a":"1","b":"2-3"}
+{"pathname":"/café/:x"} * | * | * | * | * | /caf%C3%A9/:x | * | *
+   "https://x.com/caf%C3%A9/y" true pathname={"x":"y"}
+   "https://x.com/café/z" true pathname={"x":"z"}
+{"pathname":"/a b"} * | * | * | * | * | /a%20b | * | *
+   "https://x.com/a%20b" true match
+   "https://x.com/a b" true match
+{"hostname":"{:sub.}?example.com"} * | * | * | {:sub.}?example.com | * | * | * | *
+   "https://example.com/" true hostname={}
+   "https://www.example.com/" true hostname={"sub":"www"}
+   "https://a.b.example.com/" false null
+{"hostname":"*.example.com"} * | * | * | *.example.com | * | * | * | *
+   "https://a.b.example.com/" true hostname={"0":"a.b"}
+   "https://example.com/" false null
+{"protocol":"http{s}?","hostname":"example.com"} http{s}? | * | * | example.com | * | * | * | *
+   "http://example.com/x" true match
+   "https://example.com:8443/x" true match
+   "ws://example.com/" false null
+{"port":"80{80}?"} * | * | * | * | 80{80}? | * | * | *
+   "http://x.com:8080/" true match
+   "https://x.com:80/" true match
+   "http://x.com/" false null
+{"search":"q=:v"} * | * | * | * | * | * | q=:v | *
+   "https://x.com/?q=1" true search={"v":"1"}
+   "https://x.com/?q=1&r=2" true search={"v":"1&r=2"}
+   "https://x.com/" false null
+{"search":"a=:a&b=*"} * | * | * | * | * | * | a=:a&b=* | *
+   "https://x.com/p?a=1&b=2&c=3" true search={"0":"2&c=3","a":"1"}
+{"hash":":h"} * | * | * | * | * | * | * | :h
+   "https://x.com/#top" true hash={"h":"top"}
+   "https://x.com/" false null
+{"username":":u","password":":p"} * | :u | :p | * | * | * | * | *
+   "https://me:secret@x.com/" true username={"u":"me"} password={"p":"secret"}
+   "https://me@x.com/" false null
+{"protocol":"data","pathname":":type/:sub,*"} data | * | * | * | * | :type/:sub,* | * | *
+   "data:text/plain,hello world" true pathname={"0":"hello world","type":"text","sub":"plain"}
+   "data:text" false null
+"https://example.com/books/:id" https | * | * | example.com |  | /books/:id | * | *
+   "https://example.com/books/123" true pathname={"id":"123"}
+   "https://example.com/books/123?x=1" true pathname={"id":"123"}
+   "https://example.com:444/books/1" false null
+   "http://example.com/books/1" false null
+"https://example.com/books/:id?*" https | * | * | example.com |  | /books/:id?* | * | *
+   "https://example.com/books/123?x=1" true pathname={"0":"23","id":"1"}
+"https://*.example.com/*" https | * | * | *.example.com |  | /* | * | *
+   "https://a.example.com/x/y?z#w" true hostname={"0":"a"} pathname={"0":"x/y"}
+{
+  inputs: [ "https://x.com/users/5?a=b#c" ],
+  protocol: {
+    input: "https",
+    groups: {
+      "0": "https",
+    },
+  },
+  username: {
+    input: "",
+    groups: {
+      "0": "",
+    },
+  },
+  password: {
+    input: "",
+    groups: {
+      "0": "",
+    },
+  },
+  hostname: {
+    input: "x.com",
+    groups: {
+      "0": "x.com",
+    },
+  },
+  port: {
+    input: "",
+    groups: {
+      "0": "",
+    },
+  },
+  pathname: {
+    input: "/users/5",
+    groups: {
+      id: "5",
+    },
+  },
+  search: {
+    input: "a=b",
+    groups: {
+      "0": "a=b",
+    },
+  },
+  hash: {
+    input: "c",
+    groups: {
+      "0": "c",
+    },
+  },
+}
+{"inputs":["/users/5","https://b.com"],"protocol":{"input":"https","groups":{"0":"https"}},"username":{"input":"","groups":{"0":""}},"password":{"input":"","groups":{"0":""}},"hostname":{"input":"b.com","groups":{"0":"b.com"}},"port":{"input":"","groups":{"0":""}},"pathname":{"input":"/users/5","groups":{"id":"5"}},"search":{"input":"","groups":{"0":""}},"hash":{"input":"","groups":{"0":""}}} {"inputs":[{"baseURL":"https://c.com/x?y","pathname":"/users/9"}],"protocol":{"input":"https","groups":{"0":"https"}},"username":{"input":"","groups":{"0":""}},"password":{"input":"","groups":{"0":""}},"hostname":{"input":"c.com","groups":{"0":"c.com"}},"port":{"input":"","groups":{"0":""}},"pathname":{"input":"/users/9","groups":{"id":"9"}},"search":{"input":"","groups":{"0":""}},"hash":{"input":"","groups":{"0":""}}}
+[
+  {
+    baseURL: "https://x.com",
+    hash: "5",
+    pathname: "/a",
+  }
+] [ "https://x.com/", "https://y.com" ] null
+false false false true false TypeError: Base URL string is provided with a URLPatternInit. If URLPatternInit is provided, please use URLPatternInit.baseURL property instead null null true false false
+true false true false true
+{"input":"/","groups":{"0":""}}
+exit 0
