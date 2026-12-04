@@ -180,6 +180,7 @@ add_library(pechka_rt STATIC
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
     src/native/natives_proto.cpp
+    src/native/natives_ffi.cpp
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
@@ -192,6 +193,7 @@ if(WIN32)
     target_sources(pechka_rt PRIVATE src/native/natives_zone.cpp)  # time zones: Windows has no zone files
 else()
     target_link_libraries(pechka_rt PUBLIC resolv)
+    target_link_libraries(pechka_rt PUBLIC ${CMAKE_DL_LIBS})  # dlopen, for bun:ffi (in libc on a current system)
 endif()
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 

@@ -1,0 +1,50 @@
+char 0 65 -128 127 -56
+i8 0 -1 -128 127 -1
+u8 0 255 0 255
+i16 -32768 32767 -1
+u16 65535 0 65535
+i32 -2147483648 2147483647 -1
+u32 4294967295 4294967295 0
+i64 -9223372036854775808n 9223372036854775807n -1n 9007199254740992n
+u64 18446744073709551615n 0n 18446744073709551615n
+f32 1.5 -0 3.3999999521443642e+38 1.401298464324817e-45 Infinity NaN 16777216
+f64 1.5 -0 1.7976931348623157e+308 5e-324 -Infinity NaN
+bool true false true false true false
+ptr null 1 140737488355328 1152921504606846976n
+cstring text  héllo 世界
+18446744073709551615n 127n 18446744073709551488n undefined torture
+-78n 14293651161088n
+611 611
+1448
+42 -9223372036854775808n 18446744073709551615n
+0.25 1.75 true
+undefined 4104 null 5n
+-4
+1448
+41
+20 77
+number:21
+bigint:-9223372036854775807
+bigint:18446744073709551615
+number:1 number:4
+number:1.5 number:0.25
+boolean:false
+
+number:4096
+object:null
+string:héllo
+number:-1 number:255 number:-2 number:65535 number:-3
+number:-1 number:2.5 number:3 number:4.5 number:-5 number:6.5 bigint:-7 number:8.5 number:9 number:10.5 number:-11 number:12.5 number:13 number:14.5 bigint:-15 number:16.5 number:-17 number:18.5 number:-19 number:20.5 number:-21 number:22.5 boolean:true number:24.5
+number:4
+number:40
+number:5
+number:5
+caught: thrown in the callback
+78
+0,0,0,0,7,7,7,7,0,0,0,0,0,0,0,0 28016 14004
+right after the call: 0
+from the thread: 0 0
+from the thread: 1 0.5
+from the thread: 2 1
+later: 3
+exit 0

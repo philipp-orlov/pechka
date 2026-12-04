@@ -145,6 +145,7 @@ void installUdpNatives(Runtime& rt, script::Value& native);
 void installSqliteNatives(Runtime& rt, script::Value& native);
 void installHashNatives(Runtime& rt, script::Value& native);
 void installProtoNatives(Runtime& rt, script::Value& native);
+void installFfiNatives(Runtime& rt, script::Value& native);
 #if defined(_WIN32)
 void installZoneNatives(Runtime& rt, script::Value& native);
 #endif

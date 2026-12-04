@@ -125,6 +125,7 @@ void Runtime::install()
     installSqliteNatives(*this, native);
     installHashNatives(*this, native);
     installProtoNatives(*this, native);
+    installFfiNatives(*this, native);
     installWorkerNatives(*this, native);
 #if defined(_WIN32)
     installZoneNatives(*this, native);
