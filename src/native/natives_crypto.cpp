@@ -295,7 +295,9 @@ void installCryptoNatives(Runtime& rt, Value& native)
             const EVP_MD* md = EVP_MD_CTX_get0_md(d->md);
             const int xof = (EVP_MD_get_flags(md) & EVP_MD_FLAG_XOF) != 0;
             if (xof) {
-                const std::size_t want = ci.arg(1).isNumber() ? std::size_t(ci.arg(1).toInt()) : std::size_t(EVP_MD_get_size(md));
+                // (OpenSSL 3.4 and later give SHAKE no length of its own: Node's are 16 and 32 bytes.)
+                const int own = EVP_MD_get_size(md) > 0 ? EVP_MD_get_size(md) : EVP_MD_get_block_size(md) == 168 ? 16 : 32;
+                const std::size_t want = ci.arg(1).isNumber() ? std::size_t(ci.arg(1).toInt()) : std::size_t(own);
                 std::string buf(want, '\0');
                 EVP_DigestFinalXOF(d->md, reinterpret_cast<unsigned char*>(&buf[0]), want);
                 return digestValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want, form);

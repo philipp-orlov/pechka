@@ -190,7 +190,7 @@ class FSWatcher extends EventEmitter {
     }
     #add(rel) {
         const full = rel ? pathModule.join(this.#root, rel) : this.#root;
-        const wd = fsx.watchAdd(this.#id, full);
+        const wd = fsx.watchAdd(this.#id, full, this.#recursive);
         if (wd < 0) {
             if (rel === '') { const id = this.#id; this.#id = -1; fsx.watchClose(id); throw uvException(wd, 'watch', full); }
             return;

@@ -5,9 +5,11 @@
 //   fchmod(fd, mode), fchown(fd, uid, gid), futimes(fd, atimeSeconds, mtimeSeconds) -> 0 | -errno
 //   statfs(path) -> [type, bsize, frsize, blocks, bfree, bavail, files, ffree] | -errno
 //   watchOpen(onEvent(wd, mask, name)) -> id | -errno     a watcher (inotify); it holds the loop open
-//   watchAdd(id, path) -> wd | -errno                      one more file or directory in it
+//   watchAdd(id, path, recursive) -> wd | -errno           one more file or directory in it
 //   watchRef(id, on), watchClose(id)
-// Only Linux has the watcher; Windows has none of these. What is missing gives -ENOSYS.
+// Linux and macOS have the watcher; Windows has none of these. What is missing gives -ENOSYS.
+// On macOS a watcher is one FSEvents stream. It gives inotify's mask bits, and the name is the path under the watched
+// directory. The stream sees the directories below by itself: a second watchAdd gives -EEXIST.
 #include <cerrno>
 #include <cstring>
 #include <map>
@@ -24,6 +26,14 @@
 #include <fcntl.h>
 #include <sys/inotify.h>
 #include <sys/vfs.h>
+#endif
+#if defined(__APPLE__)
+#include <climits>
+#include <cstdlib>
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
+#include <utility>
+#include <vector>
 #endif
 
 #include "net/io_loop.hpp"
@@ -50,6 +60,135 @@ struct Watch
     Value onEvent;
     bool reffed = true;
 };
+#elif defined(__APPLE__)
+/// The functions of FSEvents. CoreServices is loaded at the first watch, not at every start.
+struct FsEvents
+{
+    using Callback = void (*)(const void*, void* info, std::size_t count, void* paths, const std::uint32_t* flags, const std::uint64_t* ids);
+    struct Context
+    {
+        long version;
+        void* info;
+        void* retain;
+        void* release;
+        void* describe;
+    };
+    void* (*create)(const void*, Callback, Context*, const void* paths, std::uint64_t since, double latency, std::uint32_t flags) = nullptr;
+    void (*setQueue)(void*, dispatch_queue_t) = nullptr;
+    unsigned char (*start)(void*) = nullptr;
+    void (*stop)(void*) = nullptr;
+    void (*invalidate)(void*) = nullptr;
+    void (*release)(void*) = nullptr;
+    std::uint64_t (*currentId)() = nullptr;
+    const void* (*string)(const void*, const char*, std::uint32_t) = nullptr;
+    const void* (*array)(const void*, const void**, long, const void*) = nullptr;
+    void (*cfRelease)(const void*) = nullptr;
+    const void* arrayCallbacks = nullptr;
+    bool ok = false;
+
+    FsEvents()
+    {
+        void* lib = ::dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
+        if (!lib)
+            return;
+        auto get = [lib](auto& fn, const char* symbol) { fn = reinterpret_cast<std::decay_t<decltype(fn)>>(::dlsym(lib, symbol)); };
+        get(create, "FSEventStreamCreate");
+        get(setQueue, "FSEventStreamSetDispatchQueue");
+        get(start, "FSEventStreamStart");
+        get(stop, "FSEventStreamStop");
+        get(invalidate, "FSEventStreamInvalidate");
+        get(release, "FSEventStreamRelease");
+        get(currentId, "FSEventsGetCurrentEventId");
+        get(string, "CFStringCreateWithCString");
+        get(array, "CFArrayCreate");
+        get(cfRelease, "CFRelease");
+        get(arrayCallbacks, "kCFTypeArrayCallBacks");
+        ok = create && setQueue && start && stop && invalidate && release && currentId && string && array && cfRelease && arrayCallbacks;
+    }
+};
+
+struct Watch;
+
+/// What the stream's thread reads. Nothing here changes while the stream runs.
+struct Feed
+{
+    Runtime* rt = nullptr;
+    std::weak_ptr<Watch> watch;
+    std::string root;  ///< the real path: of a directory with '/' at its end, or of a file
+    bool file = false;
+    bool recursive = false;
+    struct timespec since = {};  ///< when the watch began
+};
+
+struct Watch
+{
+    const FsEvents* api = nullptr;
+    void* stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+    Feed feed;
+    Value onEvent;
+    bool reffed = true;
+
+    void close()
+    {
+        if (!stream)
+            return;
+        api->stop(stream);
+        api->invalidate(stream);
+        // (A callback that runs now ends before the stream and the feed go.)
+        dispatch_sync_f(queue, nullptr, [](void*) {});
+        api->release(stream);
+        dispatch_release(queue);
+        stream = nullptr;
+    }
+    ~Watch() { close(); }
+};
+
+/// On the stream's thread: FSEvents' flags become inotify's bits, and the events go to the loop.
+void feedEvents(const void*, void* info, std::size_t count, void* paths, const std::uint32_t* flags, const std::uint64_t*)
+{
+    constexpr std::uint32_t kCreated = 0x100, kRemoved = 0x200, kRenamed = 0x800, kIsDir = 0x20000;
+    constexpr std::uint32_t kChanged = 0x400 | 0x1000 | 0x2000 | 0x4000 | 0x8000;  // metadata, data, Finder data, owner, attributes
+    const Feed& feed = *static_cast<const Feed*>(info);
+    std::vector<std::pair<double, std::string>> events;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string path = static_cast<char**>(paths)[i];
+        const std::uint32_t f = flags[i];
+        std::uint32_t mask = (f & kCreated ? 0x100u : 0) | (f & kRemoved ? 0x200u : 0) | (f & kRenamed ? 0x40u : 0) | (f & kChanged ? 0x2u : 0);
+        // (A stream also gives what happened shortly before it began. Each change of a file sets its change time.)
+        struct stat st;
+        if (::lstat(path.c_str(), &st) == 0 && (st.st_ctimespec.tv_sec < feed.since.tv_sec ||
+                                                (st.st_ctimespec.tv_sec == feed.since.tv_sec && st.st_ctimespec.tv_nsec < feed.since.tv_nsec)))
+            continue;
+        std::string name;
+        if (feed.file) {
+            if (path != feed.root)
+                continue;
+        } else if (path.size() + 1 == feed.root.size() && feed.root.compare(0, path.size(), path) == 0) {
+            // The watched directory itself: only its end is an event (delete self, move self).
+            mask = (f & kRemoved ? 0x400u : 0) | (f & kRenamed ? 0x800u : 0);
+        } else if (path.compare(0, feed.root.size(), feed.root) == 0) {
+            name = path.substr(feed.root.size());
+            if (!feed.recursive && name.find('/') != std::string::npos)
+                continue;
+        } else {
+            continue;
+        }
+        if (mask)
+            events.emplace_back(double(mask | (f & kIsDir ? 0x40000000u : 0)), std::move(name));
+    }
+    if (events.empty())
+        return;
+    Runtime* const rt = feed.rt;
+    rt->loop().tryPost([rt, weak = feed.watch, events = std::move(events)] {
+        const auto watch = weak.lock();
+        for (const auto& e : events) {
+            if (!watch || !watch->stream)
+                return;
+            rt->callback(watch->onEvent, {Value(1), Value(e.first), rt->context().str(e.second)});
+        }
+    });
+}
 #endif
 
 }  // namespace
@@ -98,13 +237,27 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         return out;
     }, 1);
 #endif
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     auto watches = std::make_shared<std::map<double, std::shared_ptr<Watch>>>();
     auto nextId = std::make_shared<double>(1);
     const auto find = [watches](const Value& id) -> std::shared_ptr<Watch> {
         const auto it = watches->find(id.toDouble());
         return it == watches->end() ? nullptr : it->second;
     };
+    def(ctx, n, "watchRef", [&rt, find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        const bool on = ci.arg(1).toBool();
+        if (w && w->reffed != on) {
+            w->reffed = on;
+            if (on)
+                rt.ref();
+            else
+                rt.unref();
+        }
+        return Value::undefined();
+    }, 2);
+#endif
+#if defined(__linux__)
     def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
         auto w = std::make_shared<Watch>();
         w->fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -142,18 +295,6 @@ void installFsMoreNatives(Runtime& rt, Value& native)
                                            IN_MODIFY | IN_ATTRIB | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF);
         return Value(wd >= 0 ? wd : -errno);
     }, 2);
-    def(ctx, n, "watchRef", [&rt, find](CallInfo& ci) -> Value {
-        auto w = find(ci.arg(0));
-        const bool on = ci.arg(1).toBool();
-        if (w && w->reffed != on) {
-            w->reffed = on;
-            if (on)
-                rt.ref();
-            else
-                rt.unref();
-        }
-        return Value::undefined();
-    }, 2);
     def(ctx, n, "watchClose", [&rt, watches, find](CallInfo& ci) -> Value {
         auto w = find(ci.arg(0));
         if (!w)
@@ -162,6 +303,75 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         w->watcher.reset();
         ::close(w->fd);
         w->fd = -1;
+        if (w->reffed)
+            rt.unref();
+        watches->erase(ci.arg(0).toDouble());
+        return Value::undefined();
+    }, 1);
+#elif defined(__APPLE__)
+    def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
+        static const FsEvents api;
+        if (!api.ok)
+            return Value(-ENOSYS);
+        auto w = std::make_shared<Watch>();
+        w->api = &api;
+        w->onEvent = ci.arg(0);
+        w->feed.rt = &rt;
+        w->feed.watch = w;
+        rt.ref();
+        const double id = (*nextId)++;
+        (*watches)[id] = w;
+        return Value(id);
+    }, 1);
+    def(ctx, n, "watchAdd", [find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value(-EBADF);
+        if (w->stream)
+            return Value(-EEXIST);
+        // (FSEvents gives real paths. A file is watched through its directory.)
+        char real[PATH_MAX];
+        struct stat st;
+        if (!::realpath(ci.arg(1).toString().c_str(), real) || ::stat(real, &st) != 0)
+            return Value(-errno);
+        Feed& feed = w->feed;
+        feed.root = real;
+        feed.file = !S_ISDIR(st.st_mode);
+        feed.recursive = ci.arg(2).toBool();
+        ::clock_gettime(CLOCK_REALTIME, &feed.since);
+        std::string watched = feed.root;
+        if (feed.file)
+            watched.resize(watched.rfind('/') ? watched.rfind('/') : 1);
+        else if (feed.root.back() != '/')
+            feed.root += '/';
+        const FsEvents& api = *w->api;
+        const void* path = api.string(nullptr, watched.c_str(), 0x08000100);  // UTF-8
+        if (!path)
+            return Value(-EINVAL);
+        const void* paths = api.array(nullptr, &path, 1, api.arrayCallbacks);
+        FsEvents::Context context = {0, &feed, nullptr, nullptr, nullptr};
+        // Events from now on, each file's own (0x10), with no wait for the first one (0x2).
+        w->stream = api.create(nullptr, feedEvents, &context, paths, api.currentId(), 0.05, 0x2 | 0x10);
+        api.cfRelease(paths);
+        api.cfRelease(path);
+        if (!w->stream)
+            return Value(-EINVAL);
+        w->queue = dispatch_queue_create("pechka.fs.watch", nullptr);
+        api.setQueue(w->stream, w->queue);
+        if (!api.start(w->stream)) {
+            api.invalidate(w->stream);
+            api.release(w->stream);
+            dispatch_release(w->queue);
+            w->stream = nullptr;
+            return Value(-EINVAL);
+        }
+        return Value(1);
+    }, 3);
+    def(ctx, n, "watchClose", [&rt, watches, find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value::undefined();
+        w->close();
         if (w->reffed)
             rt.unref();
         watches->erase(ci.arg(0).toDouble());

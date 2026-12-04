@@ -28,6 +28,228 @@ namespace {
 using script::CallInfo;
 using script::Value;
 
+#if !defined(_WIN32)
+/// The text of a system error as libuv has it, which is what Node and Bun print: the same on every system. Empty for
+/// an error libuv does not name.
+const char* uvText(int error)
+{
+    static const struct
+    {
+        int error;
+        const char* text;
+    } kTexts[] = {
+#ifdef EPERM
+        {EPERM, "operation not permitted"},
+#endif
+#ifdef ENOENT
+        {ENOENT, "no such file or directory"},
+#endif
+#ifdef ESRCH
+        {ESRCH, "no such process"},
+#endif
+#ifdef EINTR
+        {EINTR, "interrupted system call"},
+#endif
+#ifdef EIO
+        {EIO, "i/o error"},
+#endif
+#ifdef ENXIO
+        {ENXIO, "no such device or address"},
+#endif
+#ifdef E2BIG
+        {E2BIG, "argument list too long"},
+#endif
+#ifdef ENOEXEC
+        {ENOEXEC, "exec format error"},
+#endif
+#ifdef EBADF
+        {EBADF, "bad file descriptor"},
+#endif
+#ifdef EAGAIN
+        {EAGAIN, "resource temporarily unavailable"},
+#endif
+#ifdef ENOMEM
+        {ENOMEM, "not enough memory"},
+#endif
+#ifdef EACCES
+        {EACCES, "permission denied"},
+#endif
+#ifdef EFAULT
+        {EFAULT, "bad address in system call argument"},
+#endif
+#ifdef EBUSY
+        {EBUSY, "resource busy or locked"},
+#endif
+#ifdef EEXIST
+        {EEXIST, "file already exists"},
+#endif
+#ifdef EXDEV
+        {EXDEV, "cross-device link not permitted"},
+#endif
+#ifdef ENODEV
+        {ENODEV, "no such device"},
+#endif
+#ifdef ENOTDIR
+        {ENOTDIR, "not a directory"},
+#endif
+#ifdef EISDIR
+        {EISDIR, "illegal operation on a directory"},
+#endif
+#ifdef EINVAL
+        {EINVAL, "invalid argument"},
+#endif
+#ifdef ENFILE
+        {ENFILE, "file table overflow"},
+#endif
+#ifdef EMFILE
+        {EMFILE, "too many open files"},
+#endif
+#ifdef ENOTTY
+        {ENOTTY, "inappropriate ioctl for device"},
+#endif
+#ifdef ETXTBSY
+        {ETXTBSY, "text file is busy"},
+#endif
+#ifdef EFBIG
+        {EFBIG, "file too large"},
+#endif
+#ifdef ENOSPC
+        {ENOSPC, "no space left on device"},
+#endif
+#ifdef ESPIPE
+        {ESPIPE, "invalid seek"},
+#endif
+#ifdef EROFS
+        {EROFS, "read-only file system"},
+#endif
+#ifdef EMLINK
+        {EMLINK, "too many links"},
+#endif
+#ifdef EPIPE
+        {EPIPE, "broken pipe"},
+#endif
+#ifdef ERANGE
+        {ERANGE, "result too large"},
+#endif
+#ifdef ENAMETOOLONG
+        {ENAMETOOLONG, "name too long"},
+#endif
+#ifdef ENOSYS
+        {ENOSYS, "function not implemented"},
+#endif
+#ifdef ENOTEMPTY
+        {ENOTEMPTY, "directory not empty"},
+#endif
+#ifdef ELOOP
+        {ELOOP, "too many symbolic links encountered"},
+#endif
+#ifdef EUNATCH
+        {EUNATCH, "protocol driver not attached"},
+#endif
+#ifdef ENODATA
+        {ENODATA, "no data available"},
+#endif
+#ifdef ENONET
+        {ENONET, "machine is not on the network"},
+#endif
+#ifdef EPROTO
+        {EPROTO, "protocol error"},
+#endif
+#ifdef EOVERFLOW
+        {EOVERFLOW, "value too large for defined data type"},
+#endif
+#ifdef EILSEQ
+        {EILSEQ, "illegal byte sequence"},
+#endif
+#ifdef ENOTSOCK
+        {ENOTSOCK, "socket operation on non-socket"},
+#endif
+#ifdef EDESTADDRREQ
+        {EDESTADDRREQ, "destination address required"},
+#endif
+#ifdef EMSGSIZE
+        {EMSGSIZE, "message too long"},
+#endif
+#ifdef EPROTOTYPE
+        {EPROTOTYPE, "protocol wrong type for socket"},
+#endif
+#ifdef ENOPROTOOPT
+        {ENOPROTOOPT, "protocol not available"},
+#endif
+#ifdef EPROTONOSUPPORT
+        {EPROTONOSUPPORT, "protocol not supported"},
+#endif
+#ifdef ESOCKTNOSUPPORT
+        {ESOCKTNOSUPPORT, "socket type not supported"},
+#endif
+#ifdef ENOTSUP
+        {ENOTSUP, "operation not supported on socket"},
+#endif
+#ifdef EAFNOSUPPORT
+        {EAFNOSUPPORT, "address family not supported"},
+#endif
+#ifdef EADDRINUSE
+        {EADDRINUSE, "address already in use"},
+#endif
+#ifdef EADDRNOTAVAIL
+        {EADDRNOTAVAIL, "address not available"},
+#endif
+#ifdef ENETDOWN
+        {ENETDOWN, "network is down"},
+#endif
+#ifdef ENETUNREACH
+        {ENETUNREACH, "network is unreachable"},
+#endif
+#ifdef ECONNABORTED
+        {ECONNABORTED, "software caused connection abort"},
+#endif
+#ifdef ECONNRESET
+        {ECONNRESET, "connection reset by peer"},
+#endif
+#ifdef ENOBUFS
+        {ENOBUFS, "no buffer space available"},
+#endif
+#ifdef EISCONN
+        {EISCONN, "socket is already connected"},
+#endif
+#ifdef ENOTCONN
+        {ENOTCONN, "socket is not connected"},
+#endif
+#ifdef ESHUTDOWN
+        {ESHUTDOWN, "cannot send after transport endpoint shutdown"},
+#endif
+#ifdef ETIMEDOUT
+        {ETIMEDOUT, "connection timed out"},
+#endif
+#ifdef ECONNREFUSED
+        {ECONNREFUSED, "connection refused"},
+#endif
+#ifdef EHOSTDOWN
+        {EHOSTDOWN, "host is down"},
+#endif
+#ifdef EHOSTUNREACH
+        {EHOSTUNREACH, "host is unreachable"},
+#endif
+#ifdef EALREADY
+        {EALREADY, "connection already in progress"},
+#endif
+#ifdef EREMOTEIO
+        {EREMOTEIO, "remote I/O error"},
+#endif
+#ifdef ECANCELED
+        {ECANCELED, "operation canceled"},
+#endif
+#ifdef EFTYPE
+        {EFTYPE, "inappropriate file type or format"},
+#endif
+    };
+    for (const auto& t : kTexts)
+        if (t.error == error)
+            return t.text;
+    return "";
+}
+#endif
+
 /// What an operation found, on the pool: plain data, made into a Value on the loop thread.
 struct Out
 {
@@ -145,7 +367,12 @@ void installFsNatives(Runtime& rt, Value& native)
 
     def(ctx, fs, "errname", [&ctx](CallInfo& ci) -> Value {
         const int e = -ci.arg(0).toInt();
+#if !defined(_WIN32)
+        const char* const text = uvText(e);
+        return ctx.array({ctx.str(sys::fs::errorName(e)), ctx.str(*text ? std::string(text) : "Unknown system error " + std::to_string(-e))});
+#else
         return ctx.array({ctx.str(sys::fs::errorName(e)), ctx.str(sys::fs::errorText(e))});
+#endif
     }, 1);
     // kind(path): 0 missing, 1 file, 2 directory, 3 other. For the module resolver: no object is made.
     def(ctx, fs, "kind", [](CallInfo& ci) -> Value {
@@ -435,6 +662,9 @@ void installFsNatives(Runtime& rt, Value& native)
     constants.set("O_NOATIME", Value(O_NOATIME));
     constants.set("O_DSYNC", Value(O_DSYNC));
     constants.set("O_DIRECT", Value(O_DIRECT));
+#elif defined(__APPLE__)
+    constants.set("O_DSYNC", Value(O_DSYNC));
+    constants.set("O_SYMLINK", Value(O_SYMLINK));
 #endif
     fs.set("constants", constants);
     // The system's numbers of the errors the JavaScript side tells apart by name (Windows numbers the network's own).

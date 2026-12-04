@@ -418,7 +418,8 @@ struct Io
                 p.watcher->start(events, [this, fd](std::uint32_t ev) { onEvent(fd, ev); });
                 return;
             } catch (const std::system_error& e) {
-                if (e.code().value() != EPERM)
+                // (epoll refuses a regular file with EPERM, kqueue refuses /dev/null with EINVAL.)
+                if (e.code().value() != EPERM && e.code().value() != EINVAL)
                     throw;
                 p.pollable = false;  // a regular file: always ready
             }
@@ -913,6 +914,9 @@ void installIoNatives(Runtime& rt, Value& native)
             t.c_cflag |= HUPCL;
 #if defined(IUTF8)
             t.c_iflag |= IUTF8;
+#endif
+#if defined(__APPLE__)
+            t.c_lflag |= ECHOK;  // (not in the defaults of a macOS pseudo-terminal; Bun has it)
 #endif
             ::tcsetattr(slave, TCSANOW, &t);
         }

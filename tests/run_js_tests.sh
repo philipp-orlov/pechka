@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run every tests/js/*.js (and .cjs, .mjs, .ts, .jsx, .tsx) with pechka and compare its output with the .out file next to it.
 # usage: tests/run_js_tests.sh path/to/pechka
-# On Windows (Git Bash) a test whose output is another there has it in <name>.win32.out.
+# On Windows (Git Bash) a test whose output is another there has it in <name>.win32.out, on macOS in <name>.darwin.out.
 PECHKA=$(realpath "$1")
 cd "$(dirname "$0")/js" || exit 1
 HERE=$(pwd -P)
@@ -20,6 +20,7 @@ MINGW* | MSYS*)
     ;;
 *) WIN= ;;
 esac
+[ "$(uname -s)" = Darwin ] && MAC=1 || MAC=
 fail=0
 skip=0
 n=0
@@ -36,6 +37,7 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
             continue
         fi
     fi
+    [ -n "$MAC" ] && [ -f "${t%.*}.darwin.out" ] && expected="${t%.*}.darwin.out"
     n=$((n + 1))
     # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
     actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")

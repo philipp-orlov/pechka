@@ -215,19 +215,21 @@ With the submodules in `deps/`, open the "x64 Native Tools Command Prompt for VS
 
 ### Build on macOS
 
-Tested on macOS 26 on Apple silicon with Apple clang 21, with the libraries in folders next to pechka's
-(`../libscript`, `../libcore`, `../libhttp`, `../libsql`, `../libnosql`). The scripts build into `../build`.
+Tested on macOS 26 on Apple silicon with Apple clang 21. The libraries are the git submodules in `deps/`, as on Linux.
+The scripts build into `../build`.
 
 1. Install the Xcode command line tools, and then CMake, Ninja and OpenSSL 3: `brew install cmake ninja openssl@3`.
-2. Run `tests/scripts/mac_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
+2. Get the source with its submodules, as in [Build pechka](#build-pechka). In a clone without them, run
+   `git submodule update --init`.
+3. Run `tests/scripts/mac_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
    `../build/macprefix`.
-3. Run `tests/scripts/mac_cfg_release.sh`, and then `tests/scripts/mac_build_release.sh`. Find the executable at
+4. Run `tests/scripts/mac_cfg_release.sh`, and then `tests/scripts/mac_build_release.sh`. Find the executable at
    `../build/pechka-mac/pechka` (20.7 MB).
-4. Run `tests/scripts/mac_test.sh`. It runs the three test scripts, with a stand-in for GNU `timeout`, which macOS
-   does not have. Expect the 74 tests of 2026-12-02 to pass. The 44 tests added on 2026-12-03 are not yet run on
-   macOS.
+5. Run `tests/scripts/mac_test.sh < /dev/null`. It runs the three test scripts, with a stand-in for GNU `timeout`,
+   which macOS does not have. Expect the 118 tests to pass.
 
-With the submodules in `deps/`, configure with
+`mac_cfg_release.sh` passes its arguments to CMake: to build against another checkout of a library, give it a
+`-DPECHKA_*_DIR` option. Without the scripts, configure with
 `-DCMAKE_PREFIX_PATH="<the prefix of the four libraries>;$(brew --prefix openssl@3)"` and build as on Linux. See
 [macOS](#-macos) for what differs.
 
@@ -324,7 +326,7 @@ executable, a command line tool, and a WebSocket chat.
 - `bun:ffi` and `Bun.FFI`: `dlopen`, `linkSymbols`, `CFunction`, `JSCallback`, pointers, `read`, `CString`,
   `toArrayBuffer`, with Bun's conversions and errors (arm64 and x86-64; no code is generated). Not yet: `cc`.
 - `Bun.secrets`: `get`, `set` and `delete` in the system's store (the Secret Service on Linux, with Bun's schema;
-  the Keychain on macOS and the Credential Manager on Windows are written and not tested).
+  the Keychain on macOS; the Credential Manager on Windows is written and not tested).
 - `Bun.Image`: PNG, JPEG, GIF and BMP decoded and PNG and JPEG encoded by pechka's own codecs, with `resize` (Bun's
   ten filters), `rotate`, `flip`, `flop`, `modulate`, `placeholder` and `metadata`; the pixels are Bun's, and a
   baseline JPEG is byte for byte Bun's. Not yet: WebP, AVIF, HEIC and TIFF (no codec).
@@ -443,10 +445,22 @@ event loop is kqueue.
   through kqueue. Memory that is given back leaves the footprint at once (`MADV_FREE_REUSABLE`).
 - **Not done yet.** `PECHKA_FAST_START` does nothing on macOS. A worker's loop does not wait for its next message
   before it sleeps: that wait makes round trips slower there.
-- **Not tested yet.** The work of 2026-12-03 and its 44 tests were not built or run on macOS. `fs.watch` (inotify),
-  `Bun.cron` with launchd and the `webkit` backend of `Bun.WebView` are not written for macOS.
-- **Tests.** 74 of the 74 JavaScript tests of 2026-12-02, and the serve and compile tests. The libraries' own tests pass too:
-  libscript 56, libcore 54, libhttp 37.
+- **`fs.watch`.** A watcher is one FSEvents stream. CoreServices is loaded at the first watch, not at every start.
+  FSEvents also gives what happened shortly before the watch began: pechka drops an event for a file whose change
+  time is older than the watch.
+- **Not written for macOS.** `Bun.cron` with launchd, the `webkit` backend of `Bun.WebView`, and
+  `screenshot({ encoding: "shmem" })`.
+- **Tests.** 118 of the 118 JavaScript tests, and the serve and compile tests (2026-12-03). `tests/ffi/run.sh` passes.
+  `tests/webview/run.sh` with Chrome gives the expected output without its `shmem` line. `tests/secrets/roundtrip.mjs`
+  on the Keychain gives the expected output. Five tests have their macOS output in `<name>.darwin.out`. It is the
+  output of Bun 1.4.5 on macOS:
+  - `bun_terminal`: the numbers of the terminal flags.
+  - `ffi`: the value that the system's `isdigit` returns, and the `snprintf` line, which the test prints without a call.
+  - `node_fs_more`: `lchmod` is there, `O_DIRECT` and `O_NOATIME` are not. The `watch` line is the Linux one: Bun
+    reports the watched directory there.
+  - `node_more_exports`: the signal names, `/etc/hostname`, the error with the number 98.
+  - `node_process`: the text of a `dlopen` failure, and the `umask` of the test machine.
+- **The libraries.** Their own tests pass too: libscript 56, libcore 54, libhttp 37.
 
 Speed against Bun 1.4.5 on the same machine (an M4 Pro, macOS 26.6, 2026-12-02; best of 7 runs, ms):
 

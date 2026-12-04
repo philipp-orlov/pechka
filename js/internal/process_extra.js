@@ -61,7 +61,10 @@ module.exports = {
     dlopen(module) {
         const filename = arguments[1];
         const missing = !require('node/fs').existsSync(String(filename));
-        throw makeError(Error, 'ERR_DLOPEN_FAILED', missing ? `${filename}: cannot open shared object file: No such file or directory`
+        // (The text for a file that is not there is the system's own, as Bun's.)
+        const reason = missing && native.platform !== 'win32' ? native.ffi().open(String(filename)) : null;
+        throw makeError(Error, 'ERR_DLOPEN_FAILED', typeof reason === 'string' ? reason
+            : missing ? `${filename}: cannot open shared object file: No such file or directory`
             : `${filename}: pechka does not load native add-ons`);
     },
     _fatalException(e) { internal.onUncaught(e); return true; },
