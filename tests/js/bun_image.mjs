@@ -213,6 +213,12 @@ for (const options of [{ brightness: 1.2 }, { brightness: 0.5 }, { brightness: 3
     { brightness: 1.5, saturation: 0.3 }, { brightness: -1 }, { saturation: -1 }, { hue: 90 }, { lightness: 20 }, { brightness: '2' }, {}]) {
     await pixels('modulate ' + JSON.stringify(options), new I(fx('flat.png')).modulate(options));
 }
+{
+    // A color whose luma ends in .5.
+    const one = bmp(24, false).subarray(0, 58);
+    one.writeInt32LE(1, 18); one.writeInt32LE(1, 22); one[54] = 245; one[55] = 122; one[56] = 244;
+    await pixels('modulate at a tie', new I(one).modulate({ saturation: 0 }));
+}
 await pixels('modulate keeps alpha', make().modulate({ brightness: 0.5, saturation: 0 }));
 await pixels('modulate, resize', make().modulate({ saturation: 1.5 }).resize(20));
 // A JPEG that becomes a half, a quarter or an eighth is decoded at that size.
@@ -231,7 +237,7 @@ await pixels('odd jpeg to 1/2, turned', new I(fx('odd420.jpg')).rotate(90).resiz
 for (const [label, image] of [['jpeg', make().jpeg()], ['jpeg 50', make().jpeg({ quality: 50 })], ['jpeg 100', make().jpeg({ quality: 100 })],
     ['jpeg 0', make().jpeg({ quality: 0 })], ['jpeg 101', make().jpeg({ quality: 101 })], ['jpeg "a"', make().jpeg({ quality: 'a' })],
     ['jpeg from jpeg', jpeg()], ['jpeg 37x29', new I(fx('odd420.jpg')).jpeg({ quality: 30 })], ['jpeg 1x1', make().resize(1, 1).jpeg()],
-    ['jpeg 17x9', make().resize(17, 9, { filter: 'nearest' }).jpeg()], ['jpeg of gray', new I(fx('gray.jpg'))],
+    ['jpeg 17x9', make().resize(17, 9, { filter: 'nearest' }).jpeg()], ['jpeg 30x22', make().resize(30, 22).jpeg()], ['jpeg of gray', new I(fx('gray.jpg'))],
     ['jpeg after png', make().png().jpeg({ quality: 50 }).jpeg()]]) {
     const bytes = await image.bytes();
     console.log(label, bytes.constructor.name, hash(bytes), image.width, image.height);

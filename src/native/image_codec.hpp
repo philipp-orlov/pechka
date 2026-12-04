@@ -25,7 +25,7 @@ struct Failure
 struct Pixels
 {
     std::uint32_t width = 0, height = 0;
-    std::unique_ptr<std::uint8_t[]> rgba;  ///< width * height * 4 bytes, rows from the top
+    std::unique_ptr<std::uint8_t[]> rgba;  ///< width * height * 4 bytes, rows from the top (and `height` more: encodePng)
 
     /// New pixels with no value yet.
     void allocate(std::uint32_t w, std::uint32_t h);
@@ -56,8 +56,8 @@ struct PngOptions
     int colors = 256;
     bool dither = false;   ///< Floyd-Steinberg
 };
-/// Both append to `out`.
-void encodePng(const Pixels& in, const PngOptions& options, std::string& out);
+/// Both append to `out`. The PNG encoder filters the rows in place: `in` is no picture afterwards.
+void encodePng(Pixels& in, const PngOptions& options, std::string& out);
 void encodeJpeg(const Pixels& in, int quality, bool progressive, std::string& out);
 
 enum class Filter : std::uint8_t { Box, Bilinear, Lanczos3, Mitchell, Nearest, Cubic, Lanczos2, Mks2013, Mks2021 };

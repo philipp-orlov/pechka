@@ -21,7 +21,7 @@ void Pixels::allocate(std::uint32_t w, std::uint32_t h)
 {
     width = w;
     height = h;
-    rgba.reset(new std::uint8_t[std::size_t(w) * h * 4]);
+    rgba.reset(new std::uint8_t[std::size_t(w) * h * 4 + h]);
 }
 
 namespace {
@@ -535,7 +535,18 @@ void resize(Pixels& image, std::uint32_t width, std::uint32_t height, Filter fil
     image = std::move(result);
 }
 
-void modulate(Pixels& image, double brightness, double saturation)
+// modulate's sums must round as they are written: a fused multiply-add gives another last bit, and then another
+// value than Bun's where a sum ends in .5.
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#define PECHKA_NO_CONTRACT
+#elif defined(__GNUC__)
+#define PECHKA_NO_CONTRACT __attribute__((optimize("fp-contract=off")))
+#else
+#define PECHKA_NO_CONTRACT
+#endif
+
+PECHKA_NO_CONTRACT void modulate(Pixels& image, double brightness, double saturation)
 {
     // Bun's: the brightness multiplies, the saturation moves a color from or to its luma (BT.601); alpha stays.
     const float b = float(std::max(0.0, brightness)), s = float(std::max(0.0, saturation));

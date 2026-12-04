@@ -64,6 +64,11 @@ void inverseDct(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
     }
     for (int r = 0; r < 8; ++r, out += stride) {
         const std::int64_t* w = ws + r * 8;
+        if ((w[1] | w[2] | w[3] | w[4] | w[5] | w[6] | w[7]) == 0) {
+            // A row with no AC part is flat: the same value as the whole sum gives.
+            std::memset(out, clamp8(int(std::clamp<std::int64_t>(descale64(w[0], kPass1Bits + 3), -1024, 1024)) + 128), 8);
+            continue;
+        }
         std::int64_t z2 = w[2], z3 = w[6];
         std::int64_t z1 = (z2 + z3) * F0541;
         std::int64_t tmp2 = z1 - z3 * F1847, tmp3 = z1 + z2 * F0765;
@@ -929,6 +934,35 @@ void encodeJpeg(const Pixels& in, int quality, bool progressive, std::string& ou
         for (int i = 0; i < 64; ++i)
             quant[t][i] = std::uint8_t(std::clamp(((t ? kChromaQuant : kLumaQuant)[i] * scale + 50) / 100, 1, 255));
 
+    // The division by a table's value (times 8, the scale of the DCT) as libjpeg-turbo does it: a multiplication by a
+    // 16-bit reciprocal, which can be one off a true division.
+    struct Reciprocal
+    {
+        std::uint32_t multiplier, correction;
+        int shift;
+    };
+    Reciprocal reciprocals[2][64];
+    for (int t = 0; t < 2; ++t)
+        for (int i = 0; i < 64; ++i) {
+            const std::uint32_t divisor = std::uint32_t(quant[t][i]) * 8;
+            int high = 0;
+            while ((divisor >> high) > 1)
+                ++high;
+            int r = 16 + high;
+            std::uint32_t fq = (std::uint32_t(1) << r) / divisor;
+            const std::uint32_t fr = (std::uint32_t(1) << r) % divisor;
+            std::uint32_t c = divisor / 2;
+            if (fr == 0) {
+                fq >>= 1;
+                --r;
+            } else if (fr <= divisor / 2) {
+                ++c;
+            } else {
+                ++fq;
+            }
+            reciprocals[t][i] = {fq & 0xffff, c, r};
+        }
+
     Writer w{out};
     out.append("\xff\xd8", 2);
     w.marker(0xe0, 14);
@@ -971,9 +1005,10 @@ void encodeJpeg(const Pixels& in, int quality, bool progressive, std::string& ou
                 d[y * 8 + x] = samples[std::size_t(y) * rowStride + std::size_t(x)] - 128;
         forwardDct(d);
         for (int i = 0; i < 64; ++i) {
-            const std::int32_t divisor = q[i] * 8;
-            const std::int32_t v = d[i];
-            block[i] = std::int16_t(v < 0 ? -((-v + (divisor >> 1)) / divisor) : (v + (divisor >> 1)) / divisor);
+            const Reciprocal& r = reciprocals[q == quant[0] ? 0 : 1][i];
+            const std::uint32_t magnitude = std::uint32_t(d[i] < 0 ? -d[i] : d[i]);
+            const std::int32_t v = std::int32_t(std::uint32_t((magnitude + r.correction) * r.multiplier) >> r.shift);
+            block[i] = std::int16_t(d[i] < 0 ? -v : v);
         }
     };
     const auto writeBlock = [&](const std::int16_t* block, int component) {
@@ -1028,6 +1063,11 @@ void encodeJpeg(const Pixels& in, int quality, bool progressive, std::string& ou
             const std::uint8_t* full = ycc.data() + stride * 16 * std::size_t(c + 1);
             std::uint8_t* to = half.data() + stride / 2 * 8 * std::size_t(c);
             for (std::size_t y = 0; y < 8; ++y) {
+                if (std::size_t(my) * 8 + y >= (std::size_t(H) + 1) / 2) {
+                    // Below the picture libjpeg repeats the last chroma row, not the chroma of the last pixel row.
+                    std::memcpy(to + y * (stride / 2), to + (y - 1) * (stride / 2), stride / 2);
+                    continue;
+                }
                 const std::uint8_t* a = full + y * 2 * stride;
                 const std::uint8_t* b = a + stride;
                 int bias = 1;

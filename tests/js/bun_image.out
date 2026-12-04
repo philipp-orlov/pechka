@@ -257,6 +257,7 @@ modulate {"hue":90} 16x1 f24b89c93dfe 16 1
 modulate {"lightness":20} 16x1 f24b89c93dfe 16 1
 modulate {"brightness":"2"} 16x1 f24b89c93dfe 16 1
 modulate {} 16x1 f24b89c93dfe 16 1
+modulate at a tie 1x1 767d5c0e05fc 1 1
 modulate keeps alpha 48x32 a12704cbf65e 48 32
 modulate, resize 20x13 aab53b939a80 20 13
 jpeg to 1/2 32x24 f344573cf524 32 24
@@ -278,6 +279,7 @@ jpeg from jpeg Uint8Array 9f3cce840108 64 48
 jpeg 37x29 Uint8Array e0837c3575cd 37 29
 jpeg 1x1 Uint8Array 3bf3214daa6a 1 1
 jpeg 17x9 Uint8Array 9b089579b4f9 17 9
+jpeg 30x22 Uint8Array 4df1ac0f3971 30 22
 jpeg of gray Uint8Array 20b44122b6de 48 32
 jpeg after png Uint8Array 6e62d0e3fcf7 48 32
 progressive jpeg 255 216 false false

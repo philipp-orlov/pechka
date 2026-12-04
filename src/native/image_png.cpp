@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // PNG for Bun.Image: a decoder for every color type, bit depth and the Adam7 interlace, and an encoder of 8-bit RGBA
-// or of an indexed picture. The pixel data goes through libzip's streams row by row, so neither way holds a second
-// copy of the picture. As Bun, the decoder checks no CRC and no Adler-32.
+// or of an indexed picture. The decoder inflates in pieces, straight into the picture; the encoder filters the rows in
+// place: neither holds a second copy of the pixels. As Bun, the decoder checks no CRC and no Adler-32.
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -290,49 +290,63 @@ void endChunk(std::string& out, std::size_t dataAt)
     put32(out, zip::crc32(std::string_view(out.data() + dataAt - 4, len + 4)));
 }
 
-/// Writes the rows of a picture of `bpp` bytes a pixel as the IDAT chunk. For each row it takes the filter whose
-/// output has the least sum of absolute values, the usual choice; an indexed picture takes no filter.
-void writeRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, int level, bool adaptive)
+/// Writes the rows at `pixels` (`bpp` bytes a pixel) as the IDAT chunk. The filtered rows, each one byte longer, are
+/// made over the pixels themselves, from the last row up: a row's filtered form lands on rows that are done, and the
+/// row above it, which its filter reads, is still whole. So `pixels` must have room for `height` more bytes, and
+/// is not a picture afterwards. Then the whole goes to deflate at once (libdeflate when libzip has it: two to three
+/// times zlib's speed). For each row the filter whose output has the least sum of absolute values is taken, the usual
+/// choice; an indexed picture takes no filter.
+void writeRows(std::string& out, std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, int level, bool adaptive)
 {
-    const std::size_t idat = beginChunk(out, "IDAT");
-    zip::Options options;
-    options.level = level;
-    auto deflater = zip::Stream::deflater(zip::Format::Zlib, options);
     const std::size_t n = std::size_t(width) * bpp;
     std::vector<std::uint8_t> zero(n, 0), lines[5];
     for (auto& l : lines)
-        l.resize(n + 1);
-    for (std::uint32_t y = 0; y < height; ++y) {
+        l.resize(adaptive ? n : 0);
+    for (std::uint32_t y = height; y-- > 0;) {
         const std::uint8_t* row = pixels + std::size_t(y) * n;
         const std::uint8_t* prev = y == 0 ? zero.data() : row - n;
-        int best = 0;
-        if (adaptive) {
-            std::uint8_t *f0 = lines[0].data() + 1, *f1 = lines[1].data() + 1, *f2 = lines[2].data() + 1, *f3 = lines[3].data() + 1,
-                         *f4 = lines[4].data() + 1;
-            std::uint32_t sum[5] = {};
-            for (std::size_t i = 0; i < n; ++i) {
-                const int a = i >= bpp ? row[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0, v = row[i];
-                f0[i] = std::uint8_t(v);
-                f1[i] = std::uint8_t(v - a);
-                f2[i] = std::uint8_t(v - b);
-                f3[i] = std::uint8_t(v - ((a + b) >> 1));
-                f4[i] = std::uint8_t(v - paeth(a, b, c));
-                sum[0] += std::uint32_t(std::abs(std::int8_t(f0[i])));
-                sum[1] += std::uint32_t(std::abs(std::int8_t(f1[i])));
-                sum[2] += std::uint32_t(std::abs(std::int8_t(f2[i])));
-                sum[3] += std::uint32_t(std::abs(std::int8_t(f3[i])));
-                sum[4] += std::uint32_t(std::abs(std::int8_t(f4[i])));
-            }
-            for (int f = 1; f < 5; ++f)
-                if (sum[f] < sum[best])
-                    best = f;
-        } else {
-            std::memcpy(lines[0].data() + 1, row, n);
+        std::uint8_t* to = pixels + std::size_t(y) * (n + 1);
+        if (!adaptive) {
+            std::memmove(to + 1, row, n);
+            to[0] = 0;
+            continue;
         }
-        lines[best][0] = std::uint8_t(best);
-        if (deflater->write(lines[best].data(), n + 1, y + 1 == height ? zip::Flush::Finish : zip::Flush::None, out) == zip::Status::Error)
-            throw Failure{"ERR_IMAGE_ENCODE_FAILED", "Image: encode failed"};
+        std::uint8_t *f0 = lines[0].data(), *f1 = lines[1].data(), *f2 = lines[2].data(), *f3 = lines[3].data(), *f4 = lines[4].data();
+        std::uint32_t sum[5] = {};
+        for (std::size_t i = 0; i < bpp; ++i) {
+            const int b = prev[i], v = row[i];
+            f0[i] = f1[i] = std::uint8_t(v);
+            f2[i] = f4[i] = std::uint8_t(v - b);
+            f3[i] = std::uint8_t(v - (b >> 1));
+        }
+        for (std::size_t i = bpp; i < n; ++i) {
+            const int a = row[i - bpp], b = prev[i], c = prev[i - bpp], v = row[i];
+            f0[i] = std::uint8_t(v);
+            f1[i] = std::uint8_t(v - a);
+            f2[i] = std::uint8_t(v - b);
+            f3[i] = std::uint8_t(v - ((a + b) >> 1));
+            f4[i] = std::uint8_t(v - paeth(a, b, c));
+        }
+        for (int f = 0; f < 5; ++f) {
+            const std::uint8_t* line = lines[f].data();
+            std::uint32_t total = 0;
+            for (std::size_t i = 0; i < n; ++i)
+                total += std::uint32_t(std::abs(std::int8_t(line[i])));
+            sum[f] = total;
+        }
+        int best = 0;
+        for (int f = 1; f < 5; ++f)
+            if (sum[f] < sum[best])
+                best = f;
+        std::memcpy(to + 1, lines[best].data(), n);
+        to[0] = std::uint8_t(best);
     }
+    const std::size_t idat = beginChunk(out, "IDAT");
+    zip::Options options;
+    options.level = level;
+    const std::string_view rows(reinterpret_cast<const char*>(pixels), (n + 1) * height);
+    if (zip::deflate(zip::Format::Zlib, rows, out, options) != zip::Status::Ok)
+        throw Failure{"ERR_IMAGE_ENCODE_FAILED", "Image: encode failed"};
     endChunk(out, idat);
 }
 
@@ -418,7 +432,7 @@ std::vector<std::array<std::uint8_t, 4>> medianCut(std::vector<Color>& colors, s
     return palette;
 }
 
-void encodeIndexed(const Pixels& in, const PngOptions& options, std::string& out)
+void encodeIndexed(Pixels& in, const PngOptions& options, std::string& out)
 {
     const std::size_t count = std::size_t(in.width) * in.height;
     const std::uint8_t* px = in.rgba.get();
@@ -452,7 +466,7 @@ void encodeIndexed(const Pixels& in, const PngOptions& options, std::string& out
         }
         return std::uint8_t(best);
     };
-    std::unique_ptr<std::uint8_t[]> indexes(new std::uint8_t[count]);
+    std::unique_ptr<std::uint8_t[]> indexes(new std::uint8_t[count + in.height]);  // (and room for the rows' filter bytes)
     if (options.dither && !exact) {
         // Floyd-Steinberg: the error of a pixel goes to the right and to the row below.
         const std::size_t w = in.width;
@@ -509,7 +523,7 @@ void encodeIndexed(const Pixels& in, const PngOptions& options, std::string& out
 
 }  // namespace
 
-void encodePng(const Pixels& in, const PngOptions& options, std::string& out)
+void encodePng(Pixels& in, const PngOptions& options, std::string& out)
 {
     if (options.palette) {
         encodeIndexed(in, options, out);
