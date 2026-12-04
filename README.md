@@ -384,8 +384,8 @@ executable, a command line tool, and a WebSocket chat.
 - `WebAssembly` on [libwasm](deps/libwasm) (2026-12-04): `validate`, `compile`, `instantiate` and their streaming
   forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
   `CompileError`, `LinkError`, `RuntimeError`. WebAssembly 2.0 without vectors: 33,777 of the specification's test
-  commands pass, and the 19 that fail use features that are not there. On arm64 each function is compiled to machine
-  code at its first call; on x64 an interpreter runs it (on this arm64 machine the interpreter takes 0.47 s for
+  commands pass, and the 19 that fail use features that are not there. On arm64 and x86-64 (Linux, macOS, Windows)
+  each function is compiled to machine code at its first call; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
   `fib(35)` and the machine code 0.026 s). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
   of a `.wasm` file as a module. Not measured against Bun (see [Where Bun is ahead](#-where-bun-is-ahead), 12).
   The six WebAssembly workloads of JetStream 3 against Node 22 (V8), ms for an iteration after the first: hashset
@@ -697,5 +697,5 @@ pechka states what it has not reached. Each item has the measured figure of both
     is such calls and little else, takes 53 ms an iteration (Node 17.6 ms). Of about 490 instructions for one call,
     130 are in the compiled loop and the engine's call of a native function, 95 in the engine's conversion of the
     arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
-    and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. The Windows and macOS parts of libwasm (code memory, the fault handler) are
-    written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.
+    and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. Windows x86-64 runs machine code (2026-12-04); the macOS and Windows arm64
+    parts of libwasm are written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.
