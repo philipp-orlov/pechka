@@ -315,11 +315,13 @@ let scSelf = false;  // set by scanTag: the tag ended with "/>"
 /// Reads the attributes of a tag from 'i' (after its name) to the '>' that ends it. Gives the index after the '>',
 /// or -1 when the tag is not complete; 'out' (when given) gets the attributes.
 function scanTag(buf, i, out) {
+    // (The test for white space is written out here: the engine does not put isWs in line, and this loop reads most
+    // bytes of a document.)
     const len = buf.length;
     scSelf = false;
     for (;;) {
         let c = 0;
-        while (i < len && isWs(c = buf.charCodeAt(i))) i++;
+        while (i < len && ((c = buf.charCodeAt(i)) === 32 || (c <= 13 && c >= 9 && c !== 11))) i++;
         if (i >= len) return -1;
         if (c === 62) return i + 1;
         if (c === 47) {
@@ -329,15 +331,15 @@ function scanTag(buf, i, out) {
             continue;
         }
         const ns = i++;
-        while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 47 && c !== 62 && c !== 61) i++;
+        while (i < len && !((c = buf.charCodeAt(i)) === 32 || (c <= 13 && c >= 9 && c !== 11)) && c !== 47 && c !== 62 && c !== 61) i++;
         if (i >= len) return -1;
         const ne = i;
-        while (i < len && isWs(c = buf.charCodeAt(i))) i++;
+        while (i < len && ((c = buf.charCodeAt(i)) === 32 || (c <= 13 && c >= 9 && c !== 11))) i++;
         if (i >= len) return -1;
         let vs = ne, ve = ne, re = ne;
         if (c === 61) {
             i++;
-            while (i < len && isWs(c = buf.charCodeAt(i))) i++;
+            while (i < len && ((c = buf.charCodeAt(i)) === 32 || (c <= 13 && c >= 9 && c !== 11))) i++;
             if (i >= len) return -1;
             if (c === 34 || c === 39) {
                 const q = buf.indexOf(c === 34 ? '"' : "'", i + 1);
@@ -349,7 +351,7 @@ function scanTag(buf, i, out) {
                 vs = ve = i;
             } else {
                 vs = i;
-                while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 62) i++;
+                while (i < len && !((c = buf.charCodeAt(i)) === 32 || (c <= 13 && c >= 9 && c !== 11)) && c !== 62) i++;
                 if (i >= len) return -1;
                 ve = re = i;
             }
@@ -1045,14 +1047,20 @@ class Run {
         else if (buf.charCodeAt(s) === 45 && buf.charCodeAt(s + 1) === 62) { te = s; end = s + 2; }
         else {
             if (!this.last && len - s < 2) return false;
-            const a = buf.indexOf('-->', s), b = buf.indexOf('--!>', s);
-            if (a === -1 && b === -1) {
+            // (One search for the two ends, "-->" and "--!>": a search for an end that the document does not have
+            // would read all of it for each comment.)
+            let j = buf.indexOf('--', s);
+            for (; j !== -1; j = buf.indexOf('--', j + 1)) {
+                const c = buf.charCodeAt(j + 2);
+                if (c === 62 || (c === 33 && buf.charCodeAt(j + 3) === 62)) break;
+            }
+            if (j === -1) {
                 if (!this.last) return false;
                 // (The document ends in the comment: dashes that could have closed it are not its text.)
                 end = len;
                 const tail = buf.slice(s);
                 te = len - (tail.endsWith('--!') ? 3 : tail.endsWith('--') ? 2 : tail.endsWith('-') ? 1 : 0);
-            } else if (b === -1 || (a !== -1 && a < b)) { te = a; end = a + 3; } else { te = b; end = b + 4; }
+            } else { te = j; end = j + (buf.charCodeAt(j + 2) === 62 ? 3 : 4); }
         }
         return this.commentToken(lt, end, s, te);
     }
@@ -1246,13 +1254,17 @@ class Run {
 
     startTag(lt) {
         const buf = this.buf, len = buf.length;
-        let i = lt + 2, c = 0;
-        while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 47 && c !== 62) i++;
+        // (Most names are in lower case: such a name is not made a second time.)
+        let i = lt + 2, c = 0, upper = buf.charCodeAt(lt + 1) <= 90;
+        while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 47 && c !== 62) {
+            if (c >= 65 && c <= 90) upper = true;
+            i++;
+        }
         const end = i >= len ? -1 : scanTag(buf, i, null);
         if (end === -1) return this.cutAtEnd(lt);
         const selfClosing = scSelf;
         if (this.endTextNode(lt)) return true;
-        const name = lower(buf.slice(lt + 1, i));
+        const name = upper ? lower(buf.slice(lt + 1, i)) : buf.slice(lt + 1, i);
         this.pos = end;
         const node = this.node;
         node.name = name;
@@ -1370,12 +1382,15 @@ class Run {
 
     endTag(lt) {
         const buf = this.buf, len = buf.length;
-        let i = lt + 3, c = 0;
-        while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 47 && c !== 62) i++;
+        let i = lt + 3, c = 0, upper = buf.charCodeAt(lt + 2) <= 90;
+        while (i < len && !isWs(c = buf.charCodeAt(i)) && c !== 47 && c !== 62) {
+            if (c >= 65 && c <= 90) upper = true;
+            i++;
+        }
         const end = i >= len ? -1 : scanTag(buf, i, null);
         if (end === -1) return this.cutAtEnd(lt);
         if (this.endTextNode(lt)) return true;
-        const name = lower(buf.slice(lt + 2, i));
+        const name = upper ? lower(buf.slice(lt + 2, i)) : buf.slice(lt + 2, i);
         this.pos = end;
         this.mode = DATA;
         // (See startTag: an end tag that no handler looks at, read while no handler reads text or comments.)
@@ -1396,8 +1411,6 @@ class Run {
         if (k < 0) return true;
         let list = null;
         let tok = null;
-        // (What is not written yet is content: it goes out, or not, before an element that removes its content ends.)
-        this.flushTo(lt);
         for (let j = stack.length - 1; j >= k; j--) {
             const e = stack[j];
             if (e.regs !== null) {
@@ -1406,7 +1419,8 @@ class Run {
                     if (reg.comments !== undefined) { this.commentCount[reg.index]--; this.commentN--; this.commentList = null; }
                 }
             }
-            if (e.removeContent) this.suppress--;
+            // (What is not written yet is its content, which is not to go out.)
+            if (e.removeContent) { this.flushTo(lt); this.suppress--; }
             if (e.endMut === null && e.onEnd === null && e.newName === null) continue;
             if (list === null) {
                 list = [];
