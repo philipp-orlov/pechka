@@ -1,0 +1,66 @@
+Agent BalancedPool Client CloseEvent DecoratorHandler Dispatcher EnvHttpProxyAgent ErrorEvent EventSource File FileReader FormData Headers MessageEvent MockAgent MockClient MockPool Pool ProxyAgent RedirectHandler Request Response RetryAgent RetryHandler WebSocket buildConnector caches connect createRedirectInterceptor default deleteCookie errors fetch getCookies getGlobalDispatcher getGlobalOrigin getSetCookies interceptors mockErrors parseMIMEType ping pipeline request serializeAMimeType setCookie setGlobalDispatcher setGlobalOrigin stream upgrade util
+true true true true true true
+AbortError BalancedPoolMissingUpstreamError BodyTimeoutError ClientClosedError ClientDestroyedError ConnectTimeoutError HTTPParserError HeadersOverflowError HeadersTimeoutError InformationalError InvalidArgumentError InvalidReturnValueError NotSupportedError RequestAbortedError RequestContentLengthMismatchError RequestRetryError ResponseContentLengthMismatchError ResponseExceededMaxSizeError ResponseStatusCodeError SecureProxyConnectionError SocketError UndiciError
+true true m
+true true true true false
+Dispatcher undefined true
+[ "parseHeaders", "headerNameToString" ] [ "redirect", "retry", "dump" ] [] [] undefined undefined
+stream true
+pipeline true
+connect true
+upgrade true
+getCookies true
+parseMIMEType true
+request [
+  [ "statusCode", "headers", "body", "trailers", "opaque", "context" ], 200, "application/json",
+  "GET", [ "a=1; Path=/", "b=2" ], undefined, [Object: null prototype] {}, [Object: null prototype] {}, "BodyReadable", false, {
+    url: "/a?x=1",
+    method: "GET",
+    body: "",
+  }
+]
+post [ 200, "{\"url\":\"/b\",\"method\":\"POST\",\"body\":\"payload\",\"h\":\"t\"}" ]
+404 [ 404, 43 ]
+throwOnError throws Error Request failed with status code 404
+a URL and a query /u?q=v
+the body as a stream [ true, "/s" ]
+blob [ "Blob", 37 ]
+an object for the URL throws Error not implemented
+refused TypeError
+aborted [ "DOMException", "AbortError" ]
+ClientHttp2Session Http2ServerRequest Http2ServerResponse connect constants createSecureServer createServer getDefaultSettings getPackedSettings getUnpackedSettings performServerHandshake sensitiveHeaders
+240 0 8 :status :method :path content-type POST 200 404 5 65535 16777215 1 0 Symbol(nodejs.http2.sensitiveHeaders)
+{
+  headerTableSize: 4096,
+  enablePush: true,
+  maxConcurrentStreams: 4294967295,
+  initialWindowSize: 65535,
+  maxFrameSize: 16384,
+  maxHeaderListSize: 65535,
+  maxHeaderSize: 65535,
+  enableConnectProtocol: false,
+}
+0 000100000001000200000000000300000003000400000002000500004000000600000004000800000001 000600000009 001000000005
+{
+  headerTableSize: 1,
+  enablePush: false,
+  maxConcurrentStreams: 3,
+  initialWindowSize: 2,
+  maxFrameSize: 16384,
+  maxHeaderListSize: 4,
+  maxHeaderSize: 4,
+  enableConnectProtocol: true,
+} {} {
+  customSettings: {
+    "255": 1,
+  },
+}
+maxFrameSize RangeError ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "maxFrameSize": 1
+enablePush TypeError ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "enablePush": 5
+headerTableSize RangeError ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "headerTableSize": -1
+initialWindowSize RangeError ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "initialWindowSize": 2147483648
+settings a number TypeError ERR_INVALID_ARG_TYPE The "settings" argument must be of type object. Received type number (5)
+a length not of six RangeError ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH Packed settings length must be a multiple of six
+validate RangeError ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "maxFrameSize": 1
+function/4 function/2 function/3 function/2 function/2 function/3 function/1
+exit 0

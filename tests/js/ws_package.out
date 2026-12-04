@@ -1,0 +1,69 @@
+true true true true 0 1 2 3
+CLOSED CLOSING CONNECTING OPEN Receiver Sender Server WebSocket WebSocketServer createWebSocketStream extension length name prototype subprotocol
+CLOSED CLOSING CONNECTING OPEN addEventListener binaryType bufferedAmount close constructor emitClose extensions isPaused onclose onerror onmessage onopen pause ping pong protocol readyState removeEventListener resume send setSocket terminate url
+address close completeUpgrade constructor handleUpgrade shouldHandle
+3 2 function function function
+server no opts throws TypeError undefined One and only one of the "port", "server", or "noServer" options must be specified
+server {} throws TypeError undefined One and only one of the "port", "server", or "noServer" options must be specified
+true true object WebSocket allowSynchronousEvents autoPong backlog clientTracking closeTimeout handleProtocols host maxPayload noServer path perMessageDeflate port server skipUTF8Validation verifyClient
+[ "address", "family", "port" ] number
+true 0 ws://127.0.0.1:PORT/path?q=1 nodebuffer   0 false
+send early throws Error undefined WebSocket is not open: readyState 0 (CONNECTING)
+headers true HTTP/1.1 101 Switching Protocols string
+connection true 1 /path?q=1 GET proto1,proto2 websocket 1 proto1 undefined
+upgrade 101 object
+open true 1 proto1 0
+server message Buffer hello false
+send cb null
+client message Buffer true echo:hello false
+server message Buffer  true
+send cb null
+client message Buffer true  true
+client send cb null
+server message Buffer  true
+send cb null
+client message Buffer true  true
+server ping p1
+client pong Buffer p1
+server message Buffer  true
+send cb null
+client message ArrayBuffer false [object ArrayBuffer] true
+[ "Buffer", "Buffer", "Buffer", "ArrayBuffer" ]
+server message Buffer dom false
+send cb null
+client message Buffer true echo:dom false
+dom message MessageEvent message string echo:dom true
+server message Buffer bye false
+server close 4000 Buffer done 0
+onclose CloseEvent 4000 done true close
+client close 4000 Buffer done 3
+send after close undefined
+send after close cb undefined
+late cb WebSocket is not open: readyState 3 (CLOSED)
+error Error ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1
+bad close 1006
+bad url throws SyntaxError undefined Invalid URL: http//x
+headers true HTTP/1.1 101 Switching Protocols string
+connection true 1 / GET undefined websocket 1  undefined
+c2 close 1006 
+server close 1006 Buffer  0
+headers true HTTP/1.1 101 Switching Protocols string
+connection true 1 / GET undefined websocket 1  undefined
+server message Buffer via stream true
+send cb null
+stream data via stream
+server close 1005 Buffer  0
+stream closed
+plain http
+welcome b b
+shared close 1000 ok
+refused: Unexpected server response: 400
+close 1006
+refused: Unexpected server response: 401
+close 1006
+address in noServer throws Error undefined The server is operating in "noServer" mode
+by handleUpgrade function null
+noServer close 1005 true
+wss closed undefined
+done
+exit 0
