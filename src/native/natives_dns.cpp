@@ -158,7 +158,7 @@ int typeOf(const std::string& t)
         const char* name;
         int type;
     } kTypes[] = {{"A", ns_t_a}, {"AAAA", ns_t_aaaa}, {"CNAME", ns_t_cname}, {"NS", ns_t_ns}, {"PTR", ns_t_ptr},
-                  {"MX", ns_t_mx}, {"TXT", ns_t_txt}, {"SRV", ns_t_srv}, {"SOA", ns_t_soa}, {"CAA", 257}};
+                  {"MX", ns_t_mx}, {"TXT", ns_t_txt}, {"SRV", ns_t_srv}, {"SOA", ns_t_soa}, {"CAA", 257}, {"NAPTR", 35}};
     for (const auto& k : kTypes)
         if (t == k.name)
             return k.type;
@@ -239,6 +239,19 @@ bool parseAnswer(const unsigned char* msg, int len, int type, std::vector<Record
                 }
                 for (int k = 0; k < 5 && at + 4 <= end; ++k, at += 4)
                     r.numbers.push_back(double(ns_get32(at)));
+                break;
+            }
+            case 35: {  // NAPTR: order, preference, then flags, service and regexp as counted strings, then a name
+                if (size < 7)
+                    continue;
+                r.numbers = {double(ns_get16(data)), double(ns_get16(data + 2))};
+                int at = 4;
+                for (int k = 0; k < 3 && at < size && at + 1 + data[at] <= size; ++k) {
+                    r.strings.emplace_back(reinterpret_cast<const char*>(data + at + 1), std::size_t(data[at]));
+                    at += 1 + data[at];
+                }
+                if (r.strings.size() == 3 && at < size)
+                    r.strings.push_back(expand(data + at));
                 break;
             }
             case 257:

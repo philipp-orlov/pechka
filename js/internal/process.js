@@ -142,6 +142,7 @@ process.emitWarning = function emitWarning(warning) {
     w.name = type || w.name || 'Warning';
     if (code) w.code = code;
     if (detail) w.detail = detail;
+    if (w.name === 'DeprecationWarning' && process.noDeprecation) return;
     // As Node: the warning is written, and the 'warning' listeners get it, after the code that made it.
     process.nextTick(() => {
         native.write(2, `(pechka:${process.pid}) ${code ? `[${code}] ` : ''}${w.name}: ${w.message}\n${detail ? detail + '\n' : ''}`);

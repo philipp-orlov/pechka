@@ -568,6 +568,24 @@ proto.writeIntBE = function writeIntBE(value, offset, byteLength) {
     return this.writeUIntBE(value < 0 ? value + 2 ** (8 * byteLength) : value, offset, byteLength);
 };
 
+// Node's older names: a slice and a write for each encoding, and the readers and writers without "LE".
+for (const enc of ['ascii', 'base64', 'base64url', 'hex', 'latin1', 'ucs2', 'utf16le', 'utf8']) {
+    proto[enc + 'Slice'] = function (start, end) { return this.toString(enc, start, end); };
+    proto[enc + 'Write'] = function (string, offset, length) {
+        if (offset > this.length) {
+            const e = new RangeError('"offset" is outside of buffer bounds');
+            e.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
+            throw e;
+        }
+        return this.write(string, offset, length, enc);
+    };
+}
+for (const name of ['readBigInt64', 'readBigUInt64', 'readDouble', 'readFloat', 'readInt16', 'readInt32', 'writeDouble', 'writeFloat', 'writeUInt16', 'writeUInt32']) {
+    proto[name] = function (...args) { return this[name + 'LE'](...args); };
+}
+proto.writeUint16 = proto.writeUInt16;
+proto.writeUint32 = proto.writeUInt32;
+
 function isUtf8(input) {
     const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     return text.decodeUtf8(bytes, 0, bytes.length, true, false) !== null;
@@ -586,5 +604,6 @@ const { atob, btoa } = require('web/encoding');
 module.exports = {
     Buffer, SlowBuffer: Buffer.allocUnsafeSlow, kMaxLength, kStringMaxLength, constants: { MAX_LENGTH: kMaxLength, MAX_STRING_LENGTH: kStringMaxLength },
     INSPECT_MAX_BYTES: 50, atob, btoa, isUtf8, isAscii, transcode,
+    resolveObjectURL(url) { return require('web/blob_urls').lookup(String(url)); },
     get Blob() { return globalThis.Blob; }, get File() { return globalThis.File; },
 };

@@ -53,6 +53,7 @@ module.exports = {
     isSymbolObject: (v) => v instanceof Symbol,
     isModuleNamespaceObject: (v) => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === null && v[Symbol.toStringTag] === 'Module',
     isExternal: () => false,
+    isEventTarget: (v) => v instanceof EventTarget,
     isWeakRef: (v) => typeof WeakRef === 'function' && v instanceof WeakRef,
     isKeyObject: () => false,
     isCryptoKey: () => false,

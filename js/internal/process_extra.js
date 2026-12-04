@@ -27,19 +27,6 @@ function setter(which, call, what) {
     return { [call](id) { return credential(proc.setid(which, checkId(id)), call, id, what); } }[call];
 }
 
-/// The text of a .env file as [name, value] pairs: NAME=value lines, "export" before a name, quotes of the three
-/// kinds (a quoted value may span lines; \n in double quotes is a line break), "#" comments.
-function parseEnv(text) {
-    const out = [];
-    const line = /^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\[^])*)"|'([^']*)'|`([^`]*)`|([^\n#]*))?[ \t]*(?:#.*)?$/gm;
-    for (let m; (m = line.exec(text));) {
-        let value = m[2] !== undefined ? m[2].replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\(["\\])/g, '$1')
-            : m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : (m[5] || '').trim();
-        out.push([m[1], value]);
-    }
-    return out;
-}
-
 let capture = null;  // setUncaughtExceptionCaptureCallback's
 const finalized = new Map();  // process.finalization: object -> callbacks, run at exit
 
@@ -127,7 +114,7 @@ module.exports = {
     loadEnvFile(path) {
         if (path === undefined) path = './.env';
         const text = require('node/fs').readFileSync(path, 'utf8');
-        for (const [name, value] of parseEnv(text)) if (process.env[name] === undefined) process.env[name] = value;
+        for (const [name, value] of require('internal/util_extra').envPairs(text)) if (process.env[name] === undefined) process.env[name] = value;
     },
     openStdin() { process.stdin.resume(); return process.stdin; },
     ref(maybeRefable) { if (maybeRefable && typeof maybeRefable.ref === 'function') maybeRefable.ref(); },

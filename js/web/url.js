@@ -773,6 +773,13 @@ class URLSearchParams {
         this._url[kUrl].query = s === '' ? null : s;
     }
     get size() { return this._list.length; }
+    // Bun's two: the count again, and the pairs as an object (a name given twice has an array).
+    get length() { return this._list.length; }
+    toJSON() {
+        const out = {};
+        for (const [k, v] of this._list) out[k] = k in out ? [].concat(out[k], v) : v;
+        return out;
+    }
     append(name, value) { this._list.push([String(name), String(value)]); this._commit(); }
     delete(name, value) {
         name = String(name);

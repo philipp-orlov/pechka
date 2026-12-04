@@ -55,7 +55,7 @@ const codes = {
             `The "${name}" argument must be ${expectedText([].concat(expected))}. Received ${describe(actual)}`);
     },
     ERR_INVALID_ARG_VALUE(name, value, reason = 'is invalid') {
-        return makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument '${name}' ${reason}. Received ${describe(value)}`);
+        return makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument '${name}' ${reason}. Received ${require('internal/inspect').inspect(value)}`);
     },
     ERR_OUT_OF_RANGE(name, range, value) {
         // A large integer is written in groups of three digits, as Node writes it.

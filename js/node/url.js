@@ -174,10 +174,20 @@ function urlResolve(source, relative) {
     return new URL(relative, new URL(source, 'resolve://')).href.replace(/^resolve:\/\/\/?/, source.startsWith('/') ? '/' : '');
 }
 
+Url.prototype.parse = function (url, parseQueryString, slashesDenoteHost) {
+    return Object.assign(this, urlParse(url, parseQueryString, slashesDenoteHost));
+};
+Url.prototype.resolveObject = function (rel) { return urlParse(urlResolve(this.href, rel)); };
+Url.prototype.parseHost = function () {
+    const m = /:(\d*)$/.exec(this.host || '');
+    if (m) { this.port = m[1] || null; this.host = this.host.slice(0, -m[0].length); }
+    if (this.host) this.hostname = this.host;
+};
 Url.prototype.format = function () { return urlFormat(this); };
 Url.prototype.resolve = function (rel) { return urlResolve(this.href, rel); };
 
 module.exports = {
+    fileURLToPathBuffer: (url, options) => Buffer.from(fileURLToPath(url, options)),
     URL, URLSearchParams, fileURLToPath, pathToFileURL, urlToHttpOptions, domainToASCII,
     domainToUnicode: (d) => String(d).toLowerCase(),
     parse: urlParse, format: urlFormat, resolve: urlResolve, resolveObject: (s, r) => urlParse(urlResolve(s, r)), Url,

@@ -56,6 +56,76 @@ class Script {
     runInContext(context) { return runCode(this._code, context); }
     runInNewContext(sandbox) { return runCode(this._code, createContext(sandbox === undefined ? {} : sandbox)); }
     createCachedData() { return Buffer.alloc(0); }
+    get sourceMapURL() {}
+    get cachedData() {}
+    get cachedDataProduced() {}
+    get cachedDataRejected() {}
+}
+function createScript(code, options) { return new Script(code, options); }
+
+let moduleCount = 0;
+const kNamespace = Symbol('namespace'), kValues = Symbol('values'), kEvaluate = Symbol('evaluate');
+class Module {
+    #status = 'unlinked'; #error; #identifier; #context;
+    constructor(options) {
+        if (new.target === Module) throw new TypeError('Module is not a constructor');
+        this.#identifier = (options && options.identifier) || `vm:module(${moduleCount++})`;
+        this.#context = options && options.context;
+    }
+    get identifier() { return this.#identifier; }
+    get context() { return this.#context; }
+    get status() { return this.#status; }
+    get namespace() {
+        if (this.#status === 'unlinked') throw moduleError('ERR_VM_MODULE_STATUS', 'Module status must not be unlinked or linking');
+        return this[kNamespace];
+    }
+    get error() {
+        if (this.#status !== 'errored') throw moduleError('ERR_VM_MODULE_STATUS', 'Module status must be errored');
+        return this.#error;
+    }
+    async link(linker) { if (this.#status === 'unlinked') this.#status = 'linked'; }
+    async evaluate(options) {
+        if (this.#status === 'evaluated') return;
+        if (this.#status !== 'linked') throw moduleError('ERR_VM_MODULE_STATUS', 'Module status must be one of linked, evaluated, or errored');
+        this.#status = 'evaluating';
+        try {
+            await this[kEvaluate]();
+            this.#status = 'evaluated';
+        } catch (e) {
+            this.#status = 'errored';
+            this.#error = e;
+            throw e;
+        }
+    }
+}
+function moduleError(code, message) { return Object.assign(new Error(message), { code }); }
+
+/// A module whose exports the program sets itself.
+class SyntheticModule extends Module {
+    #run;
+    constructor(exportNames, evaluateCallback, options) {
+        super(options);
+        this.#run = evaluateCallback;
+        this.link();  // it imports nothing
+        const values = this[kValues] = Object.create(null);
+        this[kNamespace] = Object.create(null, { [Symbol.toStringTag]: { value: 'Module' } });
+        for (const name of exportNames) {
+            values[name] = undefined;
+            Object.defineProperty(this[kNamespace], name, { get: () => values[name], enumerable: true });
+        }
+    }
+    setExport(name, value) {
+        if (!(name in this[kValues])) throw new ReferenceError(`Export '${name}' is not defined in module`);
+        this[kValues][name] = value;
+    }
+    [kEvaluate]() { return this.#run.call(this); }
+}
+/// Not here yet: the loader links a module's imports itself and takes no linker from the program.
+class SourceTextModule extends Module {
+    constructor(code, options) {
+        super(options);
+        throw require('internal/errors').notImplemented('vm.SourceTextModule');
+    }
 }
 
 function runInThisContext(code, options) { return new Script(code, options).runInThisContext(); }
@@ -75,6 +145,6 @@ function compileFunction(code, params = [], options = {}) {
 const constants = { USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'), DONT_CONTEXTIFY: Symbol('vm_context_no_contextify') };
 
 module.exports = {
-    Script, createContext, isContext, runInThisContext, runInContext, runInNewContext, compileFunction, constants,
+    Script, createScript, Module, SourceTextModule, SyntheticModule, createContext, isContext, runInThisContext, runInContext, runInNewContext, compileFunction, constants,
     measureMemory: () => Promise.reject(Object.assign(new Error('vm.measureMemory is not supported'), { code: 'ERR_NOT_SUPPORTED' })),
 };

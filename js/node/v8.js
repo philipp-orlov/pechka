@@ -26,6 +26,26 @@ module.exports = {
     deserialize: (bytes) => require('internal/serialize').deserialize(bytes),
     getHeapSnapshot: unavailable('getHeapSnapshot'),
     writeHeapSnapshot: unavailable('writeHeapSnapshot'),
+    get Serializer() { return require('internal/v8_serdes').Serializer; },
+    get Deserializer() { return require('internal/v8_serdes').Deserializer; },
+    get DefaultSerializer() { return require('internal/v8_serdes').DefaultSerializer; },
+    get DefaultDeserializer() { return require('internal/v8_serdes').DefaultDeserializer; },
+    getCppHeapStatistics: () => ({ committed_size_bytes: 0, resident_size_bytes: 0, used_size_bytes: 0, space_statistics: [], type_names: [], detail_level: 'detailed' }),
+    // The engine tells nothing about a promise's life.
+    promiseHooks: { createHook: unavailable('promiseHooks.createHook'), onInit: unavailable('promiseHooks.onInit'), onBefore: unavailable('promiseHooks.onBefore'),
+        onAfter: unavailable('promiseHooks.onAfter'), onSettled: unavailable('promiseHooks.onSettled') },
+    setHeapSnapshotNearHeapLimit(limit) {},
+    /// The collector reports no single collections: the list is empty.
+    GCProfiler: class GCProfiler {
+        #start;
+        start() { if (this.#start === undefined) this.#start = Date.now(); }
+        stop() {
+            if (this.#start === undefined) return;
+            const out = { version: 1, startTime: this.#start, endTime: Date.now(), statistics: [] };
+            this.#start = undefined;
+            return out;
+        }
+    },
     takeCoverage() {},
     stopCoverage() {},
 };

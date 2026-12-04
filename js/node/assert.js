@@ -18,6 +18,45 @@ class AssertionError extends Error {
     }
 }
 
+AssertionError.prototype.toString = function toString() { return `${this.name} [${this.code}]: ${this.message}`; };
+
+/// assert.CallTracker: counts the calls of the functions it wraps, and says which were not called as often as stated.
+class CallTracker {
+    #tracked = [];
+    constructor() { process.emitWarning('assert.CallTracker is deprecated.', 'DeprecationWarning', 'DEP0173'); }
+    calls(fn, exact) {
+        if (typeof fn === 'number') { exact = fn; fn = undefined; }
+        if (fn === undefined) fn = () => {};
+        if (exact === undefined) exact = 1;
+        const record = { fn, exact, calls: [], name: fn.name || 'calls', stack: new Error() };
+        const tracked = function (...args) {
+            record.calls.push({ thisArg: this, arguments: args });
+            return fn.apply(this, args);
+        };
+        record.tracked = tracked;
+        this.#tracked.push(record);
+        return tracked;
+    }
+    #find(fn) {
+        const record = this.#tracked.find((r) => r.tracked === fn);
+        if (!record) throw require('internal/errors').codes.ERR_INVALID_ARG_VALUE('fn', fn, 'is not a tracked function');
+        return record;
+    }
+    getCalls(fn) { return this.#find(fn).calls.slice(); }
+    reset(fn) { for (const r of fn === undefined ? this.#tracked : [this.#find(fn)]) r.calls = []; }
+    report() {
+        return this.#tracked.filter((r) => r.calls.length !== r.exact).map((r) => ({
+            message: `Expected the ${r.name} function to be executed ${r.exact} time(s) but was executed ${r.calls.length} time(s).`,
+            actual: r.calls.length, expected: r.exact, operator: r.name, stack: r.stack,
+        }));
+    }
+    verify() {
+        const errors = this.report();
+        if (errors.length === 0) return;
+        throw new AssertionError(errors.length === 1 ? errors[0] : { message: 'Functions were not called the expected number of times', details: errors });
+    }
+}
+
 function fail(actual, expected, message, operator, fn) {
     if (message instanceof Error) throw message;
     throw new AssertionError({ message, actual, expected, operator, stackStartFn: fn });
@@ -139,11 +178,28 @@ function makeAssert(strict) {
         if (!sub(a, b)) fail(a, b, message, 'partialDeepStrictEqual', partialDeepStrictEqual);
     };
     assert.AssertionError = AssertionError;
-    assert.CallTracker = class CallTracker {};
+    assert.CallTracker = CallTracker;
     return assert;
 }
 
 const assert = makeAssert(false);
 assert.strict = makeAssert(true);
 assert.strict.strict = assert.strict;
+
+/// assert.Assert: the assertions as methods of an object; { strict: true } makes them the strict ones.
+function Assert(options) {
+    if (!new.target) {
+        const e = new TypeError('Class constructor Assert cannot be invoked without `new`');
+        e.code = 'ERR_CONSTRUCT_CALL_REQUIRED';
+        throw e;
+    }
+    Object.defineProperty(this, kStrict, { value: Boolean(options && options.strict) });
+}
+const kStrict = Symbol('strict');
+for (const name of Object.keys(assert)) {
+    if (name === 'CallTracker' || name === 'strict') continue;
+    Assert.prototype[name] = typeof assert[name] !== 'function' || name === 'AssertionError' ? assert[name]
+        : function (...args) { return (this[kStrict] ? assert.strict : assert)[name](...args); };
+}
+assert.Assert = assert.strict.Assert = Assert;
 module.exports = assert;

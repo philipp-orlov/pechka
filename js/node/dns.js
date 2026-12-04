@@ -84,8 +84,9 @@ const shapes = {
     SRV: (s, n) => ({ priority: n[0], weight: n[1], port: n[2], name: s[0] }),
     SOA: (s, n) => ({ nsname: s[0], hostmaster: s[1], serial: n[0], refresh: n[1], retry: n[2], expire: n[3], minttl: n[4] }),
     CAA: (s, n) => ({ critical: n[0], [s[0]]: s[1] }),
+    NAPTR: (s, n) => ({ flags: s[0], service: s[1], regexp: s[2], replacement: s[3], order: n[0], preference: n[1] }),
 };
-const syscallOf = { A: 'queryA', AAAA: 'queryAaaa', CNAME: 'queryCname', NS: 'queryNs', PTR: 'queryPtr', MX: 'queryMx', TXT: 'queryTxt', SRV: 'querySrv', SOA: 'querySoa', CAA: 'queryCaa' };
+const syscallOf = { A: 'queryA', AAAA: 'queryAaaa', CNAME: 'queryCname', NS: 'queryNs', PTR: 'queryPtr', MX: 'queryMx', TXT: 'queryTxt', SRV: 'querySrv', SOA: 'querySoa', CAA: 'queryCaa', NAPTR: 'queryNaptr' };
 
 function query(name, type, callback, options) {
     if (typeof name !== 'string') throw new TypeError('The "name" argument must be of type string');
@@ -162,13 +163,14 @@ class Resolver {
     constructor(options) {
         this._servers = null;
         this._options = options || {};
-        resolverMethods(this);
     }
     getServers() { return this._servers || getServers(); }
     setServers(list) { this._servers = list.slice(); }
     setLocalAddress() {}
     cancel() {}
 }
+
+resolverMethods(Resolver.prototype);
 
 function getServers() { return servers || (servers = readServers()); }
 function setServers(list) { servers = list.slice(); }
@@ -199,12 +201,8 @@ const promises = {
     getServers, setServers, setDefaultResultOrder, getDefaultResultOrder, ...codes,
 };
 for (const k of Object.keys(dns)) if (/^(resolve|reverse)/.test(k)) promises[k] = p(dns[k]);
-promises.Resolver = class Resolver2 extends Resolver {
-    constructor(options) {
-        super(options);
-        for (const k of Object.keys(this)) if (/^(resolve|reverse)/.test(k)) this[k] = p(this[k]);
-    }
-};
+promises.Resolver = class Resolver2 extends Resolver {};
+for (const k of Object.keys(Resolver.prototype)) promises.Resolver.prototype[k] = p(Resolver.prototype[k]);
 dns.promises = promises;
 
 module.exports = dns;

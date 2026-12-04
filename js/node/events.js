@@ -334,17 +334,36 @@ function getEventListeners(target, type) {
     if (typeof target._getListeners === 'function') return target._getListeners(type);
     return [];
 }
+const kMaxEventTargetListeners = Symbol('events.maxEventTargetListeners');
+const kMaxEventTargetListenersWarned = Symbol('events.maxEventTargetListenersWarned');
 function setMaxListeners(n = defaultMaxListeners, ...targets) {
     if (targets.length === 0) defaultMaxListeners = n;
-    for (const t of targets) if (typeof t.setMaxListeners === 'function') t.setMaxListeners(n);
+    for (const t of targets) {
+        if (typeof t.setMaxListeners === 'function') t.setMaxListeners(n);
+        else if (t instanceof EventTarget) t[kMaxEventTargetListeners] = n;
+    }
+}
+function getMaxListeners(emitterOrTarget) {
+    if (typeof emitterOrTarget?.getMaxListeners === 'function') return emitterOrTarget.getMaxListeners();
+    if (emitterOrTarget instanceof EventTarget) return emitterOrTarget[kMaxEventTargetListeners] ?? defaultMaxListeners;
+    throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('emitter', ['EventEmitter', 'EventTarget'], emitterOrTarget);
 }
 function listenerCount(emitter, type) { return emitter.listenerCount(type); }
 
+/// An emitter whose listeners run in the async context it was made in.
 class EventEmitterAsyncResource extends EventEmitter {
-    constructor(options) { super(options); }
-    get asyncId() { return 0; }
-    get triggerAsyncId() { return 0; }
-    emitDestroy() {}
+    #resource;
+    constructor(options) {
+        super(options);
+        if (typeof options === 'string') options = { name: options };
+        const { AsyncResource } = require('node/async_hooks');
+        this.#resource = new AsyncResource((options && options.name) || new.target.name, options);
+    }
+    emit(event, ...args) { return this.#resource.runInAsyncScope(super.emit, this, event, ...args); }
+    emitDestroy() { this.#resource.emitDestroy(); }
+    get asyncId() { return this.#resource.asyncId(); }
+    get triggerAsyncId() { return this.#resource.triggerAsyncId(); }
+    get asyncResource() { return this.#resource; }
 }
 
 EventEmitter.EventEmitter = EventEmitter;
@@ -353,6 +372,9 @@ EventEmitter.once = once;
 EventEmitter.on = on;
 EventEmitter.getEventListeners = getEventListeners;
 EventEmitter.setMaxListeners = setMaxListeners;
+EventEmitter.getMaxListeners = getMaxListeners;
+EventEmitter.kMaxEventTargetListeners = kMaxEventTargetListeners;
+EventEmitter.kMaxEventTargetListenersWarned = kMaxEventTargetListenersWarned;
 EventEmitter.listenerCount = listenerCount;
 EventEmitter.errorMonitor = errorMonitor;
 EventEmitter.captureRejectionSymbol = kRejection;

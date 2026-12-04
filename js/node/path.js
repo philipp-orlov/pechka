@@ -757,4 +757,6 @@ posix.win32 = win32.win32 = win32;
 posix.default = posix;
 win32.default = win32;
 
+win32._makeLong = win32.toNamespacedPath;
+posix._makeLong = posix.toNamespacedPath;
 module.exports = process.platform === 'win32' ? win32 : posix;
