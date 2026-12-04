@@ -1,0 +1,181 @@
+// Copyright (c) 2026 Philipp Orlov
+// SPDX-License-Identifier: Apache-2.0
+
+// What node:fs needs besides natives_fs.cpp (js/internal/fs_extra.js), as native.fsx:
+//   fchmod(fd, mode), fchown(fd, uid, gid), futimes(fd, atimeSeconds, mtimeSeconds) -> 0 | -errno
+//   statfs(path) -> [type, bsize, frsize, blocks, bfree, bavail, files, ffree] | -errno
+//   watchOpen(onEvent(wd, mask, name)) -> id | -errno     a watcher (inotify); it holds the loop open
+//   watchAdd(id, path) -> wd | -errno                      one more file or directory in it
+//   watchRef(id, on), watchClose(id)
+//   flags: [O_NOATIME, O_DSYNC, O_DIRECT] (Linux), for fs.constants
+// Only Linux has the watcher; Windows has none of these. What is missing gives -ENOSYS.
+#include <cerrno>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <fcntl.h>
+#include <sys/inotify.h>
+#include <sys/vfs.h>
+#endif
+
+#include "net/io_loop.hpp"
+#include "pechka/rt/runtime.hpp"
+
+namespace pechka {
+
+namespace {
+
+using script::CallInfo;
+using script::Value;
+
+template <class F>
+void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+#if defined(__linux__)
+struct Watch
+{
+    int fd = -1;
+    std::unique_ptr<net::FdWatcher> watcher;
+    Value onEvent;
+    bool reffed = true;
+};
+#endif
+
+}  // namespace
+
+void installFsMoreNatives(Runtime& rt, Value& native)
+{
+    script::Context& ctx = rt.context();
+    Value n = ctx.object();
+    native.set("fsx", n);
+    const auto missing = [](CallInfo&) -> Value { return Value(-ENOSYS); };
+#if defined(_WIN32)
+    for (const char* name : {"fchmod", "fchown", "futimes", "statfs"})
+        def(ctx, n, name, missing, 0);
+#else
+    def(ctx, n, "fchmod", [](CallInfo& ci) -> Value {
+        return Value(::fchmod(ci.arg(0).toInt(), mode_t(ci.arg(1).toInt())) == 0 ? 0 : -errno);
+    }, 2);
+    def(ctx, n, "fchown", [](CallInfo& ci) -> Value {
+        return Value(::fchown(ci.arg(0).toInt(), uid_t(ci.arg(1).toDouble()), gid_t(ci.arg(2).toDouble())) == 0 ? 0 : -errno);
+    }, 3);
+    def(ctx, n, "futimes", [](CallInfo& ci) -> Value {
+        struct timespec times[2];
+        for (int k = 0; k < 2; ++k) {
+            const double seconds = ci.arg(k + 1).toDouble();
+            times[k].tv_sec = time_t(seconds);
+            times[k].tv_nsec = long((seconds - double(times[k].tv_sec)) * 1e9);
+        }
+        return Value(::futimens(ci.arg(0).toInt(), times) == 0 ? 0 : -errno);
+    }, 3);
+    def(ctx, n, "statfs", [&ctx](CallInfo& ci) -> Value {
+        Value out = ctx.array();
+#if defined(__linux__)
+        struct statfs s;
+        if (::statfs(ci.arg(0).toString().c_str(), &s) != 0)
+            return Value(-errno);
+        const double type = double(s.f_type);
+#else
+        struct statvfs s;
+        if (::statvfs(ci.arg(0).toString().c_str(), &s) != 0)
+            return Value(-errno);
+        const double type = 0;
+#endif
+        for (const double v : {type, double(s.f_bsize), double(s.f_frsize), double(s.f_blocks), double(s.f_bfree), double(s.f_bavail),
+                               double(s.f_files), double(s.f_ffree)})
+            out.push(Value(v));
+        return out;
+    }, 1);
+#endif
+#if defined(__linux__)
+    Value flags = ctx.array();
+    for (const int flag : {O_NOATIME, O_DSYNC, O_DIRECT})
+        flags.push(Value(flag));
+    n.set("flags", flags);
+    auto watches = std::make_shared<std::map<double, std::shared_ptr<Watch>>>();
+    auto nextId = std::make_shared<double>(1);
+    const auto find = [watches](const Value& id) -> std::shared_ptr<Watch> {
+        const auto it = watches->find(id.toDouble());
+        return it == watches->end() ? nullptr : it->second;
+    };
+    def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
+        auto w = std::make_shared<Watch>();
+        w->fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (w->fd < 0)
+            return Value(-errno);
+        w->onEvent = ci.arg(0);
+        w->watcher = std::make_unique<net::FdWatcher>(rt.loop(), w->fd);
+        std::weak_ptr<Watch> weak = w;
+        w->watcher->start(net::FdWatcher::Readable, [&rt, weak](std::uint32_t) {
+            alignas(struct inotify_event) char buf[4096];
+            for (;;) {
+                auto watch = weak.lock();
+                if (!watch || watch->fd < 0)
+                    return;
+                const ssize_t got = ::read(watch->fd, buf, sizeof buf);
+                if (got <= 0)
+                    return;
+                for (ssize_t at = 0; at < got;) {
+                    const auto* ev = reinterpret_cast<const struct inotify_event*>(buf + at);
+                    at += ssize_t(sizeof(struct inotify_event)) + ssize_t(ev->len);
+                    rt.callback(watch->onEvent, {Value(ev->wd), Value(double(ev->mask)), rt.context().str(ev->len ? ev->name : "")});
+                }
+            }
+        });
+        rt.ref();
+        const double id = (*nextId)++;
+        (*watches)[id] = w;
+        return Value(id);
+    }, 1);
+    def(ctx, n, "watchAdd", [find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value(-EBADF);
+        const int wd = ::inotify_add_watch(w->fd, ci.arg(1).toString().c_str(),
+                                           IN_MODIFY | IN_ATTRIB | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF);
+        return Value(wd >= 0 ? wd : -errno);
+    }, 2);
+    def(ctx, n, "watchRef", [&rt, find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        const bool on = ci.arg(1).toBool();
+        if (w && w->reffed != on) {
+            w->reffed = on;
+            if (on)
+                rt.ref();
+            else
+                rt.unref();
+        }
+        return Value::undefined();
+    }, 2);
+    def(ctx, n, "watchClose", [&rt, watches, find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value::undefined();
+        w->watcher->stop();
+        w->watcher.reset();
+        ::close(w->fd);
+        w->fd = -1;
+        if (w->reffed)
+            rt.unref();
+        watches->erase(ci.arg(0).toDouble());
+        return Value::undefined();
+    }, 1);
+#else
+    for (const char* name : {"watchOpen", "watchAdd", "watchRef", "watchClose"})
+        def(ctx, n, name, missing, 0);
+#endif
+}
+
+}  // namespace pechka

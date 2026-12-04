@@ -6,7 +6,7 @@ const proc = native.proc;
 
 /// A user or group given to setuid and its kin: a number or a name.
 function checkId(id) {
-    if (typeof id !== 'number' && typeof id !== 'string') throw codes.ERR_INVALID_ARG_TYPE('id', ['number', 'string'], id);
+    if (typeof id !== 'number' && typeof id !== 'string') throw codes.ERR_INVALID_ARG_TYPE('id', 'number or string', id);
     return id;
 }
 /// What a native of the credentials gave, as Node's error.
@@ -112,7 +112,7 @@ module.exports = {
     },
     hasUncaughtExceptionCaptureCallback() { return capture !== null; },
     setUncaughtExceptionCaptureCallback(fn) {
-        if (fn !== null && typeof fn !== 'function') throw codes.ERR_INVALID_ARG_TYPE('fn', ['function', 'null'], fn);
+        if (fn !== null && typeof fn !== 'function') throw codes.ERR_INVALID_ARG_TYPE('fn', 'function or null', fn);
         if (fn !== null && capture !== null)
             throw makeError(Error, 'ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET', '`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active');
         internal.uncaughtCapture = capture = fn;

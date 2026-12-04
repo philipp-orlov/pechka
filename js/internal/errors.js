@@ -31,7 +31,7 @@ function orList(names) {
 function expectedText(expected) {
     const types = expected.filter((n) => /^[a-z]/.test(n)), classes = expected.filter((n) => !/^[a-z]/.test(n));
     const parts = [];
-    if (types.length) parts.push((types.length > 2 ? 'one of type ' : 'of type ') + orList(types));
+    if (types.length) parts.push((types.length > 1 ? 'one of type ' : 'of type ') + orList(types));
     if (classes.length) parts.push('an instance of ' + orList(classes));
     return parts.join(' or ');
 }

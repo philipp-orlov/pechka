@@ -16,6 +16,11 @@ function call(fn, args, syscall, path, map, dest) {
     });
 }
 
+/// The promise form of one of node:fs's callback functions.
+function promisified(name) {
+    return (...args) => new Promise((resolve, reject) => { fs[name](...args, (err, value) => (err ? reject(err) : resolve(value))); });
+}
+
 class FileHandle {
     constructor(fd) { this.fd = fd; this._closed = false; }
     getAsyncId() { return this.fd; }
@@ -153,7 +158,41 @@ const promises = {
         return new FileHandle(fd);
     },
     async opendir(path) { return fs.opendirSync(path); },
-    watch() { throw require('internal/errors').notImplemented('fs.promises.watch'); },
+    close(fd) { return call(fsn.close, [fd], 'close'); },
+    exists(path) { return promises.access(path).then(() => true, () => false); },
+    fstat(fd, options) { return call(fsn.fstat, [fd], 'fstat', undefined, statsOf(options)); },
+    fsync(fd) { return call(fsn.fsync, [fd, false], 'fsync'); },
+    fdatasync(fd) { return call(fsn.fsync, [fd, true], 'fdatasync'); },
+    ftruncate(fd, len = 0) { return call(fsn.ftruncate, [fd, len], 'ftruncate'); },
+    fchmod: promisified('fchmod'), fchown: promisified('fchown'), futimes: promisified('futimes'), statfs: promisified('statfs'),
+    read: promisified('read'), write: promisified('write'),
+    readv(fd, buffers, position) { return promisified('readv')(fd, buffers, position).then((bytesRead) => ({ bytesRead, buffers })); },
+    writev(fd, buffers, position) { return promisified('writev')(fd, buffers, position).then((bytesWritten) => ({ bytesWritten, buffers })); },
+    async *glob(pattern, options) { yield* fs.globSync(pattern, options); },
+    async mkdtempDisposable(prefix, options) {
+        const path = await promises.mkdtemp(prefix, options);
+        const remove = () => promises.rm(path, { recursive: true, force: true });
+        return { path, remove, [Symbol.asyncDispose]: remove };
+    },
+    /// The events of fs.watch as an async iterator; options.signal ends it with an AbortError.
+    async *watch(filename, options) {
+        const o = typeof options === 'string' ? { encoding: options } : options || {};
+        const queue = [];
+        let wake = () => {};
+        const watcher = fs.watch(filename, Object.assign({}, o, { signal: undefined }), (eventType, name) => { queue.push({ eventType, filename: name }); wake(); });
+        const onAbort = () => wake();
+        if (o.signal) o.signal.addEventListener('abort', onAbort, { once: true });
+        try {
+            for (;;) {
+                if (o.signal && o.signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+                if (queue.length) yield queue.shift();
+                else await new Promise((resolve) => { wake = resolve; });
+            }
+        } finally {
+            watcher.close();
+            if (o.signal) o.signal.removeEventListener('abort', onAbort);
+        }
+    },
 };
 
 module.exports = promises;

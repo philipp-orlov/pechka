@@ -14,7 +14,9 @@ const constants = Object.freeze(Object.assign({
     S_IFDIR: 0o040000, S_IFCHR: 0o020000, S_IFBLK: 0o060000, S_IFIFO: 0o010000, S_IFLNK: 0o120000, S_IFSOCK: 0o140000,
     S_IRWXU: 0o700, S_IRUSR: 0o400, S_IWUSR: 0o200, S_IXUSR: 0o100, S_IRWXG: 0o70, S_IRGRP: 0o40, S_IWGRP: 0o20, S_IXGRP: 0o10,
     S_IRWXO: 0o7, S_IROTH: 0o4, S_IWOTH: 0o2, S_IXOTH: 0o1,
-}, C));
+    UV_DIRENT_UNKNOWN: 0, UV_DIRENT_FILE: 1, UV_DIRENT_DIR: 2, UV_DIRENT_LINK: 3, UV_DIRENT_FIFO: 4, UV_DIRENT_SOCKET: 5,
+    UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7, UV_FS_O_FILEMAP: 0, EXTENSIONLESS_FORMAT_JAVASCRIPT: 0, EXTENSIONLESS_FORMAT_WASM: 1,
+}, C, native.fsx.flags && { O_NOATIME: native.fsx.flags[0], O_DSYNC: native.fsx.flags[1], O_DIRECT: native.fsx.flags[2] }));
 
 // ---- arguments ----
 function toPath(p, name = 'path') {
@@ -89,14 +91,24 @@ class StatsBase {
     isSocket() { return (this.mode & 0o170000) === 0o140000; }
 }
 class Stats extends StatsBase {
-    constructor(a) {
+    /// (dev, mode, nlink, uid, gid, rdev, blksize, ino, size, blocks, atimeMs, mtimeMs, ctimeMs, birthtimeMs), or the same
+    /// as one array, which is what the natives give.
+    constructor(dev) {
         super();
-        this.dev = a[0]; this.mode = a[1]; this.nlink = a[2]; this.uid = a[3]; this.gid = a[4]; this.rdev = a[5];
-        this.blksize = a[6]; this.ino = a[7]; this.size = a[8]; this.blocks = a[9];
+        const a = Array.isArray(dev) ? dev : arguments;
+        this.dev = a[0]; this.ino = a[7]; this.mode = a[1]; this.nlink = a[2]; this.uid = a[3]; this.gid = a[4]; this.rdev = a[5];
+        this.size = a[8]; this.blksize = a[6]; this.blocks = a[9];
         this.atimeMs = a[10]; this.mtimeMs = a[11]; this.ctimeMs = a[12]; this.birthtimeMs = a[13];
-        this.atime = new Date(Math.floor(a[10])); this.mtime = new Date(Math.floor(a[11]));
-        this.ctime = new Date(Math.floor(a[12])); this.birthtime = new Date(Math.floor(a[13]));
     }
+}
+// A date is made at its first read, and then it is the object's own.
+for (const name of ['atime', 'mtime', 'ctime', 'birthtime']) {
+    const own = (o, value) => Object.defineProperty(o, name, { value, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(Stats.prototype, name, {
+        enumerable: true, configurable: true,
+        get() { const d = new Date(Math.floor(this[name + 'Ms'])); own(this, d); return d; },
+        set(value) { own(this, value); },
+    });
 }
 class BigIntStats extends StatsBase {
     constructor(a) {
@@ -562,26 +574,9 @@ const ftruncate = (fd, len, cb) => {
 // ---- streams, watchers and the rest come from their own modules ----
 function createReadStream(path, options) { return require('internal/fs_streams').createReadStream(path, options); }
 function createWriteStream(path, options) { return require('internal/fs_streams').createWriteStream(path, options); }
-function watch() { throw require('internal/errors').notImplemented('fs.watch'); }
-function watchFile() { throw require('internal/errors').notImplemented('fs.watchFile'); }
-function unwatchFile() {}
 function opendirSync(path) {
     path = toPath(path);
-    const entries = readdirSync(path, { withFileTypes: true });
-    let i = 0;
-    return {
-        path,
-        readSync: () => (i < entries.length ? entries[i++] : null),
-        read(cb) {
-            const v = i < entries.length ? entries[i++] : null;
-            if (cb) process.nextTick(cb, null, v);
-            else return Promise.resolve(v);
-        },
-        closeSync() {},
-        close(cb) { if (cb) process.nextTick(cb, null); else return Promise.resolve(); },
-        async *[Symbol.asyncIterator]() { while (i < entries.length) yield entries[i++]; },
-        *[Symbol.iterator]() { while (i < entries.length) yield entries[i++]; },
-    };
+    return new (require('internal/fs_extra').Dir)(path, readdirSync(path, { withFileTypes: true }));
 }
 function opendir(path, options, cb) {
     if (typeof options === 'function') cb = options;
@@ -594,19 +589,28 @@ const fs = {
     constants, F_OK: C.F_OK, R_OK: C.R_OK, W_OK: C.W_OK, X_OK: C.X_OK,
     Stats, BigIntStats, Dirent,
     existsSync, accessSync, statSync, lstatSync, fstatSync, readFileSync, writeFileSync, appendFileSync, readdirSync, mkdirSync,
-    rmSync, rmdirSync, unlinkSync, renameSync, linkSync, symlinkSync, readlinkSync, realpathSync, chmodSync, lchmodSync,
+    rmSync, rmdirSync, unlinkSync, renameSync, linkSync, symlinkSync, readlinkSync, realpathSync, chmodSync, lchmodSync: process.platform === 'darwin' ? lchmodSync : undefined,
     chownSync, lchownSync, utimesSync, lutimesSync, truncateSync, copyFileSync, cpSync, mkdtempSync, openSync, closeSync,
     readSync, writeSync, fsyncSync, fdatasyncSync, ftruncateSync, opendirSync,
     access, exists, stat, lstat, fstat, readFile, writeFile, appendFile, readdir, mkdir, rm, rmdir, unlink, rename, link,
-    symlink, readlink, realpath, chmod, lchmod, chown, lchown, utimes, lutimes, truncate, copyFile, cp, mkdtemp, open, close,
+    symlink, readlink, realpath, chmod, lchmod: process.platform === 'darwin' ? lchmod : undefined, chown, lchown, utimes, lutimes, truncate, copyFile, cp, mkdtemp, open, close,
     read, write, fsync, fdatasync, ftruncate, opendir,
-    createReadStream, createWriteStream, watch, watchFile, unwatchFile,
+    createReadStream, createWriteStream,
     get ReadStream() { return require('internal/fs_streams').ReadStream; },
     get WriteStream() { return require('internal/fs_streams').WriteStream; },
-    futimesSync(fd) { throw require('internal/errors').notImplemented('fs.futimesSync'); },
-    fchmodSync(fd) { throw require('internal/errors').notImplemented('fs.fchmodSync'); },
+    get FileReadStream() { return require('internal/fs_streams').ReadStream; },
+    get FileWriteStream() { return require('internal/fs_streams').WriteStream; },
     // Shared with fs/promises.
     _internal: { toPath, optionsOf, stringToFlags, modeOf, statsOf, Dirent, uvException, dataOf, decodeData, toBufferResult, wantsUtf8, timeMs, readdirSync, cpSync },
 };
+// The seldom used parts are in internal/fs_extra.js, loaded at the first read of one of them.
+for (const name of ['fchmodSync', 'fchownSync', 'futimesSync', 'fchmod', 'fchown', 'futimes', 'readvSync', 'writevSync', 'readv', 'writev', 'statfsSync',
+    'statfs', 'globSync', 'glob', 'mkdtempDisposableSync', 'openAsBlob', '_toUnixTimestamp', 'Dir', 'watch', 'watchFile', 'unwatchFile', 'Utf8Stream']) {
+    Object.defineProperty(fs, name, {
+        configurable: true, enumerable: true,
+        get() { return require('internal/fs_extra')[name]; },
+        set(value) { Object.defineProperty(fs, name, { value, writable: true, configurable: true, enumerable: true }); },
+    });
+}
 Object.defineProperty(fs, 'promises', { get: () => require('node/fs_promises'), enumerable: true });
 module.exports = fs;
