@@ -209,6 +209,14 @@ class Socket extends Duplex {
     ref() { this._refed = true; const id = this._id !== null ? this._id : this._connectId; if (id !== undefined && id !== null) nnet.ref(id, true, false); return this; }
     unref() { this._refed = false; const id = this._id !== null ? this._id : this._connectId; if (id !== undefined && id !== null) nnet.ref(id, false, false); return this; }
     resetAndDestroy() { return this.destroy(); }
+    /// Ends the socket, and destroys it when what was written is out.
+    destroySoon() {
+        if (this.writable) this.end();
+        if (this.writableFinished) this.destroy();
+        else this.once('finish', this.destroy);
+    }
+    get bufferSize() { return this.writableLength; }
+    get localFamily() { return this.localAddress ? (isIPv6(this.localAddress) ? 'IPv6' : 'IPv4') : undefined; }
 }
 
 class Server extends EventEmitter {
@@ -314,27 +322,95 @@ function connect(...args) {
     return socket.connect(options, cb);
 }
 
+/// An address as one whole number, to compare addresses and to test a subnet's bits.
+function addressNumber(address, family) {
+    if (family === 'ipv4') return address.split('.').reduce((n, part) => n * 256n + BigInt(part), 0n);
+    const [head, tail] = address.split('::');
+    const groups = (s) => (s ? s.split(':') : []);
+    const parts = tail === undefined ? groups(head) : [...groups(head), ...Array(8 - groups(head).length - groups(tail).length).fill('0'), ...groups(tail)];
+    return parts.reduce((n, part) => n * 65536n + BigInt(parseInt(part, 16)), 0n);
+}
+
 class SocketAddress {
+    #address; #port; #family; #flowlabel;
     constructor(options = {}) {
-        this.address = options.address || (options.family === 'ipv6' ? '::' : '127.0.0.1');
-        this.port = options.port || 0;
-        this.family = options.family || (isIPv6(this.address) ? 'ipv6' : 'ipv4');
-        this.flowlabel = options.flowlabel || 0;
+        const family = options.family === undefined ? 'ipv4' : String(options.family).toLowerCase();
+        if (family !== 'ipv4' && family !== 'ipv6') throw require('internal/errors').codes.ERR_INVALID_ARG_VALUE('options.family', options.family);
+        const address = options.address === undefined ? (family === 'ipv6' ? '::' : '127.0.0.1') : options.address;
+        const port = options.port === undefined ? 0 : options.port;
+        if (typeof port !== 'number' || !(port >= 0 && port <= 65535)) {
+            const e = new RangeError(`The "options.port" argument must be a valid IP port number. Got type ${typeof port} (${port}).`);
+            e.code = 'ERR_SOCKET_BAD_PORT';
+            throw e;
+        }
+        if ((family === 'ipv6' ? isIPv6 : isIPv4)(address) === false) {
+            const e = new Error('Invalid socket address');
+            e.code = 'ERR_INVALID_IP_ADDRESS';
+            throw e;
+        }
+        this.#address = address; this.#port = port; this.#family = family; this.#flowlabel = options.flowlabel || 0;
+    }
+    get address() { return this.#address; }
+    get port() { return this.#port; }
+    get family() { return this.#family; }
+    get flowlabel() { return this.#flowlabel; }
+    toJSON() { return { address: this.#address, family: this.#family, port: this.#port, flowlabel: this.#flowlabel }; }
+    static isSocketAddress(value) { return value instanceof SocketAddress; }
+    /// "1.2.3.4:80" or "[::1]:80" as a SocketAddress; undefined when the text is neither.
+    static parse(input) {
+        const m = /^\[([0-9a-fA-F:.]+)\](?::(\d+))?$/.exec(input) || /^([0-9.]+)(?::(\d+))?$/.exec(input);
+        if (!m || !isIP(m[1])) return undefined;
+        return new SocketAddress({ address: m[1], port: m[2] ? Number(m[2]) : 0, family: isIPv6(m[1]) ? 'ipv6' : 'ipv4' });
     }
 }
+
+/// Addresses, ranges and subnets to refuse; `check` says if an address is in one of them.
 class BlockList {
-    constructor() { this._rules = []; }
-    addAddress(address) { this._rules.push((a) => a === address); }
-    addRange(start, end) { this._rules.push((a) => a >= start && a <= end); }
-    addSubnet() {}
-    check(address) { return this._rules.some((r) => r(address)); }
-    get rules() { return []; }
+    #rules = [];  // { text, family, test(number) }, the newest first
+    #add(text, family, test) { this.#rules.unshift({ text, family, test }); }
+    static #parts(address, family) {
+        if (address instanceof SocketAddress) return [address.address, address.family];
+        return [address, family === undefined ? 'ipv4' : String(family).toLowerCase()];
+    }
+    addAddress(address, family) {
+        [address, family] = BlockList.#parts(address, family);
+        const n = addressNumber(address, family);
+        this.#add(`Address: ${family === 'ipv4' ? 'IPv4' : 'IPv6'} ${address}`, family, (a) => a === n);
+    }
+    addRange(start, end, family) {
+        let endFamily;
+        [start, family] = BlockList.#parts(start, family);
+        [end, endFamily] = BlockList.#parts(end, family);
+        const lo = addressNumber(start, family), hi = addressNumber(end, endFamily);
+        if (lo > hi) throw require('internal/errors').codes.ERR_INVALID_ARG_VALUE('start', start, 'must come before end');
+        this.#add(`Range: ${family === 'ipv4' ? 'IPv4' : 'IPv6'} ${start}-${end}`, family, (a) => a >= lo && a <= hi);
+    }
+    addSubnet(network, prefix, family) {
+        [network, family] = BlockList.#parts(network, family);
+        const bits = family === 'ipv4' ? 32 : 128;
+        if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits) throw require('internal/errors').codes.ERR_OUT_OF_RANGE('prefix', `>= 0 && <= ${bits}`, prefix);
+        const shift = BigInt(bits - prefix), n = addressNumber(network, family) >> shift;
+        this.#add(`Subnet: ${family === 'ipv4' ? 'IPv4' : 'IPv6'} ${network}/${prefix}`, family, (a) => a >> shift === n);
+    }
+    check(address, family) {
+        [address, family] = BlockList.#parts(address, family);
+        if (!(family === 'ipv6' ? isIPv6 : isIPv4)(address)) return false;
+        const n = addressNumber(address, family);
+        return this.#rules.some((r) => r.family === family && r.test(n));
+    }
+    get rules() { return this.#rules.map((r) => r.text); }
+    static isBlockList(value) { return value instanceof BlockList; }
 }
+
+let autoSelectFamily = true, autoSelectTimeout = 500;
 
 module.exports = {
     isIP, isIPv4, isIPv6, Socket, Stream: Socket, Server, SocketAddress, BlockList,
     createServer: (options, listener) => new Server(options, listener),
     connect, createConnection: connect,
-    getDefaultAutoSelectFamily: () => true, setDefaultAutoSelectFamily() {},
-    getDefaultAutoSelectFamilyAttemptTimeout: () => 250, setDefaultAutoSelectFamilyAttemptTimeout() {},
+    getDefaultAutoSelectFamily: () => autoSelectFamily, setDefaultAutoSelectFamily(value) { autoSelectFamily = Boolean(value); },
+    getDefaultAutoSelectFamilyAttemptTimeout: () => autoSelectTimeout,
+    setDefaultAutoSelectFamilyAttemptTimeout(value) { autoSelectTimeout = Math.max(10, value); },
+    _normalizeArgs(args) { const [options, cb] = normalizeConnectArgs(args); return [options, cb === undefined ? null : cb]; },
+    _setSimultaneousAccepts() { process.emitWarning('net._setSimultaneousAccepts() is deprecated and will be removed.', 'DeprecationWarning', 'DEP0121'); },
 };

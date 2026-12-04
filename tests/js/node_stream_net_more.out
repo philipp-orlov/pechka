@@ -1,0 +1,29 @@
+stream misc => [true,false,true,false,false,true,null,null,65536,16,"function","function"]
+isDestroyed => [true,null]
+setDefaultHWM => [1024,1024]
+setDefaultHWM bad THROWS RangeError ERR_OUT_OF_RANGE The value of "value" is out of range. It must be >= 0 && <= 9007199254740991. Received -1
+duplexPair => ["ping","pong","end","DuplexSide"]
+compose => [["A!","B!"],"Duplex",true]
+compose fn => ["abab"]
+Readable.compose => ["a1","b1"]
+flatMap => [1,10,2,20]
+ops => [[4,6],6,[1,2],[3],true,false,2,null]
+fromWeb => [["web"],true]
+toWeb => [["x","y"],true]
+Writable web => [["a","b"],["z"],true]
+Duplex web => [["writable","readable"],true,["q"]]
+Readable.wrap => ["o"]
+http exports => [true,true,true,16384,35,63]
+Agent => [[],"h:80:l:4","localhost::",1000,"lifo",null,0,3,256,true,80,"http:",1000]
+validate => [["ERR_INVALID_HTTP_TOKEN","Header name must be a valid HTTP token [\"a b\"]"],["ERR_INVALID_HTTP_TOKEN","Header name must be a valid HTTP token [\"\"]"],["ERR_HTTP_INVALID_HEADER_VALUE","Invalid value \"undefined\" for header \"x\""],["ERR_INVALID_CHAR","Invalid character in header content [\"x\"]"],null]
+server => [[],true,0,5000,60000,300000,null,0]
+request => [{"lacks":[[],[]],"info":["1.1",1,false,false,false,false,1,true,true,true,true,false,true,true,false,true,0,true,false,false,["1","4"],["2","3"],null]},[],["/p?q=1","GET","127.0.0.1","http:","z",true,false,null,"1, 4","2, 3","OK","1.1",true]]
+net misc => [[{"path":"/tmp/x"},null],["object","function"],[{"port":1},null],true,false,true,true,500,6,true,false]
+SocketAddress => ["::1",9,"ipv6",3,{"address":"::1","family":"ipv6","port":9,"flowlabel":3},["1.2.3.4",0,"ipv4"],["::1",8,"ipv6"],null,{"address":"127.0.0.1","family":"ipv4","port":0,"flowlabel":0}]
+SocketAddress bad THROWS Error ERR_INVALID_IP_ADDRESS Invalid socket address
+SocketAddress bad port THROWS RangeError ERR_SOCKET_BAD_PORT The "options.port" argument must be a valid IP port number. Got type number (70000).
+BlockList => [true,true,true,false,true,true,["Subnet: IPv6 fe80::/10","Subnet: IPv4 192.168.0.0/16","Range: IPv4 10.0.0.1-10.0.0.9","Address: IPv4 1.2.3.4"],"undefined","undefined"]
+net socket => [[],0,"IPv4","IPv4","127.0.0.1","open",false,false,[]]
+tls misc => [2,[["ALPNProtocols"],"\u0002h2\bhttp/1.1"],true,true,[],true]
+getCACertificates bad THROWS TypeError ERR_INVALID_ARG_VALUE The argument 'type' is invalid. Received 'nope'
+exit 0

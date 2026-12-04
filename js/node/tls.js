@@ -135,6 +135,33 @@ module.exports = {
     checkServerIdentity,
     getCiphers: () => ['tls_aes_256_gcm_sha384', 'tls_chacha20_poly1305_sha256', 'tls_aes_128_gcm_sha256'],
     rootCertificates: Object.freeze([]),
+    /// Node's old helper: "CN=a\nO=b" as an object.
+    parseCertString(s) { return require('node/querystring').parse(s, '\n', '='); },
+    /// The protocols of ALPN in the form of the wire (a length byte before each name), put into `out.ALPNProtocols`.
+    convertALPNProtocols(protocols, out) {
+        if (Array.isArray(protocols)) {
+            out.ALPNProtocols = Buffer.concat(protocols.map((p) => Buffer.concat([Buffer.from([Buffer.byteLength(p)]), Buffer.from(p)])));
+        } else if (ArrayBuffer.isView(protocols)) {
+            out.ALPNProtocols = Buffer.from(protocols.buffer, protocols.byteOffset, protocols.byteLength);
+        }
+    },
+    /// The certificates of the authorities, in PEM. pechka has none of its own: "default" is the system's store.
+    getCACertificates(type = 'default') {
+        if (!['default', 'system', 'bundled', 'extra'].includes(type)) throw require('internal/errors').codes.ERR_INVALID_ARG_VALUE('type', type);
+        const fs = require('node/fs');
+        const read = (file) => {
+            let text;
+            try { text = fs.readFileSync(file, 'utf8'); } catch { return undefined; }
+            return text.match(/-----BEGIN CERTIFICATE-----[^]*?-----END CERTIFICATE-----/g) || [];
+        };
+        if (type === 'bundled') return [];
+        if (type === 'extra') return process.env.NODE_EXTRA_CA_CERTS ? read(process.env.NODE_EXTRA_CA_CERTS) || [] : [];
+        for (const file of [process.env.SSL_CERT_FILE, '/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem']) {
+            const found = file && read(file);
+            if (found) return found;
+        }
+        return [];
+    },
     DEFAULT_ECDH_CURVE: 'auto',
     DEFAULT_MIN_VERSION: 'TLSv1.2',
     DEFAULT_MAX_VERSION: 'TLSv1.3',

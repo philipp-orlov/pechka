@@ -57,6 +57,7 @@ class IncomingMessage extends Readable {
         this.rawTrailers = [];
         this.aborted = false;
         this.upgrade = false;
+        this.joinDuplicateHeaders = false;
         this.url = '';
         this.method = null;
         this.statusCode = null;
@@ -64,6 +65,11 @@ class IncomingMessage extends Readable {
     }
     _read() {}
     setTimeout(ms, cb) { if (cb) this.once('timeout', cb); return this; }
+    get trailersDistinct() {
+        const out = Object.create(null);
+        for (let i = 0; i < this.rawTrailers.length; i += 2) (out[this.rawTrailers[i].toLowerCase()] ||= []).push(this.rawTrailers[i + 1]);
+        return out;
+    }
     get headersDistinct() {
         const out = Object.create(null);
         for (let i = 0; i < this.rawHeaders.length; i += 2) (out[this.rawHeaders[i].toLowerCase()] || (out[this.rawHeaders[i].toLowerCase()] = [])).push(this.rawHeaders[i + 1]);
@@ -80,6 +86,11 @@ class OutgoingMessage extends Writable {
         this.headersSent = false;
         this.sendDate = true;
         this.finished = false;
+        this.chunkedEncoding = false;
+        this.shouldKeepAlive = true;
+        this.strictContentLength = false;
+        this.useChunkedEncodingByDefault = true;
+        this.maxHeadersCount = null;
         this._chunks = [];
     }
     setHeader(name, value) {
@@ -363,8 +374,20 @@ class Agent extends EventEmitter {
         this.requests = {};
         this.defaultPort = 80;
         this.protocol = 'http:';
+        this.keepAliveMsecs = options.keepAliveMsecs || 1000;
+        this.scheduling = options.scheduling || 'lifo';
+        this.maxTotalSockets = options.maxTotalSockets;
+        this.totalSocketCount = 0;
+        this.agentKeepAliveTimeoutBuffer = options.agentKeepAliveTimeoutBuffer || 1000;
     }
     destroy() {}
+    /// The name of the connections an agent keeps for one destination.
+    getName(options = {}) {
+        let name = `${options.host || 'localhost'}:${options.port || ''}:${options.localAddress || ''}`;
+        if (options.family === 4 || options.family === 6) name += `:${options.family}`;
+        return name;
+    }
+    createConnection(...args) { return require('node/net').createConnection(...args); }
 }
 const globalAgent = new Agent({ keepAlive: true });
 
@@ -399,6 +422,8 @@ class ClientRequest extends OutgoingMessage {
         this.protocol = expected;
         this.aborted = false;
         this.reusedSocket = false;
+        this.agent = options.agent === undefined ? globalAgent : options.agent;
+        this.timeout = options.timeout;
         this._timeout = options.timeout;
         this._id = null;
         const headers = options.headers || {};
@@ -413,9 +438,13 @@ class ClientRequest extends OutgoingMessage {
         this.socket = { setTimeout() {}, setNoDelay() {}, setKeepAlive() {}, on() { return this; }, once() { return this; }, destroy() {}, remoteAddress: this.host };
         process.nextTick(() => this.emit('socket', this.socket));
     }
+    get connection() { return this.socket; }
+    onSocket(socket) { this.socket = socket; process.nextTick(() => this.emit('socket', socket)); }
+    clearTimeout(cb) { this.setTimeout(0, cb); }
     _send() {
         if (this.headersSent) return;
         this.headersSent = true;
+        this.finished = true;
         const body = this._chunks.length ? this._body() : null;
         const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
         const outgoing = outgoingHeaders(this._flatHeaders(), hostHeader(this.host, this.port, this._tls ? 443 : 80), null,
@@ -518,4 +547,7 @@ module.exports = {
     STATUS_CODES, METHODS, Server, createServer, IncomingMessage, OutgoingMessage, ServerResponse, ClientRequest, Agent,
     globalAgent, request, get, validateHeaderName, validateHeaderValue, maxHeaderSize: 16384,
     setMaxIdleHTTPParsers() {},
+    get WebSocket() { return globalThis.WebSocket; },
+    get CloseEvent() { return globalThis.CloseEvent; },
+    get MessageEvent() { return globalThis.MessageEvent; },
 };

@@ -13,8 +13,9 @@ function getHighWaterMark(options, key, objectMode) {
         if (!Number.isInteger(hwm) || hwm < 0) throw require('internal/errors').codes.ERR_INVALID_ARG_VALUE(key, hwm);
         return hwm;
     }
-    return objectMode ? 16 : 64 * 1024;
+    return objectMode ? defaultObjectHwm : defaultHwm;
 }
+let defaultHwm = 64 * 1024, defaultObjectHwm = 16;  // stream.setDefaultHighWaterMark changes them
 
 function errorCode(Base, code, message) {
     const e = new Base(message);
@@ -681,6 +682,16 @@ Readable.prototype.drop = function drop(n) {
     const src = this;
     return Readable.from((async function* () {
         for await (const chunk of src) { if (n > 0) { n--; continue; } yield chunk; }
+    })(), { objectMode: true });
+};
+Readable.prototype.flatMap = function flatMap(fn, options) {
+    const src = this;
+    return Readable.from((async function* () {
+        for await (const chunk of src) {
+            const out = await fn(chunk, options);
+            if (out !== null && typeof out === 'object' && (out[Symbol.iterator] || out[Symbol.asyncIterator])) yield* out;
+            else yield out;
+        }
     })(), { objectMode: true });
 };
 Readable.prototype.toArray = async function toArray() { const out = []; for await (const c of this) out.push(c); return out; };
@@ -1518,8 +1529,29 @@ Stream.isReadable = isReadable;
 Stream.isErrored = isErrored;
 Stream.isDisturbed = isDisturbed;
 Stream.promises = promises;
-Stream.getDefaultHighWaterMark = (objectMode) => (objectMode ? 16 : 64 * 1024);
-Stream.setDefaultHighWaterMark = () => {};
+Stream.getDefaultHighWaterMark = (objectMode) => (objectMode ? defaultObjectHwm : defaultHwm);
+Stream.setDefaultHighWaterMark = (objectMode, value) => {
+    if (!Number.isInteger(value) || value < 0) throw require('internal/errors').codes.ERR_OUT_OF_RANGE('value', '>= 0 && <= 9007199254740991', value);
+    if (objectMode) defaultObjectHwm = value;
+    else defaultHwm = value;
+};
+Stream.eos = finished;
+Stream.isDestroyed = (s) => (s && (s._readableState || s._writableState) ? Boolean(s.destroyed) : null);
+Stream.isWritable = (s) => (s && s._writableState ? Boolean(s.writable && !s.destroyed && !s.writableEnded) : null);
+Stream._isArrayBufferView = (v) => ArrayBuffer.isView(v);
+Readable.ReadableState = ReadableState;
+Writable.WritableState = WritableState;
+// compose, duplexPair and the conversions to and from web streams are in internal/stream_extra.js.
+Stream.compose = (...streams) => require('internal/stream_extra').compose(...streams);
+Stream.duplexPair = (options) => require('internal/stream_extra').duplexPair(options);
+Readable.prototype.compose = function compose(stream, options) { return require('internal/stream_extra').compose(this, stream); };
+Readable.fromWeb = (readableStream, options) => require('internal/stream_extra').readableFromWeb(readableStream, options);
+Readable.toWeb = (readable, options) => require('internal/stream_extra').readableToWeb(readable);
+Readable.wrap = (stream, options) => new Readable(options).wrap(stream);
+Writable.fromWeb = (writableStream, options) => require('internal/stream_extra').writableFromWeb(writableStream, options);
+Writable.toWeb = (writable) => require('internal/stream_extra').writableToWeb(writable);
+Duplex.fromWeb = (pair, options) => require('internal/stream_extra').duplexFromWeb(pair, options);
+Duplex.toWeb = (duplex) => require('internal/stream_extra').duplexToWeb(duplex);
 Stream._isUint8Array = (v) => v instanceof Uint8Array;
 Stream._uint8ArrayToBuffer = (v) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 Object.defineProperty(pipeline, require('node/util').promisify.custom, { value: promises.pipeline });
