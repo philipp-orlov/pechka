@@ -126,6 +126,7 @@ void Runtime::install()
     installHashNatives(*this, native);
     installProtoNatives(*this, native);
     installFfiNatives(*this, native);
+    installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
 #if defined(_WIN32)
     installZoneNatives(*this, native);

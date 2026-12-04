@@ -199,6 +199,7 @@ const Bun = {
     get Cookie() { return require('bun/cookie').Cookie; },
     get CookieMap() { return require('bun/cookie').CookieMap; },
     get FFI() { return require('bun/ffi')[Symbol.for('Bun.FFI')]; },
+    get secrets() { return require('bun/secrets').secrets; },
     get enableANSIColors() { return Boolean(process.stdout.isTTY && !process.env.NO_COLOR); },
     get version_with_sha() { return `v${Bun.version} (pechka)`; },
     embeddedFiles: [],

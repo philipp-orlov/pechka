@@ -181,6 +181,7 @@ add_library(pechka_rt STATIC
     src/native/natives_hash.cpp
     src/native/natives_proto.cpp
     src/native/natives_ffi.cpp
+    src/native/natives_secrets.cpp
     src/native/natives_worker.cpp
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
