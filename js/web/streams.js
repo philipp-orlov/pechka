@@ -999,9 +999,11 @@ function pipeTo(source, dest, { preventClose = false, preventAbort = false, prev
     const writer = dest.getWriter();
     source._disturbed = true;
     let shuttingDown = false;
+    let finalized = false;
     let currentWrite = resolved(undefined);
     const d = deferred();
     const finalize = (isError, error) => {
+        finalized = true;
         writer.releaseLock();
         reader.releaseLock();
         if (signal) signal.removeEventListener('abort', abortAlgorithm);
@@ -1064,7 +1066,8 @@ function pipeTo(source, dest, { preventClose = false, preventAbort = false, prev
         writer.ready.then(() => {
             if (shuttingDown) return;
             reader.read().then(({ value, done }) => {
-                if (done || shuttingDown) return;
+                // (The chunk that closes the source is read after the shutdown began: it is written, and the shutdown waits.)
+                if (done || finalized) return;
                 currentWrite = writer.write(value);
                 markHandled(currentWrite);
                 loop();
@@ -1102,7 +1105,7 @@ class TransformStream {
                     return this._backpressureChange.promise.then(() => {
                         const ws = this._writable;
                         if (ws[kState] === 'erroring') throw ws._storedError;
-                        return controller._transformAlgorithm(chunk);
+                        return controller._transformAlgorithm(chunk).then(undefined, (e) => { transformError(this, e); throw e; });
                     });
                 }
                 return controller._transformAlgorithm(chunk).then(undefined, (e) => { transformError(this, e); throw e; });

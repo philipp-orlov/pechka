@@ -1,0 +1,38 @@
+CompressionStream 1 true CompressionStream
+  readable function undefined true true
+  writable function undefined true true
+DecompressionStream 1 true DecompressionStream
+  readable function undefined true true
+  writable function undefined true true
+gzip | ok | ok
+deflate | ok | ok
+deflate-raw | ok | ok
+brotli | ok | ok
+zstd | ok | ok
+GZIP | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 'GZIP' | ERR_INVALID_ARG_VALUE | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 'GZIP' | ERR_INVALID_ARG_VALUE
+x | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 'x' | ERR_INVALID_ARG_VALUE | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 'x' | ERR_INVALID_ARG_VALUE
+undefined | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received undefined | ERR_INVALID_ARG_VALUE | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received undefined | ERR_INVALID_ARG_VALUE
+null | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received null | ERR_INVALID_ARG_VALUE | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received null | ERR_INVALID_ARG_VALUE
+5 | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 5 | ERR_INVALID_ARG_VALUE | TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received 5 | ERR_INVALID_ARG_VALUE
+TypeError: The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received undefined | ERR_INVALID_ARG_VALUE
+true true [object CompressionStream] true []
+true true ByteLengthQueuingStrategy CompressionStream CountQueuingStrategy DecompressionStream ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader TextDecoderStream TextEncoderStream TransformStream TransformStreamDefaultController WritableStream WritableStreamDefaultController WritableStreamDefaultWriter default
+[ "gzip", true, "31,139", true ]
+[ "deflate", true, "120,156", true ]
+[ "deflate-raw", true, "", true ]
+[ "brotli", true, "", true ]
+[ "zstd", true, "40,181", true ]
+gzip | true true | TypeError undefined inflate failed | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | TypeError undefined inflate failed
+deflate | true true | TypeError undefined inflate failed | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate-raw | true true | TypeError undefined inflate failed | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+brotli | true true | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+zstd | true true | TypeError undefined zstd decode failed | TypeError undefined unexpected end of file | TypeError undefined unexpected end of file | 
+5 TypeError: The "chunk" argument must be of type BufferSource. Received type number (5) ERR_INVALID_ARG_TYPE
+[object Object] TypeError: The "chunk" argument must be of type BufferSource. Received an instance of Object ERR_INVALID_ARG_TYPE
+null TypeError: May not write null values to stream ERR_STREAM_NULL_VALUES
+undefined TypeError: The "chunk" argument must be of type BufferSource. Received undefined ERR_INVALID_ARG_TYPE
+1,2 TypeError: The "chunk" argument must be of type BufferSource. Received an instance of Array ERR_INVALID_ARG_TYPE
+true 01000200030000000000000074657874
+[ "write rejected inflate failed", "close rejected inflate failed", "read rejected inflate failed" ]
+true
+exit 0

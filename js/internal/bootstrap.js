@@ -89,6 +89,8 @@ for (const name of ['DisposableStack', 'AsyncDisposableStack', 'SuppressedError'
     lazyGlobal(name, () => internalRequire('web/disposable')[name]);
 for (const name of ['MessageChannel', 'MessagePort', 'BroadcastChannel'])
     lazyGlobal(name, () => internalRequire('web/message')[name]);
+for (const name of ['CompressionStream', 'DecompressionStream'])
+    lazyGlobal(name, () => internalRequire('web/compression')[name]);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');

@@ -671,6 +671,11 @@ void installZipNatives(Runtime& rt, Value& native)
             return ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s->message())});
         return bytes(ctx, out);
     }, 3);
+    // streamTrailing(handle) -> the bytes of input after the end of an inflated stream
+    def(ctx, n, "streamTrailing", [](CallInfo& ci) -> Value {
+        auto* s = static_cast<zip::Stream*>(ci.arg(0).nativeHandle(&kStreamKey));
+        return Value(s ? double(s->trailing()) : 0.0);
+    }, 1);
     n.set("brotli", Value(zip::brotliAvailable()));
     // extractTarballs(items, done?) -> results, or with `done` undefined at once and done(results) later: the batch is
     // then unpacked off the loop's thread, so that the downloads that are still under way go on meanwhile.
