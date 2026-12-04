@@ -1,0 +1,7 @@
+true REPLServer object true object function [ "break", "clear", "exit", "help", "save", "load" ] false false true false false function function false false undefined []
+reset event object
+exit event
+"> 2\n> 10\n> 5\n> 5\n> { b: [ 1, 2 ], s: 'str' }\n> undefined\n> | | undefined\n> 2\n> Uncaught Error: boom\n> 'boom'\n> undefined\n> 42\n> .break   Sometimes you get stuck, this gets you out\n.clear   Break, and also clear the local context\n.exit    Exit the REPL\n.help    Print this help message\n.load    Load JS from a file into the REPL session\n.save    Save all evaluated commands in this REPL session to a file\n\nPress Ctrl+C to abort current expression, Ctrl+D to exit the REPL\n> Invalid REPL keyword\n> hi there\n> | > true\n> 7\n> Clearing context...\n> 'undefined'\n> 2\n>> "
+false true { a: [ 1, { b: 2 } ] }
+true q SyntaxError
+exit 0
