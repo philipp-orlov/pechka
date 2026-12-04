@@ -36,7 +36,12 @@ function formatKey(key) {
 function functionText(fn) {
     let src = '';
     try { src = fnToString.call(fn); } catch {}
-    const name = fn.name;
+    // The name as Bun shows it: an accessor's without "get " or "set ", a bound function's without one "bound ", and
+    // none for a method under a symbol.
+    let name = fn.name;
+    if (typeof name !== 'string' || name.charCodeAt(0) === 91) name = '';
+    else if (name.startsWith('get ') || name.startsWith('set ')) name = name.slice(4);
+    else if (name.startsWith('bound ')) name = name.slice(6);
     if (/^class\b/.test(src)) {
         const base = Object.getPrototypeOf(fn);
         const ext = typeof base === 'function' && base !== Function.prototype && base.name ? ` extends ${base.name}` : '';
@@ -254,6 +259,22 @@ class Formatter {
                 continue;
             }
             list.push([k, v[k]]);
+        }
+        // As Bun: after its own properties, an object shows what its prototypes add (a class's methods and accessors),
+        // the nearest first, up to Object.prototype.
+        if (proto !== null && proto !== kObjectProto) {
+            let shown;
+            for (let p = proto; p !== null && p !== kObjectProto; p = Object.getPrototypeOf(p)) {
+                const inherited = Reflect.ownKeys(p);
+                if (inherited.length === 1 && inherited[0] === 'constructor') continue;
+                if (shown === undefined) shown = new Set(Reflect.ownKeys(v));
+                for (const k of inherited) {
+                    if (k === 'constructor' || k === Symbol.toStringTag || shown.has(k)) continue;
+                    shown.add(k);
+                    const d = Object.getOwnPropertyDescriptor(p, k);
+                    list.push([k, d.get || d.set ? { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' } : d.value]);
+                }
+            }
         }
         if (list.length === 0) {
             this.goodTime();  // as for every object in Bun, before it finds there is nothing to write; `{}` counts nothing

@@ -1,0 +1,92 @@
+A {
+  m: [Function: m],
+  g: [Getter],
+} B {
+  x: 1,
+  n: [Function: n],
+  m: [Function: m],
+  g: [Getter],
+}
+{
+  a: 1,
+  foo: [Function: foo],
+}
+F {
+  q: 1,
+  pm: [Function],
+  val: 5,
+}
+{
+  inherited: 1,
+  f: [Function: f],
+}
+A {
+  own: 2,
+  m: [Function: m],
+  g: [Getter],
+}
+Map(1) {
+  1: A {
+    m: [Function: m],
+    g: [Getter],
+  },
+} [
+  A {
+    m: [Function: m],
+    g: [Getter],
+  }
+] {
+  a: A {
+    m: [Function: m],
+    g: [Getter],
+  },
+}
+S {
+  only: [Setter],
+  both: [Getter/Setter],
+  thrower: [Getter],
+  [Symbol(Symbol.iterator)]: [Function],
+} Deep1 {
+  a: [Function: a],
+  b: [Function: b],
+  c: [Function: c],
+} [
+  [
+    Deep1 {
+      a: [Function: a],
+      b: [Function: b],
+      c: [Function: c],
+    }
+  ]
+]
+Own {
+  m: "own",
+} [Object: null prototype] {
+  a: 1,
+} Empty {}
+{
+  acc: [Getter],
+  num: 1,
+  hidden: 1,
+}
+Map {} [ 1, 2 ] Set(1) {
+  1,
+} 1970-01-01T00:00:00.000Z
+[Function: f] {
+  bound: [Function: f],
+  twice: [Function: bound f],
+  "x-y": [Function: x-y],
+  am: [AsyncFunction: am],
+  gen: [GeneratorFunction: gen],
+  C: [class C],
+  D: [class Named],
+  $a: [Function: $a],
+  [Symbol(Symbol.iterator)]: [Function],
+} [AsyncFunction] [GeneratorFunction: g]
+[class K] {
+  get: [Function: sg],
+  set: undefined,
+  enumerable: false,
+  configurable: true,
+}
+exit 0
