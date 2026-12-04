@@ -431,6 +431,11 @@ void installFsNatives(Runtime& rt, Value& native)
     constants.set("W_OK", Value(W_OK));
     constants.set("X_OK", Value(X_OK));
 #endif
+#if defined(__linux__)
+    constants.set("O_NOATIME", Value(O_NOATIME));
+    constants.set("O_DSYNC", Value(O_DSYNC));
+    constants.set("O_DIRECT", Value(O_DIRECT));
+#endif
     fs.set("constants", constants);
     // The system's numbers of the errors the JavaScript side tells apart by name (Windows numbers the network's own).
     Value errnos = ctx.object();

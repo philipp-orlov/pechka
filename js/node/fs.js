@@ -16,7 +16,7 @@ const constants = Object.freeze(Object.assign({
     S_IRWXO: 0o7, S_IROTH: 0o4, S_IWOTH: 0o2, S_IXOTH: 0o1,
     UV_DIRENT_UNKNOWN: 0, UV_DIRENT_FILE: 1, UV_DIRENT_DIR: 2, UV_DIRENT_LINK: 3, UV_DIRENT_FIFO: 4, UV_DIRENT_SOCKET: 5,
     UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7, UV_FS_O_FILEMAP: 0, EXTENSIONLESS_FORMAT_JAVASCRIPT: 0, EXTENSIONLESS_FORMAT_WASM: 1,
-}, C, native.fsx.flags && { O_NOATIME: native.fsx.flags[0], O_DSYNC: native.fsx.flags[1], O_DIRECT: native.fsx.flags[2] }));
+}, C));
 
 // ---- arguments ----
 function toPath(p, name = 'path') {

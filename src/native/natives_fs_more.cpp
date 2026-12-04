@@ -7,7 +7,6 @@
 //   watchOpen(onEvent(wd, mask, name)) -> id | -errno     a watcher (inotify); it holds the loop open
 //   watchAdd(id, path) -> wd | -errno                      one more file or directory in it
 //   watchRef(id, on), watchClose(id)
-//   flags: [O_NOATIME, O_DSYNC, O_DIRECT] (Linux), for fs.constants
 // Only Linux has the watcher; Windows has none of these. What is missing gives -ENOSYS.
 #include <cerrno>
 #include <cstring>
@@ -100,10 +99,6 @@ void installFsMoreNatives(Runtime& rt, Value& native)
     }, 1);
 #endif
 #if defined(__linux__)
-    Value flags = ctx.array();
-    for (const int flag : {O_NOATIME, O_DSYNC, O_DIRECT})
-        flags.push(Value(flag));
-    n.set("flags", flags);
     auto watches = std::make_shared<std::map<double, std::shared_ptr<Watch>>>();
     auto nextId = std::make_shared<double>(1);
     const auto find = [watches](const Value& id) -> std::shared_ptr<Watch> {

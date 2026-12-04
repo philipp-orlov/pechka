@@ -104,6 +104,24 @@ Runtime::~Runtime()
         pool_->shutdown();
 }
 
+namespace {
+
+/// A group of natives that few programs use: `native[name]` is a getter that makes the group at its first read and
+/// puts the object in its place. Each native function costs about 5,000 instructions to make, so the start leaves them.
+void lazyGroup(Runtime& rt, script::Value& native, const char* name, void (*install)(Runtime&, script::Value&))
+{
+    native.defineAccessor(name, rt.context().function(name, [&rt, name, install](script::CallInfo& ci) -> script::Value {
+        script::Value holder = rt.context().object();
+        install(rt, holder);
+        const script::Value group = holder.get(name);
+        script::Value self = ci.thisValue();
+        self.defineProperty(name, group, script::PropertyFlags::Default);
+        return group;
+    }, 0), script::Value::undefined());
+}
+
+}  // namespace
+
 void Runtime::install()
 {
     script::Value native = ctx_.object();
@@ -117,22 +135,22 @@ void Runtime::install()
     installServeNatives(*this, native);
     installClientNatives(*this, native);
     installCryptoNatives(*this, native);
-    installPkeyNatives(*this, native);
+    lazyGroup(*this, native, "pkey", installPkeyNatives);
     installZipNatives(*this, native);
     installPassNatives(*this, native);
     installNetNatives(*this, native);
     installDnsNatives(*this, native);
     installUdpNatives(*this, native);
-    installProcessNatives(*this, native);
-    installFsMoreNatives(*this, native);
-    installImageNatives(*this, native);
+    lazyGroup(*this, native, "proc", installProcessNatives);
+    lazyGroup(*this, native, "fsx", installFsMoreNatives);
+    lazyGroup(*this, native, "image", installImageNatives);
     installSqliteNatives(*this, native);
     installHashNatives(*this, native);
     installProtoNatives(*this, native);
     installFfiNatives(*this, native);
     installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
-    installChannelNatives(*this, native);
+    lazyGroup(*this, native, "channel", installChannelNatives);
 #if defined(_WIN32)
     installZoneNatives(*this, native);
 #endif
