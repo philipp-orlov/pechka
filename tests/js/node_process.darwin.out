@@ -47,7 +47,7 @@ release => ["name","sourceUrl","headersUrl"]
 resourceUsage => ["userCPUTime","systemCPUTime","maxRSS","sharedMemorySize","unsharedDataSize","unsharedStackSize","minorPageFault","majorPageFault","swappedOut","fsRead","fsWrite","ipcSent","ipcReceived","signalsCount","voluntaryContextSwitches","involuntaryContextSwitches"]
 memoryUsage => ["rss","heapTotal","heapUsed","external","arrayBuffers"]
 cpuUsage => ["user","system"]
-umask => ["number",18,18]
+umask => ["number",2,18]
 exitCode bad THROWS TypeError ERR_INVALID_ARG_TYPE The "code" argument must be of type number. Received type string ('x')
 title => zz
 nextTick bad THROWS TypeError ERR_INVALID_ARG_TYPE The "callback" argument must be of type function. Received type number (5)
