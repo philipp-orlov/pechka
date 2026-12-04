@@ -53,7 +53,7 @@ T('release', () => Object.keys(process.release));
 T('resourceUsage', () => Object.keys(process.resourceUsage()));
 T('memoryUsage', () => Object.keys(process.memoryUsage()));
 T('cpuUsage', () => Object.keys(process.cpuUsage()));
-T('umask', () => [typeof process.umask(), process.umask(0o22), process.umask('0022')]);
+T('umask', () => [typeof process.umask(), (process.umask(0o2), process.umask(0o22)), process.umask('0022')]);
 T('exitCode bad', () => { process.exitCode = 'x'; });
 T('title', () => { const t = process.title; process.title = 'zz'; const r = process.title; process.title = t; return r; });
 T('nextTick bad', () => process.nextTick(5));

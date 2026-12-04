@@ -3,8 +3,13 @@
 
 // WebAssembly on libwasm. js/web/webassembly.js makes the WebAssembly object from these. A module, a memory, a table, a
 // global and a function are native objects (handles); `key(handle)` is a number that is the same for the same thing.
+// The JavaScript object that stands for a function, memory, table or global is found again from any of its handles
+// while that object lives (`find`), and nothing here keeps it alive: its entry goes in the object's finalizer.
 //   init(CompileError, LinkError, RuntimeError, memoryGrew): the error classes, and a function that is called with
-//     the key of a memory that grew
+//     the WebAssembly.Memory object of a memory that grew
+//   adopt(handle, object): `object` stands for the handle's function, memory, table or global from now on (not for a
+//     host function: `callable` adopts what it makes); find(handle) -> that object, or undefined; handle(object) -> the
+//     handle of an object that stands for one, or undefined
 //   validate(bytes) -> bool, compile(bytes) -> module
 //   moduleImports(module) -> [module, name, kind, ...], moduleExports(module) -> [name, kind, ...]
 //   customSections(module, name) -> [ArrayBuffer]
@@ -23,6 +28,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "pechka/rt/runtime.hpp"
@@ -38,14 +44,71 @@ using script::Value;
 using wasm::Val;
 using wasm::ValType;
 
+/// The JavaScript object of each function, memory, table and global that has one (engine object -> its JavaScript object),
+/// holding none of them: an entry goes when its object does, in a finalizer of that object (an Anchor's destructor). The
+/// entry holds the object's handle, which holds the engine object, and nothing that holds the JavaScript object.
+struct Identities
+{
+    struct Entry
+    {
+        const void* cell;
+        script::Type type;
+        const void* anchor;
+        Value handle;
+    };
+    std::unordered_map<const void*, Entry> map;           // engine object -> entry
+    std::unordered_map<const void*, const void*> byCell;  // JavaScript object -> engine object
+};
+
+/// What takes an object's entry out of the table when the object goes. It holds the table, which may outlive the State.
+struct Anchor
+{
+    std::shared_ptr<Identities> table;
+    const void* key;
+    static const char typeKey;
+    Anchor(std::shared_ptr<Identities> t, const void* k) : table(std::move(t)), key(k) {}
+    Anchor(const Anchor&) = delete;
+    Anchor& operator=(const Anchor&) = delete;
+    ~Anchor()
+    {
+        Value handle;  // let go of last, when the tables are as they should be (what it frees may come back here)
+        const auto it = table->map.find(key);
+        if (it != table->map.end() && it->second.anchor == this) {
+            handle = std::move(it->second.handle);
+            table->byCell.erase(it->second.cell);
+            table->map.erase(it);
+        }
+    }
+};
+const char Anchor::typeKey = 0;
+
 struct State
 {
     script::Context& ctx;
+    std::shared_ptr<Identities> ids = std::make_shared<Identities>();
     Value compileError, linkError, runtimeError, memoryGrew;
     Value bigInt, asUintN, toText;
-    /// The JavaScript values that WebAssembly holds as externref: each has a cell here for as long as the runtime lives.
+    /// The JavaScript values that WebAssembly holds as externref: each has a cell here for as long as the runtime lives
+    /// (nothing says when WebAssembly lets go of one), one cell for each object however often it goes in.
     std::deque<Value> externs;
+    std::unordered_map<const void*, Value*> externCells;  // object -> its cell in `externs`
     explicit State(script::Context& c) : ctx(c) {}
+
+    /// The cell that stands for `v` as an externref.
+    Value* externCell(const Value& v)
+    {
+        const void* id = v.isUndefined() ? static_cast<const void*>(this) : v.identity();  // (one cell for undefined too)
+        if (id) {
+            const auto it = externCells.find(id);
+            if (it != externCells.end())
+                return it->second;
+        }
+        externs.push_back(v);
+        Value* cell = &externs.back();
+        if (id)
+            externCells.emplace(id, cell);
+        return cell;
+    }
 };
 
 template <class T>
@@ -80,6 +143,53 @@ std::shared_ptr<T> need(CallInfo& ci, std::size_t i)
     return p;
 }
 
+/// The engine object a handle stands for: the same address for every handle of one function, memory, table or global.
+const void* keyOf(const Value& v)
+{
+    if (auto f = unwrap<wasm::Function>(v))
+        return f->ref();
+    if (auto m = unwrap<wasm::Memory>(v))
+        return m->data_ptr();
+    if (auto t = unwrap<wasm::Table>(v))
+        return t->data_ptr();
+    if (auto g = unwrap<wasm::Global>(v))
+        return g->data_ptr();
+    return nullptr;
+}
+
+/// The JavaScript object of the engine object `key`, or undefined.
+Value find(const State& st, const void* key)
+{
+    const auto it = st.ids->map.find(key);
+    return it == st.ids->map.end() ? Value::undefined() : Value::fromIdentity(it->second.type, it->second.cell);
+}
+
+/// `object` stands for `key` (whose handle is `handle`) from now on, until `anchor` goes (which the object's own finalizer
+/// must make happen).
+void remember(State& st, const void* key, const Value& object, const Value& handle, const Anchor* anchor)
+{
+    Identities& ids = *st.ids;
+    Value had;  // let go of last, as in ~Anchor
+    const auto it = ids.map.find(key);
+    if (it != ids.map.end()) {
+        had = std::move(it->second.handle);
+        ids.byCell.erase(it->second.cell);  // (its object is not found from the key any more: its anchor leaves it be)
+    }
+    ids.map.insert_or_assign(key, Identities::Entry{object.identity(), object.type(), anchor, handle});
+    ids.byCell.insert_or_assign(object.identity(), key);
+}
+
+/// The handle of an object that stands for a function, memory, table or global, or undefined.
+Value handleOf(const State& st, const Value& object)
+{
+    const Identities& ids = *st.ids;
+    const auto at = ids.byCell.find(object.identity());
+    if (at == ids.byCell.end())
+        return Value::undefined();
+    const auto it = ids.map.find(at->second);
+    return it == ids.map.end() ? Value::undefined() : it->second.handle;
+}
+
 [[noreturn]] void raise(State& st, const Value& ctor, const std::string& message)
 {
     const Value e = ctor.construct({st.ctx.str(message)});
@@ -96,6 +206,25 @@ std::shared_ptr<T> need(CallInfo& ci, std::size_t i)
                 st.ctx.fail(ErrorCode::RangeError, "Maximum call stack size exceeded.");
             raise(st, st.runtimeError, e.what());
         default: st.ctx.fail(ErrorCode::RangeError, e.what());
+    }
+}
+
+/// What libwasm makes holds memory the collector does not count (a memory's 8 GiB reservation, compiled code): when that
+/// runs out, what the program let go of may only be waiting for a collection. One, and a second try.
+template <class Make>
+auto withRoom(State& st, Make&& make) -> decltype(make())
+{
+    try {
+        return make();
+    } catch (const wasm::Error& e) {
+        if (e.kind() != wasm::Error::Kind::Range)
+            rethrow(st, e);
+    }
+    st.ctx.collectGarbage();
+    try {
+        return make();
+    } catch (const wasm::Error& e) {
+        rethrow(st, e);
     }
 }
 
@@ -147,8 +276,7 @@ Val toWasm(State& st, ValType type, const Value& v)
         default:
             if (v.isNull())
                 return Val::fromRef(nullptr);
-            st.externs.push_back(v);
-            return Val::fromRef(&st.externs.back());
+            return Val::fromRef(st.externCell(v));
     }
 }
 
@@ -191,8 +319,7 @@ Val defaultValue(State& st, ValType type, const Value& v)
         Val zero;
         zero.u64 = 0;
         if (type == ValType::ExternRef) {
-            st.externs.push_back(v);
-            zero.ref = &st.externs.back();
+            zero.ref = st.externCell(v);
         }
         return zero;
     }
@@ -226,6 +353,7 @@ struct NumberCall
     std::shared_ptr<State> st;
     std::shared_ptr<wasm::Function> f;
     wasm::FuncType type;
+    std::unique_ptr<Anchor> anchor;  // when the JavaScript function is the function's object (see `find`)
 };
 
 double numberCall(void* data, const double* args, std::size_t)
@@ -254,24 +382,33 @@ double numberCall(void* data, const double* args, std::size_t)
     }
 }
 
-/// A JavaScript function that calls `f`.
-Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Function>& f, const std::string& name)
+/// A JavaScript function that calls `f` (whose handle is `handle`). With `adopt`, it is the function's object (`find` gives
+/// it) while it lives.
+Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Function>& f, const Value& handle, const std::string& name,
+               bool adopt)
 {
     const wasm::FuncType type = f->type();
     const std::size_t np = type.params.size(), nr = type.results.size();
+    const void* const key = f->ref();
     const auto isNumber = [](ValType t) { return t == ValType::I32 || t == ValType::F32 || t == ValType::F64; };
     if (np <= 16 && nr <= 1 && std::all_of(type.params.begin(), type.params.end(), isNumber) &&
         std::all_of(type.results.begin(), type.results.end(), isNumber)) {
-        auto* call = new NumberCall{st, f, type};
+        auto* call = new NumberCall{st, f, type, adopt ? std::make_unique<Anchor>(st->ids, key) : nullptr};
+        Value fn;
         try {
-            return st->ctx.numberFunction(name, &numberCall, call, int(np), nr == 1,
-                                          [](void* data) { delete static_cast<NumberCall*>(data); });
+            fn = st->ctx.numberFunction(name, &numberCall, call, int(np), nr == 1,
+                                        [](void* data) { delete static_cast<NumberCall*>(data); });
         } catch (...) {
             delete call;
             throw;
         }
+        if (adopt)
+            remember(*st, key, fn, handle, call->anchor.get());
+        return fn;
     }
-    return st->ctx.function(name, [st, f, type, np, nr](CallInfo& ci) -> Value {
+    // The anchor goes with the function's state, the last copy of this closure.
+    const std::shared_ptr<Anchor> anchor = adopt ? std::make_shared<Anchor>(st->ids, key) : nullptr;
+    Value fn = st->ctx.function(name, [st, f, type, np, nr, anchor](CallInfo& ci) -> Value {
         Val small[16];
         std::vector<Val> large;
         Val* slots = small;
@@ -297,6 +434,9 @@ Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Fun
             out.push(fromWasm(*st, type.results[i], slots[i]));
         return out;
     }, int(np));
+    if (adopt)
+        remember(*st, key, fn, handle, anchor.get());
+    return fn;
 }
 
 /// A function of WebAssembly that calls the JavaScript function `fn`.
@@ -365,11 +505,7 @@ void installWasmNatives(Runtime& rt, Value& native)
     });
     def("compile", 1, [st](CallInfo& ci) -> Value {
         const Value::Bytes b = ci.arg(0).bytes();
-        try {
-            return wrap(*st, wasm::Module::compile(b.data, b.size));
-        } catch (const wasm::Error& e) {
-            rethrow(*st, e);
-        }
+        return wrap(*st, withRoom(*st, [&] { return wasm::Module::compile(b.data, b.size); }));
     });
     def("moduleImports", 1, [st](CallInfo& ci) -> Value {
         const auto m = need<wasm::Module>(ci, 0);
@@ -452,12 +588,7 @@ void installWasmNatives(Runtime& rt, Value& native)
                     }
             }
         }
-        std::shared_ptr<wasm::Instance> instance;
-        try {
-            instance = wasm::Instance::create(m, imports);
-        } catch (const wasm::Error& e) {
-            rethrow(*st, e);
-        }
+        const std::shared_ptr<wasm::Instance> instance = withRoom(*st, [&] { return wasm::Instance::create(m, imports); });
         const auto same = [&](wasm::ExternKind kind, const void* key) -> Value {
             for (std::size_t i = 0; i < imports.size(); ++i) {
                 const wasm::Extern& e = imports[i];
@@ -499,23 +630,37 @@ void installWasmNatives(Runtime& rt, Value& native)
         return out;
     });
     def("key", 1, [](CallInfo& ci) -> Value {
-        const Value v = ci.arg(0);
-        const void* key = nullptr;
-        if (auto f = unwrap<wasm::Function>(v))
-            key = f->ref();
-        else if (auto m = unwrap<wasm::Memory>(v))
-            key = m->data_ptr();
-        else if (auto t = unwrap<wasm::Table>(v))
-            key = t->data_ptr();
-        else if (auto g = unwrap<wasm::Global>(v))
-            key = g->data_ptr();
-        else
+        const void* key = keyOf(ci.arg(0));
+        if (!key)
             ci.fail(ErrorCode::TypeError, "not a WebAssembly object");
         return Value(double(reinterpret_cast<std::uintptr_t>(key)));
     });
-    def("callable", 1, [st](CallInfo& ci) -> Value {
+    def("adopt", 2, [st](CallInfo& ci) -> Value {
+        const void* key = keyOf(ci.arg(0));
+        const Value object = ci.arg(1);
+        if (!key || !object.isObject())
+            ci.fail(ErrorCode::TypeError, "adopt(handle, object)");
+        auto* anchor = new Anchor(st->ids, key);
+        try {
+            st->ctx.attachNative(object, &Anchor::typeKey, anchor, [](void* a) { delete static_cast<Anchor*>(a); });
+        } catch (...) {
+            delete anchor;
+            throw;
+        }
+        remember(*st, key, object, ci.arg(0), anchor);
+        return Value::undefined();
+    });
+    def("handle", 1, [st](CallInfo& ci) -> Value {
+        const Value v = ci.arg(0);
+        return v.isObject() ? handleOf(*st, v) : Value::undefined();
+    });
+    def("find", 1, [st](CallInfo& ci) -> Value {
+        const void* key = keyOf(ci.arg(0));
+        return key ? find(*st, key) : Value::undefined();
+    });
+    def("callable", 2, [st](CallInfo& ci) -> Value {
         const auto f = need<wasm::Function>(ci, 0);
-        return callable(st, f, std::to_string(f->index()));
+        return callable(st, f, ci.arg(0), std::to_string(f->index()), ci.arg(1).toBool());
     });
     def("isFunction", 1, [](CallInfo& ci) -> Value { return Value(unwrap<wasm::Function>(ci.arg(0)) != nullptr); });
     def("funcrefs", 1, [](CallInfo& ci) -> Value { return Value(hasFuncRef(need<wasm::Function>(ci, 0)->type())); });
@@ -523,24 +668,23 @@ void installWasmNatives(Runtime& rt, Value& native)
     def("memoryNew", 2, [st](CallInfo& ci) -> Value {
         wasm::MemoryType type;
         type.limits = limits(ci, 0, 65536);
-        try {
-            return wrap(*st, wasm::Memory::create(type));
-        } catch (const wasm::Error& e) {
-            rethrow(*st, e);
-        }
+        return wrap(*st, withRoom(*st, [&] { return wasm::Memory::create(type); }));
     });
     def("memoryBuffer", 1, [st](CallInfo& ci) -> Value {
         const auto m = need<wasm::Memory>(ci, 0);
-        // When the memory grows, JavaScript detaches the buffer it has. (The handler holds no buffer and no memory.)
-        const double key = double(reinterpret_cast<std::uintptr_t>(m->data_ptr()));
+        // When the memory grows, JavaScript detaches the buffer its WebAssembly.Memory gave out. (The handler holds no
+        // buffer and no memory. A buffer that outlives its memory's object keeps the length it had, over memory that
+        // stays where it is.)
+        const void* key = m->data_ptr();
         const std::weak_ptr<State> weak = st;
         m->setGrowHandler([weak, key] {
             const std::shared_ptr<State> state = weak.lock();
             if (!state)
                 return;
             try {
-                const Value arg(key);
-                state->memoryGrew.call(&arg, 1);
+                const Value memory = find(*state, key);
+                if (memory.isObject())
+                    state->memoryGrew.call(&memory, 1);
             } catch (...) {
             }
         });

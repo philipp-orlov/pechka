@@ -10,6 +10,8 @@ HERE=$(pwd -P)
 TMPDIR=$(mktemp -d) || exit 1
 TMPDIR=$(cd "$TMPDIR" && pwd -P)
 export TMPDIR
+# The tests see no extra certificates of the shell's (tls.getCACertificates('extra') is empty).
+unset NODE_EXTRA_CA_CERTS
 trap 'rm -rf "$TMPDIR"' EXIT
 case "$(uname -s)" in
 MINGW* | MSYS*)
@@ -47,7 +49,8 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     [ -n "$MAC" ] && [ -f "${t%.*}.darwin.out" ] && expected="${t%.*}.darwin.out"
     n=$((n + 1))
     # (The folder of the tests is written as <tests> in the expected output: a stack trace holds it.)
-    actual=$(timeout 60 "$PECHKA" "$t" 2>&1; echo "exit $?")
+    # (Its stdin is empty: a test that opens stdin ends, whatever the shell that runs the tests has there.)
+    actual=$(timeout 60 "$PECHKA" "$t" </dev/null 2>&1; echo "exit $?")
     [ -n "$WIN" ] && actual=$(printf '%s\n' "$actual" | sed -e "s|$MIXED/|<tests>/|g" -e "s|$BACK\\\\|<tests>/|g")
     # (So is the platform in the line Bun ends a crash report with: the expected output holds for every machine.)
     actual=$(printf '%s\n' "$actual" | sed -e "s|$HERE/|<tests>/|g" -e 's/^\(Bun v[0-9.]*\) ([A-Za-z]* [a-z0-9]*)$/\1 (<platform>)/')
@@ -59,7 +62,7 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
 done
 # pechka test over tests/bun_test (timings left out).
 n=$((n + 1))
-actual=$(cd ../bun_test && "$PECHKA" test 2>&1 | sed -E 's/ \[[0-9.]+ms\]//'; echo "exit $?")
+actual=$(cd ../bun_test && "$PECHKA" test </dev/null 2>&1 | sed -E 's/ \[[0-9.]+ms\]//'; echo "exit $?")
 if [ "$actual" != "$(cat ../bun_test/expected.out)" ]; then
     echo "FAIL pechka test"
     printf '%s\n' "$actual" | diff ../bun_test/expected.out - | head -20

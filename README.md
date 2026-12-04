@@ -697,5 +697,5 @@ pechka states what it has not reached. Each item has the measured figure of both
     is such calls and little else, takes 53 ms an iteration (Node 17.6 ms). Of about 490 instructions for one call,
     130 are in the compiled loop and the engine's call of a native function, 95 in the engine's conversion of the
     arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
-    only; x64 runs the interpreter. The Windows and macOS parts of libwasm (code memory, the fault handler) are
+    and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. The Windows and macOS parts of libwasm (code memory, the fault handler) are
     written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.

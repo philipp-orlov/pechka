@@ -31,4 +31,5 @@ rejected: CompileError
 -3n -3n 42 1.100000023841858 0n
 TypeError
 first 1 undefined
+6000 1 0 131072
 exit 0

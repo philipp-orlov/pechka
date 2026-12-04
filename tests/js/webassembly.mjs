@@ -86,3 +86,9 @@ try { g.value = 1; } catch (x) { console.log(x.name); }
 const refs = new WebAssembly.Table({ element: 'externref', initial: 2 }, 'first');
 refs.set(1, { a: 1 });
 console.log(refs.get(0), refs.get(1).a, new WebAssembly.Table({ element: 'externref', initial: 1 }).get(0));
+// Many instances, each with a memory (an 8 GiB reservation of its own): those nothing holds go, so there is no end to them.
+const own = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...section(5, vec([[0, 1]])), ...section(7, vec([[...name('m'), 2, 0]]))]));
+let pages = 0;
+for (let i = 0; i < 6000; i++) pages += new WebAssembly.Instance(own).exports.m.buffer.byteLength >>> 16;
+const grows = new WebAssembly.Instance(own).exports.m, given = grows.buffer;
+console.log(pages, grows.grow(1), given.byteLength, grows.buffer.byteLength);
