@@ -8,6 +8,7 @@ pinned to the fast cores (`taskset -c 15-19`), with nothing else running.
 | `sqlite.mjs` | `bun:sqlite`: 100,000 inserts in a transaction, a select of all rows, 50,000 point queries, a GROUP BY (best of 3) | `build/pechka bench/extra/sqlite.mjs` |
 | `promises.mjs` | promises: time per operation of eight cases | `build/pechka bench/extra/promises.mjs` |
 | `fetch_remote.mjs` | fetches against a server in another process, 1, 10 and 50 at a time | start `bench/serve/hello.mjs` with `PORT=39111` on other cores, then `build/pechka bench/extra/fetch_remote.mjs 39111` |
+| `wasm.mjs` | WebAssembly: a function that calls itself, a loop, and a call of an export from JavaScript (best of 5) | `build/pechka bench/extra/wasm.mjs` |
 | `install-app/` | `install` of express, react, eslint and webpack (213 packages with the versions of 2026-11-30) | copy `package.json` to an empty folder; set `BUN_INSTALL_CACHE_DIR` (pechka reads it too) to an empty folder; run `install` |
 | `bundle-small/` | `build` of ajv, rxjs, immutable, htmlparser2, yaml and date-fns | run `bun install` in the folder once, then `build entry.mjs --outfile out.js` |
 | `bundle-large/` | `build` of TypeScript's compiler, Babel and chalk | as `bundle-small/` |

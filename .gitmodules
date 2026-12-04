@@ -13,3 +13,6 @@
 [submodule "deps/libnosql"]
 	path = deps/libnosql
 	url = ../libnosql
+[submodule "deps/libwasm"]
+	path = deps/libwasm
+	url = ../libwasm

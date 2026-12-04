@@ -24,7 +24,9 @@ set(PECHKA_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libcore" CACHE PATH "Sourc
 set(PECHKA_HTTP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libhttp" CACHE PATH "Source directory of libhttp")
 set(PECHKA_SQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libsql" CACHE PATH "Source directory of libsql")
 set(PECHKA_NOSQL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libnosql" CACHE PATH "Source directory of libnosql")
-foreach(dir "${PECHKA_SCRIPT_DIR}" "${PECHKA_CORE_DIR}" "${PECHKA_HTTP_DIR}" "${PECHKA_SQL_DIR}" "${PECHKA_NOSQL_DIR}")
+set(PECHKA_WASM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/libwasm" CACHE PATH "Source directory of libwasm")
+foreach(dir "${PECHKA_SCRIPT_DIR}" "${PECHKA_CORE_DIR}" "${PECHKA_HTTP_DIR}" "${PECHKA_SQL_DIR}" "${PECHKA_NOSQL_DIR}"
+            "${PECHKA_WASM_DIR}")
     if(NOT EXISTS "${dir}/CMakeLists.txt")
         message(FATAL_ERROR "${dir} is empty. Run: git submodule update --init")
     endif()
@@ -134,6 +136,14 @@ if(NOT TARGET sql)
     add_subdirectory("${PECHKA_SQL_DIR}" libsql)
 endif()
 
+# WebAssembly on libwasm: the engine only.
+if(NOT TARGET wasm)
+    set(WASM_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
+    set(WASM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WASM_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${PECHKA_WASM_DIR}" libwasm)
+endif()
+
 # --- the JavaScript side, embedded -------------------------------------------------------------------------
 file(GLOB_RECURSE PECHKA_JS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js")
 set(PECHKA_EMBED_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_sources.cpp")
@@ -186,6 +196,7 @@ add_library(pechka_rt STATIC
     src/native/image_ops.cpp
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
+    src/native/natives_wasm.cpp
     src/native/natives_proto.cpp
     src/native/natives_ffi.cpp
     src/native/natives_secrets.cpp
@@ -194,7 +205,7 @@ add_library(pechka_rt STATIC
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql)
+target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::wasm)
 if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
     target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

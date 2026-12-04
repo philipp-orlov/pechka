@@ -192,7 +192,7 @@ are git submodules in `deps/`: you need no other checkout.
 | `-DPECHKA_STATIC_DEPS=OFF` | `ON` | Links the system's shared OpenSSL, zlib and zstd: a smaller executable that gets the system's security updates of those libraries. `ON` builds them in, as Bun has them. |
 | `-DPECHKA_FAST_START=OFF` | `ON` | Builds a position-independent executable. `ON` links pechka position-dependent with the C++ runtime inside: the dynamic linker then resolves a few hundred relocations at the start, not 26,000. |
 | `-DPECHKA_BUILD_TESTS=OFF` | `ON` | Leaves the three tests out of `ctest`. |
-| `-DPECHKA_SCRIPT_DIR=<dir>`, `-DPECHKA_CORE_DIR=<dir>`, `-DPECHKA_HTTP_DIR=<dir>`, `-DPECHKA_SQL_DIR=<dir>`, `-DPECHKA_NOSQL_DIR=<dir>` | `deps/<library>` | Builds against another checkout of libscript, libcore, libhttp, libsql or libnosql. |
+| `-DPECHKA_SCRIPT_DIR=<dir>`, `-DPECHKA_CORE_DIR=<dir>`, `-DPECHKA_HTTP_DIR=<dir>`, `-DPECHKA_SQL_DIR=<dir>`, `-DPECHKA_NOSQL_DIR=<dir>`, `-DPECHKA_WASM_DIR=<dir>` | `deps/<library>` | Builds against another checkout of libscript, libcore, libhttp, libsql, libnosql or libwasm. |
 
 ### Build on Windows
 
@@ -379,13 +379,24 @@ executable, a command line tool, and a WebSocket chat.
   `Request`, `Response`, `crypto.subtle` with `CryptoKey` (digests, HMAC, AES, RSA, ECDSA, ECDH, Ed25519, X25519,
   HKDF, PBKDF2), `MessageChannel`, `MessagePort`, `BroadcastChannel`, `CompressionStream`, `DecompressionStream`,
   the `Performance` classes, `URLPattern`, `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, `alert`,
-  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, four are not there:
-  `Intl`, `Temporal`, `WebAssembly` and `ShadowRealm` (the engine has none of them).
+  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, three are not there:
+  `Intl`, `Temporal` and `ShadowRealm` (the engine has none of them).
+- `WebAssembly` on [libwasm](deps/libwasm) (2026-12-04): `validate`, `compile`, `instantiate` and their streaming
+  forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
+  `CompileError`, `LinkError`, `RuntimeError`. WebAssembly 2.0 without vectors: 33,777 of the specification's test
+  commands pass, and the 19 that fail use features that are not there. On arm64 each function is compiled to machine
+  code at its first call; on x64 an interpreter runs it (on this arm64 machine the interpreter takes 0.47 s for
+  `fib(35)` and the machine code 0.026 s). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
+  of a `.wasm` file as a module. Not measured against Bun (see [Where Bun is ahead](#-where-bun-is-ahead), 12).
+  The six WebAssembly workloads of JetStream 3 against Node 22 (V8), ms for an iteration after the first: hashset
+  7.1 (Node 9.0), zlib 29.9 (31.2), tsf 14.1 (14.1), quicksort 8.2 (7.2 to 8.1), gccloops 15.2 (13.8), richards
+  53.0 (17.6). `node:wasi` runs preview 1 programs on it: arguments, the environment, clocks, random numbers, the
+  standard streams and files below the `preopens` folders; no sockets and no `poll_oneoff`.
 - Every module of Bun's `builtinModules` loads, with Bun's export names but for a few internal ones. New since
   2026-12-03: `node:test`, `node:sqlite`, `node:cluster` and `child_process.fork` with an IPC channel, `node:repl`,
   `node:domain`, `node:inspector`, `node:constants`, `stream/consumers`, `ws` and `undici` from inside, the whole
   of `node:crypto` (`KeyObject`, sign and verify, key generation, Diffie-Hellman, `X509Certificate`). In part:
-  `node:http2` (constants and settings; no sessions), `node:wasi` (no WebAssembly), `vm.SourceTextModule`.
+  `node:http2` (constants and settings; no sessions), `node:wasi` (preview 1 without sockets), `vm.SourceTextModule`.
 
 Linux (arm64 and x64), Windows x64 and macOS arm64.
 
@@ -514,7 +525,7 @@ memory takes 4.3 ms, because macOS has no huge pages for it.
 ## 🧱 How it is made
 
 pechka is a facade. The engine (libscript), the loop, the file system and the allocator (libcore), HTTP and
-WebSockets (libhttp) and SQL (libsql, on libnosql) are libraries of their own, held as git submodules in `deps/`, and
+WebSockets (libhttp), SQL (libsql, on libnosql) and WebAssembly (libwasm) are libraries of their own, held as git submodules in `deps/`, and
 pechka binds them to JavaScript. The C++ is
 thin: its headers are in `include/pechka/` and its sources in `src/`, one folder for each module (`rt` the runtime,
 `native` the bindings). The modules a program sees are JavaScript in `js/`, compiled when pechka is built and kept in
@@ -675,9 +686,16 @@ pechka states what it has not reached. Each item has the measured figure of both
     for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` on Windows
     has no termios flags. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
     loads, with literal arguments; `pechka build` does not expand them. `Bun.cron` registers with crontab on Linux
-    only. `Temporal`, `Intl`, `WebAssembly` and `ShadowRealm` wait for the engine (TOML dates are strings),
+    only. `Temporal`, `Intl` and `ShadowRealm` wait for the engine (TOML dates are strings),
     as do `using` declarations. A `Bun.plugin` callback cannot wait for the event loop while a module loads
     (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
 11. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL through `Bun.sql`,
     Redis Cluster, HTTP/2 (`node:http2` sessions) and ML-KEM and ML-DSA keys (OpenSSL 3.5) are not there yet.
     `structuredClone` of a graph with a Date or a Map takes a slower way (125 us for 100 objects, Bun 35 us).
+12. WebAssembly (2026-12-04) is measured against Node 22 only: this machine has no Bun to run. A call of an export
+    from JavaScript takes 17 ns (Node 1.9 ns: V8 compiles the call into the caller), so the richards workload, which
+    is such calls and little else, takes 53 ms an iteration (Node 17.6 ms). Of about 490 instructions for one call,
+    130 are in the compiled loop and the engine's call of a native function, 95 in the engine's conversion of the
+    arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
+    only; x64 runs the interpreter. The Windows and macOS parts of libwasm (code memory, the fault handler) are
+    written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.

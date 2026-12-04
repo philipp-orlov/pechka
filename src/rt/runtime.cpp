@@ -151,6 +151,7 @@ void Runtime::install()
     installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
     lazyGroup(*this, native, "channel", installChannelNatives);
+    lazyGroup(*this, native, "wasm", installWasmNatives);
 #if defined(_WIN32)
     installZoneNatives(*this, native);
     // A TZ from the start that names a zone (the C runtime knows none of them). Once, by the first runtime.

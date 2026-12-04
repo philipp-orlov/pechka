@@ -1,0 +1,34 @@
+object [object WebAssembly] true false
+env.add:function env.mem:memory env.g:global env.tbl:table
+callAdd:function peek:function getG:function next:function div:function callTable:function grow:function sqrt:function twice:function memory:memory table:table
+0
+5 1 42 42n -9223372036854775808n 1.4142135623730951 true true
+2 string true null 15 0
+77 true 65536
+true true RuntimeError
+true
+RuntimeError
+-3 -3
+42 true null 2 2 3
+null element: RuntimeError
+no element: RuntimeError
+1 0 131072 -1 2 196608
+RangeError
+77 0
+TypeError mine
+TypeError
+TypeError
+LinkError
+LinkError
+LinkError
+CompileError true
+TypeError
+[object WebAssembly.Memory] [object WebAssembly.Module] function
+module,instance 42 7 true
+true true
+rejected: CompileError
+14 true true
+-3n -3n 42 1.100000023841858 0n
+TypeError
+first 1 undefined
+exit 0
