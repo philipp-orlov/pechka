@@ -165,11 +165,11 @@ are git submodules in `deps/`: you need no other checkout.
    cmake --build build -j
    ```
 
-4. Find the executable at `build/pechka` (21.8 MB). Run `strip build/pechka` to make it 18.5 MB.
+4. Find the executable at `build/pechka` (22.6 MB). Run `strip build/pechka` to make it 19.3 MB.
 5. Run the tests:
 
    ```
-   tests/run_js_tests.sh build/pechka        # 74 programs; the expected output of each is Bun 1.4.5's
+   tests/run_js_tests.sh build/pechka        # 118 programs; the expected output of each is Bun 1.4.5's
    tests/run_serve_test.sh build/pechka
    bash tests/run_compile_test.sh build/pechka
    ```
@@ -233,6 +233,12 @@ With the submodules in `deps/`, configure with
    `minio/minio:RELEASE.2023-03-20T20-16-18Z`.
 2. Run `tests/services/run.sh build/pechka` to test the Redis, PostgreSQL and S3 clients. It starts the containers
    (ports 56379, 55432, 59000 on 127.0.0.1) and leaves them running.
+3. Install Chrome, Chromium or a Playwright `chrome-headless-shell` (or set `BUN_CHROME_PATH`). Run
+   `tests/webview/run.sh build/pechka` to test `Bun.WebView`. Set `PECHKA_WEBVIEW_NO_SANDBOX=1` where Chrome cannot
+   make its sandbox (a container, or a kernel that restricts user namespaces).
+4. Run `tests/ffi/run.sh build/pechka` to test `bun:ffi`. It needs a C compiler for its test library.
+5. Run `tests/secrets/run.sh build/pechka` to test `Bun.secrets`. On Linux it needs libsecret and `dbus-run-session`;
+   it uses a keyring of its own, not yours.
 
 ### A build with the address sanitizer
 
@@ -304,7 +310,25 @@ executable, a command line tool, and a WebSocket chat.
   `Bun.cron` (in-process jobs and `cron.parse`), `Bun.CSRF`, `Bun.FileSystemRouter`, `Bun.color`, `Bun.sliceAnsi`,
   `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve` for path specifiers),
   `Bun.Cookie`, `Bun.CookieMap`,
-  `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members.
+  `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members. Every
+  name of Bun 1.4.5's `Bun` object is there.
+- `Bun.Terminal` and the `terminal` option of `Bun.spawn`: a child on a pseudo-terminal, with `write`, `resize`,
+  `setRawMode`, the mode flags and the `data`, `exit` and `drain` callbacks (POSIX; not Windows yet).
+- `Bun.WebView` on the Chrome backend: a headless browser over the DevTools pipe or a WebSocket; `navigate`,
+  `evaluate`, `click`, `type`, `press`, `scroll`, `screenshot`, `resize`, the console, and raw `cdp` calls and
+  events. The `webkit` backend (macOS) is not there.
+- `bun:ffi` and `Bun.FFI`: `dlopen`, `linkSymbols`, `CFunction`, `JSCallback`, pointers, `read`, `CString`,
+  `toArrayBuffer`, with Bun's conversions and errors (arm64 and x86-64; no code is generated). Not yet: `cc`.
+- `Bun.secrets`: `get`, `set` and `delete` in the system's store (the Secret Service on Linux, with Bun's schema;
+  the Keychain on macOS and the Credential Manager on Windows are written and not tested).
+- `Bun.Image`: PNG, JPEG, GIF and BMP decoded and PNG and JPEG encoded by pechka's own codecs, with `resize` (Bun's
+  ten filters), `rotate`, `flip`, `flop`, `modulate`, `placeholder` and `metadata`; the pixels are Bun's, and a
+  baseline JPEG is byte for byte Bun's. Not yet: WebP, AVIF, HEIC and TIFF (no codec).
+- `HTMLRewriter`: a streaming tokenizer, lol-html's selectors, the element, text, comment, doctype and end handlers
+  (sync and async), on a string, bytes or a `Response`.
+- `Bun.FetchSession`, `Bun.ModuleGraph`, `Bun.markdown.ansi`, `Bun.registerMacro` and macro imports
+  (`with { type: "macro" }`, at load time), `Bun.generateHeapSnapshot` (the form only: the engine has no heap walk),
+  the `Bun.unsafe` members, `Bun.cron(path, schedule, title)` in the user's crontab (Linux), `bun:jsc`.
 - `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
   pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.
 - `Bun.sql`, `SQL` and `Bun.postgres`: PostgreSQL with SCRAM-SHA-256, TLS, tagged-template queries, `sql(object)` and
@@ -319,7 +343,8 @@ executable, a command line tool, and a WebSocket chat.
   scripts bundled, its stylesheets joined and its assets hashed; in development it rebuilds on a change and reloads
   the browser. `pechka index.html` runs such a server.
 - `bun:sqlite` (`Database`, `Statement`, transactions, `SQLiteError`) on libsql: the same output as Bun for the
-  common API; libsql files, not SQLite's. `.toml`, `.yaml` and `.yml` files import as modules.
+  common API; libsql files, not SQLite's. `node:sqlite` and the SQLite adapter of `Bun.sql` (`sqlite://`,
+  `:memory:`, `{ adapter: "sqlite" }`) run on it. `.toml`, `.yaml` and `.yml` files import as modules.
 - `pechka build` and `Bun.build`: a bundle of ES modules, CommonJS, TypeScript, JSX, JSON and text files, with live
   bindings, cycles and top-level `await` as at run time; output as `esm`, `cjs` or `iife`, `--minify` (white space),
   `external`, `define` (`process.env.NODE_ENV` is "development" unless `--production`, as in Bun), assets copied with a
@@ -328,8 +353,9 @@ executable, a command line tool, and a WebSocket chat.
   (`transformSync`, `transform`, `scan`, `scanImports`). Not yet: scope hoisting and tree shaking, code splitting,
   source maps, plugins, CSS and HTML entries.
 - `pechka build --compile`: one executable with the program and the compiled code of all of it (`--no-bytecode`: the
-  source only), `process.argv`, `Bun.main` and `import.meta.url` as in Bun's executables, `BUN_BE_BUN=1`. Not yet:
-  embedded files, other targets, `--compile-exec-argv`.
+  source only), `process.argv`, `Bun.main` and `import.meta.url` as in Bun's executables, `BUN_BE_BUN=1`; the files
+  a program imports `with { type: "file" }` are inside it (`Bun.embeddedFiles`, and `Bun.file`, `node:fs`, `fetch`
+  and `Bun.serve` read them under `/$bunfs/root/`). Not yet: other targets, `--compile-exec-argv`.
 - `pechka install`, `add`, `remove`: npm's registry (and others, from `.npmrc` or `NPM_CONFIG_REGISTRY`, with tokens),
   semver ranges, dist-tags and `npm:` aliases, Bun's node_modules layout, `bun.lock` byte for byte as Bun writes it
   (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
@@ -342,7 +368,16 @@ executable, a command line tool, and a WebSocket chat.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
   `AbortController`, `AbortSignal`, `DOMException`, `structuredClone`, `performance`, `queueMicrotask`, the streams
   (`ReadableStream`, `WritableStream`, `TransformStream`, the text streams), `Blob`, `File`, `FormData`, `Headers`,
-  `Request`, `Response`.
+  `Request`, `Response`, `crypto.subtle` with `CryptoKey` (digests, HMAC, AES, RSA, ECDSA, ECDH, Ed25519, X25519,
+  HKDF, PBKDF2), `MessageChannel`, `MessagePort`, `BroadcastChannel`, `CompressionStream`, `DecompressionStream`,
+  the `Performance` classes, `URLPattern`, `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, `alert`,
+  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, four are not there:
+  `Intl`, `Temporal`, `WebAssembly` and `ShadowRealm` (the engine has none of them).
+- Every module of Bun's `builtinModules` loads, with Bun's export names but for a few internal ones. New since
+  2026-12-03: `node:test`, `node:sqlite`, `node:cluster` and `child_process.fork` with an IPC channel, `node:repl`,
+  `node:domain`, `node:inspector`, `node:constants`, `stream/consumers`, `ws` and `undici` from inside, the whole
+  of `node:crypto` (`KeyObject`, sign and verify, key generation, Diffie-Hellman, `X509Certificate`). In part:
+  `node:http2` (constants and settings; no sessions), `node:wasi` (no WebAssembly), `vm.SourceTextModule`.
 
 Linux (arm64 and x64), Windows x64 and macOS arm64.
 
@@ -575,10 +610,17 @@ pechka states what it has not reached. Each item has the measured figure of both
     `n.toString()` 40, 24, 2.2; `n.toFixed(0)` 56, 42, 34; a template of one number 48, 30, 0.5. Still far: the
     text of a number (Bun keeps small ones), `str.slice` 28 (1.7; short strings are not kept, by choice, for memory). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
     `parseInt`, `isNaN`) it has folded the call away.
-10. From Bun 1.4.5's `Bun` object, not there yet: `FFI`, `secrets`, `Terminal`, `WebView`, `Image`,
-    `FetchSession`, `ModuleGraph`, `generateHeapSnapshot`, `markdown.ansi`, cron jobs registered with the system,
-    and `Temporal` (TOML dates are strings). A `Bun.plugin` callback cannot wait for the event loop while a module
-    loads (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
-11. `--compile` does not embed files beside the code yet (T14-05). The dev server reloads the page on a change; Bun's
-    hot module replacement keeps it. MySQL and SQLite through `Bun.sql`, and Redis Cluster, are not there yet.
+10. Every name of Bun 1.4.5's `Bun` object is there (2026-12-03). What is there in part: `Bun.Image` has no WebP,
+    AVIF, HEIC or TIFF codec, and its JPEG paths take 1.4 to 1.8 times Bun's time (20 against 36 ms for a 2000x2000
+    JPEG to half size; scalar inverse DCT) in less memory (21 against 29 MB); a PNG encode is faster (272 against
+    400 ms). `HTMLRewriter` is JavaScript: 18.5 ms for 1 MB of HTML with 5,000 matches, Bun 3.8 ms (lol-html);
+    a 51 MB stream peaks at 24 MB (Bun 49 MB). An FFI call of `abs` takes 19 ns, Bun 4 ns (Bun compiles a stub
+    for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` is POSIX
+    only. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
+    loads, with literal arguments; `pechka build` does not expand them. `Bun.cron` registers with crontab on Linux
+    only. `Temporal`, `Intl`, `WebAssembly` and `ShadowRealm` wait for the engine (TOML dates are strings),
+    as do `using` declarations. A `Bun.plugin` callback cannot wait for the event loop while a module loads
+    (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
+11. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL through `Bun.sql`,
+    Redis Cluster, HTTP/2 (`node:http2` sessions) and ML-KEM and ML-DSA keys (OpenSSL 3.5) are not there yet.
     `structuredClone` of a graph with a Date or a Map takes a slower way (125 us for 100 objects, Bun 35 us).
