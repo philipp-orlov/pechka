@@ -13,6 +13,9 @@ for (let e = 1; e < 134; e++) {
     const [name] = native.fs.errname(-e);
     if (name !== 'UNKNOWN') errno[name] = e;
 }
+// (Two names for one number where the system has it so.)
+if (errno.EOPNOTSUPP === undefined) errno.EOPNOTSUPP = errno.ENOTSUP;
+if (errno.EWOULDBLOCK === undefined) errno.EWOULDBLOCK = errno.EAGAIN;
 
 module.exports = {
     EOL: '\n',
@@ -47,7 +50,7 @@ module.exports = {
     constants: {
         signals, errno,
         priority: { PRIORITY_LOW: 19, PRIORITY_BELOW_NORMAL: 10, PRIORITY_NORMAL: 0, PRIORITY_ABOVE_NORMAL: -7, PRIORITY_HIGH: -14, PRIORITY_HIGHEST: -20 },
-        dlopen: { RTLD_LAZY: 1, RTLD_NOW: 2, RTLD_GLOBAL: 256, RTLD_LOCAL: 0 },
+        dlopen: process.platform === 'linux' ? { RTLD_LAZY: 1, RTLD_NOW: 2, RTLD_GLOBAL: 256, RTLD_LOCAL: 0, RTLD_DEEPBIND: 8 } : { RTLD_LAZY: 1, RTLD_NOW: 2, RTLD_GLOBAL: 256, RTLD_LOCAL: 0 },
         UV_UDP_REUSEADDR: 4,
     },
 };

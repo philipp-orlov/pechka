@@ -215,9 +215,9 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
         case sql::Type::Null: return Value::null();
         case sql::Type::Integer: {
             const std::int64_t i = v.integer();
-            if (safeIntegers && i >= 0)
-                return ctx.bigUint64(std::uint64_t(i));
-            return Value(double(i));  // a negative one with safeIntegers: a number for now (no signed host bigint)
+            if (safeIntegers)
+                return ctx.bigInt64(i);
+            return Value(double(i));
         }
         case sql::Type::Real: return Value(v.real());
         case sql::Type::Text: return ctx.text(v.text());  // data: not entered in the table of names
