@@ -1,0 +1,29 @@
+{
+  v: 6,
+  s: "xxx",
+  a: [ 1, null, true ],
+  when: "object",
+} async-5 {
+  r: 1,
+} plain undefined default
+1 2 3
+{
+  a: [ 1, "two" ],
+  b: null,
+} tpl 3 a)b [ 1, 2 ]
+undefined ver(2) undefined
+method 4
+fn cannot coerce Function (JSType(36)) to Bun's AST. Please return a simpler type
+boom cannot coerce Exception (JSType(0)) to Bun's AST. Please return a simpler type
+big cannot coerce BigInt (JSType(3)) to Bun's AST. Please return a simpler type
+alias ver is not defined
+registerMacro 1
+() THROW TypeError ERR_INVALID_ARG_TYPE id must be a number
+(1) THROW Error undefined Macro must be a function
+(1,fn) => undefined
+(0,fn) THROW TypeError ERR_INVALID_ARG_TYPE Internal error registering macros: invalid id
+(NaN,fn) THROW TypeError ERR_INVALID_ARG_TYPE Internal error registering macros: invalid id
+("1",fn) THROW TypeError ERR_INVALID_ARG_TYPE id must be a number
+(1.5,fn) => undefined
+(1,{}) THROW Error undefined Macro must be a function
+exit 0

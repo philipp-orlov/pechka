@@ -524,6 +524,14 @@ function compileInto(m, source, filename, as) {
         if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
         if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
     }
+    // A file with macro imports: their calls are run now (internal/macros).
+    if (source.includes('macro') && /\bwith\s*\{\s*type\s*:\s*["']macro["']/.test(source)) {
+        source = require('internal/macros').expand(source, (specifier) => {
+            const dep = moduleFor(specifier, m, true);
+            if (evaluate(dep)) native.drainJobs();
+            return namespaceOf(dep);
+        });
+    }
     // (A graph's `globals` are more names of the module's scope.)
     const params = m.graph ? m.graph.params : kScriptParams;
     let compiled = native.compile(source, filename, kTsExtensions.has(ext), params);

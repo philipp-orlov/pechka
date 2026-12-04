@@ -242,6 +242,7 @@ const Bun = {
     spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
     spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),
     shrink() {},
+    registerMacro: function registerMacro(id) { return require('internal/macros').registerMacro(id, arguments[1]); },
     generateHeapSnapshot: function generateHeapSnapshot(format, encoding) { return require('bun/heap_snapshot').generateHeapSnapshot(format, encoding); },
     get unsafe() { return require('bun/unsafe').unsafe; },
 };
