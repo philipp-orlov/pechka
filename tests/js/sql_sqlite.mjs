@@ -9,8 +9,9 @@ const t = async (label, f) => {
 };
 const show = (r) => [[...r], r.count, r.command, r.lastInsertRowid, r.affectedRows];
 
-for (const args of [[':memory:'], ['sqlite://:memory:'], ['sqlite://rel.db'], ['sqlite:rel.db'], ['sqlite:///abs/x.db'], ['file:rel.db'], ['file:///abs/y.db'],
-    [{ adapter: 'sqlite' }], [{ adapter: 'sqlite', filename: 'f.db' }], ['sqlite://q.db?mode=ro'], [new URL('sqlite://u.db')], ['sqlite://'],
+// (No name here is a file that can be made: Bun makes the file at once.)
+for (const args of [[':memory:'], ['sqlite://:memory:'], ['sqlite://none/rel.db'], ['sqlite:none/rel.db'], ['sqlite:///abs/x.db'], ['file:none/rel.db'], ['file:///abs/y.db'],
+    [{ adapter: 'sqlite' }], [{ adapter: 'sqlite', filename: 'none/f.db' }], ['sqlite://none/q.db?mode=ro'], [new URL('sqlite://none/u.db')], ['sqlite://'],
     [{ adapter: 'sqlite', filename: ':memory:', readonly: true, create: false, safeIntegers: true, strict: true }]]) {
     console.log(JSON.stringify(args), '->', JSON.stringify(new SQL(...args).options));
 }
