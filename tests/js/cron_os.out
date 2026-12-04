@@ -1,0 +1,65 @@
+true undefined
+-- one job
+# bun-cron: weekly-report
+30 2 * * 1 '<bun>' run --cron-title=weekly-report --cron-period='30 2 * * 1' '<dir>/fixtures/cron/job.ts'
+--
+-- the same title again
+# bun-cron: weekly-report
+0 0 * * * '<bun>' run --cron-title=weekly-report --cron-period='0 0 * * *' '<dir>/fixtures/cron/job.ts'
+--
+-- more jobs
+# mine
+MAILTO=me
+5 4 * * * /bin/true
+# bun-cron: old
+0 0 * * * old
+# last
+# bun-cron: job_0
+0,20,40 * * * * '<bun>' run --cron-title=job_0 --cron-period='0,20,40 * * * *' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_1
+1,2,3,4,5 0,6,12,18 1,2,3,7 12 0,1,2 '<bun>' run --cron-title=job_1 --cron-period='1,2,3,4,5 0,6,12,18 1,2,3,7 12 0,1,2' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_2
+0,15,30,45 0 1 1,2,3 0 '<bun>' run --cron-title=job_2 --cron-period='0,15,30,45 0 1 1,2,3 0' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_3
+0 * * * * '<bun>' run --cron-title=job_3 --cron-period='0 * * * *' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_4
+0 0 1 1 * '<bun>' run --cron-title=job_4 --cron-period='0 0 1 1 *' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_5
+0 0 * * 0 '<bun>' run --cron-title=job_5 --cron-period='0 0 * * 0' '<dir>/fixtures/cron/job.ts'
+# bun-cron: job_6
+* * * * * '<bun>' run --cron-title=job_6 --cron-period='* * * * *' '<dir>/fixtures/cron/job.ts'
+--
+remove => undefined
+remove one that is not there => undefined
+-- after remove
+# mine
+MAILTO=me
+5 4 * * * /bin/true
+# last
+# bun-cron: job_0
+0,20,40 * * * * '<bun>' run --cron-title=job_0 --cron-period='0,20,40 * * * *' '<dir>/fixtures/cron/job.ts'
+--
+no such file THROW TypeError ERR_INVALID_ARG_TYPE Failed to resolve path
+a URL THROW TypeError ERR_INVALID_ARG_TYPE Bun.cron() expects a string path as the first argument
+a file: URL text THROW TypeError ERR_INVALID_ARG_TYPE Failed to resolve path
+a module name THROW TypeError ERR_INVALID_ARG_TYPE Failed to resolve path
+title THROW TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+schedule THROW TypeError ERR_INVALID_ARG_TYPE Invalid cron expression: too many fields. Bun.cron uses 5 fields (minute hour day month weekday) — seconds are not supported
+no title THROW TypeError ERR_INVALID_ARG_TYPE Bun.cron(schedule, handler) expects a function handler as the second argument
+remove bad title THROW TypeError ERR_INVALID_ARG_TYPE Cron title must contain only alphanumeric characters, hyphens, and underscores
+remove() THROW TypeError ERR_INVALID_ARG_TYPE Bun.cron.remove() expects a string title
+3 remove 1
+crontab fails THROW Error undefined Process exited with code 3
+crontab fails in remove THROW Error undefined Process exited with code 3
+-- unchanged
+# mine
+MAILTO=me
+5 4 * * * /bin/true
+# last
+# bun-cron: job_0
+0,20,40 * * * * '<bun>' run --cron-title=job_0 --cron-period='0,20,40 * * * *' '<dir>/fixtures/cron/job.ts'
+--
+"scheduled 0 0 * * * scheduled number cron,type,scheduledTime\n" 0 
+"" 1 error: --cron-title and --cron-period must be provided together
+"" 1 error: Module does not export default.scheduled()
+exit 0

@@ -122,7 +122,14 @@ function parseExpr(source) {
         for (let d = 1; d <= kMonthDays[m] && !possible; d++) possible = months[m] === 1 && dom[d] === 1;
     }
     const nextMin = nextTable(minutes);
+    const list = (set, lo, hi) => {
+        const out = [];
+        for (let v = lo; v <= hi; v++) if (set[v] === 1) out.push(v);
+        return out.length === hi - lo + 1 ? '*' : out.join(',');
+    };
     e = {
+        // The expression as Bun writes it for the system: each field is '*' or the list of its values.
+        text: [list(minutes, 0, 59), list(hours, 0, 23), list(dom, 1, 31), list(months, 1, 12), list(dow, 0, 6)].join(' '),
         nextMin, nextHour: nextTable(hours), firstMin: nextMin[0], dom, months, dow, possible,
         // 0: every day, 1: weekday only, 2: day of month only, 3: one of the two.
         dayMode: domStar ? (dowStar ? 0 : 1) : dowStar ? 2 : 3,
@@ -532,8 +539,60 @@ function cron(schedule, handler, options) {
     const title = str(options);
     if (title === undefined) throw argError('Bun.cron() expects a string title as the third argument');
     if (!/^[A-Za-z0-9_-]+$/.test(title)) throw argError(kTitleMsg);
-    parseExpr(str(handler));
-    throw new Error('Bun.cron(path, schedule, title) is not implemented: no jobs of the operating system');
+    const period = parseExpr(str(handler)).text;
+    // The path is read from the folder of the main script, as a module's name.
+    const path = require('node:path');
+    let file;
+    try {
+        file = require('internal/loader').resolve(path.resolve(path.dirname(Bun.main), str(schedule)), Bun.main, true);
+    } catch {
+        throw argError('Failed to resolve path');
+    }
+    if (!path.isAbsolute(file)) throw argError('Failed to resolve path');
+    return crontab(title, `# bun-cron: ${title}\n${period} '${process.execPath}' run --cron-title=${title} --cron-period='${period}' '${file}'\n`, 'bun-cron-tmp');
+}
+
+let crontabCount = 0;
+/// The user's crontab without the job `title` (a line "# bun-cron: <title>" and the line after it), with `entry` at
+/// its end: read with `crontab -l`, written to a file and installed with `crontab <file>`.
+async function crontab(title, entry, suffix) {
+    const listed = Bun.spawn(['crontab', '-l'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' });
+    const [text, code] = await Promise.all([new Response(listed.stdout).text(), listed.exited]);
+    const lines = code === 0 ? text.split('\n') : [];  // (no crontab yet: an error of `crontab -l`)
+    let out = '';
+    for (let i = 0; i < lines.length; i++) {
+        if (lines[i] === '# bun-cron: ' + title) i++;
+        else if (lines[i] !== '') out += lines[i] + '\n';
+    }
+    const file = require('node:path').join(require('node:os').tmpdir(), `.${crypto.randomBytes(8).toString('hex')}-${crontabCount++}.${suffix}`);
+    fs.writeFileSync(file, out + entry);
+    try {
+        const exit = await Bun.spawn(['crontab', file], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }).exited;
+        if (exit !== 0) throw new Error('Process exited with code ' + exit);
+    } finally {
+        fs.unlinkSync(file);
+    }
+}
+
+/// pechka run --cron-title=<title> --cron-period=<schedule> <file>: what the system's cron starts. The file's default
+/// export has scheduled(controller); the process lives until what it returns settles.
+function runScheduled(args) {
+    let title, period;
+    const rest = [];
+    for (const a of args) {
+        if (a.startsWith('--cron-title=')) title = a.slice(13);
+        else if (a.startsWith('--cron-period=')) period = a.slice(14);
+        else rest.push(a);
+    }
+    if (title === undefined || period === undefined || rest.length === 0) {
+        native.write(2, 'error: --cron-title and --cron-period must be provided together\n');
+        process.exitCode = 1;
+        return;
+    }
+    require('internal/loader').runEval(`const mod = await import(${JSON.stringify(require('node:path').resolve(rest[0]))});
+const target = mod.default || mod;
+if (typeof target.scheduled !== "function") throw new Error("Module does not export default.scheduled()");
+await target.scheduled({ cron: ${JSON.stringify(period)}, type: "scheduled", scheduledTime: Date.now() });`);
 }
 
 cron.parse = function parse(expression) {
@@ -557,7 +616,7 @@ cron.remove = function remove(title) {
     title = str(title);
     if (title === undefined) throw argError('Bun.cron.remove() expects a string title');
     if (!/^[A-Za-z0-9_-]+$/.test(title)) throw argError(kTitleMsg);
-    throw new Error('Bun.cron.remove(title) is not implemented: no jobs of the operating system');
+    return crontab(title, '', 'bun-cron-rm-tmp');
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -831,4 +890,4 @@ function verify(token) {
     return diff === 0;
 }
 
-module.exports = { cron, CSRF: { generate, verify } };
+module.exports = { cron, runScheduled, CSRF: { generate, verify } };

@@ -176,6 +176,11 @@ int main(int argc, char** argv)
                 job.options.argv.push_back(argv[i]);
             break;
         }
+        // What Bun.cron(path, schedule, title) writes in the crontab: run --cron-title=<title> --cron-period=<schedule> <file>.
+        if (std::strncmp(a, "--cron-title=", 13) == 0 || std::strncmp(a, "--cron-period=", 14) == 0) {
+            job.options.command = "cron";
+            break;
+        }
         if (a[0] == '-' && a[1] != '\0') {
             std::fprintf(stderr, "pechka: unknown option %s\n\n", a);
             usage(stderr);

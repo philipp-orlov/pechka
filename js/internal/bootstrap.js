@@ -128,6 +128,10 @@ return {
             internalRequire('internal/test_runner').run(native.argv.slice(1));
             return;
         }
+        if (native.command === 'cron') {
+            internalRequire('bun/cron_csrf').runScheduled(native.argv.slice(1));
+            return;
+        }
         if (native.command === 'build') {
             const code = internalRequire('bun/build').cli(native.argv.slice(1));
             if (code) process.exitCode = code;
