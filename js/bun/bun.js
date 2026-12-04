@@ -242,7 +242,8 @@ const Bun = {
     spawn: (cmd, options) => require('bun/spawn').spawn(cmd, options),
     spawnSync: (cmd, options) => require('bun/spawn').spawnSync(cmd, options),
     shrink() {},
-    unsafe: { gcAggressionLevel: () => 0 },
+    generateHeapSnapshot: function generateHeapSnapshot(format, encoding) { return require('bun/heap_snapshot').generateHeapSnapshot(format, encoding); },
+    get unsafe() { return require('bun/unsafe').unsafe; },
 };
 inspect.custom = Symbol.for('nodejs.util.inspect.custom');
 // True in an executable that `pechka build --compile` made.

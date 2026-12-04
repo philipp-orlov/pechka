@@ -11,7 +11,6 @@ function heapStatistics() {
         number_of_detached_contexts: 0, total_global_handles_size: 0, used_global_handles_size: 0, external_memory: m.external,
     };
 }
-function unavailable(what) { return () => { throw require('internal/errors').notImplemented(`v8.${what}`); }; }
 
 module.exports = {
     getHeapStatistics: heapStatistics,
@@ -24,8 +23,8 @@ module.exports = {
     // Structured clones as bytes, in pechka's own format (Bun writes JavaScriptCore's; neither reads V8's).
     serialize: (value) => { const u8 = require('internal/serialize').serialize(value); return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); },
     deserialize: (bytes) => require('internal/serialize').deserialize(bytes),
-    getHeapSnapshot: unavailable('getHeapSnapshot'),
-    writeHeapSnapshot: unavailable('writeHeapSnapshot'),
+    getHeapSnapshot() { return require('bun/heap_snapshot').getHeapSnapshot(); },
+    writeHeapSnapshot(path, options) { return require('bun/heap_snapshot').writeHeapSnapshot(path, options); },
     get Serializer() { return require('internal/v8_serdes').Serializer; },
     get Deserializer() { return require('internal/v8_serdes').Deserializer; },
     get DefaultSerializer() { return require('internal/v8_serdes').DefaultSerializer; },

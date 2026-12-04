@@ -1,0 +1,43 @@
+[ "gcAggressionLevel", "arrayBufferToString", "mimallocDump", "memoryFootprint", "setJITPolicy" ] true true true
+a2s u8 => string "hiÃ©"
+a2s u8 latin => string "hé"
+a2s u16 => string "hi☺"
+a2s ab => string "âº"
+a2s sub => string "hi"
+a2s empty => string ""
+a2s i32 => string "h\u0000\u0000\u0000i\u0000\u0000\u0000"
+a2s dv THROW TypeError ERR_INVALID_ARG_TYPE Expected an ArrayBuffer
+a2s str THROW TypeError ERR_INVALID_ARG_TYPE Expected an ArrayBuffer
+a2s null THROW TypeError ERR_INVALID_ARG_TYPE Expected an ArrayBuffer
+a2s buf => string "hÃ©llo"
+a2s f64 => string "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+a2s sab => string "\u0000\u0000"
+mf => number true
+mf arg => number true
+jit 1 => undefined undefined
+jit 0 THROW RangeError ERR_OUT_OF_RANGE The value of "scale" is out of range. It must be a finite number >= 1. Received 0
+jit -1 THROW RangeError ERR_OUT_OF_RANGE The value of "scale" is out of range. It must be a finite number >= 1. Received -1
+jit NaN THROW RangeError ERR_OUT_OF_RANGE The value of "scale" is out of range. It must be a finite number >= 1. Received NaN
+jit 0.5 THROW RangeError ERR_OUT_OF_RANGE The value of "scale" is out of range. It must be a finite number >= 1. Received 0.5
+jit inf THROW RangeError ERR_OUT_OF_RANGE The value of "scale" is out of range. It must be a finite number >= 1. Received Infinity
+jit null THROW TypeError ERR_INVALID_ARG_TYPE scale must be a number
+jit 1e9 => undefined undefined
+jit 2,2 => undefined undefined
+gc => number false
+gc 2 => number false
+gc => number true
+gc 3 => number true
+gc -1 => number true
+gc x => number true
+gc => number false
+gc 0 => number false
+gc 1.5 => number false
+gc => number true
+gcAggressionLevel gcAggressionLevel 0
+arrayBufferToString arrayBufferToString 1
+mimallocDump mimallocDump 0
+memoryFootprint memoryFootprint 0
+setJITPolicy setJITPolicy 1
+[]->0 [2]->0 []->2 [3]->2 []->2 [-1]->2 []->2 ["x"]->2 []->0 [1]->0 []->1 [1.5]->1 []->1 [0]->1 []->0 [true]->0 []->1 [null]->1 []->1 [2]->1 [null]->2 []->2 [null]->2 []->0 ["1"]->0 []->1
+0
+exit 0

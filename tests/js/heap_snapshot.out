@@ -1,0 +1,26 @@
+generateHeapSnapshot 2
+default => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+3 Inspector <root> [ "Internal", "Property", "Index", "Variable" ] 0 0 [ 0, 0, 0, 0 ] true true
+jsc => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+v8 => string {"snapshot":{"meta":{"node_fields":["type","name","id","self
+[ "snapshot", "nodes", "edges", "trace_function_infos", "trace_tree", "samples", "locations",
+  "strings"
+] {"node_fields":["type","name","id","self_size","edge_count","trace_node_id","detachedness"],"node_types":[["hidden","array","string","object","code","closure","regexp","number","native","synthetic","concatenated string","sliced string","symbol","bigint","object shape"],"string","number","number","number","number","number"],"edge_fields":["type","name_or_index","to_node"],"edge_types":[["context","element","property","internal","hidden","shortcut","weak"],"string_or_number","node"],"trace_function_info_fields":["function_id","name","script_name","script_id","line","column"],"trace_node_fields":["id","function_info_index","count","size","children"],"sample_fields":["timestamp_us","last_assigned_id"],"location_fields":["object_index","script_id","line","column"]} [
+  "meta", "node_count", "edge_count", "trace_function_count"
+]
+0 0 true true [ "", "(GC roots)" ] [ 9, 0, 1, 0 ] [ 9, 1, 2, 0 ]
+true true
+v8 arraybuffer => ArrayBuffer true
+v8 string THROW TypeError undefined Expected 'arraybuffer' or undefined as second argument
+jsc arraybuffer => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+bad THROW TypeError undefined Expected 'v8' or 'jsc' or undefined
+number => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+null => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+object => version:number type:string nodes:array nodeClassNames:array edges:array edgeTypes:array edgeNames:array
+function function
+HeapSnapshotReadable function function
+8
+x.heapsnapshot [ "meta", "node_count", "edge_count", "trace_function_count" ]
+Heap-N-N-N-N.heapsnapshot true
+path THROW TypeError ERR_INVALID_ARG_TYPE The "path" argument must be of type string. Received type number (1)
+exit 0
