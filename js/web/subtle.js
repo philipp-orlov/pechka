@@ -542,7 +542,7 @@ function exportAny(format, f) {
 function deriveParams(algorithm) {
     const name = nameOf(algorithm, 'derive');
     if (name === 'ECDH' || name === 'X25519') {
-        const dict = name === 'ECDH' ? 'EcdhKeyDeriveParams' : 'EcdhKeyDeriveParams';
+        const dict = name === 'ECDH' ? 'EcdhKeyDeriveParams' : 'X25519Params';
         const pub = algorithm !== null && typeof algorithm === 'object' ? algorithm.public : undefined;
         if (pub === undefined) throw missing(dict, 'publicKey', 'CryptoKey');
         const f = pub !== null && typeof pub === 'object' ? fields(pub) : undefined;
