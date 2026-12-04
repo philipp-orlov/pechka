@@ -96,6 +96,17 @@ for (const name of ['performance', 'Performance', 'PerformanceEntry', 'Performan
     'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming', 'PerformanceTiming'])
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
 lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
+// The main thread's scope (a worker's is set up by internal/worker_scope).
+for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'postMessage', 'alert', 'confirm', 'prompt'])
+    lazyGlobal(name, () => internalRequire('web/scope')[name]);
+for (const name of ['onerror', 'onmessage']) {
+    Object.defineProperty(globalThis, name, {
+        configurable: true,
+        enumerable: true,
+        get() { return internalRequire('web/scope').handler(name); },
+        set(fn) { internalRequire('web/scope').setHandler(name, fn); },
+    });
+}
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');

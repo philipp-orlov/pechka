@@ -14,6 +14,7 @@
 //   detach(id), attach(id): the port leaves this runtime inside a message, and arrives in another
 //   ref(id, on): whether the mailbox may hold the loop open
 //   close(id)
+//   hold(on): the global scope listens for 'message' events (js/web/scope.js): the loop is held open, as in Bun
 // A started port holds its loop open while its peer is elsewhere (in a message, or at home in another runtime); a
 // channel does until it is closed. A message on its way within one runtime holds the loop until it is given.
 #include <algorithm>
@@ -44,6 +45,7 @@ struct Side
     std::vector<std::pair<int, std::string>> giving;  ///< what is given out now; a detached port's rest is taken back
     std::size_t given = 0;
     bool flight = false;  ///< holds the loop for a message this runtime sent to itself
+    bool scope = false;   ///< holds the loop for the global scope's 'message' listeners
     Value onMessage;
     Value inbox;
 };
@@ -211,6 +213,14 @@ void installChannelNatives(Runtime& rt, Value& native)
         me->inbox = Value();
     });
 
+    def(ctx, n, "hold", [me](CallInfo& ci) -> Value {
+        const bool on = ci.arg(0).toBool();
+        if (on != me->scope && me->rt) {
+            me->scope = on;
+            on ? me->rt->ref() : me->rt->unref();
+        }
+        return Value::undefined();
+    }, 1);
     def(ctx, n, "listen", [me](CallInfo& ci) -> Value {
         me->onMessage = ci.arg(0);
         return Value::undefined();

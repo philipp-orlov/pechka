@@ -181,4 +181,5 @@ module.exports = {
     URL, URLSearchParams, fileURLToPath, pathToFileURL, urlToHttpOptions, domainToASCII,
     domainToUnicode: (d) => String(d).toLowerCase(),
     parse: urlParse, format: urlFormat, resolve: urlResolve, resolveObject: (s, r) => urlParse(urlResolve(s, r)), Url,
+    get URLPattern() { return require('web/urlpattern').URLPattern; },
 };

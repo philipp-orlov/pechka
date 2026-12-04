@@ -1,0 +1,22 @@
+alert:function1/alert confirm:function1/confirm prompt:function1/prompt addEventListener:function2/addEventListener removeEventListener:function2/removeEventListener dispatchEvent:function1/dispatchEvent postMessage:function1/postMessage
+null null true undefined undefined
+custom event custom false true
+true undefined true
+once
+false
+function function function
+message listener 1 direct
+onmessage direct MessageEvent
+message listener 2 direct
+message listener 1 again
+second onmessage again
+message listener 2 again
+onerror 1 ErrorEvent dispatched
+error listener ErrorEvent dispatched inner
+null
+null
+message listener 1 handler gone
+message listener 2 handler gone
+0 "held by the listener\nheld by onmessage\n"
+0 "hello [Enter] Alert [Enter] [object Object] [Enter] sure? [y/N] again? [y/N] Confirm [y/N] upper? [y/N] word? [y/N] empty? [y/N] name? with default? [dflt] empty line? [dflt2] empty no default? Prompt spaces? 5 [6] crlf? eof? [d3] eof2? eof3? [y/N] eof4 [Enter] \n[null,null,null,true,false,false,true,false,false,\"Philipp\",\"typed\",\"dflt2\",null,\"answer\",\"  padded  \",\"num\",\"windows\",null,null,false,null]\n" ""
+exit 0
