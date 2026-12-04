@@ -1,0 +1,67 @@
+[":memory:"] -> {"adapter":"sqlite","filename":":memory:"}
+["sqlite://:memory:"] -> {"adapter":"sqlite","filename":":memory:"}
+["sqlite://rel.db"] -> {"adapter":"sqlite","filename":"rel.db"}
+["sqlite:rel.db"] -> {"adapter":"sqlite","filename":"rel.db"}
+["sqlite:///abs/x.db"] -> {"adapter":"sqlite","filename":"/abs/x.db"}
+["file:rel.db"] -> {"adapter":"sqlite","filename":"rel.db"}
+["file:///abs/y.db"] -> {"adapter":"sqlite","filename":"/abs/y.db"}
+[{"adapter":"sqlite"}] -> {"adapter":"sqlite","filename":":memory:"}
+[{"adapter":"sqlite","filename":"f.db"}] -> {"adapter":"sqlite","filename":"f.db"}
+["sqlite://q.db?mode=ro"] -> {"adapter":"sqlite","filename":"q.db","readonly":true}
+["sqlite://u.db"] -> {"adapter":"sqlite","filename":"u.db"}
+["sqlite://"] -> {"adapter":"sqlite","filename":":memory:"}
+[{"adapter":"sqlite","filename":":memory:","readonly":true,"create":false,"safeIntegers":true,"strict":true}] -> {"adapter":"sqlite","filename":":memory:","readonly":true,"create":false,"safeIntegers":true,"strict":true}
+array,begin,beginDistributed,close,commitDistributed,connect,distributed,end,file,flush,json,listen,notify,options,reserve,rollbackDistributed,transaction,unsafe
+create => [[],0,"CREATE",0,0]
+insert => [[],1,"INSERT",1,1]
+insert rows => [[{"id":2,"name":"b","n":2},{"id":3,"name":"c","n":3}],2,"INSERT",3,2]
+select in => [[{"id":1,"name":"a","n":1.5},{"id":3,"name":"c","n":3}],2,"SELECT",null,0]
+values => [[[1,"a"],[2,"b"],[3,"c"]],3,"SELECT",null,0]
+raw => [[1,0,0,0,0,0,0,0],[0,0,0,0,0,0,248,63],[97,98],null,[1,2]]
+update => [[],1,"UPDATE",3,1]
+update none => [[],0,"UPDATE",3,0]
+delete => [[],1,"DELETE",3,1]
+unsafe ? => [[{"name":"z"}],1,"SELECT",null,0]
+unsafe $1 => [[{"name":"z"}],1,"SELECT",null,0]
+name => [[{"name":"z"}],1,"SELECT",null,0]
+binds => [[{"i":1,"s":"x","nul":null,"und":null,"bo":1,"big":10,"j":"{\"a\":1}"}],1,"SELECT",null,0]
+bytes => [1,2]
+pragma => [[{"user_version":0}],1,"PRAGMA",null,0]
+with => [[{"a":1}],1,"WITH",null,0]
+a Date THROW TypeError undefined undefined Binding expected string, TypedArray, boolean, number, bigint or null
+an object THROW TypeError undefined undefined Binding expected string, TypedArray, boolean, number, bigint or null
+too many values THROW Error undefined undefined SQLite query expected 1 values, received 2
+too few values THROW Error undefined undefined SQLite query expected 2 values, received 1
+syntax THROW SQLiteError SQLITE_ERROR 1 near "selec": syntax error
+no table THROW SQLiteError SQLITE_ERROR 1 no such table: nope
+primary key THROW SQLiteError SQLITE_CONSTRAINT_PRIMARYKEY 1555 UNIQUE constraint failed: t.id
+not null THROW SQLiteError SQLITE_CONSTRAINT_NOTNULL 1299 NOT NULL constraint failed: t.name
+unique THROW SQLiteError SQLITE_CONSTRAINT_UNIQUE 2067 UNIQUE constraint failed: t.name
+error class => [true,true,"SQLiteError",["name","code","errno","byteOffset"]]
+begin => 3
+begin, an error THROW Error undefined undefined undo
+count => 3
+savepoint sp undo
+savepoint => 4
+begin immediate => 1
+begin, a list => [{"a":1},{"b":2}]
+begin() THROW TypeError ERR_INVALID_ARG_VALUE undefined The argument 'options' must be a string. Received undefined
+begin nonsense THROW SQLiteError SQLITE_ERROR 1 near "nonsense": syntax error
+tx members => "function array,begin,beginDistributed,close,commitDistributed,connect,distributed,end,file,flush,json,listen,notify,options,reserve,rollbackDistributed,savepoint,transaction,unsafe"
+tx after its end THROW SQLiteError ERR_SQLITE_INVALID_TRANSACTION_STATE 0 cannot run a query after its transaction or savepoint ended
+BEGIN and COMMIT => [[[],0,"BEGIN",4,0],[[],0,"COMMIT",4,0]]
+reserve THROW Error undefined undefined This adapter doesn't support connection reservation
+listen THROW Error undefined undefined LISTEN/NOTIFY is not supported by this adapter (PostgreSQL only)
+notify THROW Error undefined undefined LISTEN/NOTIFY is not supported by this adapter (PostgreSQL only)
+beginDistributed THROW Error undefined undefined This adapter doesn't support distributed transactions.
+commitDistributed THROW Error undefined undefined SQLite doesn't support distributed transactions.
+array THROW Error undefined undefined SQLite doesn't support arrays
+connect => true
+Query {  } false false
+Query { executed }
+close => undefined
+after close THROW SQLiteError ERR_SQLITE_CONNECTION_CLOSED 0 Connection closed
+close again => undefined
+file => [[{"k":"x","v":"y"}],1,"SELECT",null,0]
+no folder THROW SQLiteError SQLITE_CANTOPEN 14 unable to open database file
+exit 0

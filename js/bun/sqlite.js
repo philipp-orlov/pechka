@@ -14,11 +14,12 @@ class SQLiteError extends Error {
         super(message);
         this.name = 'SQLiteError';
         this.code = code;
-        this.errno = kErrno[code.split('_').slice(0, 2).join('_')] || 1;
+        this.errno = kErrno[code] || kErrno[code.split('_').slice(0, 2).join('_')] || 1;
         this.byteOffset = -1;
     }
 }
-const kErrno = { SQLITE_CANTOPEN: 14, SQLITE_ERROR: 1, SQLITE_BUSY: 5, SQLITE_READONLY: 8, SQLITE_INTERRUPT: 9, SQLITE_CONSTRAINT: 19, SQLITE_MISMATCH: 20, SQLITE_RANGE: 25 };
+const kErrno = { SQLITE_CANTOPEN: 14, SQLITE_ERROR: 1, SQLITE_BUSY: 5, SQLITE_READONLY: 8, SQLITE_INTERRUPT: 9, SQLITE_CONSTRAINT: 19, SQLITE_MISMATCH: 20, SQLITE_RANGE: 25,
+    SQLITE_CONSTRAINT_CHECK: 275, SQLITE_CONSTRAINT_FOREIGNKEY: 787, SQLITE_CONSTRAINT_NOTNULL: 1299, SQLITE_CONSTRAINT_PRIMARYKEY: 1555, SQLITE_CONSTRAINT_UNIQUE: 2067 };
 
 /// What a native threw, as a SQLiteError when it carries one of SQLite's codes.
 function sqliteError(e) {

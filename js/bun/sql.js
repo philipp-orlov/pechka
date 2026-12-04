@@ -1229,6 +1229,15 @@ class ListenSubscription {
 const kUnlisten = Symbol('unlisten');
 
 function SQL(...args) {
+    // A SQLite database (a file, or ":memory:") has an adapter of its own on bun:sqlite.
+    const first = args[0];
+    if (first === ':memory:' || (typeof first === 'string' && /^(?:sqlite|file):/i.test(first)) || first instanceof URL
+        || (first && first.adapter === 'sqlite') || (args[1] && args[1].adapter === 'sqlite')) {
+        const lite = require('bun/sql_sqlite');
+        const options = lite.optionsOf(first, args[1]);
+        if (options !== null)
+            return lite.open(options, { makeSql, beginArguments, SQLiteError, SQLResultArray, SQLJSONParameter, modeOf: (s) => s.flags >> kModeShift });
+    }
     const o = parseOptions(args[0], args[1]);
     const pool = new Pool(o);
     const hold = () => new Promise((resolve, reject) => pool.acquire((c, e) => {
