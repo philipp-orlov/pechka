@@ -13,7 +13,7 @@ TypeError undefined bun:ffi cannot convert argument to 'i32'
 TypeError undefined bun:ffi cannot convert argument to 'i64'
 TypeError undefined bun:ffi cannot convert argument to 'i64'
 5 9007199254740991 9007199254740992n 4611686018427387904n
-65 -56 true false
+65 -56 boolean false
 123 9007199254740991n 9007199254740992n 18446744073709551615n
 123n 18446744073709551615n
 5n 13n 3n 2n 3n
