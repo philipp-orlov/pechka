@@ -1,57 +1,42 @@
-// node:perf_hooks: the global performance, PerformanceObserver (marks and measures), histograms and
-// monitorEventLoopDelay (sampled with a timer).
+// node:perf_hooks: the global performance and its classes (web/performance), histograms and monitorEventLoopDelay
+// (sampled with a timer).
 'use strict';
 
-const kTypes = ['mark', 'measure'];
-const observers = new Set();
+const web = require('web/performance');
+const { performance } = web;
 
-class PerformanceObserverEntryList {
-    constructor(list) { this._list = list; }
-    getEntries() { return this._list.slice(); }
-    getEntriesByType(type) { return this._list.filter((e) => e.entryType === type); }
-    getEntriesByName(name, type) { return this._list.filter((e) => e.name === name && (type === undefined || e.entryType === type)); }
+function eventLoopUtilization(utilization1, utilization2) { return { idle: 0, active: 0, utilization: 0 }; }
+/// (No 'function' entries are made: the function runs as it is, under node's name for it.)
+function timerify(fn) {
+    const wrapped = function (...args) { return new.target ? new fn(...args) : fn.apply(this, args); };
+    Object.defineProperty(wrapped, 'name', { value: 'timerified ' + fn.name });
+    Object.defineProperty(wrapped, 'length', { value: fn.length });
+    return wrapped;
 }
-
-class PerformanceObserver {
-    constructor(callback) {
-        if (typeof callback !== 'function') throw new TypeError('The "callback" argument must be of type function');
-        this._callback = callback;
-        this._types = new Set();
-        this._buffer = [];
-        this._scheduled = false;
+class PerformanceNodeTiming {
+    constructor(origin = 0, idleTime = 0, loopStart = 0, loopExit = 0) {
+        this.v8Start = origin;
+        this.nodeStart = origin;
+        this.environment = origin;
+        this.bootstrapComplete = origin;
+        this.idleTime = idleTime;
+        this.loopStart = loopStart;
+        this.loopExit = loopExit;
     }
-    static get supportedEntryTypes() { return kTypes.slice(); }
-    observe(options = {}) {
-        const types = options.entryTypes || (options.type ? [options.type] : []);
-        for (const t of types) if (kTypes.includes(t)) this._types.add(t);
-        if (this._types.size) observers.add(this);
-    }
-    disconnect() { observers.delete(this); this._types.clear(); }
-    takeRecords() { const b = this._buffer; this._buffer = []; return b; }
-    _queue(entry) {
-        this._buffer.push(entry);
-        if (this._scheduled) return;
-        this._scheduled = true;
-        setImmediate(() => {
-            this._scheduled = false;
-            const list = this.takeRecords();
-            if (list.length) this._callback(new PerformanceObserverEntryList(list), this);
-        });
+    get name() { return 'node'; }
+    get entryType() { return 'node'; }
+    get startTime() { return this.nodeStart; }
+    get duration() { return native.now(); }
+    [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) {
+        return 'PerformanceNodeTiming ' + inspect({ name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration,
+            bootstrapComplete: this.bootstrapComplete, environment: this.environment, idleTime: this.idleTime, loopExit: this.loopExit,
+            loopStart: this.loopStart, nodeStart: this.nodeStart, v8Start: this.v8Start }, options);
     }
 }
-
-// Entries made through performance.mark and measure reach the observers.
-const performance = globalThis.performance;
-for (const method of ['mark', 'measure']) {
-    const original = performance[method];
-    if (original._observed) continue;
-    const wrapped = function (...args) {
-        const entry = original.apply(performance, args);
-        for (const o of observers) if (o._types.has(entry.entryType)) o._queue(entry);
-        return entry;
-    };
-    wrapped._observed = true;
-    performance[method] = wrapped;
+// node's additions to performance: on its prototype, once this module is loaded. (nodeTiming has the values Bun gives:
+// the time origin for the milestones of the start.)
+for (const [name, value] of [['eventLoopUtilization', eventLoopUtilization], ['timerify', timerify], ['nodeTiming', new PerformanceNodeTiming(performance.timeOrigin, 1, 1, -1)]]) {
+    Object.defineProperty(web.Performance.prototype, name, { value, writable: true, configurable: true });
 }
 
 class RecordableHistogram {
@@ -113,10 +98,21 @@ class IntervalHistogram extends RecordableHistogram {
 }
 const monitorEventLoopDelay = (options = {}) => new IntervalHistogram(options.resolution || 10);
 
-const constants = { NODE_PERFORMANCE_GC_MAJOR: 4, NODE_PERFORMANCE_GC_MINOR: 1, NODE_PERFORMANCE_GC_INCREMENTAL: 8, NODE_PERFORMANCE_GC_WEAKCB: 16, NODE_PERFORMANCE_GC_FLAGS_FORCED: 4 };
+const constants = {
+    NODE_PERFORMANCE_ENTRY_TYPE_DNS: 4, NODE_PERFORMANCE_ENTRY_TYPE_GC: 0, NODE_PERFORMANCE_ENTRY_TYPE_HTTP: 1,
+    NODE_PERFORMANCE_ENTRY_TYPE_HTTP2: 2, NODE_PERFORMANCE_ENTRY_TYPE_NET: 3, NODE_PERFORMANCE_GC_FLAGS_ALL_AVAILABLE_GARBAGE: 16,
+    NODE_PERFORMANCE_GC_FLAGS_ALL_EXTERNAL_MEMORY: 32, NODE_PERFORMANCE_GC_FLAGS_CONSTRUCT_RETAINED: 2,
+    NODE_PERFORMANCE_GC_FLAGS_FORCED: 4, NODE_PERFORMANCE_GC_FLAGS_NO: 0, NODE_PERFORMANCE_GC_FLAGS_SCHEDULE_IDLE: 64,
+    NODE_PERFORMANCE_GC_FLAGS_SYNCHRONOUS_PHANTOM_PROCESSING: 8, NODE_PERFORMANCE_GC_INCREMENTAL: 8, NODE_PERFORMANCE_GC_MAJOR: 4,
+    NODE_PERFORMANCE_GC_MINOR: 1, NODE_PERFORMANCE_GC_WEAKCB: 16, NODE_PERFORMANCE_MILESTONE_BOOTSTRAP_COMPLETE: 7,
+    NODE_PERFORMANCE_MILESTONE_ENVIRONMENT: 2, NODE_PERFORMANCE_MILESTONE_LOOP_EXIT: 6, NODE_PERFORMANCE_MILESTONE_LOOP_START: 5,
+    NODE_PERFORMANCE_MILESTONE_NODE_START: 3, NODE_PERFORMANCE_MILESTONE_TIME_ORIGIN_TIMESTAMP: 0,
+    NODE_PERFORMANCE_MILESTONE_TIME_ORIGIN: 1, NODE_PERFORMANCE_MILESTONE_V8_START: 4,
+};
 
 module.exports = {
-    performance, PerformanceObserver, PerformanceObserverEntryList, PerformanceEntry: globalThis.PerformanceEntry,
-    PerformanceMark: globalThis.PerformanceMark, PerformanceMeasure: globalThis.PerformanceMeasure,
-    createHistogram, monitorEventLoopDelay, constants,
+    performance, Performance: web.Performance, PerformanceEntry: web.PerformanceEntry, PerformanceMark: web.PerformanceMark,
+    PerformanceMeasure: web.PerformanceMeasure, PerformanceNodeTiming, PerformanceObserver: web.PerformanceObserver,
+    PerformanceObserverEntryList: web.PerformanceObserverEntryList, PerformanceResourceTiming: web.PerformanceResourceTiming,
+    constants, createHistogram, eventLoopUtilization, monitorEventLoopDelay, timerify,
 };

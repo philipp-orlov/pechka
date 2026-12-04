@@ -1,0 +1,115 @@
+Performance 0 EventTarget Performance
+ proto clearMarks:fn0/clearMarksEWC clearMeasures:fn0/clearMeasuresEWC clearResourceTimings:fn0/clearResourceTimingsEWC constructor:fn0/PerformanceWC eventLoopUtilization:fn2/eventLoopUtilizationWC getEntries:fn0/getEntriesEWC getEntriesByName:fn1/getEntriesByNameEWC getEntriesByType:fn1/getEntriesByTypeEWC mark:fn1/markEWC markResourceTiming:fn7/markResourceTimingEWC measure:fn1/measureEWC nodeTiming:objectWC onresourcetimingbufferfull:getsetEC setResourceTimingBufferSize:fn1/setResourceTimingBufferSizeEWC timeOrigin:getEC timerify:fn1/timerifyWC timing:getEC toJSON:fn0/toJSONEWC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceEntry 0 Object PerformanceEntry
+ proto constructor:fn0/PerformanceEntryWC duration:getEC entryType:getEC name:getEC startTime:getEC toJSON:fn0/toJSONEWC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceMark 1 PerformanceEntry PerformanceMark
+ proto constructor:fn1/PerformanceMarkWC detail:getEC toJSON:fn0/toJSONWC
+ new: TypeError: Not enough arguments | TypeError ERR_MISSING_ARGS
+PerformanceMeasure 0 PerformanceEntry PerformanceMeasure
+ proto constructor:fn0/PerformanceMeasureWC detail:getEC toJSON:fn0/toJSONWC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceObserver 1 Object PerformanceObserver
+ proto constructor:fn1/PerformanceObserverWC disconnect:fn0/disconnectEWC observe:fn0/observeEWC takeRecords:fn0/takeRecordsEWC
+ new: TypeError: Not enough arguments | TypeError ERR_MISSING_ARGS
+PerformanceObserverEntryList 0 Object PerformanceObserverEntryList
+ proto constructor:fn0/PerformanceObserverEntryListWC getEntries:fn0/getEntriesEWC getEntriesByName:fn1/getEntriesByNameEWC getEntriesByType:fn1/getEntriesByTypeEWC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceResourceTiming 0 PerformanceEntry PerformanceResourceTiming
+ proto connectEnd:getEC connectStart:getEC constructor:fn0/PerformanceResourceTimingWC decodedBodySize:getEC domainLookupEnd:getEC domainLookupStart:getEC encodedBodySize:getEC fetchStart:getEC initiatorType:getEC nextHopProtocol:getEC redirectEnd:getEC redirectStart:getEC requestStart:getEC responseEnd:getEC responseStart:getEC secureConnectionStart:getEC serverTiming:getEC toJSON:fn0/toJSONEWC transferSize:getEC workerStart:getEC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceServerTiming 0 Object PerformanceServerTiming
+ proto constructor:fn0/PerformanceServerTimingWC description:getEC duration:getEC name:getEC toJSON:fn0/toJSONEWC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+PerformanceTiming 0 Object PerformanceTiming
+ proto connectEnd:getEC connectStart:getEC constructor:fn0/PerformanceTimingWC domComplete:getEC domContentLoadedEventEnd:getEC domContentLoadedEventStart:getEC domInteractive:getEC domLoading:getEC domainLookupEnd:getEC domainLookupStart:getEC fetchStart:getEC loadEventEnd:getEC loadEventStart:getEC navigationStart:getEC redirectEnd:getEC redirectStart:getEC requestStart:getEC responseEnd:getEC responseStart:getEC secureConnectionStart:getEC toJSON:fn0/toJSONEWC unloadEventEnd:getEC unloadEventStart:getEC
+ new: TypeError: Illegal constructor | TypeError ERR_ILLEGAL_CONSTRUCTOR
+performance own: now:fn0/nowEWC true true [object Performance]
+number number true true
+{"timeOrigin":T,"timing":{"navigationStart":0,"unloadEventStart":0,"unloadEventEnd":0,"redirectStart":0,"redirectEnd":0,"fetchStart":0,"domainLookupStart":0,"domainLookupEnd":0,"connectStart":0,"connectEnd":0,"secureConnectionStart":0,"requestStart":0,"responseStart":0,"responseEnd":0,"domLoading":0,"domInteractive":0,"domContentLoadedEventStart":0,"domContentLoadedEventEnd":0,"domComplete":0,"loadEventStart":0,"loadEventEnd":0}} true PerformanceTiming
+TypeError: Not enough arguments | TypeError ERR_MISSING_ARGS | TypeError: Type error | TypeError undefined | TypeError: The provided value is non-finite | TypeError undefined
+PerformanceMark {
+  name: 'a',
+  entryType: 'mark',
+  startTime: 5,
+  duration: 0,
+  detail: { x: 1 }
+} true true [] {"name":"a","entryType":"mark","startTime":5,"duration":0,"detail":{"x":1}} {
+  x: 1,
+} [object PerformanceMark]
+{"name":"b","entryType":"mark","startTime":10,"duration":0,"detail":null} 1 null 5 true
+false true DOMException: The object can not be cloned. | DataCloneError 25 null null
+PerformanceMeasure {
+  name: 'ab',
+  entryType: 'measure',
+  startTime: 5,
+  duration: 15,
+  detail: null
+} {"name":"ab","entryType":"measure","startTime":5,"duration":15,"detail":null} true null
+{"name":"opt","entryType":"measure","startTime":8,"duration":1,"detail":[1]} {"name":"dur","entryType":"measure","startTime":6,"duration":3,"detail":null} {"name":"dur2","entryType":"measure","startTime":27,"duration":3,"detail":null}
+TypeError: Not enough arguments | TypeError ERR_MISSING_ARGS | SyntaxError: No mark named 'nope' exists | SyntaxError undefined | TypeError: Type error | TypeError undefined | TypeError: Type error | TypeError undefined | TypeError: Type error | TypeError undefined | SyntaxError: No mark named 'nope' exists | SyntaxError undefined | SyntaxError: No mark named 'nope' exists | SyntaxError undefined | SyntaxError: No mark named '3' exists | SyntaxError undefined
+0 true 1 20 20 -15
+measure:to-c@0 mark:a@5 measure:ab@5 mark:det@6 measure:dur@6 mark:undef@7 measure:opt@8 mark:c@20 measure:back@20 measure:dur2@27
+1 0 1 to-c,ab,dur,opt,back,dur2 []
+undefined det,undef,c undefined det,undef,c undefined 0
+undefined undefined null null
+[ "mark", "measure", "resource" ] true false
+TypeError: no type or entryTypes were provided | TypeError undefined | TypeError: no type or entryTypes were provided | TypeError undefined | TypeError: either entryTypes or type must be provided | TypeError undefined | undefined | TypeError: Not enough arguments | TypeError ERR_MISSING_ARGS | TypeError: Argument 1 ('callback') to the PerformanceObserver constructor must be a function | TypeError ERR_INVALID_ARG_TYPE
+sync o1,o2,om
+callback PerformanceObserverEntryList o3 1 1 0 true
+DOMException: observer type can't be changed once registered | InvalidModificationError 13 undefined
+callback PerformanceObserverEntryList seen 0 0 0 true
+buffered o1,o2,o3,unseen,o4
+undefined DOMException: observer type can't be changed once registered | InvalidModificationError 13 undefined
+undefined []
+micro observer timeout
+PerformanceMark {
+  name: 'o1',
+  entryType: 'mark',
+  startTime: 1,
+  duration: 0,
+  detail: null
+} PerformanceMeasure {
+  name: 'om',
+  entryType: 'measure',
+  startTime: 1,
+  duration: 1,
+  detail: null
+}
+Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceNodeTiming PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming constants createHistogram default eventLoopUtilization monitorEventLoopDelay performance timerify
+true true true true true true true
+{
+  NODE_PERFORMANCE_ENTRY_TYPE_DNS: 4,
+  NODE_PERFORMANCE_ENTRY_TYPE_GC: 0,
+  NODE_PERFORMANCE_ENTRY_TYPE_HTTP: 1,
+  NODE_PERFORMANCE_ENTRY_TYPE_HTTP2: 2,
+  NODE_PERFORMANCE_ENTRY_TYPE_NET: 3,
+  NODE_PERFORMANCE_GC_FLAGS_ALL_AVAILABLE_GARBAGE: 16,
+  NODE_PERFORMANCE_GC_FLAGS_ALL_EXTERNAL_MEMORY: 32,
+  NODE_PERFORMANCE_GC_FLAGS_CONSTRUCT_RETAINED: 2,
+  NODE_PERFORMANCE_GC_FLAGS_FORCED: 4,
+  NODE_PERFORMANCE_GC_FLAGS_NO: 0,
+  NODE_PERFORMANCE_GC_FLAGS_SCHEDULE_IDLE: 64,
+  NODE_PERFORMANCE_GC_FLAGS_SYNCHRONOUS_PHANTOM_PROCESSING: 8,
+  NODE_PERFORMANCE_GC_INCREMENTAL: 8,
+  NODE_PERFORMANCE_GC_MAJOR: 4,
+  NODE_PERFORMANCE_GC_MINOR: 1,
+  NODE_PERFORMANCE_GC_WEAKCB: 16,
+  NODE_PERFORMANCE_MILESTONE_BOOTSTRAP_COMPLETE: 7,
+  NODE_PERFORMANCE_MILESTONE_ENVIRONMENT: 2,
+  NODE_PERFORMANCE_MILESTONE_LOOP_EXIT: 6,
+  NODE_PERFORMANCE_MILESTONE_LOOP_START: 5,
+  NODE_PERFORMANCE_MILESTONE_NODE_START: 3,
+  NODE_PERFORMANCE_MILESTONE_TIME_ORIGIN_TIMESTAMP: 0,
+  NODE_PERFORMANCE_MILESTONE_TIME_ORIGIN: 1,
+  NODE_PERFORMANCE_MILESTONE_V8_START: 4,
+} function function
+function function bootstrapComplete,environment,idleTime,loopExit,loopStart,nodeStart,v8Start true node true now:fn0/nowEWC
+2 1 {
+  idle: 0,
+  active: 0,
+  utilization: 0,
+} bootstrapComplete,environment,idleTime,loopExit,loopStart,nodeStart,v8Start 0
+2 timerified f 1 false
+exit 0

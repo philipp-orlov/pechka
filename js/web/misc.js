@@ -1,60 +1,5 @@
-// performance, structuredClone, reportError and navigator.
+// structuredClone, reportError and navigator.
 'use strict';
-
-const timeOrigin = Date.now() - native.now();
-
-class PerformanceEntry {
-    constructor(name, entryType, startTime, duration, detail) {
-        this.name = name;
-        this.entryType = entryType;
-        this.startTime = startTime;
-        this.duration = duration;
-        if (detail !== undefined) this.detail = detail;
-    }
-    toJSON() { return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration }; }
-}
-const entries = [];
-const performance = {
-    now: () => native.now(),
-    get timeOrigin() { return timeOrigin; },
-    mark(name, options = {}) {
-        const e = new PerformanceEntry(String(name), 'mark', options.startTime !== undefined ? options.startTime : native.now(), 0, options.detail);
-        entries.push(e);
-        return e;
-    },
-    measure(name, start, end) {
-        const find = (m) => {
-            if (m === undefined) return undefined;
-            if (typeof m === 'number') return m;
-            for (let i = entries.length - 1; i >= 0; i--) if (entries[i].name === m && entries[i].entryType === 'mark') return entries[i].startTime;
-            throw new SyntaxError(`The "${m}" performance mark has not been set`);
-        };
-        let s, e;
-        if (start !== null && typeof start === 'object') {
-            s = find(start.start) || 0;
-            e = start.end !== undefined ? find(start.end) : start.duration !== undefined ? s + start.duration : native.now();
-        } else {
-            s = find(start) || 0;
-            e = end !== undefined ? find(end) : native.now();
-        }
-        const m = new PerformanceEntry(String(name), 'measure', s, e - s);
-        entries.push(m);
-        return m;
-    },
-    getEntries: () => entries.slice(),
-    getEntriesByName: (name, type) => entries.filter((e) => e.name === name && (type === undefined || e.entryType === type)),
-    getEntriesByType: (type) => entries.filter((e) => e.entryType === type),
-    clearMarks(name) { removeEntries('mark', name); },
-    clearMeasures(name) { removeEntries('measure', name); },
-    toJSON() { return { timeOrigin }; },
-    eventLoopUtilization: () => ({ idle: 0, active: 0, utilization: 0 }),
-    timerify: (fn) => fn,
-    [Symbol.toStringTag]: 'Performance',
-};
-function removeEntries(type, name) {
-    for (let i = entries.length - 1; i >= 0; i--)
-        if (entries[i].entryType === type && (name === undefined || entries[i].name === name)) entries.splice(i, 1);
-}
 
 // ---- structuredClone ----
 function dataCloneError() {
@@ -175,4 +120,4 @@ const navigator = {
     [Symbol.toStringTag]: 'Navigator',
 };
 
-module.exports = { performance, PerformanceEntry, structuredClone, reportError, navigator };
+module.exports = { structuredClone, reportError, navigator };

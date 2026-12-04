@@ -91,6 +91,10 @@ for (const name of ['MessageChannel', 'MessagePort', 'BroadcastChannel'])
     lazyGlobal(name, () => internalRequire('web/message')[name]);
 for (const name of ['CompressionStream', 'DecompressionStream'])
     lazyGlobal(name, () => internalRequire('web/compression')[name]);
+// (performance was of web/misc: this takes the place of the getter made above.)
+for (const name of ['performance', 'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure', 'PerformanceObserver',
+    'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming', 'PerformanceTiming'])
+    lazyGlobal(name, () => internalRequire('web/performance')[name]);
 internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');
