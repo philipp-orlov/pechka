@@ -796,8 +796,12 @@ private:
             const Json* effects = member(pj.get(), "sideEffects");
             n.m.pure = effects && effects->isBool() && !effects->asBool();
         }
-        for (const script::ModuleInfo::Request& r : n.m.result.info.requests)
+        for (const script::ModuleInfo::Request& r : n.m.result.info.requests) {
+            // (The attribute says how to read the file, not its name: the walk in JavaScript knows these.)
+            if (r.type == "file" || r.type == "text")
+                throw Decline{"an import with { type: \"" + r.type + "\" }"};
             n.requests.push_back(edge(r.specifier, n.m.file, true));
+        }
         const std::vector<std::string>& optional = n.m.result.optionalRequires;
         for (const std::string& s : n.m.result.requireCalls)
             n.requireCalls.push_back(edge(s, n.m.file, false, std::find(optional.begin(), optional.end(), s) != optional.end()));

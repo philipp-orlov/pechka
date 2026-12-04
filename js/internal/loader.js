@@ -1048,6 +1048,8 @@ function runMain(file) {
 /// A standalone executable's program (pechka build --compile): the bundle, an ES module named under /$bunfs/root/. Its
 /// code image, when it has one, spares the parse and the compile.
 function runStandalone(program) {
+    // The files the executable holds are files under /$bunfs/root/ from here on.
+    if (program.files.length !== 0) require('bun/embedded').install();
     const filename = program.name;
     const m = new Module(filename, null);
     m.isMain = true;

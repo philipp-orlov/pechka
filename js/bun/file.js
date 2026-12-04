@@ -28,7 +28,12 @@ class BunFile extends Blob {
         this._end = end;
         this._givenType = options && options.type !== undefined ? String(options.type) : null;
     }
-    get name() { return this._path === null ? undefined : this._path; }
+    get name() {
+        if (this._path === null) return undefined;
+        // (A file a standalone executable holds has its name alone, as Bun.)
+        if (native.standalone !== undefined && this._path.startsWith('/$bunfs/root/')) return this._path.slice(13);
+        return this._path;
+    }
     get type() {
         if (this._givenType !== null) return this._givenType;
         return this._path === null ? 'application/octet-stream' : mimeOf(this._path);

@@ -3,10 +3,11 @@
 
 // A standalone executable (`pechka build --compile`): the pechka executable with a program appended to it.
 //
-// The file is the runner (a copy of pechka), then the payload, then a trailer of 48 bytes: the sizes of the runner and
-// of each payload part, as little-endian 64-bit numbers, and the magic "PECHKA01". The payload parts follow each other
+// The file is the runner (a copy of pechka), then the payload, then a trailer of 56 bytes: the sizes of the runner and
+// of each payload part, as little-endian 64-bit numbers, and the magic "PECHKA02". The payload parts follow each other
 // in this order: the name, the bundle's source, the code image of the bundle (may be empty), the bundle's module
-// description as JSON (empty when there is no image).
+// description as JSON (empty when there is no image), the embedded files (for each: the size of its name, the name, the
+// size of its bytes, the bytes; sizes as little-endian 64-bit numbers).
 #pragma once
 
 #include <cstddef>
@@ -27,6 +28,7 @@ struct Payload
     std::string source;  ///< the bundle, an ES module
     std::string image;   ///< `Assembly::serialize` of the bundle, or empty
     std::string info;    ///< the bundle's ModuleInfo as the loader reads it, JSON; empty when `image` is empty
+    std::string files;   ///< the embedded files, packed (see above)
 };
 
 /// A payload as an executable holds it: views into the file, mapped read-only. Pages are read when they are touched,
@@ -34,7 +36,7 @@ struct Payload
 /// it runs.
 struct Program
 {
-    std::string_view name, source, image, info;
+    std::string_view name, source, image, info, files;
     Program() = default;
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;

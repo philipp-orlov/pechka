@@ -237,11 +237,11 @@ function bundleOne(entry, o, assets) {
     // bundle asks the same of one directory many times (half of the 1,089 resolutions of a 373-module bundle).
     const resolved = new Map();
     // `optional`: a require() only inside try or catch blocks; one that does not resolve is left for the run, as Bun.
-    function resolveDep(spec, from, esm, optional) {
+    function resolveDep(spec, from, esm, optional, type) {
         if (isExternal(spec, o.external)) return spec;
         const key = (esm ? 'i' : 'r') + path.dirname(from) + '\0' + spec;
         let file = resolved.get(key);
-        if (file !== undefined) return path.isAbsolute(file) ? add(file) : file;
+        if (file !== undefined) return path.isAbsolute(file) ? add(file, type) : file;
         try {
             file = loader.resolve(spec, from, esm, conditionsFor(esm));
             resolved.set(key, file);
@@ -253,12 +253,15 @@ function bundleOne(entry, o, assets) {
             return spec;
         }
         if (!path.isAbsolute(file)) return file;  // a builtin
-        return add(file);
+        return add(file, type);
     }
 
     /// The code of a module that is not printed (JSON, a text, a file to copy): its value as a CommonJS module. null
     /// with an error; undefined for a file of another kind.
-    function leafCode(file, ext) {
+    function leafCode(file, ext, type) {
+        // (An import with { type: "file" } is a file to copy, whatever its extension.)
+        if (type === 'file') ext = '';
+        else if (type === 'text') ext = '.txt';
         if (ext === '.json') {
             return `function (exports, require, module) {\n  module.exports = ${jsonCode(fs.readFileSync(file, 'utf8'), file, o.minify)};\n}`;
         }
@@ -274,8 +277,9 @@ function bundleOne(entry, o, assets) {
         if (kText.has(ext)) {
             return `function (exports, require, module) {\n  module.exports = ${JSON.stringify(fs.readFileSync(file, 'utf8'))};\n}`;
         }
-        if (kFile.has(ext) || (!kCode.has(ext) && o.loader[ext] === 'file')) {
+        if (type === 'file' || kFile.has(ext) || (!kCode.has(ext) && o.loader[ext] === 'file')) {
             // The file is copied next to the bundle; the import is its path there.
+            ext = path.extname(file).toLowerCase();
             const bytes = fs.readFileSync(file);
             const hash = Bun.hash(bytes).toString(36).slice(0, 8);
             const name = `${path.basename(file, ext)}-${hash}${ext}`;
@@ -285,14 +289,14 @@ function bundleOne(entry, o, assets) {
         return undefined;
     }
 
-    function add(file) {
+    function add(file, type) {
         if (byFile.has(file)) return byFile.get(file);
         const index = mods.length;
         const m = { file, index, kind: 1, code: '', deps: [], exports: [], stars: [], imports: [], isAsync: false, map: {} };
         byFile.set(file, index);
         mods.push(m);
         const ext = path.extname(file).toLowerCase();
-        const code = leafCode(file, ext);
+        const code = leafCode(file, ext, type);
         if (code !== undefined) {
             if (code !== null) m.code = code;
             return index;
@@ -334,7 +338,7 @@ function bundleOne(entry, o, assets) {
             let scope = t.isModule ? loader.packageScope(path.dirname(m.file)) : null;
             while (scope !== null && !('sideEffects' in scope[1]) && !('name' in scope[1]) && scope[0] !== '/') scope = loader.packageScope(path.dirname(scope[0]));
             m.pure = scope !== null && scope[1].sideEffects === false;
-            m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true));
+            m.deps = t.requests.map((r) => resolveDep(r.specifier, m.file, true, false, r.type));
             for (const spec of t.requires) m.map[spec] = resolveDep(spec, m.file, false, t.optionalRequires.includes(spec));
             for (const spec of t.dynamicImports) m.map[spec] = resolveDep(spec, m.file, true);
         }
@@ -662,6 +666,8 @@ function compileCli(opts, outfile, bytecode, started) {
     opts.minify = true;
     opts.target = 'bun';
     opts.format = 'esm';
+    // An imported file's path is its name in the executable.
+    opts.publicPath = '/$bunfs/root/';
     delete opts.outdir;
     let o;
     try {
@@ -678,14 +684,12 @@ function compileCli(opts, outfile, bytecode, started) {
         for (const e of errors) native.write(2, `error: ${e.message}${e.position && e.position.file ? `\n    at ${e.position.file}` : ''}\n`);
         return 1;
     }
-    const assets = result.outputs.filter((x) => x.kind === 'asset');
-    if (assets.length) {
-        native.write(2, `error: --compile does not embed files yet (${assets.map((a) => a.path).join(', ')})\n`);
-        return 1;
-    }
+    // The files the program imports as files go into the executable: [name, bytes, ...].
+    const files = [];
+    for (const x of result.outputs) if (x.kind === 'asset') files.push(path.basename(x.path), x.bytes);
     const bundled = native.now();
     const source = result.outputs.find((x) => x.kind === 'entry-point').bytes;
-    const made = native.writeExecutable(out, path.basename(out), source, bytecode, kScriptParams);
+    const made = native.writeExecutable(out, path.basename(out), source, bytecode, kScriptParams, files);
     if (made.error) {
         native.write(2, `error: ${made.error}\n`);
         return 1;

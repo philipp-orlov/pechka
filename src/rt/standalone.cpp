@@ -25,8 +25,8 @@ namespace standalone {
 
 namespace {
 
-constexpr char kMagic[8] = {'P', 'E', 'C', 'H', 'K', 'A', '0', '1'};
-constexpr std::size_t kParts = 4;
+constexpr char kMagic[8] = {'P', 'E', 'C', 'H', 'K', 'A', '0', '2'};
+constexpr std::size_t kParts = 5;
 constexpr std::size_t kTrailerBytes = 8 * (1 + kParts) + sizeof kMagic;
 
 std::uint64_t load64(const unsigned char* p)
@@ -200,7 +200,7 @@ bool read(const char* path, Program& out, std::uint64_t* runnerBytes)
         return false;
     out.map = map;
     out.mapBytes = std::size_t(size);
-    std::string_view* parts[kParts] = {&out.name, &out.source, &out.image, &out.info};
+    std::string_view* parts[kParts] = {&out.name, &out.source, &out.image, &out.info, &out.files};
     std::uint64_t at = runner;
     for (std::size_t i = 0; i < kParts; ++i) {
         *parts[i] = std::string_view(static_cast<const char*>(map) + at, std::size_t(sizes[i]));
@@ -238,7 +238,7 @@ std::string write(const std::string& outfile, const Payload& payload, std::uint6
             return fail("cannot write");
         at += n;
     }
-    const std::string* parts[kParts] = {&payload.name, &payload.source, &payload.image, &payload.info};
+    const std::string* parts[kParts] = {&payload.name, &payload.source, &payload.image, &payload.info, &payload.files};
     unsigned char trailer[kTrailerBytes];
     store64(trailer, runner);
     bytes = runner + kTrailerBytes;

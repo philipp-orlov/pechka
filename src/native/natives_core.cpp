@@ -72,6 +72,20 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+/// The sizes in a standalone executable's packed files: little-endian 64-bit numbers.
+std::uint64_t load64(const char* p)
+{
+    std::uint64_t v = 0;
+    for (int i = 7; i >= 0; --i)
+        v = (v << 8) | static_cast<unsigned char>(p[i]);
+    return v;
+}
+void store64(std::string& to, std::uint64_t v)
+{
+    for (int i = 0; i < 8; ++i)
+        to.push_back(static_cast<char>(v >> (8 * i)));
+}
+
 /// The bytes a string or a byte view stands for: a string goes through UTF-8 into `scratch`.
 std::string_view bytesOf(const Value& v, std::string& scratch)
 {
@@ -288,6 +302,15 @@ void installCoreNatives(Runtime& rt, Value& native)
         Value s = ctx.object();
         s.set("name", ctx.str(std::string(standalone::kRoot) + std::string(program->name)));
         s.set("info", program->info.empty() ? Value::undefined() : ctx.str(program->info));
+        // files: the names of the embedded files, in the payload's order (`standaloneFile(index)` gives the bytes).
+        std::vector<Value> names;
+        for (std::string_view rest = program->files; rest.size() >= 8;) {
+            const std::uint64_t nameBytes = load64(rest.data());
+            names.push_back(ctx.str(std::string(rest.substr(8, nameBytes))));
+            rest.remove_prefix(8 + nameBytes);
+            rest.remove_prefix(8 + load64(rest.data()));
+        }
+        s.set("files", ctx.array(names.data(), names.size()));
         native.set("standalone", s);
     } else {
         native.set("standalone", Value::undefined());
@@ -306,11 +329,30 @@ void installCoreNatives(Runtime& rt, Value& native)
             return Value::undefined();
         return ctx.run(a);
     });
+    // standaloneFile(index) -> Uint8Array: a copy of the bytes of an embedded file.
+    def(ctx, native, "standaloneFile", [&rt, &ctx](CallInfo& ci) -> Value {
+        const auto& program = rt.options().program;
+        if (!program)
+            return Value::undefined();
+        std::int64_t index = std::int64_t(ci.arg(0).toDouble());
+        for (std::string_view rest = program->files; rest.size() >= 8; --index) {
+            rest.remove_prefix(8 + load64(rest.data()));
+            const std::uint64_t bytes = load64(rest.data());
+            if (index == 0) {
+                Value u8 = ctx.newUint8Array(bytes);
+                if (bytes)
+                    std::memcpy(u8.bytes().data, rest.data() + 8, bytes);
+                return u8;
+            }
+            rest.remove_prefix(8 + bytes);
+        }
+        return Value::undefined();
+    }, 1);
     def(ctx, native, "standaloneSource", [&rt, &ctx](CallInfo&) -> Value {
         const auto& program = rt.options().program;
         return program ? ctx.str(program->source) : Value::undefined();
     }, 0);
-    // writeExecutable(outfile, name, source, bytecode, scriptParams) -> { bytes, bytecode } or { error }: a standalone
+    // writeExecutable(outfile, name, source, bytecode, scriptParams, files) -> { bytes, bytecode } or { error }: a standalone
     // executable of the bundle `source`. With `bytecode`, the code image of the bundle goes in too, when the engine can
     // write one (not for a direct eval or a tagged template).
     def(ctx, native, "writeExecutable", [&ctx](CallInfo& ci) -> Value {
@@ -337,6 +379,17 @@ void installCoreNatives(Runtime& rt, Value& native)
                 p.image.clear();  // no image of this program: it is compiled at its start, which reports an error
                 p.info.clear();
             }
+        }
+        // The files to embed: [name, bytes, name, bytes, ...].
+        const Value files = ci.arg(5);
+        for (std::uint32_t i = 0, n = files.isNullish() ? 0 : files.length(); i + 1 < n; i += 2) {
+            const std::string name = files.get(i).toString();
+            std::string hold;
+            const std::string_view data = bytesOf(files.get(i + 1), hold);
+            store64(p.files, name.size());
+            p.files += name;
+            store64(p.files, data.size());
+            p.files += data;
         }
         std::uint64_t bytes = 0;
         const std::string error = standalone::write(outfile, p, bytes);

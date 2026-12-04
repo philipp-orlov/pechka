@@ -202,7 +202,7 @@ const Bun = {
     get secrets() { return require('bun/secrets').secrets; },
     get enableANSIColors() { return Boolean(process.stdout.isTTY && !process.env.NO_COLOR); },
     get version_with_sha() { return `v${Bun.version} (pechka)`; },
-    embeddedFiles: [],
+    get embeddedFiles() { return native.standalone === undefined ? [] : require('bun/embedded').embeddedFiles(); },
     origin: '',
     fetch: function fetch(input, init) { return globalThis.fetch(input, init); },
     jest: function jest() { return require('bun/test'); },
