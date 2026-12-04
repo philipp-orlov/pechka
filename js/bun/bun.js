@@ -218,6 +218,7 @@ const Bun = {
     get FileSystemRouter() { return require('bun/fs_router').FileSystemRouter; },
     get Archive() { return require('bun/archive').Archive; },
     get FetchSession() { return require('bun/fetch_session').FetchSession; },
+    get ModuleGraph() { return require('bun/module_graph').ModuleGraph; },
     get Terminal() { return require('bun/terminal').Terminal; },
     get WebView() { return require('bun/webview').WebView; },
     get cron() { return require('bun/cron_csrf').cron; },

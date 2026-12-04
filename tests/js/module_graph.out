@@ -1,0 +1,83 @@
+ModuleGraph 1 [object ModuleGraph] [class ModuleGraph]
+import function import 1 true true true
+dispose function dispose 0 true true true
+run function run 1 true true true
+Symbol(Symbol.dispose) function dispose 0 true false true
+function get current undefined false true {
+  value: "ModuleGraph",
+  writable: false,
+  enumerable: false,
+  configurable: true,
+}
+current => undefined
+[] ModuleGraph {
+  import: [Function: import],
+  dispose: [Function: dispose],
+  run: [Function: run],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+import a => [
+  [ "a", "count", "inc" ], 1, 1
+]
+import a again => [ 1 ]
+host import a => [ 0, 2 ]
+g2 import a => [ 0, 3 ]
+import cjs => [ 2, "number", {
+    b: 2,
+    g: "number",
+  } ]
+import builtin => function
+import missing THROW ResolveMessage ERR_MODULE_NOT_FOUND Cannot find module './nope.mjs' imported from <cwd>/[module-graph]
+import() THROW TypeError ERR_INVALID_ARG_TYPE The "specifier" argument must be of type string. Received undefined
+import(1) THROW TypeError ERR_INVALID_ARG_TYPE The "specifier" argument must be of type string. Received type number (1)
+import abs => [ "a", "count", "inc" ]
+import url THROW TypeError ERR_INVALID_ARG_TYPE The "specifier" argument must be of type string. Received an instance of URL
+run() THROW TypeError ERR_INVALID_ARG_TYPE The "fn" argument must be of type function. Received undefined
+run(1) THROW TypeError ERR_INVALID_ARG_TYPE The "fn" argument must be of type function. Received type number (1)
+run fn => 42
+run fn args => [ 1, 2, true ]
+run async => true
+run timer => true
+current after => undefined
+run import inside => [ 0, 3 ]
+run throw THROW RangeError undefined x
+run this => true
+nested current => true
+graph of module => [ true, false, true ]
+dispose => undefined
+dispose2 => undefined
+import after dispose THROW Error ERR_INVALID_STATE ModuleGraph has been disposed
+run after dispose THROW Error ERR_INVALID_STATE ModuleGraph has been disposed
+symdispose => undefined
+call THROW TypeError ERR_INVALID_THIS Can only call ModuleGraph.import on instances of ModuleGraph
+call run THROW TypeError ERR_INVALID_THIS Can only call ModuleGraph.run on instances of ModuleGraph
+opts THROW TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received type number (1)
+opts str THROW TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received type string ('x')
+opts null THROW TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received null
+globals bad THROW TypeError ERR_INVALID_ARG_TYPE The "options.globals" property must be of type object. Received type number (1)
+globals null THROW TypeError ERR_INVALID_ARG_TYPE The "options.globals" property must be of type object. Received null
+onError bad THROW TypeError ERR_INVALID_ARG_TYPE The "options.onError" property must be of type function. Received type number (1)
+[ "globals", "onError" ]
+g1 => [
+  [ "number", "number", "undefined", true, "object", "object" ], true, "number", "undefined",
+  1, false
+]
+g2 => [
+  [ "number", "number", "undefined", true, "object", "object" ], {
+    ex: "number",
+    req: 1,
+    main: false,
+  }, true, false, [ "undefined", "number", "undefined", true, "object", "object" ], false, "g2.mjs"
+]
+dep2 host => [ 2, 2 ]
+override console => [ "marker" ]
+bad THROW Error undefined boom
+bad2 THROW Error undefined boom
+late => [ 1, [
+    [ "onError", 2, "late", "uncaughtException", false ]
+  ] ]
+run err => 2
+process uncaught from handler
+process uncaught x3
+done
+exit 0

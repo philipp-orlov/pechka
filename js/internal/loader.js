@@ -459,6 +459,8 @@ class Module {
         this.promise = null;
         this.error = undefined;
         this.isMain = false;
+        // The Bun.ModuleGraph a module is of (bun/module_graph); the program's own modules have none.
+        this.graph = parent ? parent.graph : undefined;
     }
     require(id) { return makeRequire(this)(id); }
     _compile(content, filename) {
@@ -522,10 +524,12 @@ function compileInto(m, source, filename, as) {
         if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
         if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
     }
-    let compiled = native.compile(source, filename, kTsExtensions.has(ext), kScriptParams);
+    // (A graph's `globals` are more names of the module's scope.)
+    const params = m.graph ? m.graph.params : kScriptParams;
+    let compiled = native.compile(source, filename, kTsExtensions.has(ext), params);
     // A .mjs or .mts file is an ES module (strict) with no import or export in it too.
     if (!compiled.isModule && (ext === '.mjs' || ext === '.mts'))
-        compiled = native.compile(source + '\nexport {};', filename, kTsExtensions.has(ext), kScriptParams);
+        compiled = native.compile(source + '\nexport {};', filename, kTsExtensions.has(ext), params);
     m.info = compiled;
     m.kind = compiled.isModule ? 'esm' : 'cjs';
     if (m.kind === 'esm') link(m);
@@ -665,6 +669,7 @@ plugin.clearAll = function clearAll() {
 function load(filename, parent) {
     const mocked = mocks.get(filename);
     if (mocked) return mocked;
+    if (parent && parent.graph) return loadInGraph(filename, parent);
     let m = registry.get(filename);
     if (m) return m;
     for (let i = 0; i < pluginLoads.length; i++) {
@@ -685,6 +690,31 @@ function load(filename, parent) {
         throw e;
     }
     return m;
+}
+
+/// `load` for a module of a Bun.ModuleGraph: the graph's own registry, and no plugins.
+function loadInGraph(filename, parent) {
+    const registry = parent.graph.registry;
+    let m = registry.get(filename);
+    if (m) return m;
+    m = new Module(filename, parent);
+    registry.set(filename, m);
+    try {
+        compileInto(m, readSource(filename), filename);
+    } catch (e) {
+        registry.delete(filename);
+        throw e;
+    }
+    return m;
+}
+
+/// The namespace of `specifier` in a Bun.ModuleGraph, when its modules have run.
+function importInGraph(graph, specifier) {
+    const root = new Module(path.join(process.cwd(), '[module-graph]'), null);
+    root.graph = graph;
+    const m = moduleFor(specifier, root, true);
+    const p = evaluate(m);
+    return p ? p.then(() => namespaceOf(m)) : Promise.resolve(namespaceOf(m));
 }
 
 function moduleFor(specifier, parent, esm) {
@@ -898,7 +928,7 @@ function evaluate(m) {
         }
         const run = () => {
             const fn = m.info.fn;
-            const args = [new ModuleHost(m)];
+            const args = [m.graph ? Object.assign(new ModuleHost(m), m.graph.globals) : new ModuleHost(m)];
             for (const i of m.info.imports) {
                 const dep = m.deps[i.request];
                 args.push(namespaceOf(dep));
@@ -937,7 +967,8 @@ function fail(m, e) {
 function runCommonJS(m) {
     const fn = m.info.fn;
     const require = makeRequire(m);
-    fn.call(m.exports, m.exports, require, m, m.filename, m.path, new ModuleHost(m));
+    if (m.graph) fn.call(m.exports, m.exports, require, m, m.filename, m.path, ...m.graph.values, new ModuleHost(m));
+    else fn.call(m.exports, m.exports, require, m, m.filename, m.path, new ModuleHost(m));
 }
 
 function makeRequire(m) {
@@ -1062,4 +1093,4 @@ function runEval(source) {
 }
 
 module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories, packageScope,
-    conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };
+    conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins), importInGraph, scriptParams: kScriptParams };
