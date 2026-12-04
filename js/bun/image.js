@@ -105,10 +105,10 @@ function formatOfPath(path) {
     return (dot < 0 ? undefined : kExtensions[path.slice(dot + 1).toLowerCase()]) || 0;
 }
 
+/// A format member: an option it does not name stays as an earlier call set it.
 function setFormat(image, format) {
     const s = stateOf(image);
     s.format = format;
-    s.quality = 80, s.level = 6, s.palette = false, s.colors = 256, s.dither = false, s.progressive = false;
     return s;
 }
 
@@ -130,7 +130,7 @@ const methods = {
         const s = setFormat(this, kFormats.jpeg);
         if (options !== null && typeof options === 'object') {
             if (typeof options.quality === 'number' && !Number.isNaN(options.quality)) s.quality = Math.min(100, Math.max(1, Math.trunc(options.quality)));
-            s.progressive = !!options.progressive;
+            if (options.progressive !== undefined) s.progressive = !!options.progressive;
         }
         return this;
     },
@@ -164,9 +164,9 @@ const methods = {
             if (typeof options.compressionLevel === 'number' && !Number.isNaN(options.compressionLevel)) {
                 s.level = Math.min(9, Math.max(0, Math.trunc(options.compressionLevel)));
             }
-            s.palette = !!options.palette;
+            if (options.palette !== undefined) s.palette = !!options.palette;
             if (typeof options.colors === 'number' && !Number.isNaN(options.colors)) s.colors = Math.min(256, Math.max(2, Math.trunc(options.colors)));
-            s.dither = !!options.dither;
+            if (options.dither !== undefined) s.dither = !!options.dither;
         }
         return this;
     },

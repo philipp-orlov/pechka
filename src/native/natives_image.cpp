@@ -170,9 +170,11 @@ struct Job
         } else if (source == Format::Bmp) {
             decodeBmp(data, size, pixels);
         } else {
-            // A JPEG that becomes half its size or less is decoded small: the whole picture never takes memory.
+            // A JPEG that becomes half its size or less is decoded at a half, a quarter or an eighth: the whole picture
+            // never takes memory. (Bun also decodes at 3/8, 5/8, 6/8 and 7/8; pechka has no inverse DCT of those sizes.)
             int shrink = 1;
-            while (shrink < 8 && std::uint64_t(tw) * unsigned(shrink) * 2 <= w && std::uint64_t(th) * unsigned(shrink) * 2 <= h)
+            const auto covers = [&](unsigned by) { return (w + by - 1) / by >= tw && (h + by - 1) / by >= th; };
+            while (shrink < 8 && covers(unsigned(shrink) * 2))
                 shrink *= 2;
             decodeJpeg(data, size, pixels, shrink);
         }

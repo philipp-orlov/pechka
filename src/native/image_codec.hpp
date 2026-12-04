@@ -45,7 +45,8 @@ Info probe(const std::uint8_t* data, std::size_t size);
 void decodePng(const std::uint8_t* data, std::size_t size, Pixels& out);
 void decodeGif(const std::uint8_t* data, std::size_t size, Pixels& out);
 void decodeBmp(const std::uint8_t* data, std::size_t size, Pixels& out);
-/// `shrink` is 1, 2, 4 or 8: the decoder gives the picture at 1/shrink of its size (rounded up), for a thumbnail.
+/// `shrink` is 1, 2, 4 or 8: the decoder gives the picture at 1/shrink of its size (rounded up), as libjpeg does with
+/// its reduced inverse DCTs: a thumbnail never takes the memory of the whole picture.
 void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink);
 
 struct PngOptions

@@ -84,6 +84,65 @@ void inverseDct(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
     }
 }
 
+// The constants of libjpeg's reduced inverse DCTs.
+constexpr std::int64_t R0211 = 1730, R0509 = 4176, R0601 = 4926, R0720 = 5906, R0850 = 6967, R1061 = 8697, R1272 = 10426, R1451 = 11893,
+                       R2172 = 17799, R3624 = 29692;
+
+/// A block as 4x4 samples: libjpeg's reduced inverse DCT, for a picture decoded at half its size.
+void inverseDct4(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
+{
+    std::int64_t ws[32];
+    for (int c = 0; c < 8; ++c) {
+        if (c == 4)
+            continue;
+        const std::int16_t* p = in + c;
+        std::int64_t tmp0 = std::int64_t(p[0]) * (1 << (kConstBits + 1));
+        std::int64_t tmp2 = p[16] * std::int64_t(F1847) - p[48] * std::int64_t(F0765);
+        const std::int64_t tmp10 = tmp0 + tmp2, tmp12 = tmp0 - tmp2;
+        const std::int64_t z1 = p[56], z2 = p[40], z3 = p[24], z4 = p[8];
+        tmp0 = z1 * -R0211 + z2 * R1451 + z3 * -R2172 + z4 * R1061;
+        tmp2 = z1 * -R0509 + z2 * -R0601 + z3 * std::int64_t(F0899) + z4 * std::int64_t(F2562);
+        const int n = kConstBits - kPass1Bits + 1;
+        ws[c] = descale64(tmp10 + tmp2, n), ws[24 + c] = descale64(tmp10 - tmp2, n);
+        ws[8 + c] = descale64(tmp12 + tmp0, n), ws[16 + c] = descale64(tmp12 - tmp0, n);
+    }
+    for (int r = 0; r < 4; ++r, out += stride) {
+        const std::int64_t* w = ws + r * 8;
+        std::int64_t tmp0 = w[0] * (1 << (kConstBits + 1));
+        std::int64_t tmp2 = w[2] * std::int64_t(F1847) - w[6] * std::int64_t(F0765);
+        const std::int64_t tmp10 = tmp0 + tmp2, tmp12 = tmp0 - tmp2;
+        const std::int64_t z1 = w[7], z2 = w[5], z3 = w[3], z4 = w[1];
+        tmp0 = z1 * -R0211 + z2 * R1451 + z3 * -R2172 + z4 * R1061;
+        tmp2 = z1 * -R0509 + z2 * -R0601 + z3 * std::int64_t(F0899) + z4 * std::int64_t(F2562);
+        const int n = kConstBits + kPass1Bits + 3 + 1;
+        const auto sample = [n](std::int64_t v) { return clamp8(int(std::clamp<std::int64_t>(descale64(v, n), -1024, 1024)) + 128); };
+        out[0] = sample(tmp10 + tmp2), out[3] = sample(tmp10 - tmp2), out[1] = sample(tmp12 + tmp0), out[2] = sample(tmp12 - tmp0);
+    }
+}
+
+/// A block as 2x2 samples, for a quarter of the size.
+void inverseDct2(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
+{
+    std::int64_t ws[16] = {};
+    for (int c = 0; c < 8; ++c) {
+        if (c == 2 || c == 4 || c == 6)
+            continue;
+        const std::int16_t* p = in + c;
+        const std::int64_t tmp10 = std::int64_t(p[0]) * (1 << (kConstBits + 2));
+        const std::int64_t tmp0 = p[56] * -R0720 + p[40] * R0850 + p[24] * -R1272 + p[8] * R3624;
+        ws[c] = descale64(tmp10 + tmp0, kConstBits - kPass1Bits + 2);
+        ws[8 + c] = descale64(tmp10 - tmp0, kConstBits - kPass1Bits + 2);
+    }
+    for (int r = 0; r < 2; ++r, out += stride) {
+        const std::int64_t* w = ws + r * 8;
+        const std::int64_t tmp10 = w[0] * (1 << (kConstBits + 2));
+        const std::int64_t tmp0 = w[7] * -R0720 + w[5] * R0850 + w[3] * -R1272 + w[1] * R3624;
+        const int n = kConstBits + kPass1Bits + 3 + 2;
+        out[0] = clamp8(int(std::clamp<std::int64_t>(descale64(tmp10 + tmp0, n), -1024, 1024)) + 128);
+        out[1] = clamp8(int(std::clamp<std::int64_t>(descale64(tmp10 - tmp0, n), -1024, 1024)) + 128);
+    }
+}
+
 struct Huffman
 {
     bool set = false;
@@ -198,6 +257,7 @@ struct Component
     std::vector<std::uint8_t> plane;
     std::size_t stride = 0;
     std::uint32_t width = 0, height = 0;  // of its samples in the output
+    int size = 8;                         // the samples a block gives a side: 8, or less in a smaller picture
 };
 
 struct Decoder
@@ -212,7 +272,7 @@ struct Decoder
     int restartInterval = 0;
     bool progressive = false, haveFrame = false;
     int adobe = -1;
-    int shrink = 1, blockSize = 8;
+    int blockSize = 8;  // of the component with the most samples: 8, or 4, 2, 1 for a picture at 1/2, 1/4, 1/8
     int scans = 0;
 
     void frame(const std::uint8_t* p, std::size_t len)
@@ -247,34 +307,32 @@ struct Decoder
     {
         for (int i = 0; i < count; ++i) {
             Component& c = comps[i];
+            // As libjpeg: in a smaller picture a component with fewer samples keeps more of each block while that
+            // fills its part, so the chroma of a 4:2:0 file at half size needs no upsampling.
+            c.size = blockSize;
+            while (c.size < 8 && (hmax * blockSize) % (c.h * c.size * 2) == 0 && (vmax * blockSize) % (c.v * c.size * 2) == 0)
+                c.size *= 2;
             c.blocksW = mcusX * c.h;
             c.blocksH = mcusY * c.v;
-            c.stride = std::size_t(c.blocksW) * std::size_t(blockSize);
-            c.plane.resize(c.stride * std::size_t(c.blocksH) * std::size_t(blockSize));
+            c.stride = std::size_t(c.blocksW) * std::size_t(c.size);
+            c.plane.resize(c.stride * std::size_t(c.blocksH) * std::size_t(c.size));
             if (progressive)
                 c.coefficients.assign(std::size_t(c.blocksW) * std::size_t(c.blocksH) * 64, 0);
         }
     }
 
-    /// A block's samples into its plane; a smaller output takes the mean of each square of samples.
+    /// A block's samples into its plane.
     void store(Component& c, int bx, int by, const std::int16_t* block)
     {
-        std::uint8_t* at = c.plane.data() + (std::size_t(by) * c.stride + std::size_t(bx)) * std::size_t(blockSize);
-        if (shrink == 1) {
+        std::uint8_t* at = c.plane.data() + (std::size_t(by) * c.stride + std::size_t(bx)) * std::size_t(c.size);
+        if (c.size == 8)
             inverseDct(block, at, c.stride);
-            return;
-        }
-        std::uint8_t full[64];
-        inverseDct(block, full, 8);
-        for (int y = 0; y < blockSize; ++y) {
-            for (int x = 0; x < blockSize; ++x) {
-                int sum = 0;
-                for (int j = 0; j < shrink; ++j)
-                    for (int i = 0; i < shrink; ++i)
-                        sum += full[(y * shrink + j) * 8 + x * shrink + i];
-                at[std::size_t(y) * c.stride + std::size_t(x)] = std::uint8_t((sum + shrink * shrink / 2) / (shrink * shrink));
-            }
-        }
+        else if (c.size == 4)
+            inverseDct4(block, at, c.stride);
+        else if (c.size == 2)
+            inverseDct2(block, at, c.stride);
+        else
+            *at = clamp8(int(std::clamp<std::int64_t>(descale64(block[0], 3), -1024, 1024)) + 128);
     }
 
     void baselineBlock(Bits& bits, Component& c, int bx, int by)
@@ -556,12 +614,15 @@ struct Decoder
 /// samples, plain repeats for the other ratios.
 const std::uint8_t* fullRow(const Decoder& j, const Component& c, std::uint32_t y, std::uint8_t* scratch, std::uint32_t outWidth)
 {
-    const int hf = j.hmax / c.h, vf = j.vmax / c.v;
+    // The samples the component has for those of the picture, across and down.
+    const int ch_ = c.h * c.size, cv_ = c.v * c.size, mh = j.hmax * j.blockSize, mv = j.vmax * j.blockSize;
+    const int hf = mh / ch_, vf = mv / cv_;
     const std::uint32_t cw = c.width, ch = c.height;
     const auto rowAt = [&](std::uint32_t r) { return c.plane.data() + std::size_t(std::min(r, ch - 1)) * c.stride; };
-    if (c.h == j.hmax && c.v == j.vmax)
+    if (ch_ == mh && cv_ == mv)
         return rowAt(y);
-    const bool exact = j.hmax % c.h == 0 && j.vmax % c.v == 0;
+    // (libjpeg has no triangle filter at 1/8: the blocks are one sample.)
+    const bool exact = mh % ch_ == 0 && mv % cv_ == 0 && j.blockSize > 1;
     if (exact && hf == 2 && vf == 1 && cw > 2) {
         const std::uint8_t* in = rowAt(y);
         std::uint8_t* out = scratch;
@@ -604,9 +665,9 @@ const std::uint8_t* fullRow(const Decoder& j, const Component& c, std::uint32_t 
             scratch[x] = std::uint8_t((in0[x] * 3 + in1[x] + bias) >> 2);
         return scratch;
     }
-    const std::uint8_t* in = rowAt(std::uint32_t(std::uint64_t(y) * unsigned(c.v) / unsigned(j.vmax)));
+    const std::uint8_t* in = rowAt(std::uint32_t(std::uint64_t(y) * unsigned(cv_) / unsigned(mv)));
     for (std::uint32_t x = 0; x < outWidth; ++x)
-        scratch[x] = in[std::min<std::uint32_t>(std::uint32_t(std::uint64_t(x) * unsigned(c.h) / unsigned(j.hmax)), cw - 1)];
+        scratch[x] = in[std::min<std::uint32_t>(std::uint32_t(std::uint64_t(x) * unsigned(ch_) / unsigned(mh)), cw - 1)];
     return scratch;
 }
 
@@ -668,14 +729,14 @@ void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int shr
 {
     std::unique_ptr<Decoder> owner(new Decoder{data, size});
     Decoder& j = *owner;
-    j.shrink = shrink;
     j.blockSize = 8 / shrink;
     j.parse();
     const std::uint32_t w = (j.width + unsigned(shrink) - 1) / unsigned(shrink), h = (j.height + unsigned(shrink) - 1) / unsigned(shrink);
     for (int i = 0; i < j.count; ++i) {
         Component& c = j.comps[i];
-        c.width = std::uint32_t((std::uint64_t(w) * unsigned(c.h) + unsigned(j.hmax) - 1) / unsigned(j.hmax));
-        c.height = std::uint32_t((std::uint64_t(h) * unsigned(c.v) + unsigned(j.vmax) - 1) / unsigned(j.vmax));
+        const std::uint64_t across = std::uint64_t(j.hmax) * 8, down = std::uint64_t(j.vmax) * 8;
+        c.width = std::uint32_t((std::uint64_t(j.width) * unsigned(c.h * c.size) + across - 1) / across);
+        c.height = std::uint32_t((std::uint64_t(j.height) * unsigned(c.v * c.size) + down - 1) / down);
     }
     out.allocate(w, h);
 

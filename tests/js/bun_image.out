@@ -1,0 +1,320 @@
+function Image 0
+backend:getsetE clipboardChangeCount:fn0WE fromClipboard:fn0WE hasClipboardImage:fn0WE length:C name:C prototype:
+avif:fn1WE blob:fn0WE buffer:fn0WE bytes:fn0WE constructor:fn0WC dataurl:fn0WE flip:fn0WE flop:fn0WE heic:fn1WE height:getE jpeg:fn1WE metadata:fn0WE modulate:fn1WE placeholder:fn0WE png:fn1WE resize:fn2WE rotate:fn1WE toBase64:fn0WE toBuffer:fn0WE webp:fn1WE width:getE write:fn1WE
+[object Image] function 0
+bun -1 null false
+backend = x threw TypeError ERR_INVALID_ARG_TYPE Bun.Image.backend must be one of 'system' or 'bun'
+backend = 5 threw TypeError ERR_INVALID_ARG_TYPE Bun.Image.backend must be a string
+system
+no new threw TypeError ERR_ILLEGAL_CONSTRUCTOR Image constructor cannot be invoked without 'new'
+no input threw TypeError ERR_INVALID_ARG_TYPE Image() expects a path, ArrayBuffer, TypedArray, Blob or data: URL
+null threw TypeError ERR_INVALID_ARG_TYPE Image() expects a path, ArrayBuffer, TypedArray, Blob or data: URL
+number threw TypeError ERR_INVALID_ARG_TYPE Image() input must be a path string, data: URL, ArrayBuffer, TypedArray or Blob
+object threw TypeError ERR_INVALID_ARG_TYPE Image() input must be a path string, data: URL, ArrayBuffer, TypedArray or Blob
+URL threw TypeError ERR_INVALID_ARG_TYPE Image() input must be a path string, data: URL, ArrayBuffer, TypedArray or Blob
+shared threw TypeError ERR_INVALID_ARG_TYPE Image(): resizable / shared ArrayBuffer is not supported; pass a fixed-length view (e.g. buf.slice())
+resizable threw TypeError ERR_INVALID_ARG_TYPE Image(): resizable / shared ArrayBuffer is not supported; pass a fixed-length view (e.g. buf.slice())
+data: text threw TypeError ERR_INVALID_ARG_TYPE Image(): only base64 data: URLs are supported
+data: bad threw TypeError ERR_INVALID_ARG_TYPE Image(): invalid base64 in data: URL
+empty path returned Image
+Image {
+  avif: [Function: avif],
+  blob: [Function: blob],
+  buffer: [Function: buffer],
+  bytes: [Function: bytes],
+  dataurl: [Function: dataurl],
+  flip: [Function: flip],
+  flop: [Function: flop],
+  heic: [Function: heic],
+  height: -1,
+  jpeg: [Function: jpeg],
+  metadata: [Function: metadata],
+  modulate: [Function: modulate],
+  placeholder: [Function: placeholder],
+  png: [Function: png],
+  resize: [Function: resize],
+  rotate: [Function: rotate],
+  toBase64: [Function: toBase64],
+  toBuffer: [Function: toBuffer],
+  webp: [Function: webp],
+  width: -1,
+  write: [Function: write],
+}
+[object Image] [] -1 -1 {}
+true true true true true true true true true true
+this threw TypeError ERR_INVALID_THIS Expected this to be instanceof Image, but received an instance of Object
+this of a getter threw TypeError undefined The Image.width getter can only be used on instances of Image
+rgba.png {"width":48,"height":32,"format":"png"} -1,-1 48 32
+  pixels 48x32 31c63a7e4498 48 32
+rgba_i.png {"width":48,"height":32,"format":"png"} -1,-1 48 32
+  pixels 48x32 31c63a7e4498 48 32
+paltrns.png {"width":48,"height":32,"format":"png"} -1,-1 48 32
+  pixels 48x32 d4232311887f 48 32
+gray2trns.png {"width":4,"height":4,"format":"png"} -1,-1 4 4
+  pixels 4x4 79551d6f37e3 4 4
+rgba16.png {"width":4,"height":4,"format":"png"} -1,-1 4 4
+  pixels 4x4 d77496c8d335 4 4
+rgbtrns.png {"width":4,"height":4,"format":"png"} -1,-1 4 4
+  pixels 4x4 a46140df7412 4 4
+graya.png {"width":48,"height":32,"format":"png"} -1,-1 48 32
+  pixels 48x32 83317b7e934f 48 32
+flat.png {"width":16,"height":1,"format":"png"} -1,-1 16 1
+  pixels 16x1 f24b89c93dfe 16 1
+noise420.jpg {"width":64,"height":48,"format":"jpeg"} -1,-1 64 48
+  pixels 64x48 5f7673d1953d 64 48
+noiseprog.jpg {"width":64,"height":48,"format":"jpeg"} -1,-1 64 48
+  pixels 64x48 5f7673d1953d 64 48
+q90_422.jpg {"width":48,"height":32,"format":"jpeg"} -1,-1 48 32
+  pixels 48x32 f9f28b7b96b9 48 32
+gray.jpg {"width":48,"height":32,"format":"jpeg"} -1,-1 48 32
+  pixels 48x32 6157909516c2 48 32
+rst.jpg {"width":64,"height":48,"format":"jpeg"} -1,-1 64 48
+  pixels 64x48 5f7673d1953d 64 48
+odd420.jpg {"width":37,"height":29,"format":"jpeg"} -1,-1 37 29
+  pixels 37x29 5ce4c3f0c0d6 37 29
+o6.jpg {"width":32,"height":48,"format":"jpeg"} -1,-1 32 48
+  pixels 32x48 6dc88dc41cad 32 48
+t.gif {"width":48,"height":32,"format":"gif"} -1,-1 48 32
+  pixels 48x32 a9c05b37afe4 48 32
+bytes: the size is there at once true 48 32
+ArrayBuffer resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+DataView resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+Blob resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+Blob.image() resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+Bun.file resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+Bun.file().image() resolved {
+  width: 32,
+  height: 48,
+  format: "jpeg",
+}
+data: URL resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+autoOrient: false resolved {
+  width: 48,
+  height: 32,
+  format: "jpeg",
+}
+maxPixels threw Error ERR_IMAGE_TOO_MANY_PIXELS Image: input exceeds maxPixels limit
+maxPixels, exact resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+maxPixels in image() threw Error ERR_IMAGE_TOO_MANY_PIXELS Image: input exceeds maxPixels limit
+missing file resolved ENOENT
+no picture threw Error ERR_IMAGE_UNKNOWN_FORMAT Image: unrecognised format (expected JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC or AVIF)
+empty threw Error ERR_IMAGE_UNKNOWN_FORMAT Image: unrecognised format (expected JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC or AVIF)
+PNG cut in the header threw Error ERR_IMAGE_DECODE_FAILED Image: decode failed
+PNG cut in the pixels: metadata resolved {
+  width: 48,
+  height: 32,
+  format: "png",
+}
+PNG cut in the pixels threw Error ERR_IMAGE_DECODE_FAILED Image: decode failed
+JPEG cut in the tables threw Error ERR_IMAGE_DECODE_FAILED Image: decode failed
+bmp 24 5x3 3581cc6a2f4e 5 3
+bmp 32, top down 5x3 3581cc6a2f4e 5 3
+bmp 8 rejected ERR_IMAGE_DECODE_FAILED
+bmp metadata resolved {"width":5,"height":3,"format":"bmp"}
+orientation 1 48x32 5dc87a44059c 48 32
+orientation 2 48x32 65c8fe3725f5 48 32
+orientation 3 48x32 e16cb4e02b37 48 32
+orientation 4 48x32 ef24ac4843e7 48 32
+orientation 5 32x48 4e000e885621 32 48
+orientation 6 32x48 6dc88dc41cad 32 48
+orientation 7 32x48 d6eb5601dbf7 32 48
+orientation 8 32x48 d2eadc331038 32 48
+orientation 6, autoOrient: false 48x32 5dc87a44059c 48 32
+heic ERR_IMAGE_FORMAT_UNSUPPORTED avif ERR_IMAGE_FORMAT_UNSUPPORTED avif by the extension ERR_IMAGE_FORMAT_UNSUPPORTED
+tiff ERR_IMAGE_FORMAT_UNSUPPORTED avif file ERR_IMAGE_FORMAT_UNSUPPORTED
+metadata with avif() {"width":48,"height":32,"format":"png"}
+resize() threw TypeError ERR_INVALID_ARG_TYPE resize(width, height?, options?)
+resize("a") threw TypeError ERR_INVALID_ARG_TYPE resize(width, height?, options?)
+resize({}) threw TypeError ERR_INVALID_ARG_TYPE resize(width, height?, options?)
+fit: cover threw TypeError ERR_INVALID_ARG_TYPE fit must be one of 'fill' or 'inside'
+filter: x threw TypeError ERR_INVALID_ARG_TYPE filter must be one of 'box', 'bilinear', 'linear', 'lanczos3', 'mitchell', 'nearest', 'cubic', 'lanczos2', 'mks2013' or 'mks2021'
+filter: 5 threw TypeError ERR_INVALID_ARG_TYPE filter must be a string
+fit: null returned Image
+rotate() threw TypeError ERR_INVALID_ARG_TYPE rotate(degrees) expects 90, 180 or 270
+rotate("90") threw TypeError ERR_INVALID_ARG_TYPE rotate(degrees) expects 90, 180 or 270
+rotate(45) threw TypeError ERR_INVALID_ARG_TYPE rotate: only multiples of 90 are supported
+rotate(NaN) threw TypeError ERR_INVALID_ARG_TYPE rotate: only multiples of 90 are supported
+modulate() returned Image
+jpeg(5) returned Image
+write() threw TypeError ERR_INVALID_ARG_TYPE Image.write(dest): expected a path, Bun.file, Bun.s3 or fd
+resize(10) 10 6
+resize(0) 1 1
+resize(-1) 1 1
+resize(1.5) 1 1
+resize(null) 1 1
+resize(7) 7 4
+resize(13) 13 8
+resize(0,10) 1 10
+resize(10,0) 10 6
+resize(10,"a") 10 6
+resize(10,-5) 10 6
+resize(10,7.9) 10 7
+resize(10,{"fit":"inside"}) 10 6
+resize(200) 200 133
+resize(200,null,{"withoutEnlargement":true}) 48 32
+resize(200,10,{"withoutEnlargement":true}) 48 32
+resize(20,100,{"withoutEnlargement":true}) 48 32
+resize(30,30,{"fit":"inside"}) 30 20
+resize(100,30,{"fit":"inside"}) 45 30
+resize(31,31,{"fit":"inside"}) 31 21
+resize(5,null,{"fit":"inside"}) 5 3
+resize(200,200,{"fit":"inside"}) 200 133
+resize(200,200,{"fit":"inside","withoutEnlargement":true}) 48 32
+resize(48,32) 48 32
+resize(null) ERR_IMAGE_TOO_MANY_PIXELS Image: input exceeds maxPixels limit
+resize(100000,100000) ERR_IMAGE_TOO_MANY_PIXELS Image: input exceeds maxPixels limit
+rotate(90).resize(10) 10 15
+resize(10).rotate(90) 10 15
+rotate(0) 48 32
+rotate(90) 32 48
+rotate(180) 48 32
+rotate(270) 32 48
+rotate(-90) 32 48
+rotate(360) 48 32
+rotate(450) 32 48
+rotate(90.5) 32 48
+rotate 90 32x48 9a5e8c3ce032 32 48
+rotate 180 48x32 523eb964cedf 48 32
+rotate 270 32x48 aefe982dbc43 32 48
+flip 48x32 234f292a0385 48 32
+flop 48x32 8f1cf56ec739 48 32
+flip twice 48x32 234f292a0385 48 32
+rotate twice 48x32 523eb964cedf 48 32
+flip, rotate 32x48 4a1fdce28b56 32 48
+rotate, flip 32x48 4a1fdce28b56 32 48
+flop, flip, rotate 32x48 9a5e8c3ce032 32 48
+resize twice 20x5 2dd02c089c81 20 5
+lanczos3 down 20x15 113a932cd9c5 20 15
+lanczos3 up 70x51 006aef440ddf 70 51
+lanczos3 one axis 48x20 1a443200a371 48 20
+lanczos2 down 20x15 eb34d2ecc6d9 20 15
+lanczos2 up 70x51 9b1f4703b72b 70 51
+lanczos2 one axis 48x20 7cada9fdd6ff 48 20
+mitchell down 20x15 b575246469f1 20 15
+mitchell up 70x51 4cd6e74efa2a 70 51
+mitchell one axis 48x20 3bd2036b8a29 48 20
+cubic down 20x15 e101ee6e8f3c 20 15
+cubic up 70x51 de4085db087b 70 51
+cubic one axis 48x20 326f224c5167 48 20
+mks2013 down 20x15 50782984b6c2 20 15
+mks2013 up 70x51 e628ddca1dde 70 51
+mks2013 one axis 48x20 e69c4945d872 48 20
+mks2021 down 20x15 f7d711329d0f 20 15
+mks2021 up 70x51 eb3446958a09 70 51
+mks2021 one axis 48x20 7068cd8761ce 48 20
+bilinear down 20x15 c65a46d39817 20 15
+bilinear up 70x51 c463974811a9 70 51
+bilinear one axis 48x20 9e387e057fa4 48 20
+linear down 20x15 c65a46d39817 20 15
+linear up 70x51 c463974811a9 70 51
+linear one axis 48x20 9e387e057fa4 48 20
+box down 20x15 a97d2c5fe2c7 20 15
+box up 70x51 46ca33ab8a5f 70 51
+box one axis 48x20 10f2ab90aa02 48 20
+nearest down 20x15 f4d7ebbd2ae7 20 15
+nearest up 70x51 46ca33ab8a5f 70 51
+nearest one axis 48x20 1d1a0882a15b 48 20
+default filter 20x15 113a932cd9c5 20 15
+rotate, resize, flop 31x17 c2bd64e1ff00 31 17
+modulate {"brightness":1.2} 16x1 ee8ac965578c 16 1
+modulate {"brightness":0.5} 16x1 7cf7b7cd85c6 16 1
+modulate {"brightness":3} 16x1 f267bcba6def 16 1
+modulate {"saturation":0} 16x1 b164fa7ea739 16 1
+modulate {"saturation":2} 16x1 2b0c8bed7253 16 1
+modulate {"saturation":0.5} 16x1 bfaf9d26abb5 16 1
+modulate {"brightness":1.5,"saturation":0.3} 16x1 ad59b15bad89 16 1
+modulate {"brightness":-1} 16x1 515a35b4eec1 16 1
+modulate {"saturation":-1} 16x1 b164fa7ea739 16 1
+modulate {"hue":90} 16x1 f24b89c93dfe 16 1
+modulate {"lightness":20} 16x1 f24b89c93dfe 16 1
+modulate {"brightness":"2"} 16x1 f24b89c93dfe 16 1
+modulate {} 16x1 f24b89c93dfe 16 1
+modulate keeps alpha 48x32 a12704cbf65e 48 32
+modulate, resize 20x13 aab53b939a80 20 13
+jpeg to 1/2 32x24 f344573cf524 32 24
+jpeg to 1/4 16x12 b5fdcf7b7ebc 16 12
+jpeg to 1/8 8x6 3edfa640feee 8 6
+jpeg below 1/2 30x20 58e8755f53bf 30 20
+jpeg below 1/8 5x3 14a6f46cb056 5 3
+progressive jpeg to 1/2 32x24 f344573cf524 32 24
+4:2:2 jpeg to 1/4 12x8 8044c6b0769d 12 8
+gray jpeg to 1/8 6x4 4e0f852f007f 6 4
+odd jpeg to 1/2, turned 15x19 30174a734edf 15 19
+jpeg Uint8Array 022a7b7cedd9 48 32
+jpeg 50 Uint8Array 6e62d0e3fcf7 48 32
+jpeg 100 Uint8Array 5838d73787a0 48 32
+jpeg 0 Uint8Array 086ffa89ce30 48 32
+jpeg 101 Uint8Array 5838d73787a0 48 32
+jpeg "a" Uint8Array 022a7b7cedd9 48 32
+jpeg from jpeg Uint8Array 9f3cce840108 64 48
+jpeg 37x29 Uint8Array e0837c3575cd 37 29
+jpeg 1x1 Uint8Array 3bf3214daa6a 1 1
+jpeg 17x9 Uint8Array 9b089579b4f9 17 9
+jpeg of gray Uint8Array 20b44122b6de 48 32
+jpeg after png Uint8Array 6e62d0e3fcf7 48 32
+progressive jpeg 255 216 false false
+  decoded again 48x32 0d4043b774cc 48 32
+  the baseline one 48x32 0d4043b774cc 48 32
+png undefined 6 31c63a7e4498 true
+png {"compressionLevel":0} 6 31c63a7e4498 true
+png {"compressionLevel":9} 6 31c63a7e4498 true
+png {"compressionLevel":-1} 6 31c63a7e4498 true
+png {"compressionLevel":10} 6 31c63a7e4498 true
+palette 48x32 type 3 colors within the limit true true
+palette 8 48x32 type 3 colors within the limit true true
+palette 8, dither 48x32 type 3 colors within the limit true true
+palette 1 48x32 type 3 colors within the limit true true
+palette 300 64x48 type 3 colors within the limit true true
+palette of 16 colors: 3 16 16x1 f24b89c93dfe 16 1
+  the same as 16x1 f24b89c93dfe 16 1
+false false Uint8Array 10 6
+Buffer Buffer string
+Blob image/png true
+image/jpeg data:image/jpeg;base64,/9j/ data:image/png;base64,iVBORw0K
+true
+20 13 {"width":48,"height":32,"format":"png"} 48 32
+formats by the source image/jpeg image/png image/png
+write a.png number true 137
+write a.jpg number true 255
+write a.jpeg number true 255
+write a.JPG number true 255
+write a.xyz number true 137
+write deep/er/a.jpg number true 255
+write png() to .jpg true 137
+write to Bun.file true 137
+write to fd true
+image/png 5
+image/jpeg
+placeholder rgba data:image/png;base64, 32x19 32 19 64,64,144,192 208,48,112,240 64,192,128,192 192,176,112,240
+placeholder jpeg data:image/png;base64, 32x23 32 23 128,96,224,256 192,112,208,256 128,112,80,256 192,128,80,256
+placeholder gray data:image/png;base64, 32x23 32 23 64,64,64,256 112,112,96,256 144,144,144,256 176,176,176,256
+placeholder turned data:image/png;base64, 32x23 32 23 128,96,224,256 192,112,208,256 128,112,80,256 192,128,80,256
+exit 0
