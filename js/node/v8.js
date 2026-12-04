@@ -11,6 +11,7 @@ function heapStatistics() {
         number_of_detached_contexts: 0, total_global_handles_size: 0, used_global_handles_size: 0, external_memory: m.external,
     };
 }
+function unavailable(what) { return () => { throw require('internal/errors').notImplemented(`v8.${what}`); }; }
 
 module.exports = {
     getHeapStatistics: heapStatistics,
