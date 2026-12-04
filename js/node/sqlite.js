@@ -180,7 +180,7 @@ function flag(name, value) {
 }
 function checked(value, index) {
     if (value === null || typeof value === 'number' || typeof value === 'string' || ArrayBuffer.isView(value)) return value;
-    if (typeof value === 'bigint') return Number(value);
+    if (typeof value === 'bigint') return value;
     throw invalidArg(`Provided value cannot be bound to SQLite parameter ${index + 1}.`);
 }
 

@@ -50,10 +50,10 @@ function open(o, kit) {
         e.errno = 0;
         return e;
     };
-    /// A value to bind. (The engine's C++ cannot read a BigInt: it goes as a number.)
+    /// A value to bind.
     const bind = (v) => {
         if (v === undefined) return null;
-        if (typeof v === 'bigint') return Number(v);
+        if (typeof v === 'bigint') return v;
         if (v instanceof kit.SQLJSONParameter) return JSON.stringify(v.value);
         if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || ArrayBuffer.isView(v)) return v;
         throw new TypeError('Binding expected string, TypedArray, boolean, number, bigint or null');
