@@ -563,6 +563,8 @@ function sourceExcerpt(frames) {
 function formatUncaught(e) {
     const bun = require('internal/bun_inspect');
     if (!isError(e)) return `error: ${typeof e === 'string' ? e : bun.inspect(e)}\n${typeof e === 'string' ? e : bun.inspect(e)}`;
+    // Bun's BuildMessage and ResolveMessage have a form of their own.
+    if (e[Symbol.toStringTag] === 'BuildMessage' || e[Symbol.toStringTag] === 'ResolveMessage') return require('internal/messages').print(e);
     const lines = userFrames(formatError({ colors: false }, e)).split('\n');
     let first = lines.findIndex((l) => /^\s+at /.test(l));
     if (first < 0) first = lines.length;

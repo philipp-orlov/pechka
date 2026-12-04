@@ -201,26 +201,7 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
 }`;
 
 // ---- errors and messages, as Bun gives them ----
-class BuildMessage {
-    constructor(message, level, position) {
-        this.message = message;
-        this.level = level || 'error';
-        this.position = position || null;
-        this.name = 'BuildMessage';
-    }
-    toString() { return `${this.name}: ${this.message}`; }
-}
-
-/// A specifier that does not resolve, as Bun reports it.
-class ResolveMessage extends BuildMessage {
-    constructor(message, specifier, referrer, importKind) {
-        super(message, 'error', { file: referrer });
-        this.name = 'ResolveMessage';
-        this.specifier = specifier;
-        this.referrer = referrer;
-        this.importKind = importKind;
-    }
-}
+const { BuildMessage, ResolveMessage, buildMessage, resolveMessage } = require('internal/messages');
 
 function isExternal(spec, externals) {
     for (const e of externals) {
@@ -237,7 +218,7 @@ function isExternal(spec, externals) {
 
 function jsonCode(source, file, minify) {
     let value;
-    try { value = JSON.parse(source); } catch (e) { throw new BuildMessage(`${file}: ${e.message}`); }
+    try { value = JSON.parse(source); } catch (e) { throw buildMessage(`${file}: ${e.message}`); }
     return minify ? JSON.stringify(value) : JSON.stringify(value, null, 2).replace(/\n/g, '\n  ');
 }
 
@@ -267,8 +248,8 @@ function bundleOne(entry, o, assets) {
         } catch {
             if (optional) return spec;
             const pkg = !spec.startsWith('.') && !path.isAbsolute(spec);
-            errors.push(new ResolveMessage(`Could not resolve: "${spec}"${pkg ? '. Maybe you need to "bun install"?' : ''}`, spec, from,
-                esm ? 'import-statement' : 'require-call'));
+            errors.push(resolveMessage(`Could not resolve: "${spec}"${pkg ? '. Maybe you need to "bun install"?' : ''}`, { code: 'ERR_MODULE_NOT_FOUND', specifier: spec,
+                referrer: from, importKind: esm ? 'import-statement' : 'require-call', position: { file: from } }));
             return spec;
         }
         if (!path.isAbsolute(file)) return file;  // a builtin
@@ -285,7 +266,7 @@ function bundleOne(entry, o, assets) {
             // Parsed now: the bundle holds the value as JSON.
             let value;
             try { value = require(ext === '.toml' ? 'bun/toml' : 'bun/yaml').parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-                errors.push(new BuildMessage(`${file}: ${e.message}`, 'error', { file }));
+                errors.push(buildMessage(`${file}: ${e.message}`, 'error', { file }));
                 return null;
             }
             return `function (exports, require, module) {\n  module.exports = ${jsonCode(JSON.stringify(value === undefined ? null : value), file, o.minify)};\n}`;
@@ -317,7 +298,7 @@ function bundleOne(entry, o, assets) {
             return index;
         }
         if (!kCode.has(ext) && o.loader[ext] !== 'js' && o.loader[ext] !== 'ts') {
-            errors.push(new BuildMessage(`No loader is configured for "${ext}" files: ${path.relative(process.cwd(), file)}`, 'error', { file }));
+            errors.push(buildMessage(`No loader is configured for "${ext}" files: ${path.relative(process.cwd(), file)}`, 'error', { file }));
             return index;
         }
         // Read and printed with others, on many threads (`flush`).
@@ -339,7 +320,7 @@ function bundleOne(entry, o, assets) {
             const m = batch[k], t = results[k];
             m.pending = null;
             if (t.error !== undefined) {
-                errors.push(new BuildMessage(String(t.error), 'error', { file: m.file }));
+                errors.push(buildMessage(String(t.error), 'error', { file: m.file }));
                 continue;
             }
             m.code = t.code;  // the number of the printed code in the native (`native.bundleJoin` puts it in place)
@@ -451,7 +432,7 @@ function emit(rows, o, file) {
     parts.push(out);
     if (file === undefined) return native.bundleJoin(parts);
     const size = native.bundleWrite(file, parts);
-    if (typeof size !== 'number') throw new BuildMessage(`${file}: ${size}`);
+    if (typeof size !== 'number') throw buildMessage(`${file}: ${size}`);
     return size;
 }
 
@@ -519,7 +500,7 @@ function run(o, toFiles) {
     const assets = [];
     for (const entry of o.entries) {
         if (!fs.existsSync(entry)) {
-            logs.push(new BuildMessage(`ModuleNotFound resolving "${path.relative(process.cwd(), entry).startsWith('..') ? entry : './' + path.relative(process.cwd(), entry)}" (entry point)`, 'error'));
+            logs.push(buildMessage(`ModuleNotFound resolving "${path.relative(process.cwd(), entry).startsWith('..') ? entry : './' + path.relative(process.cwd(), entry)}" (entry point)`, 'error'));
             continue;
         }
         try {

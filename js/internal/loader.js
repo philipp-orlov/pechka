@@ -308,9 +308,7 @@ function resolveMap(map, subpath, conditions) {
     return undefined;
 }
 
-/// The error of a specifier that names nothing, as Bun makes it: a ResolveMessage with Node's codes.
-class ResolveMessage extends Error {}
-Object.defineProperty(ResolveMessage.prototype, 'name', { value: 'ResolveMessage', writable: true, configurable: true });
+/// The error of a specifier that names nothing, as Bun makes it: a ResolveMessage (internal/messages) with Node's codes.
 
 function notFound(specifier, from, esm, kind) {
     const pathLike = specifier.startsWith('.') || isPathSpecifier(specifier);
@@ -326,10 +324,7 @@ function notFound(specifier, from, esm, kind) {
     } else {
         message = `Cannot find module '${specifier}'\nRequire stack:\n- ${from}`;
     }
-    const e = new ResolveMessage(message);
-    const hidden = { code, specifier, referrer: from, importKind: kind || (esm ? 'import-statement' : 'require-call'), level: 'error', position: null };
-    for (const k of Object.keys(hidden)) Object.defineProperty(e, k, { value: hidden[k], writable: true, enumerable: false, configurable: true });
-    return e;
+    return internal.require('internal/messages').resolveMessage(message, { code, specifier, referrer: from, importKind: kind || (esm ? 'import-statement' : 'require-call') });
 }
 
 function conditionsFor(esm) { return esm ? kImportConditions : kRequireConditions; }
@@ -941,7 +936,7 @@ function makeRequire(m) {
         try {
             return resolve(specifier, m.filename, false);
         } catch (e) {
-            if (e instanceof ResolveMessage) throw notFound(String(specifier), m.filename, false, 'require-resolve');
+            if (e instanceof internal.require('internal/messages').ResolveMessage) throw notFound(String(specifier), m.filename, false, 'require-resolve');
             throw e;
         }
     };
@@ -1037,5 +1032,5 @@ function runEval(source) {
     return native.evalScript(source, '[eval]');
 }
 
-module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, ResolveMessage, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories, packageScope,
+module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories, packageScope,
     conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins) };

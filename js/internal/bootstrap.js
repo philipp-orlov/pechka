@@ -99,6 +99,10 @@ lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
 // The main thread's scope (a worker's is set up by internal/worker_scope).
 for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'postMessage', 'alert', 'confirm', 'prompt'])
     lazyGlobal(name, () => internalRequire('web/scope')[name]);
+for (const name of ['BuildMessage', 'ResolveMessage']) lazyGlobal(name, () => internalRequire('internal/messages')[name]);
+// (Bun's older names of the two.)
+lazyGlobal('BuildError', () => internalRequire('internal/messages').BuildMessage);
+lazyGlobal('ResolveError', () => internalRequire('internal/messages').ResolveMessage);
 for (const name of ['onerror', 'onmessage']) {
     Object.defineProperty(globalThis, name, {
         configurable: true,

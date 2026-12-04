@@ -27,17 +27,10 @@ function thisError(name, self) {
     return e;
 }
 
-/// The error for an invalid route. It has the 'level' and 'position' of Bun's BuildMessage.
-class BuildMessage extends Error {
-    constructor(message, file) {
-        super(message);
-        const position = { lineText: '', file, namespace: 'file', line: -1, column: -1, length: 0, offset: 0 };
-        Object.defineProperty(this, 'level', { value: 'error', configurable: true });
-        Object.defineProperty(this, 'position', { value: position, configurable: true });
-    }
+/// The error for an invalid route: Bun's BuildMessage.
+function routeError(message, file) {
+    return require('internal/messages').buildMessage(message, 'error', { lineText: '', file, namespace: 'file', line: -1, column: -1, length: 0, offset: 0 });
 }
-Object.defineProperty(BuildMessage.prototype, 'name', { value: 'BuildMessage', writable: true, configurable: true });
-Object.defineProperty(BuildMessage.prototype, Symbol.toStringTag, { value: 'BuildMessage', configurable: true });
 
 /// One pattern of a route name, read at 'offset'. 'len' is the offset of the next pattern. Returns a string for an
 /// invalid name. The offsets are Bun's: a last segment of one character counts as the end of the name.
@@ -223,9 +216,9 @@ function load(base, extensions, errors) {
             }
             const inner = name.slice(1);
             // eslint-disable-next-line no-control-regex
-            if (/[^\x00-\x7f]/.test(inner)) { errors.push(new BuildMessage('Route name must be plaintext', inner)); continue; }
+            if (/[^\x00-\x7f]/.test(inner)) { errors.push(routeError('Route name must be plaintext', inner)); continue; }
             const v = validate(inner);
-            if (typeof v === 'string') { errors.push(new BuildMessage(v, inner)); continue; }
+            if (typeof v === 'string') { errors.push(routeError(v, inner)); continue; }
             route.name = name;
             route.matchName = inner.toLowerCase();
             route.tag = v.kind;
@@ -233,11 +226,11 @@ function load(base, extensions, errors) {
             route.kind = kindOf(name);
             if (v.count === 0) {
                 const old = statics.get(route.matchName);
-                if (old !== undefined) { errors.push(new BuildMessage('Route "' + name + '" is already defined by ' + old.filePath, abs)); continue; }
+                if (old !== undefined) { errors.push(routeError('Route "' + name + '" is already defined by ' + old.filePath, abs)); continue; }
                 statics.set(route.matchName, route);
             } else {
                 if (dynamicNames.has(name)) {
-                    errors.push(new BuildMessage('Route "' + name + '" is already defined by ' + all.find((r) => r.name === name).filePath, abs));
+                    errors.push(routeError('Route "' + name + '" is already defined by ' + all.find((r) => r.name === name).filePath, abs));
                     continue;
                 }
                 dynamicNames.add(name);

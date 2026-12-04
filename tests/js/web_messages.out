@@ -1,0 +1,87 @@
+true true
+BuildMessage 0 function true BuildMessage [object BuildMessage]
+column level line message name notes position toJSON toString
+TypeError: Illegal constructor | ERR_ILLEGAL_CONSTRUCTOR TypeError: Illegal constructor | ERR_ILLEGAL_CONSTRUCTOR
+ResolveMessage 0 function true ResolveMessage [object ResolveMessage]
+code column importKind level line message name position referrer requireStack specifier stack toJSON toString
+TypeError: Illegal constructor | ERR_ILLEGAL_CONSTRUCTOR TypeError: Illegal constructor | ERR_ILLEGAL_CONSTRUCTOR
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find module './does-not-exist.js' imported from <dir>/web_messages.mjs",
+  "ERR_MODULE_NOT_FOUND", "./does-not-exist.js", "import-statement", "error", "<dir>/web_messages.mjs",
+  null, 0, 0, undefined
+]
+ResolveMessage: Cannot find module './does-not-exist.js' imported from <dir>/web_messages.mjs | {"name":"ResolveMessage","position":null,"message":"Cannot find module './does-not-exist.js' imported from <dir>/web_messages.mjs","level":"error","specifier":"./does-not-exist.js","importKind":"import-statement","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: Cannot find module './does-not-exist.js' imported from <dir>/web_messages.mjs null
+error: Cannot find module './does-not-exist.js' from '<dir>/web_messages.mjs' [
+  error: Cannot find module './does-not-exist.js' from '<dir>/web_messages.mjs'
+]
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find module './does-not-exist.cjs'\nRequire stack:\n- <dir>/web_messages.mjs",
+  "MODULE_NOT_FOUND", "./does-not-exist.cjs", "require-call", "error", "<dir>/web_messages.mjs",
+  null, 0, 0, [ "<dir>/web_messages.mjs" ]
+]
+ResolveMessage: Cannot find module './does-not-exist.cjs'
+Require stack:
+- <dir>/web_messages.mjs | {"name":"ResolveMessage","position":null,"message":"Cannot find module './does-not-exist.cjs'\nRequire stack:\n- <dir>/web_messages.mjs","level":"error","specifier":"./does-not-exist.cjs","importKind":"require-call","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: Cannot find module './does-not-exist.cjs'
+Require stack:
+- <dir>/web_messages.mjs null
+error: Cannot find module './does-not-exist.cjs' from '<dir>/web_messages.mjs' [
+  error: Cannot find module './does-not-exist.cjs' from '<dir>/web_messages.mjs'
+]
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find module 'no-such-package-xyz'\nRequire stack:\n- <dir>/web_messages.mjs",
+  "MODULE_NOT_FOUND", "no-such-package-xyz", "require-call", "error", "<dir>/web_messages.mjs",
+  null, 0, 0, [ "<dir>/web_messages.mjs" ]
+]
+ResolveMessage: Cannot find module 'no-such-package-xyz'
+Require stack:
+- <dir>/web_messages.mjs | {"name":"ResolveMessage","position":null,"message":"Cannot find module 'no-such-package-xyz'\nRequire stack:\n- <dir>/web_messages.mjs","level":"error","specifier":"no-such-package-xyz","importKind":"require-call","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: Cannot find module 'no-such-package-xyz'
+Require stack:
+- <dir>/web_messages.mjs null
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find package 'no-such-package-xyz' imported from <dir>/web_messages.mjs",
+  "ERR_MODULE_NOT_FOUND", "no-such-package-xyz/sub/path.js", "import-statement", "error",
+  "<dir>/web_messages.mjs", null, 0, 0, undefined
+]
+ResolveMessage: Cannot find package 'no-such-package-xyz' imported from <dir>/web_messages.mjs | {"name":"ResolveMessage","position":null,"message":"Cannot find package 'no-such-package-xyz' imported from <dir>/web_messages.mjs","level":"error","specifier":"no-such-package-xyz/sub/path.js","importKind":"import-statement","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: Cannot find package 'no-such-package-xyz' imported from <dir>/web_messages.mjs null
+error: Cannot find module 'no-such-package-xyz/sub/path.js' from '<dir>/web_messages.mjs' [
+  error: Cannot find module 'no-such-package-xyz/sub/path.js' from '<dir>/web_messages.mjs'
+]
+no error
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find module './nope' imported from <dir>", "ERR_MODULE_NOT_FOUND",
+  "./nope", "import-statement", "error", "<dir>", null, 0, 0, undefined
+]
+ResolveMessage: Cannot find module './nope' imported from <dir> | {"name":"ResolveMessage","position":null,"message":"Cannot find module './nope' imported from <dir>","level":"error","specifier":"./nope","importKind":"import-statement","referrer":"<dir>"} | ResolveMessage: Cannot find module './nope' imported from <dir> null
+error: Cannot find module './nope' from '<dir>' [
+  error: Cannot find module './nope' from '<dir>'
+]
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "No such built-in module: node:nope", "ERR_UNKNOWN_BUILTIN_MODULE",
+  "node:nope", "import-statement", "error", "<dir>/web_messages.mjs", null, 0, 0, undefined
+]
+ResolveMessage: No such built-in module: node:nope | {"name":"ResolveMessage","position":null,"message":"No such built-in module: node:nope","level":"error","specifier":"node:nope","importKind":"import-statement","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: No such built-in module: node:nope null
+error: No such built-in module: node:nope [
+  error: No such built-in module: node:nope
+]
+true false true ResolveMessage [object ResolveMessage] []
+[
+  "ResolveMessage", "Cannot find module './nope-resolve'\nRequire stack:\n- <dir>/web_messages.mjs",
+  "MODULE_NOT_FOUND", "./nope-resolve", "require-resolve", "error", "<dir>/web_messages.mjs",
+  null, 0, 0, [ "<dir>/web_messages.mjs" ]
+]
+ResolveMessage: Cannot find module './nope-resolve'
+Require stack:
+- <dir>/web_messages.mjs | {"name":"ResolveMessage","position":null,"message":"Cannot find module './nope-resolve'\nRequire stack:\n- <dir>/web_messages.mjs","level":"error","specifier":"./nope-resolve","importKind":"require-resolve","referrer":"<dir>/web_messages.mjs"} | ResolveMessage: Cannot find module './nope-resolve'
+Require stack:
+- <dir>/web_messages.mjs null
+error: Cannot find module './nope-resolve' from '<dir>/web_messages.mjs' [
+  error: Cannot find module './nope-resolve' from '<dir>/web_messages.mjs'
+]
+changed ResolveMessage: Cannot find module './does-not-exist.js' imported from <dir>/web_messages.mjs
+exit 0

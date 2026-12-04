@@ -144,7 +144,7 @@ const Bun = {
             return loader.resolve(specifier, from && from.endsWith('/') ? from + 'index.js' : from ? path.join(from, 'index.js') : null, true);
         } catch (e) {
             // The error names the directory that was given.
-            if (e instanceof loader.ResolveMessage && from) throw loader.notFound(String(specifier), from, true);
+            if (e instanceof require('internal/messages').ResolveMessage && from) throw loader.notFound(String(specifier), from, true);
             throw e;
         }
     },
