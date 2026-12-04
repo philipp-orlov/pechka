@@ -154,7 +154,7 @@ function hash(algorithm, input, outputEncoding = 'hex') {
 
 // ---- random values ----
 function randomFillSync(buf, offset = 0, size) {
-    if (!ArrayBuffer.isView(buf) && !(buf instanceof ArrayBuffer)) throw codes.ERR_INVALID_ARG_TYPE('buf', 'ArrayBuffer or ArrayBufferView', buf);
+    if (!ArrayBuffer.isView(buf) && !(buf instanceof ArrayBuffer)) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "buf" argument must be of type ArrayBuffer or ArrayBufferView. Received ${require('internal/errors').describe(buf)}`);  // Bun's words
     const view = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     // The offset and the size count elements of the array given.
     const element = buf.BYTES_PER_ELEMENT || 1;

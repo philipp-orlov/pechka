@@ -75,7 +75,7 @@ const members = {
         return pk.x509CheckIssued(state(this).handle, state(otherCert).handle);
     },
     checkPrivateKey(pkey) {
-        if (!(pkey instanceof keys.KeyObject)) throw codes.ERR_INVALID_ARG_TYPE('pkey', 'KeyObject', pkey);
+        if (!(pkey instanceof keys.KeyObject)) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "pkey" argument must be of type KeyObject. Received ${require('internal/errors').describe(pkey)}`);  // Bun's words
         if (pkey.type !== 'private') throw makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'pkey' is invalid. Received ${require('node/util').inspect(pkey)}`);
         return pk.x509CheckPrivateKey(state(this).handle, keys.dataOf(pkey));
     },
@@ -143,7 +143,7 @@ const members = {
     get validTo() { return info(this).validTo; },
     get validToDate() { return new Date(info(this).validToMs); },
     verify(pkey) {
-        if (!(pkey instanceof keys.KeyObject)) throw codes.ERR_INVALID_ARG_TYPE('pkey', 'KeyObject', pkey);
+        if (!(pkey instanceof keys.KeyObject)) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "pkey" argument must be of type KeyObject. Received ${require('internal/errors').describe(pkey)}`);  // Bun's words
         if (pkey.type !== 'public') throw makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument 'pkey' is invalid. Received ${require('node/util').inspect(pkey)}`);
         return pk.x509Verify(state(this).handle, keys.dataOf(pkey));
     },

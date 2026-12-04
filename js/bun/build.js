@@ -349,7 +349,7 @@ function bundleOne(entry, o, assets) {
             minify: o.minify, scriptParams: kScriptParams, defines: o.defines,
             importConditions: [...(conditionsFor(true) || loader.conditionsFor(true))],
             requireConditions: [...(conditionsFor(false) || loader.conditionsFor(false))],
-            external: o.external, nodeBuiltins: loader.builtinModules, bunBuiltins: loader.bunBuiltinNames,
+            external: o.external, nodeBuiltins: loader.builtinModules.filter((n) => !n.includes(':') && !loader.bunBuiltinNames.includes(n)), bunBuiltins: loader.bunBuiltinNames,
             leaves: kLeaves, production, cwd: process.cwd(), root: o.root,
         });
         if (leaves === null) return null;

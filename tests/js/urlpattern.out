@@ -1,0 +1,30 @@
+true
+init path => ["*","*","*","*","*","/users/:id","*","*"]
+str full => ["https","*","*","example.com","","/a/:b?q=:v","","frag"]
+str host => ["https","*","*","example.com","","*","*","*"]
+str host path => ["https","*","*","*.example.com","","/a/*","*","*"]
+str port => ["http","*","*","localhost","8080","/x","*","*"]
+str rel base => ["https","*","*","h.com","","/a/:b","*","*"]
+init base => ["https","*","*","h.com","81","/a/:b","*","*"]
+exec id => [["https://x.com/users/42?q=1"],{"input":"/users/42","groups":{"id":"42"}},{"input":"q=1","groups":{"0":"q=1"}},{"input":"x.com","groups":{"0":"x.com"}}]
+test => [true,false,false,true,true]
+optional => [true,true,false,{"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{},"search":{"0":""},"hash":{"0":""}}]
+plus star => [{"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{"rest":"a/b"},"search":{"0":""},"hash":{"0":""}},false,true,{"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{"rest":"a/b"},"search":{"0":""},"hash":{"0":""}}]
+regex => [true,false,true,false,{"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{"0":"b","1":"7"},"search":{"0":""},"hash":{"0":""}}]
+wildcard => {"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{"0":"dir/file","ext":"png"},"search":{"0":""},"hash":{"0":""}}
+braces => [true,{"protocol":{"0":""},"username":{"0":""},"password":{"0":""},"hostname":{"0":""},"port":{"0":""},"pathname":{"x":"q"},"search":{"0":""},"hash":{"0":""}},true]
+host => [{"protocol":{"0":"https"},"username":{"0":""},"password":{"0":""},"hostname":{"sub":"api"},"port":{"0":""},"pathname":{"0":"/x"},"search":{"0":""},"hash":{"0":""}},false,false]
+search hash => {"protocol":{"0":"https"},"username":{"0":""},"password":{"0":""},"hostname":{"0":"x.com"},"port":{"0":""},"pathname":{"0":"/"},"search":{"v":"1"},"hash":{"h":"top"}}
+proto port => [true,false,false,{"username":{"0":""},"password":{"0":""},"hostname":{"0":"x.com"},"port":{"p":"8080"},"pathname":{"0":"/"},"search":{"0":""},"hash":{"0":""}}]
+str exec => {"username":{"0":""},"password":{"0":""},"hostname":{"0":"www"},"pathname":{"0":"b/c"},"search":{"0":""},"hash":{"0":""}}
+str search => [true,true,true,true,false]
+ignoreCase => [false,true,true]
+no match => null
+escape => [true,false]
+bad THROWS TypeError Current open token does not have a corresponding close token.
+bad2 THROWS TypeError Relative constructor string must have additional baseURL argument.
+bad3 THROWS TypeError Relative constructor string must have additional baseURL argument.
+empty => ["*","*","*","*","*","*","*","*"]
+exec bad url => null
+names => ["URLPattern",0,["constructor","protocol","username","password","hostname","port","pathname","search","hash","hasRegExpGroups","test","exec"]]
+exit 0

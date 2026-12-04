@@ -535,7 +535,12 @@ class URLPattern {
 for (const name of kComponents) {
     Object.defineProperty(URLPattern.prototype, name, { enumerable: true, configurable: true, get() { return this[kState][name].pattern; } });
 }
-for (const name of ['hasRegExpGroups', 'test', 'exec']) Object.defineProperty(URLPattern.prototype, name, { enumerable: true });
+// (Deleted and defined again: Bun lists these three after the components.)
+for (const name of ['hasRegExpGroups', 'test', 'exec']) {
+    const d = Object.getOwnPropertyDescriptor(URLPattern.prototype, name);
+    delete URLPattern.prototype[name];
+    Object.defineProperty(URLPattern.prototype, name, { ...d, enumerable: true });
+}
 Object.defineProperty(URLPattern.prototype, Symbol.toStringTag, { value: 'URLPattern', configurable: true });
 
 module.exports = { URLPattern };
