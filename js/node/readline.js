@@ -224,4 +224,10 @@ class Readline {
     rollback() { this._todo = []; return this; }
 }
 
-module.exports = { Interface, createInterface, cursorTo, moveCursor, clearLine, clearScreenDown, emitKeypressEvents, Readline, kQuestion };
+module.exports = {
+    Interface, createInterface, cursorTo, moveCursor, clearLine, clearScreenDown, emitKeypressEvents,
+    get promises() { return require('node/readline_promises'); },
+};
+// For node:readline/promises and node:repl: not names of Node's, so not listed.
+Object.defineProperty(module.exports, 'Readline', { value: Readline });
+Object.defineProperty(module.exports, 'kQuestion', { value: kQuestion });

@@ -637,6 +637,9 @@ const jest = {
 module.exports = {
     test, it: test, describe, expect, beforeAll, afterAll, beforeEach, afterEach, onTestFinished, mock, spyOn, jest, vi: jest,
     setSystemTime, setDefaultTimeout: (ms) => { state.defaultTimeout = ms; }, expectTypeOf: () => new Proxy({}, { get: () => () => {} }),
-    xit: test.skip, xtest: test.skip, xdescribe: describe.skip, fit: test.only, fdescribe: describe.only,
-    _state: state, _resetFile: resetFile, ExpectError,
+    xit: test.skip, xtest: test.skip, xdescribe: describe.skip,
 };
+// Jest's two more names, and what the runner and node:test use: not names of Bun's, so not listed.
+for (const [name, value] of Object.entries({ fit: test.only, fdescribe: describe.only, _state: state, _resetFile: resetFile, ExpectError })) {
+    Object.defineProperty(module.exports, name, { value });
+}

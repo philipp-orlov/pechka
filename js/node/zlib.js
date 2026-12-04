@@ -14,6 +14,15 @@ const constants = {
     INFLATERAW: 6, UNZIP: 7, Z_MIN_WINDOWBITS: 8, Z_MAX_WINDOWBITS: 15, Z_DEFAULT_WINDOWBITS: 15, Z_MIN_CHUNK: 64,
     Z_MAX_CHUNK: Infinity, Z_DEFAULT_CHUNK: 16384, Z_MIN_MEMLEVEL: 1, Z_MAX_MEMLEVEL: 9, Z_DEFAULT_MEMLEVEL: 8,
     Z_MIN_LEVEL: -1, Z_MAX_LEVEL: 9, Z_DEFAULT_LEVEL: -1,
+    BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH: -17, ZSTD_c_ldmHashLog: 161, ZSTD_c_ldmMinMatch: 162, ZSTD_c_ldmBucketSizeLog: 163,
+    ZSTD_c_ldmHashRateLog: 164, ZSTD_c_jobSize: 401, ZSTD_c_overlapLog: 402, ZSTD_error_no_error: 0,
+    ZSTD_error_GENERIC: 1, ZSTD_error_prefix_unknown: 10, ZSTD_error_version_unsupported: 12, ZSTD_error_frameParameter_unsupported: 14,
+    ZSTD_error_frameParameter_windowTooLarge: 16, ZSTD_error_corruption_detected: 20, ZSTD_error_checksum_wrong: 22, ZSTD_error_literals_headerWrong: 24,
+    ZSTD_error_dictionary_corrupted: 30, ZSTD_error_dictionary_wrong: 32, ZSTD_error_dictionaryCreation_failed: 34, ZSTD_error_parameter_unsupported: 40,
+    ZSTD_error_parameter_combination_unsupported: 41, ZSTD_error_parameter_outOfBound: 42, ZSTD_error_tableLog_tooLarge: 44, ZSTD_error_maxSymbolValue_tooLarge: 46,
+    ZSTD_error_maxSymbolValue_tooSmall: 48, ZSTD_error_stabilityCondition_notRespected: 50, ZSTD_error_stage_wrong: 60, ZSTD_error_init_missing: 62,
+    ZSTD_error_memory_allocation: 64, ZSTD_error_workSpace_tooSmall: 66, ZSTD_error_dstSize_tooSmall: 70, ZSTD_error_srcSize_wrong: 72,
+    ZSTD_error_dstBuffer_null: 74, ZSTD_error_noForwardProgress_destFull: 80, ZSTD_error_noForwardProgress_inputEmpty: 82,
 };
 
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto
@@ -138,7 +147,9 @@ class ZlibBase extends Transform {
 }
 
 const { promisify } = require('node/util');
-const zlib = { constants, codes: { Z_OK: 0, Z_STREAM_END: 1, Z_NEED_DICT: 2, Z_ERRNO: -1, Z_STREAM_ERROR: -2, Z_DATA_ERROR: -3 } };
+const codes = { Z_OK: 0, Z_STREAM_END: 1, Z_NEED_DICT: 2, Z_ERRNO: -1, Z_STREAM_ERROR: -2, Z_DATA_ERROR: -3, Z_MEM_ERROR: -4, Z_BUF_ERROR: -5, Z_VERSION_ERROR: -6 };
+for (const name of Object.keys(codes)) codes[codes[name]] = name;  // and each number's name, as Node
+const zlib = { constants, codes };
 for (const kind of Object.keys(kinds)) {
     const C = class extends ZlibBase { constructor(opts) { super(kind, opts); } };
     Object.defineProperty(C, 'name', { value: kind });
@@ -149,7 +160,10 @@ for (const kind of Object.keys(kinds)) {
     zlib[lower + 'Sync'] = sync;
     zlib[lower] = asyncFor(sync);
 }
-Object.assign(zlib, constants);
+// The constants are the module's own too, as in Node: there to read, left out when the names are listed.
+for (const name of Object.keys(constants)) {
+    if (!/^(BROTLI|ZSTD)_/.test(name)) Object.defineProperty(zlib, name, { value: constants[name] });
+}
 zlib.crc32 = (data, value = 0) => nz.crc32(typeof data === 'string' ? data : input(data), value);
 Object.assign(constants, {
     BROTLI_DECODE: 8, BROTLI_ENCODE: 9, ZSTD_COMPRESS: 10, ZSTD_DECOMPRESS: 11, BROTLI_OPERATION_PROCESS: 0,

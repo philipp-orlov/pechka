@@ -325,6 +325,8 @@ Object.defineProperty(execFile, promisify.custom, {
     }),
 });
 
-module.exports = { ChildProcess, spawn, exec, execFile, spawnSync, execSync, execFileSync, fork, _forkChild() {} };
+module.exports = { ChildProcess, spawn, exec, execFile, spawnSync, execSync, execFileSync, fork };
+// Node's own name, which Bun does not list.
+Object.defineProperty(module.exports, '_forkChild', { value() {} });
 // For the script runners (internal/scripts.js, internal/install.js): not one of Node's names, so not enumerable.
 Object.defineProperty(module.exports, 'shellOf', { value: shellOf });

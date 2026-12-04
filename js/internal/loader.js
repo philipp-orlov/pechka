@@ -853,9 +853,10 @@ function namespaceOf(m) {
         }
         if (m.kind === 'builtin' && typeof ex === 'object') {
             // Builtins export methods that are not enumerable on some classes; their own names are what Node offers.
+            // Such a name can be imported, and is not among the names the namespace lists.
             for (const k of Object.getOwnPropertyNames(ex)) {
                 if (k === 'default' || Object.prototype.hasOwnProperty.call(ns, k)) continue;
-                Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: true });
+                Object.defineProperty(ns, k, { get: () => m.exports[k], enumerable: false });
             }
         }
     }
