@@ -39,7 +39,8 @@ function functionText(fn) {
     // The name as Bun shows it: an accessor's without "get " or "set ", a bound function's without one "bound ", and
     // none for a method under a symbol.
     let name = fn.name;
-    if (typeof name !== 'string' || name.charCodeAt(0) === 91) name = '';
+    // (A built-in of Bun keeps the symbol's name: a module that stands for one lists the function in internal.namedBySymbol.)
+    if (typeof name !== 'string' || (name.charCodeAt(0) === 91 && !(internal.namedBySymbol !== undefined && internal.namedBySymbol.has(fn)))) name = '';
     else if (name.startsWith('get ') || name.startsWith('set ')) name = name.slice(4);
     else if (name.startsWith('bound ')) name = name.slice(6);
     if (/^class\b/.test(src)) {

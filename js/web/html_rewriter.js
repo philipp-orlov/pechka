@@ -487,6 +487,8 @@ const attributeIteratorProto = makeProto('AttributeIterator', {
     },
     [Symbol.iterator]() { return this; },
 });
+if (internal.namedBySymbol === undefined) internal.namedBySymbol = new WeakSet();
+internal.namedBySymbol.add(attributeIteratorProto[Symbol.iterator]);
 
 const elementProto = makeProto('Element', {
     after(content_) {
