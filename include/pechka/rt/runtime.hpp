@@ -146,6 +146,7 @@ void installDnsNatives(Runtime& rt, script::Value& native);
 void installUdpNatives(Runtime& rt, script::Value& native);
 void installProcessNatives(Runtime& rt, script::Value& native);
 void installFsMoreNatives(Runtime& rt, script::Value& native);
+void installImageNatives(Runtime& rt, script::Value& native);
 void installSqliteNatives(Runtime& rt, script::Value& native);
 void installHashNatives(Runtime& rt, script::Value& native);
 void installProtoNatives(Runtime& rt, script::Value& native);

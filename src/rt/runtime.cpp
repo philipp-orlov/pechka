@@ -125,6 +125,7 @@ void Runtime::install()
     installUdpNatives(*this, native);
     installProcessNatives(*this, native);
     installFsMoreNatives(*this, native);
+    installImageNatives(*this, native);
     installSqliteNatives(*this, native);
     installHashNatives(*this, native);
     installProtoNatives(*this, native);

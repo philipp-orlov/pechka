@@ -180,6 +180,10 @@ add_library(pechka_rt STATIC
     src/native/natives_udp.cpp
     src/native/natives_process.cpp
     src/native/natives_fs_more.cpp
+    src/native/natives_image.cpp
+    src/native/image_png.cpp
+    src/native/image_jpeg.cpp
+    src/native/image_ops.cpp
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
     src/native/natives_proto.cpp

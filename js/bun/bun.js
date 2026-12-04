@@ -221,6 +221,7 @@ const Bun = {
     get ModuleGraph() { return require('bun/module_graph').ModuleGraph; },
     get Terminal() { return require('bun/terminal').Terminal; },
     get WebView() { return require('bun/webview').WebView; },
+    get Image() { return require('bun/image').Image; },
     get cron() { return require('bun/cron_csrf').cron; },
     get CSRF() { return require('bun/cron_csrf').CSRF; },
     get XML() { return require('bun/xml').XML; },

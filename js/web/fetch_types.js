@@ -71,6 +71,7 @@ class Blob {
         return new Blob([bytes], { type: contentType });
     }
     async text() { return dec(this._bytes()); }
+    image() { return new (require('bun/image').Image)(this, arguments[0]); }
     async arrayBuffer() { const b = this._bytes(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
     async bytes() { return new Uint8Array(this._bytes()); }
     async json() { return JSON.parse(await this.text()); }
@@ -325,6 +326,11 @@ function extractBody(init, keepalive) {
     }
     if (typeof init === 'object' && (typeof init[Symbol.asyncIterator] === 'function')) {
         return { source: ReadableStream.from(init), type: null };
+    }
+    // A Bun.Image pipeline (the hook is there once the module is loaded).
+    if (internal.imageBody !== undefined && typeof init === 'object') {
+        const image = internal.imageBody(init);
+        if (image !== null) return image;
     }
     return { source: enc(String(init)), type: null, text: true };
 }
