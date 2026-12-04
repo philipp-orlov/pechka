@@ -15,8 +15,19 @@ function fetch(input, init) {
     }
 }
 
-function start(input, init) {
+/// fetch of a Bun.FetchSession: the session takes the place of the one `init` names.
+function fetchWith(session, count, input, init) {
+    try {
+        if (count === 0) throw Object.assign(new TypeError('fetch() expects a string but received no arguments.'), { code: 'ERR_MISSING_ARGS' });
+        return start(input, init, session);
+    } catch (e) {
+        return Promise.reject(e);
+    }
+}
+
+function start(input, init, session) {
     const request = new Request(input, init);
+    if (session !== undefined) request._extra = { ...request._extra, session };
     const signal = request._signal;  // null: none was given
     if (signal !== null && signal.aborted) throw signal.reason;
     const url = request._parsedUrl || new URL(request.url);
@@ -64,4 +75,4 @@ async function fetchFile(url) {
 }
 
 fetch.preconnect = () => {};
-module.exports = { fetch };
+module.exports = { fetch, fetchWith };

@@ -1,0 +1,174 @@
+FetchSession 0 [object FetchSession] FetchSession
+close function close 0 true true false false
+fetch undefined undefined undefined undefined true false true
+Symbol(Symbol.dispose) function dispose 1 false false true false
+{
+  value: "FetchSession",
+  writable: false,
+  enumerable: false,
+  configurable: true,
+}
+[] true bound fetch 1 undefined [ "length", "name" ]
+FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+null => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+undef => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+str THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: options must be an object
+arr => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+fn => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy 8080 THROW TypeError ERR_INVALID_ARG_TYPE The "proxy" argument must be a string, a URL, an object with a "url", or false. Received type number (8080)
+proxy {} THROW TypeError ERR_INVALID_ARG_TYPE The "proxy" argument must be a string, a URL, an object with a "url", or false. Received an instance of Object
+proxy true THROW TypeError ERR_INVALID_ARG_TYPE The "proxy" argument must be a string, a URL, an object with a "url", or false. Received type boolean (true)
+proxy false => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy "" => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy null => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy str => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy bad THROW TypeError ERR_INVALID_ARG_VALUE fetch() proxy URL is invalid
+proxy url obj => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy URL => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+proxy url num THROW TypeError ERR_INVALID_ARG_VALUE fetch() proxy URL is invalid
+proxy ftp => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+csi THROW TypeError ERR_INVALID_ARG_TYPE The "tls.checkServerIdentity" property must be of type function. Received number
+tls 1 THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'tls' must be an object
+tls true THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'tls' must be an object
+tls null => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+tls str THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'tls' must be an object
+tls ca num THROW TypeError ERR_INVALID_ARG_TYPE TLSOptions.ca must be of type string, ArrayBuffer, Blob, array of <string, ArrayBuffer, or Blob>, or null
+tls ru THROW TypeError ERR_INVALID_ARG_TYPE TLSOptions.rejectUnauthorized must be a boolean
+ka 1 THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive' must be a boolean or an object
+ka false => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+ka true => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+ka str THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive' must be a boolean or an object
+ka null => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+ka idle str THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive.idleTimeout' must be a positive number
+ka idle neg THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive.idleTimeout' must be a positive number
+ka idle 0 THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive.idleTimeout' must be a positive number
+ka idle NaN THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'keepAlive.idleTimeout' must be a positive number
+ka idle big => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+ka idle 1.5 => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+ka max str THROW TypeError ERR_INVALID_ARG_TYPE The "keepAlive.maxIdleSockets" property must be of type number. Received string
+ka max neg THROW RangeError ERR_OUT_OF_RANGE The value of "keepAlive.maxIdleSockets" is out of range. It must be >= 1 and <= 65535. Received -1
+ka max 0 THROW RangeError ERR_OUT_OF_RANGE The value of "keepAlive.maxIdleSockets" is out of range. It must be >= 1 and <= 65535. Received 0
+ka max 1.5 THROW TypeError ERR_INVALID_ARG_TYPE The "keepAlive.maxIdleSockets" property must be of type integer. Received number
+unix num THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'unix' must be a non-empty string
+unix str => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+unix empty THROW TypeError ERR_INVALID_ARG_TYPE FetchSession: 'unix' must be a non-empty string
+unknown => FetchSession {
+  close: [Function: close],
+  fetch: [Function: fetch],
+  [Symbol(Symbol.dispose)]: [Function: dispose],
+}
+close => undefined
+close2 => undefined
+dispose => undefined
+close.call THROW TypeError ERR_INVALID_THIS Expected this to be instanceof FetchSession, but received an instance of Object
+fetch.call THROW TypeError undefined The FetchSession.fetch getter can only be used on instances of FetchSession
+fetch after close => Promise { <resolved> }
+hi
+hi
+session bad => Promise { <resolved> }
+sess 1 hi
+sess x hi
+sess [object Object] hi
+sess null hi
+sess undefined hi
+sess [object FetchSession] hi
+bound
+ok /plain1 c0
+ok /a1 c1
+ok /a2 c1
+ok /b1 c2
+ok /plain2 c0
+ok /viaopt-a c1
+ok /a3 c1
+ok /a-after-close c3
+ok /a-after-close2 c3
+ok /k1 c4
+ok /k2 c5
+ok /c1 c6
+ok /c2 c7
+sess 1 TypeError ERR_INVALID_ARG_TYPE fetch: 'session' must be a Bun.FetchSession
+sess x TypeError ERR_INVALID_ARG_TYPE fetch: 'session' must be a Bun.FetchSession
+sess [object Object] TypeError ERR_INVALID_ARG_TYPE fetch: 'session' must be a Bun.FetchSession
+sess null ok /s c0
+ok /req c3 ok /reqobj
+TypeError ERR_MISSING_ARGS fetch() expects a string but received no arguments.
+TypeError ECONNREFUSED ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+3
+ok /post
+exit 0

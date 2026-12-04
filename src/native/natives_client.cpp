@@ -124,6 +124,14 @@ struct ClientState
     /// The callbacks of the thread's exchanges, by id: JavaScript values stay on the program's thread.
     std::unordered_map<double, std::vector<Value>> callbacks;
     double nextMoved = kMovedIds;
+    /// The pools of the Bun.FetchSession objects, by id: clients on the runtime's loop, made when first needed.
+    struct Session
+    {
+        std::chrono::milliseconds idle{0};  ///< 0: the client's own idle time
+        std::unique_ptr<http::Client> client, insecure;
+    };
+    std::unordered_map<double, Session> sessions;
+    double nextSession = 1;
     /// Whether each open WebSocket holds the loop, by id (wsRef).
     std::unordered_map<double, std::shared_ptr<bool>> socketHolds;
     static constexpr double kMovedIds = double(std::uint64_t(1) << 40);  ///< ids from here on are the thread's
@@ -132,13 +140,13 @@ struct ClientState
 /// The names a request is read by, made once: a name given as text is looked up in the table of names at each read.
 struct RequestKeys
 {
-    Value method, host, port, tls, target, headers, body, timeout, keepAlive, insecure;
+    Value method, host, port, tls, target, headers, body, timeout, keepAlive, insecure, session;
     /// Holding nothing (when the runtime ends).
     explicit RequestKeys(const Value&) {}
     explicit RequestKeys(script::Context& c)
         : method(c.str("method")), host(c.str("host")), port(c.str("port")), tls(c.str("tls")), target(c.str("target")),
           headers(c.str("headers")), body(c.str("body")), timeout(c.str("timeout")), keepAlive(c.str("keepAlive")),
-          insecure(c.str("insecure"))
+          insecure(c.str("insecure")), session(c.str("session"))
     {}
 };
 
@@ -193,15 +201,20 @@ void installClientNatives(Runtime& rt, Value& native)
         state->callbacks.clear();
         state->client.reset();
         state->insecure.reset();
+        state->sessions.clear();
         *keys = RequestKeys(Value());
     });
 
     def(ctx, n, "request", [&rt, state, keys](CallInfo& ci) -> Value {
         const Value o = ci.arg(0);
         const bool insecure = o.get(keys->insecure).toBool();
+        const Value sid = o.get(keys->session);
+        const auto sit = sid.isNumber() ? state->sessions.find(sid.toDouble()) : state->sessions.end();
+        ClientState::Session* session = sit == state->sessions.end() ? nullptr : &sit->second;
         Runtime* rtp = &rt;
         rt.ref();
-        if (state->local + state->moved > 0) {
+        // (A session's exchanges stay on the runtime's loop, where its clients are.)
+        if (!session && state->local + state->moved > 0) {
             // Another exchange is under way: this one goes to the client thread.
             if (!state->thread)
                 state->thread = std::make_unique<ClientThread>(rt.loop());
@@ -261,10 +274,13 @@ void installClientNatives(Runtime& rt, Value& native)
             });
             return Value(insecure ? -id : id);
         }
-        std::unique_ptr<http::Client>& client = insecure ? state->insecure : state->client;
+        std::unique_ptr<http::Client>& client = session ? (insecure ? session->insecure : session->client)
+                                                : (insecure ? state->insecure : state->client);
         if (!client) {
             http::ClientOptions options;
             options.verifyPeer = !insecure;
+            if (session && session->idle.count() > 0)
+                options.idleTimeout = session->idle;
             client = std::make_unique<http::Client>(rt.loop(), options);
         }
         // The callbacks hold the JavaScript functions; the client lets go of them when the exchange ends.
@@ -426,10 +442,39 @@ void installClientNatives(Runtime& rt, Value& native)
             }
             return Value::undefined();
         }
+        if (ci.arg(1).isNumber()) {
+            const auto it = state->sessions.find(ci.arg(1).toDouble());
+            if (it != state->sessions.end())
+                if (http::Client* client = (id < 0 ? it->second.insecure : it->second.client).get())
+                    client->cancel(std::uint64_t(id < 0 ? -id : id));
+            return Value::undefined();
+        }
         if (id < 0 && state->insecure)
             state->insecure->cancel(std::uint64_t(-id));
         else if (id > 0 && state->client)
             state->client->cancel(std::uint64_t(id));
+        return Value::undefined();
+    }, 1);
+    // session(idle ms) -> id: a pool of connections of its own for the requests that name it (Bun.FetchSession).
+    def(ctx, n, "session", [state](CallInfo& ci) -> Value {
+        const double id = state->nextSession++;
+        state->sessions[id].idle = std::chrono::milliseconds(std::int64_t(ci.arg(0).toDouble()));
+        return Value(id);
+    }, 1);
+    // sessionClose(id): the session's idle connections close. A client with no exchange under way goes too; the next
+    // request makes it again.
+    def(ctx, n, "sessionClose", [state](CallInfo& ci) -> Value {
+        const auto it = state->sessions.find(ci.arg(0).toDouble());
+        if (it == state->sessions.end())
+            return Value::undefined();
+        for (std::unique_ptr<http::Client>* client : {&it->second.client, &it->second.insecure}) {
+            if (!*client)
+                continue;
+            if ((*client)->stats().active == 0)
+                client->reset();
+            else
+                (*client)->closeIdle();
+        }
         return Value::undefined();
     }, 1);
 }

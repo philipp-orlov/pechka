@@ -543,7 +543,7 @@ class Request {
         this._referrer = init.referrer !== undefined ? String(init.referrer) : 'about:client';
         this._integrity = init.integrity || '';
         this._duplex = init.duplex;
-        this._extra = { proxy: init.proxy, tls: init.tls, unix: init.unix, verbose: init.verbose, decompress: init.decompress, timeout: init.timeout };
+        this._extra = { proxy: init.proxy, tls: init.tls, unix: init.unix, verbose: init.verbose, decompress: init.decompress, timeout: init.timeout, session: init.session };
         let body = init.body !== undefined ? init.body : null;
         if (body === null && base && base._bodyState && base._bodyState.source !== null && init.body === undefined) {
             if (base.bodyUsed) throw new TypeError('Cannot construct a Request with a Request whose body was used');

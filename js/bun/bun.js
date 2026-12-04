@@ -217,6 +217,7 @@ const Bun = {
     get redis() { return require('bun/redis').redis; },
     get FileSystemRouter() { return require('bun/fs_router').FileSystemRouter; },
     get Archive() { return require('bun/archive').Archive; },
+    get FetchSession() { return require('bun/fetch_session').FetchSession; },
     get Terminal() { return require('bun/terminal').Terminal; },
     get WebView() { return require('bun/webview').WebView; },
     get cron() { return require('bun/cron_csrf').cron; },

@@ -124,10 +124,24 @@ function start(request, url, redirects, body) {
     if (host.startsWith('[')) host = host.slice(1, -1);
     const port = url.port ? Number(url.port) : tls ? 443 : 80;
     // Bun offers br too; its decoder is not here yet (match-bun.md T2-01).
-    const [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, br, zstd' : 'identity',
+    let [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, br, zstd' : 'identity',
         body === null ? null : body.length);
+    // A Bun.FetchSession: its pool of connections, and its settings where the request has none.
+    let session, tlsOptions = extra.tls;
+    if (extra.session !== undefined && extra.session !== null) {
+        const sessions = require('bun/fetch_session');
+        const s = sessions.stateOf(extra.session);
+        session = sessions.poolOf(s);
+        if (!tlsOptions) tlsOptions = s.tls;
+        if (!s.keepAlive) {
+            // As Bun: no connection header, and the connection closes after the response.
+            keepAlive = false;
+            const at = headers.indexOf('connection');
+            if (at >= 0 && at % 2 === 0 && headers[at + 1] === 'keep-alive') headers.splice(at, 2);
+        }
+    }
     // `tls: { rejectUnauthorized: false }` (Bun), or NODE_TLS_REJECT_UNAUTHORIZED=0: no certificate check.
-    const insecure = tls && ((extra.tls && extra.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
+    const insecure = tls && ((tlsOptions && tlsOptions.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
     let inflater = null;  // a gzip or deflate body: inflated as it comes
     return new Promise((resolve, reject) => {
         let incoming = null;  // the body of the response being received
@@ -135,7 +149,7 @@ function start(request, url, redirects, body) {
         let response = null;
         const id = nclient.request(
             { method: request.method, host, port, tls, insecure, target: url.pathname + url.search, headers, body, timeout: extra.timeout,
-              keepAlive },
+              keepAlive, session },
             (status, reason, flat) => {
                 const coding = decompress ? rawHeader(flat, 'content-encoding') : null;
                 if (coding !== null) {
@@ -144,7 +158,7 @@ function start(request, url, redirects, body) {
                         inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1);
                 }
                 // The body's pieces are kept as they arrive; a stream is made of them only if the program asks for one.
-                incoming = request.method === 'HEAD' || status === 204 || status === 304 ? null : new IncomingBody(() => nclient.cancel(id));
+                incoming = request.method === 'HEAD' || status === 204 || status === 304 ? null : new IncomingBody(() => nclient.cancel(id, session));
                 response = responseFromNetwork(status, reason, flat, incoming, url.href, redirects > 0);
                 if (kRedirects.has(status) && request.redirect !== 'manual' && rawHeader(flat, 'location') !== null) {
                     // The body of a redirect is not wanted: the next request follows when this one ends.
@@ -185,12 +199,12 @@ function start(request, url, redirects, body) {
             e.code = 'ZlibError';
             incoming.fail(e);
             incoming = null;
-            nclient.cancel(id);
+            nclient.cancel(id, session);
             return null;
         }
         if (signal !== null) {
-            if (signal.aborted) nclient.cancel(id);
-            else signal.addEventListener('abort', () => nclient.cancel(id), { once: true });
+            if (signal.aborted) nclient.cancel(id, session);
+            else signal.addEventListener('abort', () => nclient.cancel(id, session), { once: true });
         }
     });
 
