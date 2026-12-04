@@ -1,0 +1,11 @@
+flags 0 0 0 0 undefined false
+null null null true code 0
+first true true true
+undefined
+code 0 true true 0 false
+close undefined true 1
+Terminal 4
+code 3
+ended [ 0, null, true ] true
+hangup true true
+exit 0

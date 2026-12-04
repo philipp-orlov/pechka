@@ -1,5 +1,5 @@
 # Sourced by the win_*.sh scripts (Git Bash): the folders, and vc, which runs a command with the Visual Studio tools.
-# The folder of pechka's is next to its libraries' folders; the builds are in build/ next to them.
+# The builds are in build/ next to the folder of pechka's.
 P="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$(cd "$P/.." && pwd)"
 B="$D/build"

@@ -10,9 +10,10 @@
 //   close(fd)               stop watching and close.
 //   spawn(options, onExit)  {pid, stdin, stdout, stderr} or -errno; onExit(exitCode, signal) once.
 //   spawnSync(options)      {status, signal, stdout, stderr, timedOut, overflow} or -errno.
-//   ptyOpen(cols, rows)     [master, slave] of a new pseudo-terminal or -errno (POSIX); ptyResize, ptyFlags,
+//   ptyOpen(cols, rows)     [master, slave] of a new pseudo-terminal or -errno; on Windows [master's read end, the
+//                           console's number, master's write end] of a pseudo console. ptyResize, ptyFlags,
 //                           ptySetFlag and ptyRaw work on the master (Bun.Terminal).
-//   readRef(fd, hold)       whether a descriptor that reads or writes holds the loop (POSIX).
+//   readRef(fd, hold)       whether a descriptor that reads or writes holds the loop.
 //   nonblock(fd)            make a descriptor of the program's own (a pipe end) fit for readStart and write (POSIX).
 //
 // On Windows a descriptor has no readiness to watch: a pipe made for a child is overlapped, with a read and a write in
@@ -68,6 +69,62 @@ struct ThreadReader
     bool posted = false;  ///< a delivery is queued on the loop
 };
 
+/// A pseudo console (ConPTY) of Bun.Terminal. Its number stands for the slave of a POSIX terminal: spawn gives a child
+/// the console when the child's stdin is that number, and close(number) closes the console once no child is on it. The
+/// master is two descriptors: the console's output to read and its input to write. Closing the first one hangs up.
+struct Pty
+{
+    void* console = nullptr;  ///< HPCON
+    int readFd = -1, writeFd = -1;
+    int children = 0;          ///< children on the console that have not exited
+    bool slaveClosed = false;  ///< close(number) came: the console goes with its last child
+};
+
+struct PtyApi
+{
+    HRESULT(WINAPI* create)(COORD, HANDLE, HANDLE, DWORD, void**) = nullptr;
+    HRESULT(WINAPI* resize)(void*, COORD) = nullptr;
+    void(WINAPI* close)(void*) = nullptr;
+    PtyApi()
+    {
+        // (Windows 10 1809 and later.)
+        const HMODULE kernel = ::GetModuleHandleW(L"kernel32.dll");
+        create = reinterpret_cast<decltype(create)>(::GetProcAddress(kernel, "CreatePseudoConsole"));
+        resize = reinterpret_cast<decltype(resize)>(::GetProcAddress(kernel, "ResizePseudoConsole"));
+        close = reinterpret_cast<decltype(close)>(::GetProcAddress(kernel, "ClosePseudoConsole"));
+    }
+};
+
+const PtyApi& ptyApi()
+{
+    static const PtyApi api;
+    return api;
+}
+
+std::map<int, Pty>& ptys()
+{
+    static std::map<int, Pty> all;  // (the loop's thread only)
+    return all;
+}
+
+void closePty(int id)
+{
+    const auto it = ptys().find(id);
+    if (it == ptys().end())
+        return;
+    // The console ends its children, writes what is left and closes its end of the output: the reader sees the end.
+    ptyApi().close(it->second.console);
+    ptys().erase(it);
+}
+
+/// A child on the console `id` has exited.
+void ptyChildEnded(int id)
+{
+    const auto it = ptys().find(id);
+    if (it != ptys().end() && --it->second.children == 0 && it->second.slaveClosed)
+        closePty(id);
+}
+
 struct Pipe : std::enable_shared_from_this<Pipe>
 {
     int fd = -1;
@@ -76,6 +133,7 @@ struct Pipe : std::enable_shared_from_this<Pipe>
     Value onData;
     bool reading = false;
     bool refHeld = false;
+    bool unrefd = false;  ///< the program let go of it (readRef): it does not hold the loop
     bool closed = false;
     struct Pending
     {
@@ -116,7 +174,7 @@ struct Io : std::enable_shared_from_this<Io>
     /// Hold the loop while the pipe reads or has writes waiting.
     void rearm(Pipe& p)
     {
-        const bool wantRef = p.reading || !p.writes.empty();
+        const bool wantRef = !p.unrefd && (p.reading || !p.writes.empty());
         if (wantRef != p.refHeld) {
             wantRef ? rt.ref() : rt.unref();
             p.refHeld = wantRef;
@@ -341,6 +399,17 @@ struct Io : std::enable_shared_from_this<Io>
 
     void close(int fd)
     {
+        if (const auto pty = ptys().find(fd); pty != ptys().end()) {
+            pty->second.slaveClosed = true;
+            if (pty->second.children == 0)
+                closePty(fd);
+            return;
+        }
+        for (const auto& [id, pty] : ptys())
+            if (pty.readFd == fd) {
+                closePty(id);  // the master: a hangup
+                break;
+            }
         auto it = pipes.find(fd);
         if (it != pipes.end()) {
             std::shared_ptr<Pipe> p = it->second;
@@ -609,6 +678,7 @@ struct ExitWatch
     HANDLE wait = nullptr;
     net::Completion exited;
     Value onExit;
+    int pty = 0;  ///< the pseudo console the child is on, else 0
 };
 
 void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<ExitWatch>>& all)
@@ -616,6 +686,8 @@ void finishExit(std::shared_ptr<ExitWatch> w, std::map<int, std::shared_ptr<Exit
     if (w->wait)
         ::UnregisterWaitEx(w->wait, nullptr);
     w->wait = nullptr;
+    if (w->pty)
+        ptyChildEnded(w->pty);
     sys::ChildStatus st;
     sys::waitChild(w->pid, true, st);
     all.erase(w->pid);
@@ -789,7 +861,13 @@ void installIoNatives(Runtime& rt, Value& native)
     }, 0);
 
     def(ctx, n, "spawn", [&rt, &ctx, io, exits](CallInfo& ci) -> Value {
-        const sys::SpawnOptions o = spawnOptions(ci.arg(0));
+        sys::SpawnOptions o = spawnOptions(ci.arg(0));
+#if defined(_WIN32)
+        // A child whose stdin is a pseudo console's number (Bun.Terminal) is on that console.
+        const auto pty = o.stdio[0] == sys::SpawnOptions::Stdio::Fd ? ptys().find(o.stdioFd[0]) : ptys().end();
+        if (pty != ptys().end())
+            o.pseudoConsole = pty->second.console;
+#endif
         sys::SpawnResult r;
         if (const int e = sys::spawnChild(o, r))
             return Value(-e);
@@ -801,6 +879,10 @@ void installIoNatives(Runtime& rt, Value& native)
         rt.ref();
         auto& all = *exits;
 #if defined(_WIN32)
+        if (pty != ptys().end()) {
+            w->pty = pty->first;
+            ++pty->second.children;
+        }
         for (int fd : {r.stdinFd, r.stdoutFd, r.stderrFd})
             if (fd >= 0)
                 io->overlappedFds.insert(fd);
@@ -872,12 +954,6 @@ void installIoNatives(Runtime& rt, Value& native)
         out.set("overflow", Value(r.overflow));
         return out;
     }, 1);
-#if !defined(_WIN32)
-    // A descriptor that readStart and write may use: its reads and writes do not wait.
-    def(ctx, n, "nonblock", [](CallInfo& ci) -> Value {
-        const int fd = ci.arg(0).toInt();
-        return Value(::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK) == 0 ? 0 : -errno);
-    }, 1);
     def(ctx, n, "readRef", [io](CallInfo& ci) -> Value {
         const auto it = io->pipes.find(ci.arg(0).toInt());
         if (it != io->pipes.end()) {
@@ -886,6 +962,63 @@ void installIoNatives(Runtime& rt, Value& native)
         }
         return Value::undefined();
     }, 2);
+#if defined(_WIN32)
+    // A pseudo console: [the master's read end, the console's number, the master's write end] or -errno. The console
+    // has no termios: its flags read as -ENOSYS, and a flag or raw mode set does nothing (the child sets its console's
+    // modes itself).
+    def(ctx, n, "ptyOpen", [&ctx](CallInfo& ci) -> Value {
+        const PtyApi& api = ptyApi();
+        if (!api.create)
+            return Value(-ENOSYS);
+        HANDLE inRead = nullptr, inWrite = nullptr, outRead = nullptr, outWrite = nullptr;
+        if (!::CreatePipe(&inRead, &inWrite, nullptr, 0))
+            return Value(-sys::errnoOfWin32(::GetLastError()));
+        if (!::CreatePipe(&outRead, &outWrite, nullptr, 0)) {
+            const DWORD e = ::GetLastError();
+            ::CloseHandle(inRead);
+            ::CloseHandle(inWrite);
+            return Value(-sys::errnoOfWin32(e));
+        }
+        void* console = nullptr;
+        const HRESULT hr = api.create(COORD{SHORT(ci.arg(0).toInt()), SHORT(ci.arg(1).toInt())}, inRead, outWrite, 0, &console);
+        // (The console has its own copies of its ends.)
+        ::CloseHandle(inRead);
+        ::CloseHandle(outWrite);
+        if (FAILED(hr)) {
+            ::CloseHandle(inWrite);
+            ::CloseHandle(outRead);
+            return Value(-sys::errnoOfWin32(DWORD(HRESULT_CODE(hr))));
+        }
+        static int nextId = 1 << 20;  // (above every descriptor)
+        const int id = nextId++;
+        Pty& pty = ptys()[id];
+        pty.console = console;
+        pty.readFd = ::_open_osfhandle(intptr_t(outRead), _O_RDONLY | _O_BINARY);
+        pty.writeFd = ::_open_osfhandle(intptr_t(inWrite), _O_WRONLY | _O_BINARY);
+        Value out = ctx.array();
+        out.push(Value(pty.readFd));
+        out.push(Value(id));
+        out.push(Value(pty.writeFd));
+        return out;
+    }, 2);
+    def(ctx, n, "ptyResize", [](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        for (const auto& [id, pty] : ptys())
+            if (pty.readFd == fd) {
+                const HRESULT hr = ptyApi().resize(pty.console, COORD{SHORT(ci.arg(1).toInt()), SHORT(ci.arg(2).toInt())});
+                return Value(FAILED(hr) ? -EINVAL : 0);
+            }
+        return Value(-EBADF);
+    }, 3);
+    def(ctx, n, "ptyFlags", [](CallInfo&) -> Value { return Value(-ENOSYS); }, 1);
+    def(ctx, n, "ptySetFlag", [](CallInfo&) -> Value { return Value(0); }, 3);
+    def(ctx, n, "ptyRaw", [](CallInfo&) -> Value { return Value(0); }, 2);
+#else
+    // A descriptor that readStart and write may use: its reads and writes do not wait.
+    def(ctx, n, "nonblock", [](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        return Value(::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK) == 0 ? 0 : -errno);
+    }, 1);
     // A pseudo-terminal with Bun's line settings: the system's defaults and BRKINT, IXANY, IMAXBEL and UTF-8 input.
     // The master does not block and neither end passes to a child by itself (spawn gives the slave as 0, 1 and 2).
     def(ctx, n, "ptyOpen", [&ctx](CallInfo& ci) -> Value {

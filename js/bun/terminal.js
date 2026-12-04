@@ -1,5 +1,6 @@
 // Bun.Terminal: a pseudo-terminal that Bun.spawn gives a child as its stdin, stdout and stderr. The program writes to
-// the master and reads what the child prints from it. POSIX; Windows (ConPTY) is not there yet.
+// the master and reads what the child prints from it. On Windows the terminal is a pseudo console (ConPTY): the master
+// is two descriptors (`input` to write), and the console has no termios flags (they read as 0).
 'use strict';
 
 const { makeError } = require('internal/errors');
@@ -27,7 +28,7 @@ function Terminal() {
     const r = io.ptyOpen(validSize(options.cols) ? options.cols : 80, validSize(options.rows) ? options.rows : 24);
     if (typeof r === 'number') throw require('internal/errors').uvException(r, 'openpty');
     const s = {
-        master: r[0], slave: r[1], closed: false, ended: false, raw: false, drainQueued: false,
+        master: r[0], slave: r[1], input: r.length > 2 ? r[2] : r[0], closed: false, ended: false, raw: false, drainQueued: false,
         data: typeof options.data === 'function' ? options.data : undefined,
         exit: typeof options.exit === 'function' ? options.exit : undefined,
         drain: typeof options.drain === 'function' ? options.drain : undefined,
@@ -67,13 +68,13 @@ const methods = {
         else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
         else throw new Error('write() argument must be a string or ArrayBuffer');
         if (bytes.length === 0) return 0;
-        io.write(s.master, bytes, () => {
+        io.write(s.input, bytes, () => {
             // One `drain` for the writes of a turn, after the turn.
             if (s.drain === undefined || s.drainQueued || s.closed) return;
             s.drainQueued = true;
             setImmediate(() => {
                 s.drainQueued = false;
-                if (!s.closed && io.pendingWrites(s.master) === 0) call(s.drain, this);
+                if (!s.closed && io.pendingWrites(s.input) === 0) call(s.drain, this);
             });
         });
         return bytes.length;
@@ -103,6 +104,7 @@ const methods = {
         if (s.closed) return;
         s.closed = true;
         io.close(s.master);
+        if (s.input !== s.master) io.close(s.input);
         if (s.slave >= 0) io.close(s.slave);
         s.slave = -1;
         if (!s.ended) {

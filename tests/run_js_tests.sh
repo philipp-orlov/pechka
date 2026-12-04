@@ -30,7 +30,8 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     [ -f "$expected" ] || continue
     if [ -n "$WIN" ]; then
         [ -f "${t%.*}.win32.out" ] && expected="${t%.*}.win32.out"
-        # (Windows has no pseudo-terminal for Bun.Terminal, as in Bun, and no crontab: Bun.cron uses its scheduler.)
+        # (Bun.Terminal on Windows is a pseudo console, with no termios and no sh: bun_terminal_conpty.mjs tests it. Windows
+        # has no crontab: Bun.cron uses its scheduler.)
         case "$t" in
         bun_terminal.mjs | cron_os.mjs)
             echo "SKIP $t (POSIX only)"
@@ -38,6 +39,10 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
             continue
             ;;
         esac
+    elif [ "$t" = bun_terminal_conpty.mjs ]; then
+        echo "SKIP $t (Windows only)"
+        skip=$((skip + 1))
+        continue
     fi
     [ -n "$MAC" ] && [ -f "${t%.*}.darwin.out" ] && expected="${t%.*}.darwin.out"
     n=$((n + 1))

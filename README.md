@@ -196,20 +196,21 @@ are git submodules in `deps/`: you need no other checkout.
 
 ### Build on Windows
 
-Tested on Windows 11 x64 with Visual Studio 2022, LLVM 23.1.7 and Git for Windows, with the libraries in folders next
-to pechka's (`../libscript`, `../libcore`, `../libhttp`, `../libsql`, `../libnosql`). Run the scripts from Git Bash.
-They build into `../build`.
+Tested on Windows 11 x64 with Visual Studio 2022, LLVM 23.1.7 and Git for Windows. The libraries are the git
+submodules in `deps/`, as on Linux. Run the scripts from Git Bash. They build into `../build`.
 
 1. Install Visual Studio 2022 or its Build Tools with the C++ workload and a Windows 11 SDK.
 2. Install CMake, Ninja 1.10 or later and Git for Windows.
 3. Install LLVM, or unpack it into `../build/llvm`. MSVC's own compiler cannot build libscript.
-4. Run `tests/scripts/win_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
+4. Run `git submodule update --init`.
+5. Run `tests/scripts/win_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
    `../build/winprefix-mt`. You need no OpenSSL.
-5. Run `tests/scripts/win_cfg_release.sh`. Run it again after a change of a `CMakeLists.txt`.
-6. Run `tests/scripts/win_build_release.sh`. Find the executable at `../build/pechka-win64/pechka.exe` (17.7 MB).
-7. Run `tests/scripts/win_test.sh`. It runs the JavaScript, serve and compile tests. See [Windows](#-windows).
+6. Run `tests/scripts/win_cfg_release.sh`. Run it again after a change of a `CMakeLists.txt`. To build against your
+   own checkout of a library, add its `PECHKA_*_DIR` option.
+7. Run `tests/scripts/win_build_release.sh`. Find the executable at `../build/pechka-win64/pechka.exe` (18.9 MB).
+8. Run `tests/scripts/win_test.sh`. It runs the JavaScript, serve and compile tests. See [Windows](#-windows).
 
-With the submodules in `deps/`, open the "x64 Native Tools Command Prompt for VS 2022". Configure with `-G Ninja
+Without Git Bash, open the "x64 Native Tools Command Prompt for VS 2022". Configure with `-G Ninja
 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link
 -DCMAKE_AR=llvm-lib -DCMAKE_PREFIX_PATH=<the prefix of the four libraries>` and build as on Linux.
 
@@ -319,7 +320,8 @@ executable, a command line tool, and a WebSocket chat.
   `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members. Every
   name of Bun 1.4.5's `Bun` object is there.
 - `Bun.Terminal` and the `terminal` option of `Bun.spawn`: a child on a pseudo-terminal, with `write`, `resize`,
-  `setRawMode`, the mode flags and the `data`, `exit` and `drain` callbacks (POSIX; not Windows yet).
+  `setRawMode`, the mode flags and the `data`, `exit` and `drain` callbacks. On Windows the terminal is a pseudo
+  console (ConPTY).
 - `Bun.WebView` on the Chrome backend: a headless browser over the DevTools pipe or a WebSocket; `navigate`,
   `evaluate`, `click`, `type`, `press`, `scroll`, `screenshot`, `resize`, the console, and raw `cdp` calls and
   events. The `webkit` backend (macOS) is not there.
@@ -403,7 +405,7 @@ the event loop is IOCP.
   the keys that it writes. DSA, Ed448, X448 and secp224r1 are not there. An error has a code `ERR_OSSL_...` as on
   Linux, but not OpenSSL's message. AES key wrap, and AES-GCM with a nonce that is not 12 bytes or a tag shorter than
   12 bytes, are done over CNG's AES.
-- **One executable.** `pechka.exe` is 17.7 MB and needs nothing beside it: the C++ runtime is built in, and the C
+- **One executable.** `pechka.exe` is 18.9 MB and needs nothing beside it: the C++ runtime is built in, and the C
   runtime is the one in Windows 10 and later. The crypto, TLS and DNS libraries of Windows load at their first use.
 - **Windows behavior.** `process.platform` is `win32`, `path` is `path.win32`, and file names are UTF-8. The shell of
   `child_process` and of package scripts is `cmd.exe`. `build --compile` makes a `.exe`.
@@ -422,16 +424,24 @@ the event loop is IOCP.
   1803 and later), and `fs.stat` shows the socket as a socket.
 - **Archives.** `Bun.Archive` keeps only the read-only bit of a file mode. It makes symbolic links only with Developer
   Mode. Windows removes a dot at the end of a name, so extraction of an entry named `...` fails.
-- **Not done yet.** The bundler walks the module graph in JavaScript, not in C++. `Bun.Terminal` (no ConPTY),
-  `fs.watch` and `Bun.cron` in the system's scheduler are not written for Windows.
+- **`fs.watch`.** A watcher is a thread that waits on `ReadDirectoryChangesW`. A recursive watcher gets the names below
+  the directory with `\`, as Node gives them on Windows. A file is watched through its directory.
+- **`Bun.Terminal`.** The terminal is a pseudo console (ConPTY, Windows 10 1809 and later). A child on it gets the
+  console's size, and `resize` changes it. What the child prints comes back as the console draws it, with escape
+  sequences. The console has no termios: the four flag members are 0, and `setRawMode` and a flag set do nothing.
+  The stream ends when the last child on the console exits after `close` of the terminal's slave, as on POSIX, and
+  `close` ends the children. `\x03` reaches a child as Ctrl+C, but not when pechka itself was started with Ctrl+C
+  ignored (as under Git Bash's `timeout`): Windows gives that state to each child.
+- **Not done yet.** The bundler walks the module graph in JavaScript, not in C++. `Bun.cron` in the system's scheduler
+  is not written for Windows.
 - **Not tested yet.** `tests/webview/run.sh` (`Bun.WebView` with Chrome) and `tests/secrets/run.sh` (`Bun.secrets` in
   the Credential Manager) were not run on Windows.
-- **Tests.** All 114 JavaScript tests that the runner runs on Windows pass, and the serve and compile tests pass
-  (2026-12-03). The runner skips `bun_terminal` and `cron_os` (POSIX only). Five tests have their Windows output in
-  `<name>.win32.out`:
+- **Tests.** All 117 JavaScript tests that the runner runs on Windows pass, and the serve and compile tests pass
+  (2026-12-04). The runner skips `bun_terminal` and `cron_os` (POSIX only); `bun_terminal_conpty` runs on Windows
+  only. Five tests have their Windows output in `<name>.win32.out`:
   - `archive`: file modes, symbolic links and names with a dot at the end.
   - `fs_router`: a directory name with a dot at the end.
-  - `node_fs_more`: file modes, `\` in the paths of directory entries, no `fs.watch`, and the POSIX constants.
+  - `node_fs_more`: file modes, `\` in the paths of directory entries, and the POSIX constants.
   - `node_more_exports`: Windows paths in `url` and `path`, and the error numbers of Windows.
   - `node_process`: no `setuid` and its group, and `umask`.
 - `archive.win32.out` is correct for an account without Developer Mode.
@@ -662,8 +672,8 @@ pechka states what it has not reached. Each item has the measured figure of both
     JPEG to half size; scalar inverse DCT) in less memory (21 against 29 MB); a PNG encode is faster (272 against
     400 ms). `HTMLRewriter` is JavaScript: 18.5 ms for 1 MB of HTML with 5,000 matches, Bun 3.8 ms (lol-html);
     a 51 MB stream peaks at 24 MB (Bun 49 MB). An FFI call of `abs` takes 19 ns, Bun 4 ns (Bun compiles a stub
-    for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` is POSIX
-    only. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
+    for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` on Windows
+    has no termios flags. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
     loads, with literal arguments; `pechka build` does not expand them. `Bun.cron` registers with crontab on Linux
     only. `Temporal`, `Intl`, `WebAssembly` and `ShadowRealm` wait for the engine (TOML dates are strings),
     as do `using` declarations. A `Bun.plugin` callback cannot wait for the event loop while a module loads

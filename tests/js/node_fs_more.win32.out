@@ -47,10 +47,10 @@ fsp.exists => [true,false]
 lchmod => ["undefined","undefined","function"]
 constants => [2,7,false,false,false,0,0,1]
 Stats proto => [["dev","ino","mode","nlink","uid","gid","rdev","size","blksize","blocks","atimeMs","mtimeMs","ctimeMs","birthtimeMs"],"function",true,true,true]
-watch THROWS Error ENOSYS ENOSYS: function not implemented, watch '<d>'
+watch => ["FSWatcher",["rename","watched.txt"],["close","constructor","ref","start","unref"]]
 watch missing THROWS Error ENOENT ENOENT: no such file or directory, watch '/no/such/dir'
 watchFile => [3,1,"Stats"]
-fsp.watch => ["Error"]
+fsp.watch => [["eventType","filename"],"w2.txt","AbortError"]
 true 15
 function function true
 5 1000000 15

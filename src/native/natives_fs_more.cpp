@@ -7,9 +7,11 @@
 //   watchOpen(onEvent(wd, mask, name)) -> id | -errno     a watcher (inotify); it holds the loop open
 //   watchAdd(id, path, recursive) -> wd | -errno           one more file or directory in it
 //   watchRef(id, on), watchClose(id)
-// Linux and macOS have the watcher; Windows has the rest, not the watcher. What is missing gives -ENOSYS.
+// What is missing gives -ENOSYS.
 // On macOS a watcher is one FSEvents stream. It gives inotify's mask bits, and the name is the path under the watched
 // directory. The stream sees the directories below by itself: a second watchAdd gives -EEXIST.
+// On Windows a watcher is a thread that waits on ReadDirectoryChangesW, as macOS's stream does: the same mask bits, the
+// name with '\' as Node gives it there, and -EEXIST for a second watchAdd. A file is watched through its directory.
 #include <cerrno>
 #include <cstring>
 #include <map>
@@ -20,6 +22,11 @@
 #include <windows.h>
 #include <io.h>
 #include <cstdint>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "sys/errno.hpp"
 #else
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -56,7 +63,105 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
-#if defined(__linux__)
+#if defined(_WIN32)
+std::wstring wide(const std::string& s)
+{
+    std::wstring w(s.size(), L'\0');
+    w.resize(std::size_t(::MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), int(w.size()))));
+    return w;
+}
+
+std::string utf8(const wchar_t* s, std::size_t n)
+{
+    std::string out(n * 3, '\0');
+    out.resize(std::size_t(::WideCharToMultiByte(CP_UTF8, 0, s, int(n), out.data(), int(out.size()), nullptr, nullptr)));
+    return out;
+}
+
+struct Watch : std::enable_shared_from_this<Watch>
+{
+    Runtime* rt = nullptr;
+    HANDLE dir = INVALID_HANDLE_VALUE;
+    HANDLE stop = nullptr;  ///< set: the thread ends
+    std::thread thread;
+    std::wstring file;  ///< the name of the watched file in `dir`; empty for a directory
+    bool recursive = false;
+    Value onEvent;
+    bool reffed = true;
+
+    /// On the thread: each change goes to the loop with inotify's bits, until `stop` or an error (the end of `dir`).
+    void run()
+    {
+        alignas(DWORD) static thread_local unsigned char buffer[65536];
+        OVERLAPPED ov{};
+        ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        const DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES |
+                             FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION | FILE_NOTIFY_CHANGE_SECURITY;
+        for (;;) {
+            std::vector<std::pair<double, std::string>> events;
+            DWORD got = 0;
+            bool end = !::ReadDirectoryChangesW(dir, buffer, sizeof buffer, recursive, filter, nullptr, &ov, nullptr);
+            if (!end) {
+                const HANDLE both[2] = {stop, ov.hEvent};
+                if (::WaitForMultipleObjects(2, both, FALSE, INFINITE) == WAIT_OBJECT_0) {
+                    ::CancelIoEx(dir, &ov);
+                    ::GetOverlappedResult(dir, &ov, &got, TRUE);
+                    break;
+                }
+                end = !::GetOverlappedResult(dir, &ov, &got, FALSE) && ::GetLastError() != ERROR_NOTIFY_ENUM_DIR;
+            }
+            if (end) {
+                events.emplace_back(double(0x400), std::string());  // the directory is gone: delete self
+            } else if (got == 0) {
+                if (file.empty())
+                    events.emplace_back(double(0x2), std::string());  // too many changes to tell
+            } else {
+                for (DWORD at = 0;;) {
+                    const auto* e = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(buffer + at);
+                    const std::size_t length = e->FileNameLength / sizeof(wchar_t);
+                    static constexpr unsigned bits[] = {0, 0x100, 0x200, 0x2, 0x40, 0x80};  // added, removed, modified, renamed from, to
+                    const unsigned mask = e->Action < 6 ? bits[e->Action] : 0x2u;
+                    if (file.empty())
+                        events.emplace_back(double(mask), utf8(e->FileName, length));
+                    else if (length == file.size() &&
+                             ::CompareStringOrdinal(e->FileName, int(length), file.data(), int(length), TRUE) == CSTR_EQUAL)
+                        events.emplace_back(double(mask), std::string());
+                    if (!e->NextEntryOffset)
+                        break;
+                    at += e->NextEntryOffset;
+                }
+            }
+            if (!events.empty())
+                rt->loop().tryPost([rt = rt, weak = weak_from_this(), events = std::move(events)] {
+                    for (const auto& e : events) {
+                        const auto watch = weak.lock();
+                        if (!watch || !watch->stop)
+                            return;
+                        rt->callback(watch->onEvent, {Value(1), Value(e.first), rt->context().str(e.second)});
+                    }
+                });
+            if (end)
+                break;
+        }
+        ::CloseHandle(ov.hEvent);
+    }
+
+    void close()
+    {
+        if (!stop)
+            return;
+        ::SetEvent(stop);
+        if (thread.joinable())
+            thread.join();
+        ::CloseHandle(stop);
+        stop = nullptr;
+        if (dir != INVALID_HANDLE_VALUE)
+            ::CloseHandle(dir);
+        dir = INVALID_HANDLE_VALUE;
+    }
+    ~Watch() { close(); }
+};
+#elif defined(__linux__)
 struct Watch
 {
     int fd = -1;
@@ -202,7 +307,6 @@ void installFsMoreNatives(Runtime& rt, Value& native)
     script::Context& ctx = rt.context();
     Value n = ctx.object();
     native.set("fsx", n);
-    const auto missing = [](CallInfo&) -> Value { return Value(-ENOSYS); };
 #if defined(_WIN32)
     // As Node on Windows: only the owner's write bit counts (without it the file is read-only), and fchown does nothing.
     def(ctx, n, "fchmod", [](CallInfo& ci) -> Value {
@@ -295,7 +399,7 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         return out;
     }, 1);
 #endif
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
     auto watches = std::make_shared<std::map<double, std::shared_ptr<Watch>>>();
     auto nextId = std::make_shared<double>(1);
     const auto find = [watches](const Value& id) -> std::shared_ptr<Watch> {
@@ -315,7 +419,51 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 2);
 #endif
-#if defined(__linux__)
+#if defined(_WIN32)
+    def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
+        auto w = std::make_shared<Watch>();
+        w->rt = &rt;
+        w->onEvent = ci.arg(0);
+        rt.ref();
+        const double id = (*nextId)++;
+        (*watches)[id] = w;
+        return Value(id);
+    }, 1);
+    def(ctx, n, "watchAdd", [find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value(-EBADF);
+        if (w->stop)
+            return Value(-EEXIST);
+        std::wstring path = wide(ci.arg(1).toString());
+        const DWORD attributes = ::GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+            return Value(-sys::errnoOfWin32(::GetLastError()));
+        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            const std::size_t slash = path.find_last_of(L"/\\");
+            w->file = slash == std::wstring::npos ? path : path.substr(slash + 1);
+            path = slash == std::wstring::npos ? L"." : slash == 0 || path[slash - 1] == L':' ? path.substr(0, slash + 1) : path.substr(0, slash);
+        }
+        w->recursive = w->file.empty() && ci.arg(2).toBool();
+        w->dir = ::CreateFileW(path.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                               OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+        if (w->dir == INVALID_HANDLE_VALUE)
+            return Value(-sys::errnoOfWin32(::GetLastError()));
+        w->stop = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        w->thread = std::thread([raw = w.get()] { raw->run(); });
+        return Value(1);
+    }, 3);
+    def(ctx, n, "watchClose", [&rt, watches, find](CallInfo& ci) -> Value {
+        auto w = find(ci.arg(0));
+        if (!w)
+            return Value::undefined();
+        w->close();
+        if (w->reffed)
+            rt.unref();
+        watches->erase(ci.arg(0).toDouble());
+        return Value::undefined();
+    }, 1);
+#elif defined(__linux__)
     def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
         auto w = std::make_shared<Watch>();
         w->fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -436,6 +584,7 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 1);
 #else
+    const auto missing = [](CallInfo&) -> Value { return Value(-ENOSYS); };
     for (const char* name : {"watchOpen", "watchAdd", "watchRef", "watchClose"})
         def(ctx, n, name, missing, 0);
 #endif
