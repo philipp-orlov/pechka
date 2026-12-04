@@ -1,0 +1,684 @@
+HTMLRewriter function
+   length   number   C
+   name   string   C
+   prototype   object   
+proto object
+   on   fn len=2 name=on E W 
+   onDocument   fn len=1 name=onDocument E W 
+   transform   fn len=1 name=transform E W 
+   constructor   fn len=0 name=HTMLRewriter  W C
+   Symbol(Symbol.toStringTag)   string   C
+true function
+0 HTMLRewriter
+TypeError HTMLRewriter constructor cannot be invoked without 'new' ERR_ILLEGAL_CONSTRUCTOR
+HTMLRewriter {
+  on: [Function: on],
+  onDocument: [Function: onDocument],
+  transform: [Function: transform],
+} [object HTMLRewriter]
+true true
+Doctype own object
+Doctype proto object
+   name get  undefined E  
+   publicId get  undefined E  
+   remove   fn len=0 name=remove E W 
+   removed get  undefined E  
+   systemId get  undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+Doctype DocType {
+  name: "html",
+  publicId: null,
+  remove: [Function: remove],
+  removed: false,
+  systemId: null,
+} [object DocType] Object true
+Element own object
+Element proto object
+   after   fn len=1 name=after E W 
+   append   fn len=1 name=append E W 
+   attributes get  undefined E  
+   before   fn len=1 name=before E W 
+   canHaveContent get  undefined E  
+   getAttribute   fn len=1 name=getAttribute E W 
+   hasAttribute   fn len=1 name=hasAttribute E W 
+   namespaceURI get  undefined E  
+   onEndTag   fn len=1 name=onEndTag E W 
+   prepend   fn len=1 name=prepend E W 
+   remove   fn len=0 name=remove E W 
+   removeAndKeepContent   fn len=0 name=removeAndKeepContent E W 
+   removeAttribute   fn len=1 name=removeAttribute E W 
+   removed get  undefined E  
+   replace   fn len=1 name=replace E W 
+   selfClosing get  undefined E  
+   setAttribute   fn len=2 name=setAttribute E W 
+   setInnerContent   fn len=1 name=setInnerContent E W 
+   tagName get set undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+Element Element {
+  after: [Function: after],
+  append: [Function: append],
+  attributes: AttributeIterator {
+    next: [Function: next],
+    [Symbol(Symbol.iterator)]: [Function: [Symbol.iterator]],
+  },
+  before: [Function: before],
+  canHaveContent: true,
+  getAttribute: [Function: getAttribute],
+  hasAttribute: [Function: hasAttribute],
+  namespaceURI: "http://www.w3.org/1999/xhtml",
+  onEndTag: [Function: onEndTag],
+  prepend: [Function: prepend],
+  remove: [Function: remove],
+  removeAndKeepContent: [Function: removeAndKeepContent],
+  removeAttribute: [Function: removeAttribute],
+  removed: false,
+  replace: [Function: replace],
+  selfClosing: false,
+  setAttribute: [Function: setAttribute],
+  setInnerContent: [Function: setInnerContent],
+  tagName: "p",
+} [object Element] Object true
+attrs AttributeIterator {
+  next: [Function: next],
+  [Symbol(Symbol.iterator)]: [Function: [Symbol.iterator]],
+} object function true [object AttributeIterator]
+it object
+itp object
+   next   fn len=0 name=next E W 
+   Symbol(Symbol.iterator)   fn len=0 name=[Symbol.iterator]  W C
+   Symbol(Symbol.toStringTag)   string   C
+{
+  value: [ "a", "1" ],
+  done: false,
+}
+Text own object
+Text proto object
+   after   fn len=1 name=after E W 
+   before   fn len=1 name=before E W 
+   lastInTextNode get  undefined E  
+   remove   fn len=0 name=remove E W 
+   removed get  undefined E  
+   replace   fn len=1 name=replace E W 
+   text get  undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+Text TextChunk {
+  after: [Function: after],
+  before: [Function: before],
+  lastInTextNode: false,
+  remove: [Function: remove],
+  removed: false,
+  replace: [Function: replace],
+  text: "hi",
+} [object TextChunk] Object true
+DText own object
+DText proto object
+   after   fn len=1 name=after E W 
+   before   fn len=1 name=before E W 
+   lastInTextNode get  undefined E  
+   remove   fn len=0 name=remove E W 
+   removed get  undefined E  
+   replace   fn len=1 name=replace E W 
+   text get  undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+DText TextChunk {
+  after: [Function: after],
+  before: [Function: before],
+  lastInTextNode: false,
+  remove: [Function: remove],
+  removed: false,
+  replace: [Function: replace],
+  text: "hi",
+} [object TextChunk] Object true
+Comment own object
+Comment proto object
+   after   fn len=1 name=after E W 
+   before   fn len=1 name=before E W 
+   remove   fn len=0 name=remove E W 
+   removed get  undefined E  
+   replace   fn len=1 name=replace E W 
+   text get set undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+Comment Comment {
+  after: [Function: after],
+  before: [Function: before],
+  remove: [Function: remove],
+  removed: false,
+  replace: [Function: replace],
+  text: "c",
+} [object Comment] Object true
+DComment own object
+DComment proto object
+   after   fn len=1 name=after E W 
+   before   fn len=1 name=before E W 
+   remove   fn len=0 name=remove E W 
+   removed get  undefined E  
+   replace   fn len=1 name=replace E W 
+   text get set undefined E  
+   Symbol(Symbol.toStringTag)   string   C
+DComment Comment {
+  after: [Function: after],
+  before: [Function: before],
+  remove: [Function: remove],
+  removed: false,
+  replace: [Function: replace],
+  text: "c",
+} [object Comment] Object true
+EndTag own object
+EndTag proto object
+   after   fn len=1 name=after E W 
+   before   fn len=1 name=before E W 
+   name get set undefined E  
+   remove   fn len=0 name=remove E W 
+   Symbol(Symbol.toStringTag)   string   C
+EndTag EndTag {
+  after: [Function: after],
+  before: [Function: before],
+  name: "p",
+  remove: [Function: remove],
+} [object EndTag] Object true
+DocumentEnd own object
+DocumentEnd proto object
+   append   fn len=1 name=append E W 
+   Symbol(Symbol.toStringTag)   string   C
+DocumentEnd DocEnd {
+  append: [Function: append],
+} [object DocEnd] Object true
+string <!DOCTYPE html><p a=1 B="2">hi<!--c--></p>
+undefined undefined
+string -> string
+   <p x="1">hi</p>
+String obj -> string
+   <p x="1">hi</p>
+ArrayBuffer -> [object ArrayBuffer]
+   15 "<p x=\"1\">hi</p>"
+Uint8Array -> [object ArrayBuffer]
+   15 "<p x=\"1\">hi</p>"
+Buffer -> [object ArrayBuffer]
+   15 "<p x=\"1\">hi</p>"
+DataView -> [object ArrayBuffer]
+   15 "<p x=\"1\">hi</p>"
+SharedArrayBuffer -> [object ArrayBuffer]
+   15 "<p x=\"1\">hi</p>"
+Blob THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+Bun.file THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+File THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+Response -> [object Response]
+   201 Yo [["content-encoding","identity"],["content-length","9"],["content-type","text/html"],["etag","x"],["x-a","b"]]  default true false false
+   "<p x=\"1\">hi</p>"
+Response blob -> [object Response]
+   200  []  default true false false
+   "<p x=\"1\">hi</p>"
+Response file -> [object Response]
+   200  []  default true false false
+   "<p x=\"1\">hi</p>"
+Response null -> [object Response]
+   204  []  default true false false
+   ""
+Response empty -> [object Response]
+   200  []  default true false false
+   ""
+Response stream -> [object Response]
+   200  []  default true false false
+   "<p x=\"1\">hi</p>"
+Request THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+ReadableStream THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+number THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+undefined THROW TypeError Missing argument ERR_INVALID_ARG_TYPE TypeError
+null THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+symbol THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+object THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+array THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+bool THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+fn THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+URLSearchParams THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+FormData THROW TypeError Expected Response or Body ERR_INVALID_ARG_TYPE TypeError
+empty string -> string
+   
+used true false true false
+TypeError Body already used ERR_BODY_ALREADY_USED
+<p x="1">hi</p>
+used input TypeError Response body already used ERR_INVALID_ARG_TYPE
+[object Response] ArrayBuffer(15) [ 60, 112, 32, 120, 61, 34, 49, 34, 62, 104, 105, 60, 47, 112, 62 ]
+[
+  [ "content-length", "9" ]
+]
+15
+<p x="1">a</p> <p x="1">b</p>
+on [] THROW TypeError Missing argument ERR_INVALID_ARG_TYPE
+on [ "p" ] THROW TypeError Missing argument ERR_INVALID_ARG_TYPE
+on [ "p", null ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+on [ "p", 5 ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+on [ "p", "x" ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+on [ 5, {} ] THROW HTMLRewriterError The selector is empty. undefined
+on [ null, {} ] THROW TypeError Expected string ERR_INVALID_ARG_TYPE
+on [ "", {} ] THROW HTMLRewriterError The selector is empty. undefined
+on [ "p", {
+    element: 5,
+  } ] THROW TypeError element must be a function ERR_INVALID_ARG_TYPE
+on [ "p", {
+    text: "x",
+  } ] THROW TypeError text must be a function ERR_INVALID_ARG_TYPE
+on [ "p", {
+    comments: null,
+  } ] THROW TypeError comments must be a function ERR_INVALID_ARG_TYPE
+on ok [ "p", {
+    element: undefined,
+  } ]
+on ok [
+  {
+    toString: [Function: toString],
+  }, {}
+]
+on ok [ "p", [Function] ]
+on ok [ "p", [] ]
+onDoc [] THROW TypeError Missing argument ERR_INVALID_ARG_TYPE
+onDoc [ null ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+onDoc [ 5 ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+onDoc [ "x" ] THROW TypeError Expected object ERR_INVALID_ARG_TYPE
+onDoc [
+  {
+    end: 5,
+  }
+] THROW TypeError end must be a function ERR_INVALID_ARG_TYPE
+onDoc [
+  {
+    doctype: "x",
+  }
+] THROW TypeError doctype must be a function ERR_INVALID_ARG_TYPE
+onDoc [
+  {
+    text: {},
+  }
+] THROW TypeError text must be a function ERR_INVALID_ARG_TYPE
+onDoc ok [
+  [Function]
+]
+before x2 => "&lt;1&gt;<2><div id=\"a\" Class=x>one<b>two</b>three</div>!"
+after x2 => "<div id=\"a\" Class=x>one<b>two</b>three</div><2>&lt;1&gt;!"
+prepend x2 => "<div id=\"a\" Class=x><2>&lt;1&gt;one<b>two</b>three</div>!"
+append x2 => "<div id=\"a\" Class=x>one<b>two</b>three&lt;1&gt;<2></div>!"
+true
+replace x2 => "<2>!"
+all => "B<div id=\"a\" Class=x>Pone<b>two</b>threeE</div>A!"
+all+replace => "BRA!"
+true
+all+remove => "BA!"
+true
+all+removeKeep => "BPone<b>two</b>threeEA!"
+all+setInner => "B<div id=\"a\" Class=x>&lt;I&gt;&amp;\"'</div>A!"
+setInner then prepend => "<div id=\"a\" Class=x>PIE</div>!"
+setInner x2 => "<div id=\"a\" Class=x>J</div>!"
+remove then replace => "BR!"
+replace then before/after => "BRA!"
+  el div false
+  text "one" false
+  text "" false
+  el b true
+  text "two" false
+  text "" false
+  text "three" false
+  text "" false
+remove inner handlers => "!"
+  el div
+  text "one" false
+  text "" false
+  el b
+  text "two" false
+  text "" false
+  end b
+  text "three" false
+  text "" false
+  end div
+setInner inner handlers => "<div id=\"a\" Class=x>I</div>!"
+  end div
+removeKeep inner => "one<b>two</b>threeEBEA!"
+span
+tagName => "<SPAN id=\"a\" Class=x>one<b>two</b>three</SPAN>!"
+   threw HTMLRewriterError | Tag name can't be empty. | undefined
+   threw HTMLRewriterError | ` ` character is forbidden in the tag name | undefined
+   threw HTMLRewriterError | The first character of the tag name should be an ASCII alphabetical character. | undefined
+   threw HTMLRewriterError | `>` character is forbidden in the tag name | undefined
+   threw HTMLRewriterError | `/` character is forbidden in the tag name | undefined
+   threw HTMLRewriterError | The first character of the tag name should be an ASCII alphabetical character. | undefined
+   ret "null"
+   ret "x-y"
+   ret "aé"
+   threw HTMLRewriterError | The first character of the tag name should be an ASCII alphabetical character. | undefined
+tagName bad => "<aé id=\"a\" Class=x>one<b>two</b>three</aé>!"
+   ret "a"
+   ret "x"
+   ret [object Null]
+   ret true
+   ret false
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+attrs => "<div Class=x new=\"v&quot;<>&'\">one<b>two</b>three</div>!"
+setAttribute existing => "<a href=x title=\"new\" Disabled>"
+setAttribute same => "<a href=\"x\" title = 't' Disabled>"
+removeAttribute none => "<a href=x  title = 't' Disabled>"
+removeAttribute => "<A title = 't' Disabled />"
+remove all attrs => "<A/>"
+1
+[
+  [ "b", "3" ], [ "b", "2" ], [ "c", "" ]
+]
+dup attrs => "<a b=\"3\" b=2 c>"
+[
+  [ "b", "2" ], [ "c", "" ]
+]
+dup attrs rm => "<a b=2 c>"
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw HTMLRewriterError | ` ` character is forbidden in the attribute name | undefined
+   threw HTMLRewriterError | Attribute name can't be empty. | undefined
+   ret [object Element]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw HTMLRewriterError | `=` character is forbidden in the attribute name | undefined
+   threw HTMLRewriterError | `>` character is forbidden in the attribute name | undefined
+   ret [object Element]
+   threw HTMLRewriterError | `/` character is forbidden in the attribute name | undefined
+   threw HTMLRewriterError | ` ` character is forbidden in the attribute name | undefined
+   ret [object Element]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   ret [object Null]
+   ret false
+   ret [object Element]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+attr arg errors => "<div id=\"a\" Class=x a=\"5\" a\"=\"x\" ok=\"ts\">one<b>two</b>three</div>!"
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   ret [object Element]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   threw TypeError | Expected a function | undefined
+   threw TypeError | Expected a function | undefined
+   ret [object Element]
+content arg errors => "5[object Object]xxxxxtsSa,btrue<div id=\"a\" Class=x>one<b>two</b>three</div>!"
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+   ret [object Element]
+void ops => "BFx"
+void replace => "Rx"
+void remove => "x"
+selfclosing html ops => "<div/>PxA</div>"
+svg selfclosing ops => "<svg><g/>Fx</svg>"
+unclosed append => "<p>Px"
+unclosed remove => "a"
+unclosed setInner => "a<p>I"
+implied close append => "<ul><li>a<li>bA[ul]</ul>F"
+implied close remove => "<ul>z"
+implied close removeKeep => "<ul>abz"
+implied close replace => "<ul>Rz"
+   ret [object EndTag]
+   ret [object EndTag]
+   ret [object EndTag]
+   ret [object EndTag]
+span
+endtag => "<div id=\"a\" Class=x>one<b>two</b>three&lt;b&gt;<c></SPAN><d>&lt;a&gt;!"
+   ret ""
+   ret "a b"
+   ret "5"
+   ret "a>"
+endtag name bad => "<div id=\"a\" Class=x>one<b>two</b>three</a>>!"
+   ret [object EndTag]
+endtag remove => "<div id=\"a\" Class=x>one<b>two</b>threeba!"
+second
+endtag x2 => "<div id=\"a\" Class=x>one<b>two</b>three</div>!"
+endtag raw => "<div>xb</DIV  >"
+endtag raw2 => "<div>xq</DIV  >"
+endtag raw3 => "<p>x</p>"
+endtag raw4 => "<DIV  a=b>x</p>"
+   "hello" false
+   ret [object TextChunk]
+   ret [object TextChunk]
+   ret [object TextChunk]
+   ret [object TextChunk]
+   "" true
+text ops => "<p>&lt;b&gt;<c>hello<d>&lt;a&gt;LBLA</p>"
+true "hello"
+text replace => "<p>B&lt;R&gt;A</p>"
+text replace last => "<p>hello<R></p>"
+true
+text remove => "<p>BA</p>"
+text remove replace => "<p>bS</p>"
+   ret [object Comment]
+   ret [object Comment]
+   ret [object Comment]
+   ret [object Comment]
+new <text> &
+comment ops => "<p>&lt;b&gt;<c><!--new <text> &--><d>&lt;a&gt;</p>"
+   threw HTMLRewriterError | Comment text shouldn't contain comment closing sequence (`-->`). | undefined
+   ret "a--b"
+   threw HTMLRewriterError | Comment text shouldn't contain comment closing sequence (`-->`). | undefined
+   ret "x--"
+   ret "x-"
+   ret ">"
+   ret "--!>"
+   ret "5"
+   ret "null"
+   ret "undefined"
+   ret ""
+comment text bad => "<p><!----></p>"
+true
+comment replace => "<p>B&lt;R&gt;A</p>"
+true
+comment remove => "<p>BA</p>"
+bogus comment set => "<p><!--y--><!--y--></p>"
+bogus comment before => "<p>y<?php x?>y<!x></p>"
+   ret [object DocType]
+true
+doctype => "x"
+   ret [object DocEnd]
+   ret [object DocEnd]
+   threw TypeError | Expected string | ERR_INVALID_ARG_TYPE
+   ret [object DocEnd]
+end => "<p>x&lt;a&gt;<b>5"
+doc text => "[a]<p>[b]</p>"
+save => "<!doctype html><div a=b>t<!--c--></div>"
+   ret undefined
+   ret undefined
+   ret [object Null]
+   ret false
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret [object Null]
+   ret undefined
+   ret [object Object]
+   ret [object Array]
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret [object Null]
+   ret undefined
+   ret [object Null]
+   ret undefined
+   ret undefined
+   ret [object Null]
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret undefined
+   ret [object Null]
+Element {
+  after: [Function: after],
+  append: [Function: append],
+  attributes: undefined,
+  before: [Function: before],
+  canHaveContent: undefined,
+  getAttribute: [Function: getAttribute],
+  hasAttribute: [Function: hasAttribute],
+  namespaceURI: undefined,
+  onEndTag: [Function: onEndTag],
+  prepend: [Function: prepend],
+  remove: [Function: remove],
+  removeAndKeepContent: [Function: removeAndKeepContent],
+  removeAttribute: [Function: removeAttribute],
+  removed: undefined,
+  replace: [Function: replace],
+  selfClosing: undefined,
+  setAttribute: [Function: setAttribute],
+  setInnerContent: [Function: setInnerContent],
+  tagName: undefined,
+} TextChunk {
+  after: [Function: after],
+  before: [Function: before],
+  lastInTextNode: undefined,
+  remove: [Function: remove],
+  removed: undefined,
+  replace: [Function: replace],
+  text: undefined,
+} Comment {
+  after: [Function: after],
+  before: [Function: before],
+  remove: [Function: remove],
+  removed: undefined,
+  replace: [Function: replace],
+  text: null,
+} EndTag {
+  after: [Function: after],
+  before: [Function: before],
+  name: undefined,
+  remove: [Function: remove],
+} DocType {
+  name: undefined,
+  publicId: undefined,
+  remove: [Function: remove],
+  removed: undefined,
+  systemId: undefined,
+} DocEnd {
+  append: [Function: append],
+} AttributeIterator {
+  next: [Function: next],
+  [Symbol(Symbol.iterator)]: [Function: [Symbol.iterator]],
+}
+   ret undefined
+"<g/>" => "<g n=\"1\" />"
+"<g />" => "<g n=\"1\" />"
+"<g a/>" => "<g a n=\"1\" />"
+"<g a />" => "<g a n=\"1\" />"
+"<g a=b/>" => "<g a=b/ n=\"1\">"
+"<g a=b />" => "<g a=b n=\"1\" />"
+"<g a=\"b\"/>" => "<g a=\"b\" n=\"1\" />"
+"<br/>" => "<br n=\"1\" />"
+"<svg><g/></svg>" => "<svg n=\"1\"><g n=\"1\" /></svg>"
+"<svg><g a/></svg>" => "<svg n=\"1\"><g a n=\"1\" /></svg>"
+"<g/ >" => "<g n=\"1\">"
+"<g a= />" => "<g a= / n=\"1\">"
+"<g\n/>" => "<g n=\"1\" />"
+"<G/>" => "<G n=\"1\" />"
+"<g  a  =  b  c/>" => "<g a  =  b c n=\"1\" />"
+"<g a=>" => "<g a n=\"1\">"
+"<g a= >" => "<g a n=\"1\">"
+"<g a=b>" => "<g a=b n=\"1\">"
+"<g a=\"b\"c>" => "<g a=\"b\" c n=\"1\">"
+"<g  >" => "<g n=\"1\">"
+"<g a b >" => "<g a b n=\"1\">"
+"<g a='b' />" => "<g a='b' n=\"1\" />"
+"<g / a>" => "<g a n=\"1\">"
+"<g a/b>" => "<g a b n=\"1\">"
+"<g a / >" => "<g a n=\"1\">"
+"<g/>" => "<g/>"
+"<g a/>" => "<g/>"
+"<g a />" => "<g/>"
+"<g a b/>" => "<g b />"
+"<g a=\"b\"/>" => "<g/>"
+"<g a=b />" => "<g/>"
+"<g a b />" => "<g b />"
+"<g/>" => "<h/>"
+"<g a/>" => "<h a />"
+"<g a />" => "<h a />"
+<g/>x before true "B<g/>x"
+<g/>x after true "<g/>x"
+<g/>x prepend false "<g/>Px"
+<g/>x append false "<g/>x"
+<g/>x setInner false "<g/>I"
+<g/>x replace true "R"
+<g/>x remove true ""
+<g/>x removeKeep true "x"
+<g/>x onEndTag true "<g/>x"
+<g/>x setAttr true "<g n=\"1\" />x"
+<g/>x rmAttr true "<g/>x"
+<g/>x tagName true "<h/>x"
+<g/>x nothing true "<g/>x"
+<g a/>x before true "B<g a/>x"
+<g a/>x after true "<g a/>x"
+<g a/>x prepend false "<g a/>Px"
+<g a/>x append false "<g a/>x"
+<g a/>x setInner false "<g a/>I"
+<g a/>x replace true "R"
+<g a/>x remove true ""
+<g a/>x removeKeep true "x"
+<g a/>x onEndTag true "<g a/>x"
+<g a/>x setAttr true "<g a n=\"1\" />x"
+<g a/>x rmAttr true "<g a/>x"
+<g a/>x tagName true "<h a />x"
+<g a/>x nothing true "<g a/>x"
+<svg><g/>x</svg> before true "<svg>B<g/>x</svg>"
+<svg><g/>x</svg> after true "<svg><g/>Ax</svg>"
+<svg><g/>x</svg> prepend true "<svg><g/>x</svg>"
+<svg><g/>x</svg> append true "<svg><g/>x</svg>"
+<svg><g/>x</svg> setInner true "<svg><g/>x</svg>"
+<svg><g/>x</svg> replace true "<svg>Rx</svg>"
+<svg><g/>x</svg> remove true "<svg>x</svg>"
+<svg><g/>x</svg> removeKeep true "<svg>x</svg>"
+<svg><g/>x</svg> onEndTag threw "<svg><g/>x</svg>"
+<svg><g/>x</svg> setAttr true "<svg><g n=\"1\" />x</svg>"
+<svg><g/>x</svg> rmAttr true "<svg><g/>x</svg>"
+<svg><g/>x</svg> tagName true "<svg><h/>x</svg>"
+<svg><g/>x</svg> nothing true "<svg><g/>x</svg>"
+<br/>x before true "B<br/>x"
+<br/>x after true "<br/>Ax"
+<br/>x prepend true "<br/>x"
+<br/>x append true "<br/>x"
+<br/>x setInner true "<br/>x"
+<br/>x replace true "Rx"
+<br/>x remove true "x"
+<br/>x removeKeep true "x"
+<br/>x onEndTag threw "<br/>x"
+<br/>x setAttr true "<br n=\"1\" />x"
+<br/>x rmAttr true "<br/>x"
+<br/>x tagName true "<h/>x"
+<br/>x nothing true "<br/>x"
++attr before true "B<g n=\"1\" />x"
++attr after true "<g n=\"1\" />x"
++attr prepend false "<g n=\"1\">Px"
++attr append false "<g n=\"1\">x"
++attr setInner false "<g n=\"1\">I"
++attr replace true "R"
++attr remove true ""
++attr removeKeep true "x"
++attr onEndTag true "<g n=\"1\" />x"
++attr setAttr true "<g n=\"1\" />x"
++attr rmAttr true "<g n=\"1\" />x"
++attr tagName true "<h n=\"1\" />x"
++attr nothing true "<g n=\"1\" />x"
+exit 0

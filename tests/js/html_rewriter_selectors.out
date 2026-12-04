@@ -1,0 +1,802 @@
+"5" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"p," THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"p, div" ok
+"p + a" THROW HTMLRewriterError | Unsupported combinator `+` in selector. | undefined Error true [object Error]
+"p ~ a" THROW HTMLRewriterError | Unsupported combinator `~` in selector. | undefined Error true [object Error]
+"p >" THROW HTMLRewriterError | Dangling combinator in selector. | undefined Error true [object Error]
+"> p" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"p:hover" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p::before" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:last-child" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:nth-last-child(1)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:only-child" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:empty" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:root" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":root" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:not(a b)" ok
+"p:not(a, b)" ok
+"p:not(:not(a))" ok
+"p:is(a)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:where(a)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:has(a)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p[" THROW HTMLRewriterError | Unexpected end of selector. | undefined Error true [object Error]
+"p[a=]" THROW HTMLRewriterError | Unexpected end of selector. | undefined Error true [object Error]
+"p[a=\"x\" q]" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"p]" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"#" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"." THROW HTMLRewriterError | Unexpected end of selector. | undefined Error true [object Error]
+"p..a" THROW HTMLRewriterError | Invalid or unescaped class name in selector. | undefined Error true [object Error]
+"p#" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"*|p" ok
+"svg|p" THROW HTMLRewriterError | Selectors with explicit namespaces are not supported. | undefined Error true [object Error]
+"|p" ok
+"p:nth-child()" THROW HTMLRewriterError | Unexpected end of selector. | undefined Error true [object Error]
+"p:nth-child(x)" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"p:nth-child(2n+1)" ok
+"p:nth-child(odd)" ok
+"p:nth-child(even)" ok
+"p:nth-child(-n+3)" ok
+"p:nth-child(2 of a)" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"p:last-of-type" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:only-of-type" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:nth-last-of-type(1)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"   " THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+" p " ok
+"P" ok
+"p:first-child:not(.a)" ok
+"a:link" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"a:visited" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":active" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":checked" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":disabled" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":enabled" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":focus" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":target" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":lang(en)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":dir(ltr)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p!" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"@" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"p /* c */ a" ok
+"p:not()" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+":not(*)" ok
+"p:FIRST-CHILD" ok
+"p[a=b]" ok
+"p[a=1]" THROW HTMLRewriterError | Unexpected token in the attribute selector. | undefined Error true [object Error]
+"p[a=\"x\"s]" ok
+"p[A]" ok
+"\\31 a" ok
+"p:nth-child(n)" ok
+"p:nth-child( 2 )" ok
+"p:nth-of-type(3n)" ok
+"&" THROW HTMLRewriterError | The selector is empty. | undefined Error true [object Error]
+"p:scope" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":any-link" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:read-only" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":host" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:nth-col(1)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"::selection" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:first-line" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"a|b" THROW HTMLRewriterError | Selectors with explicit namespaces are not supported. | undefined Error true [object Error]
+"[a|b]" THROW HTMLRewriterError | Selectors with explicit namespaces are not supported. | undefined Error true [object Error]
+"[*|a]" THROW HTMLRewriterError | Selectors with explicit namespaces are not supported. | undefined Error true [object Error]
+"p:not(p > a)" ok
+"p >> a" THROW HTMLRewriterError | Dangling combinator in selector. | undefined Error true [object Error]
+"p || a" THROW HTMLRewriterError | Unexpected token in selector. | undefined Error true [object Error]
+"p:matches(a)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+":-moz-any(a)" THROW HTMLRewriterError | Unsupported pseudo-class or pseudo-element in selector. | undefined Error true [object Error]
+"p:not(::before)" THROW HTMLRewriterError | Unsupported syntax in selector. | undefined Error true [object Error]
+"undefined" ok
+"-a" ok
+"--a" ok
+"a-b" ok
+"_a" ok
+"p:first-child " ok
+"ö" ok
+The selector is empty.
+Expected string
+Unexpected token in the attribute selector.
+=== "<select><textarea>x</textarea></select>"
+E select [] ns=xhtml
+E textarea [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E textarea
+/E select
+END
+=> "<select><textarea>x</textarea></select>"
+=== "<select><script>x</script><style>y</style><title>t</title><xmp>q</xmp><plaintext>"
+E select [] ns=xhtml
+E script [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E script
+E style [] ns=xhtml
+T "y"
+dT "y"
+T "" LAST
+dT "" LAST
+/E style
+E title [] ns=xhtml
+T "t"
+dT "t"
+T "" LAST
+dT "" LAST
+/E title
+E xmp [] ns=xhtml
+T "q"
+dT "q"
+T "" LAST
+dT "" LAST
+/E xmp
+E plaintext [] ns=xhtml
+END
+=> "<select><script>x</script><style>y</style><title>t</title><xmp>q</xmp><plaintext>"
+=== "<select><option><template><script>x</script></template></select>"
+E select [] ns=xhtml
+E option [] ns=xhtml
+E template [] ns=xhtml
+E script [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E script
+/E template
+/E select
+/E select
+END
+=> "<select><option><template><script>x</script></template></select>"
+=== "<frameset><noframes>x</noframes><script>y</script><style>z</style></frameset>"
+E frameset [] ns=xhtml
+E noframes [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E noframes
+E script [] ns=xhtml
+T "y"
+dT "y"
+T "" LAST
+dT "" LAST
+/E script
+E style [] ns=xhtml
+T "z"
+dT "z"
+T "" LAST
+dT "" LAST
+/E style
+/E frameset
+END
+=> "<frameset><noframes>x</noframes><script>y</script><style>z</style></frameset>"
+=== "<table><textarea>x</textarea><script>y</script></table>"
+E table [] ns=xhtml
+E textarea [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E textarea
+E script [] ns=xhtml
+T "y"
+dT "y"
+T "" LAST
+dT "" LAST
+/E script
+/E table
+END
+=> "<table><textarea>x</textarea><script>y</script></table>"
+=== "<template><textarea><b></textarea></template>"
+E template [] ns=xhtml
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E textarea
+/E template
+END
+=> "<template><textarea><b></textarea></template>"
+=== "</select><textarea><b></textarea>"
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E textarea
+END
+=> "</select><textarea><b></textarea>"
+=== "<select></select><textarea><b></textarea>"
+E select [] ns=xhtml
+/E select
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E textarea
+END
+=> "<select></select><textarea><b></textarea>"
+=== "<select><select><textarea>"
+E select [] ns=xhtml
+E select [] ns=xhtml
+E textarea [] ns=xhtml
+END
+=> "<select><select><textarea>"
+=== "<frameset></frameset><textarea><b>"
+E frameset [] ns=xhtml
+/E frameset
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+END
+=> "<frameset></frameset><textarea><b>"
+=== "<svg/><title><b>x</b></title>"
+E svg [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+E title [] ns=xhtml
+E b [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E b
+/E title
+END
+=> "<svg/><title><b>x</b></title>"
+=== "<svg><title/><p>x</p><style>a<b></style>"
+E svg [] ns=svg
+E title [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+E p [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E p
+E style [] ns=xhtml
+T "a"
+dT "a"
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E style
+END
+=> "<svg><title/><p>x</p><style>a<b></style>"
+=== "<math><mi/><b>x</b><style>a<b></style>"
+E math [] ns=MathML
+E mi [] ns=MathML SC NOCONTENT
+  onEndTag: No end tag.
+E b [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E b
+E style [] ns=xhtml
+T "a"
+dT "a"
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E style
+END
+=> "<math><mi/><b>x</b><style>a<b></style>"
+=== "<svg><svg><p>x</p><style>a<i></style></svg><style>b<i></style></svg><style>c<i></style>"
+E svg [] ns=svg
+E svg [] ns=svg
+E p [] ns=svg
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E p
+E style [] ns=xhtml
+T "a"
+dT "a"
+T "<"
+dT "<"
+T "i>"
+dT "i>"
+T "" LAST
+dT "" LAST
+/E style
+/E svg
+E style [] ns=xhtml
+T "b"
+dT "b"
+T "<"
+dT "<"
+T "i>"
+dT "i>"
+T "" LAST
+dT "" LAST
+/E style
+/E svg
+E style [] ns=xhtml
+T "c"
+dT "c"
+T "<"
+dT "<"
+T "i>"
+dT "i>"
+T "" LAST
+dT "" LAST
+/E style
+END
+=> "<svg><svg><p>x</p><style>a<i></style></svg><style>b<i></style></svg><style>c<i></style>"
+=== "<svg><foreignObject><svg><p>x</p><textarea><i></textarea></svg></foreignObject><a/></svg>"
+E svg [] ns=svg
+E foreignobject [] ns=xhtml
+E svg [] ns=svg
+E p [] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E p
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "i>"
+dT "i>"
+T "" LAST
+dT "" LAST
+/E textarea
+/E svg
+/E foreignobject
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+/E svg
+END
+=> "<svg><foreignObject><svg><p>x</p><textarea><i></textarea></svg></foreignObject><a/></svg>"
+=== "<svg><font color=red>x</font><font>y</font><a/>"
+E svg [] ns=svg
+E font [["color","red"]] ns=xhtml
+T "x"
+dT "x"
+T "" LAST
+dT "" LAST
+/E font
+E font [] ns=xhtml
+T "y"
+dT "y"
+T "" LAST
+dT "" LAST
+/E font
+E a [] ns=xhtml SC
+END
+=> "<svg><font color=red>x</font><font>y</font><a/>"
+=== "<svg><desc/><a/><TITLE></TITLE><ForeignObject><textarea><b></textarea></FOREIGNOBJECT><a/>"
+E svg [] ns=svg
+E desc [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+E title [] ns=xhtml
+/E title
+E foreignobject [] ns=xhtml
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E textarea
+/E foreignobject
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+END
+=> "<svg><desc/><a/><TITLE></TITLE><ForeignObject><textarea><b></textarea></FOREIGNOBJECT><a/>"
+=== "<math><annotation-xml encoding=\"TEXT/HTML\"><textarea><b></textarea></annotation-xml><a/><annotation-xml encoding=\"application/xhtml+xml\"><i/></annotation-xml><annotation-xml><i/></annotation-xml></math>"
+E math [] ns=MathML
+E annotation-xml [["encoding","TEXT/HTML"]] ns=xhtml
+E textarea [] ns=xhtml
+T "<"
+dT "<"
+T "b>"
+dT "b>"
+T "" LAST
+dT "" LAST
+/E textarea
+/E annotation-xml
+E a [] ns=MathML SC NOCONTENT
+  onEndTag: No end tag.
+E annotation-xml [["encoding","application/xhtml+xml"]] ns=xhtml
+E i [] ns=xhtml SC
+/E annotation-xml
+/E annotation-xml
+E annotation-xml [] ns=MathML
+E i [] ns=xhtml SC
+/E annotation-xml
+/E annotation-xml
+/E math
+END
+=> "<math><annotation-xml encoding=\"TEXT/HTML\"><textarea><b></textarea></annotation-xml><a/><annotation-xml encoding=\"application/xhtml+xml\"><i/></annotation-xml><annotation-xml><i/></annotation-xml></math>"
+=== "<math><mo><math><mn><a/></mn><a/></math><a/></mo><a/></math><a/>"
+E math [] ns=MathML
+E mo [] ns=xhtml
+E math [] ns=MathML
+E mn [] ns=xhtml
+E a [] ns=xhtml SC
+/E mn
+/E mn
+E a [] ns=MathML SC NOCONTENT
+  onEndTag: No end tag.
+/E math
+E a [] ns=xhtml SC
+/E mo
+/E mo
+E a [] ns=MathML SC NOCONTENT
+  onEndTag: No end tag.
+/E math
+E a [] ns=xhtml SC
+END
+=> "<math><mo><math><mn><a/></mn><a/></math><a/></mo><a/></math><a/>"
+=== "</svg><svg></math><a/></svg><a/>"
+E svg [] ns=svg
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+/E svg
+E a [] ns=xhtml SC
+END
+=> "</svg><svg></math><a/></svg><a/>"
+=== "<svg></title><a/></svg>"
+E svg [] ns=svg
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+/E svg
+END
+=> "<svg></title><a/></svg>"
+=== "<svg><title><svg></title><a/>"
+E svg [] ns=svg
+E title [] ns=xhtml
+E svg [] ns=svg
+/E title
+/E title
+E a [] ns=svg SC NOCONTENT
+  onEndTag: No end tag.
+END
+=> "<svg><title><svg></title><a/>"
+=== "<svg><br/><a/>"
+E svg [] ns=svg
+E br [] ns=xhtml SC NOCONTENT
+  onEndTag: No end tag.
+E a [] ns=xhtml SC
+END
+=> "<svg><br/><a/>"
+=== "<svg><img><a/>"
+E svg [] ns=svg
+E img [] ns=xhtml NOCONTENT
+  onEndTag: No end tag.
+E a [] ns=xhtml SC
+END
+=> "<svg><img><a/>"
+=== "<div><svg><b></div><a/>"
+E div [] ns=xhtml
+E svg [] ns=svg
+E b [] ns=xhtml
+/E div
+/E div
+/E div
+E a [] ns=xhtml SC
+END
+=> "<div><svg><b></div><a/>"
+remove then append => "PEA!"
+remove + endtag ops => "ba!"
+unclosed remove after => "B"
+end for 2
+end for 1
+implied order => "<ul><li id=1>a<li id=2>b[A1][1]</ul>[F1]z"
+implied order 2 => "<ul><li id=1>a<li id=2>b[A1][1]</ul>z"
+implied order 3 => "<ul><li id=1>a<li id=2>b[A2][2][1]</ul>z"
+implied only inner removed => "<ul><li id=1>az"
+implied only outer removed => "<ul>a<li id=2>bz"
+implied rename => "<ul><x1 id=1>a<x2 id=2>b</x1>z"
+q
+rename+endtag name => "<q>x</q>"
+q
+rename after onEndTag => "<q>x</z>"
+text nested => "<p>[a]<b>[c]</b>[d]</p>e"
+sel list both => "!<p class=a>x</p>"
+nth => "<ul><li m=\"\">1</li>t<br><li m=\"\">2</li><!--c--><li>3</li><b m=\"\">4</b><li m=\"\">5</li></ul>"
+first-child root => "<a m=\"\">1</a><a>2</a>"
+case THROW HTMLRewriterError | Selectors with explicit namespaces are not supported. | undefined
+case2 => "<DIV CLASS=\"Foo\" ID=\"Bar\">x</DIV><svg><linearGradient m=\"\" /></svg>"
+attr ops => "1<a t=\"a-b c\" u=\"\">x</a>"
+attr ops neg => "1<a t=\"a-b c\" u=\"\">x</a>"
+not => "<p class=a>1</p><p>2</p><div><p>3</p></div>"
+child => "<div><p>!<span>1</span></p>!<span>2</span></div><span>3</span>"
+child2 => "<a><b><a><c><b>!<d>"
+"div.Foo" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"div#Bar" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[DATA-x=\"Y\"]" THROW Selectors with explicit namespaces are not supported.
+"[data-x=\"y\"]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[data-x=\"y\" i]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"lineargradient[viewbox]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1 m="1"></linearGradient></svg>
+"[class=\"foo\" i]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"foo\"i]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=foo i]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"foo\" I]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"Foo\" s]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"DIV" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"LINEARGRADIENT" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1 m="1"></linearGradient></svg>
+"[CLASS]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[viewBox]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=Foo]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"foo\" i], div" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"a, [class=\"foo\" i]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"foo\" i] " => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[ class = \"Foo\" ]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[class=\"Foo\"][id]" => <DIV CLASS="Foo" ID="Bar" data-X="Y" m="1">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[x|=a]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[x |= a]" => <DIV CLASS="Foo" ID="Bar" data-X="Y">x</DIV><svg><linearGradient viewBox=1></linearGradient></svg>
+"[x| =a]" THROW Selectors with explicit namespaces are not supported.
+"[x|y=a]" THROW Selectors with explicit namespaces are not supported.
+"[u^=\"\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[u$=\"\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[u*=\"\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[u~=\"\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[t~=\"a-b c\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[t|=\"a-b\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[t|=\"b\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[u|=\"\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[u=\"\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[t|=\"a\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[t|=\"\"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[v~=\"x\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[v~=\"y\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[v~=\"\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[v~=\" \"]" => <a t="a-b c" u="" v=" x  y ">x</a>
+"[t~=\"a-b\"]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[t^=\"A\" i]" => <a t="a-b c" u="" v=" x  y " m="1">x</a>
+"[T=\"a-b c\"]" THROW Selectors with explicit namespaces are not supported.
+"p:not(.a)" => <p class=a>1</p><p m="1">2</p><div><p m="2">3</p><i><p m="3">4</p></i></div><b>5</b>
+"p:not(div p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+":not(p)" => <p class=a>1</p><p>2</p><div m="1"><p>3</p><i m="2"><p>4</p></i></div><b m="3">5</b>
+":not(p):not(div)" => <p class=a>1</p><p>2</p><div><p>3</p><i m="1"><p>4</p></i></div><b m="2">5</b>
+"p:not(.a):not(div p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+"p:not(div > p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+"p:not(.a, div p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+":not(div) > p" => <p class=a>1</p><p>2</p><div><p>3</p><i><p m="1">4</p></i></div><b>5</b>
+"div :not(i) p" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+"div:not(.x) p" => <p class=a>1</p><p>2</p><div><p m="1">3</p><i><p m="2">4</p></i></div><b>5</b>
+":not(:not(p))" => <p class=a m="1">1</p><p m="2">2</p><div m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><b m="7">5</b>
+"p:not(:first-child)" => <p class=a>1</p><p m="1">2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+":not(p, div, i)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b m="1">5</b>
+"p:not(p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+"div p:not(div > p)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+":not(*)" => <p class=a>1</p><p>2</p><div><p>3</p><i><p>4</p></i></div><b>5</b>
+"*:not(b)" => <p class=a m="1">1</p><p m="2">2</p><div m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><b>5</b>
+"li:nth-child(2)" => <ul><li>1<li>2</ul><ol><li>3</li><li m="1">4</li><li>5</li></ol>
+"li:first-child" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li>5</li></ol>
+"li:nth-child(n+2)" => <ul><li>1<li>2</ul><ol><li>3</li><li m="1">4</li><li m="2">5</li></ol>
+"li:nth-child(-n+2)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li>5</li></ol>
+"li:nth-child(2n)" => <ul><li>1<li>2</ul><ol><li>3</li><li m="1">4</li><li>5</li></ol>
+"li:nth-child(0)" => <ul><li>1<li>2</ul><ol><li>3</li><li>4</li><li>5</li></ol>
+"li:nth-child(+1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li>5</li></ol>
+"li:nth-child(-1)" => <ul><li>1<li>2</ul><ol><li>3</li><li>4</li><li>5</li></ol>
+"li:nth-child(0n+1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li>5</li></ol>
+"li:nth-child(1n)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(-2n+3)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li m="4">5</li></ol>
+"li:nth-child(2N + 1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li m="4">5</li></ol>
+"li:nth-child(ODD)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li>4</li><li m="4">5</li></ol>
+"li:nth-child(+n)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(- n)" THROW Unexpected token in selector.
+"li:nth-child(n + 1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(n+ 1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(n +1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(2n1)" THROW Unexpected token in selector.
+"li:nth-child(1.5)" THROW Unexpected token in selector.
+"li:nth-child(n-1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(n- 1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"li:nth-child(n -1)" => <ul><li m="1">1<li m="2">2</ul><ol><li m="3">3</li><li m="4">4</li><li m="5">5</li></ol>
+"ol li:first-of-type" => <ul><li>1<li>2</ul><ol><li m="1">3</li><li>4</li><li>5</li></ol>
+":nth-of-type(2)" => <ul><li>1<li>2</ul><ol><li>3</li><li m="1">4</li><li>5</li></ol>
+"ol > :nth-child(3)" => <ul><li>1<li>2</ul><ol><li>3</li><li>4</li><li m="1">5</li></ol>
+"p 5" THROW Dangling combinator in selector.
+"p >" THROW Dangling combinator in selector.
+"p,,a" THROW The selector is empty.
+",p" THROW The selector is empty.
+"p > > a" THROW Dangling combinator in selector.
+"[=a]" THROW Missing attribute name in attribute selector.
+"[]" THROW Unexpected end of selector.
+"[ ]" THROW Unexpected end of selector.
+"[a" => <p>x</p>
+"[a=" THROW Unexpected end of selector.
+"[a=\"x\"" => <p>x</p>
+"[a=\"x\" i" => <p>x</p>
+"[a~]" THROW Unexpected token in the attribute selector.
+"[a!=b]" THROW Unexpected token in the attribute selector.
+"[5]" THROW Missing attribute name in attribute selector.
+"[\"a\"]" THROW Missing attribute name in attribute selector.
+"p:" THROW Unexpected end of selector.
+"p::" THROW Unexpected end of selector.
+":" THROW Unexpected end of selector.
+"::" THROW Unexpected end of selector.
+"p:not(" THROW The selector is empty.
+"p:not(a" => <p m="1">x</p>
+"p:nth-child(" THROW Unexpected end of selector.
+"p:nth-child(2" => <p>x</p>
+":not(a))" THROW Unexpected token in selector.
+"p)" THROW Unexpected token in selector.
+"(p)" THROW The selector is empty.
+"p(" THROW The selector is empty.
+"#1" THROW The selector is empty.
+"#-" THROW The selector is empty.
+"#a" => <p>x</p>
+".1" THROW The selector is empty.
+".-a" => <p>x</p>
+". a" THROW Invalid or unescaped class name in selector.
+"p ." THROW Unexpected end of selector.
+"p#a#b" => <p>x</p>
+"p.a.b" => <p>x</p>
+"a b c > d" => <p>x</p>
+"a>b" => <p>x</p>
+"a> b" => <p>x</p>
+"a >b" => <p>x</p>
+"*" => <p m="1">x</p>
+"**" THROW Unexpected token in selector.
+"*a" THROW Unexpected token in selector.
+"a*" THROW Unexpected token in selector.
+"p:not(a) b" => <p>x</p>
+":not(a):not(b)" => <p m="1">x</p>
+"p:nth-child(2):hover" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p:hover:not(" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p:first-child()" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p:not" THROW Unsupported pseudo-class or pseudo-element in selector.
+":nth-child" THROW Unsupported pseudo-class or pseudo-element in selector.
+"P:NOT(A)" => <p m="1">x</p>
+"a\\.b" => <p>x</p>
+"a\\ b" => <p>x</p>
+"\"a\"" THROW The selector is empty.
+"p 'x'" THROW Dangling combinator in selector.
+"p + " THROW Dangling combinator in selector.
+"+ p" THROW The selector is empty.
+"~" THROW The selector is empty.
+"p ~" THROW Dangling combinator in selector.
+"|" THROW The selector is empty.
+"*|" THROW The selector is empty.
+"*|*" => <p m="1">x</p>
+"|*" => <p>x</p>
+"a|" THROW Selectors with explicit namespaces are not supported.
+"p[a|=b i]" => <p>x</p>
+"p[a=b I ]" => <p>x</p>
+"p[a = b s ]" => <p>x</p>
+"p[a=b x]" THROW Unexpected token in selector.
+"p[a=b i x]" THROW Unexpected token in selector.
+"p[a=\"b\"c]" THROW Unexpected token in selector.
+"p[a=b,c]" THROW Unexpected token in selector.
+"p:not(a,)" THROW The selector is empty.
+"p:not(,a)" THROW The selector is empty.
+"p:not(a b >)" THROW Dangling combinator in selector.
+"p:not(> a)" THROW The selector is empty.
+":not(p + a)" => <p m="1">x</p>
+":not(:hover)" THROW Unsupported pseudo-class or pseudo-element in selector.
+":not(svg|a)" THROW Selectors with explicit namespaces are not supported.
+":not([a|b])" THROW Selectors with explicit namespaces are not supported.
+"!" THROW The selector is empty.
+"p;" THROW Unexpected token in selector.
+"p{" THROW Unexpected token in selector.
+"p}" THROW Unexpected token in selector.
+"p$" THROW Unexpected token in selector.
+"a/**/b" THROW Unexpected token in selector.
+"a/*" => <p>x</p>
+"/* x */" THROW The selector is empty.
+"\\" => <p>x</p>
+"p\\" => <p>x</p>
+"<p>" THROW The selector is empty.
+"p>" THROW Dangling combinator in selector.
+">" THROW The selector is empty.
+"p &" THROW Dangling combinator in selector.
+"p & a" THROW Dangling combinator in selector.
+"a\n\tb" => <p>x</p>
+"a\f>\rb" => <p>x</p>
+"é" => <p>x</p>
+"a-" => <p>x</p>
+"-" THROW The selector is empty.
+"--" => <p>x</p>
+"a--b" => <p>x</p>
+"1a" THROW The selector is empty.
+"p:nth-child(2)a" THROW Unexpected token in selector.
+"p:not(a)b" THROW Unexpected token in selector.
+"p[a]b" THROW Unexpected token in selector.
+"p.a b" => <p>x</p>
+"#a.b[c]:first-child" => <p>x</p>
+".a#b" => <p>x</p>
+"[a].b" => <p>x</p>
+":first-child.a" => <p>x</p>
+"p:first-child:first-of-type" => <p m="1">x</p>
+":not(div.x)" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(.a.x)" => <p class=a>1</p><p m="1">2</p><div class=x><p m="2">3</p><i m="3"><p m="4">4</p></i></div><div m="5">5</div><b id=q class="a x">6</b>
+":not(:not(p)):not(div)" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div>5</div><b id=q class="a x" m="6">6</b>
+"p:not(:not(.a))" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i><p m="4">4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(:not(:not(p)))" => <p class=a m="1">1</p><p m="2">2</p><div class=x m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><div m="7">5</div><b id=q class="a x" m="8">6</b>
+":not(p + a)" => <p class=a m="1">1</p><p m="2">2</p><div class=x m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><div m="7">5</div><b id=q class="a x" m="8">6</b>
+":not(a ~ p)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+":not(p > *)" => <p class=a>1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(* > p)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+"div:not(p div)" => <p class=a>1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(#q)" => <p class=a m="1">1</p><p m="2">2</p><div class=x m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><div m="7">5</div><b id=q class="a x">6</b>
+":not([class])" => <p class=a>1</p><p m="1">2</p><div class=x><p m="2">3</p><i m="3"><p m="4">4</p></i></div><div m="5">5</div><b id=q class="a x">6</b>
+":not([class~=x])" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div m="6">5</div><b id=q class="a x">6</b>
+":not(:first-child)" => <p class=a>1</p><p m="1">2</p><div class=x m="2"><p>3</p><i m="3"><p>4</p></i></div><div m="4">5</div><b id=q class="a x" m="5">6</b>
+":not(:nth-of-type(2))" => <p class=a m="1">1</p><p>2</p><div class=x m="2"><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div>5</div><b id=q class="a x" m="6">6</b>
+":not(p:first-child)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+":not(*|p)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+":not(|p)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+"|p" => <p class=a>1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x">6</b>
+"*|p" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i><p m="4">4</p></i></div><div>5</div><b id=q class="a x">6</b>
+"*|*" => <p class=a m="1">1</p><p m="2">2</p><div class=x m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><div m="7">5</div><b id=q class="a x" m="8">6</b>
+"*|*.a" => <p class=a m="1">1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x" m="2">6</b>
+"|*" => <p class=a>1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(p, :not(div))" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+":not(:not(div), p)" => <p class=a>1</p><p>2</p><div class=x m="1"><p>3</p><i m="2"><p>4</p></i></div><div m="3">5</div><b id=q class="a x" m="4">6</b>
+"p:not(*)" => <p class=a>1</p><p>2</p><div class=x><p>3</p><i><p>4</p></i></div><div>5</div><b id=q class="a x">6</b>
+":not(.a):not(.x)" => <p class=a>1</p><p m="1">2</p><div class=x><p m="2">3</p><i m="3"><p m="4">4</p></i></div><div m="5">5</div><b id=q class="a x">6</b>
+":not(.a, .x)" => <p class=a>1</p><p m="1">2</p><div class=x><p m="2">3</p><i m="3"><p m="4">4</p></i></div><div m="5">5</div><b id=q class="a x">6</b>
+":not(div):not(:not(b))" => <p class=a m="1">1</p><p m="2">2</p><div class=x><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div>5</div><b id=q class="a x" m="6">6</b>
+":not(b:not(.a))" => <p class=a m="1">1</p><p m="2">2</p><div class=x m="3"><p m="4">3</p><i m="5"><p m="6">4</p></i></div><div m="7">5</div><b id=q class="a x">6</b>
+":not(:not(b).a)" => <p class=a>1</p><p m="1">2</p><div class=x m="2"><p m="3">3</p><i m="4"><p m="5">4</p></i></div><div m="6">5</div><b id=q class="a x">6</b>
+"p +" THROW Dangling combinator in selector.
+"p + 5" THROW Dangling combinator in selector.
+"p ~ a b" THROW Unsupported combinator `~` in selector.
+"p + a >" THROW Dangling combinator in selector.
+":not(p +)" THROW Dangling combinator in selector.
+":not(+ p)" THROW The selector is empty.
+"[a" => <p a=b m="1">x</p>
+"[a " => <p a=b m="1">x</p>
+"[a=b" => <p a=b m="1">x</p>
+"[a=b i" => <p a=b m="1">x</p>
+"[a=b i " => <p a=b m="1">x</p>
+"[a~" THROW Unexpected token in the attribute selector.
+"[a~=" THROW Unexpected end of selector.
+"[" THROW Unexpected end of selector.
+"[ " THROW Unexpected end of selector.
+"p:not(a, b" => <p a=b m="1">x</p>
+"p:not(a," THROW The selector is empty.
+"p:nth-child(2n" => <p a=b>x</p>
+"p:nth-child(2n+" THROW Unexpected end of selector.
+"p:nth-child(odd" => <p a=b m="1">x</p>
+":not(:nth-child(2" => <p a=b m="1">x</p>
+":not([a" => <p a=b>x</p>
+"p:first-child(" THROW Unsupported pseudo-class or pseudo-element in selector.
+":not(p" => <p a=b>x</p>
+":not(p) a" => <p a=b>x</p>
+"a :not(p" => <p a=b>x</p>
+"::x" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p::x" THROW Unsupported pseudo-class or pseudo-element in selector.
+":x" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p:x(" THROW Unsupported pseudo-class or pseudo-element in selector.
+"p:x(y)" THROW Unsupported pseudo-class or pseudo-element in selector.
+"[a|=b" => <p a=b m="1">x</p>
+"[A]" => <p a=b>x</p>
+"[A=b]" THROW Selectors with explicit namespaces are not supported.
+"[a=B]" => <p a=b>x</p>
+"[aB~=c]" THROW Selectors with explicit namespaces are not supported.
+"[\\41]" => <p a=b>x</p>
+"[\\41=b]" THROW Selectors with explicit namespaces are not supported.
+"P.A" => <p a=b>x</p>
+"#A" => <p a=b>x</p>
+exit 0

@@ -1,0 +1,147 @@
+sync throw ERR RangeError | boom | undefined | RangeError
+sync throw 5 5
+sync throw undefined ERR HTMLRewriterError | The rewriter has been stopped. | undefined | Error
+sync throw null ERR HTMLRewriterError | The rewriter has been stopped. | undefined | Error
+<div>one<b a="1">two</b>three</div>!
+<div>one<b a="1">two</b>three</div>!
+<div>one<b a="1">two</b>three</div>!
+<div>one<b a="1">two</b>three</div>!
+async sleep ERR TypeError | HTMLRewriter.transform() cannot synchronously return a string because a content handler returned a Promise that did not resolve within a microtask. Pass a Response instead and await its body | undefined | TypeError
+async reject ERR Error | areject | undefined | Error
+<div>one<b>two</b>three</div>!
+<div>one<b>two</b>three</div>!
+async sleep bytes ERR TypeError | HTMLRewriter.transform() cannot synchronously return an ArrayBuffer because a content handler returned a Promise that did not resolve within a microtask. Pass a Response instead and await its body | undefined | TypeError
+got response
+resp throw ERR RangeError | boom | undefined | RangeError
+resp async throw ERR RangeError | boom2 | undefined | RangeError
+resp throw str str
+reader ERR RangeError | boom3 | undefined | RangeError
+<div x="1">one<b x="1">two</b>three</div>!END [ "start div", "returned", "end div", "text one",
+  "start b", "end b", "text two", "text three"
+]
+src error ERR Error | src fail | undefined | Error
+chunk "<p n=\"1\">1</p>" Uint8Array
+chunk "<p n=\"1\">2</p>" Uint8Array
+chunk "<p n=\"1\">3</p>" Uint8Array
+<div>one<b q="1">two</b>three</div>! <div>one<b q="1">two</b>three</div>!
+<div d="1">one<b a="1">two</b>three</div>!
+this false false object [ "element", "x" ]
+2<div>one123<b>two</b>three</div>!
+get element
+ran unread
+after wait
+<div>oneX&lt;<<&lt;&lt;&lt;<b>two</b>three</div>!
+true
+` ` character is forbidden in the attribute name
+true
+true
+<div>one<b true="x" id="x" 5="x">two</b>three</div>!
+=== bytes 1 "ab<p c=\"d\">hÃ©ð!</p><!--xy--><script>a<b</script>&amp;"
+dT "a"
+dT "b"
+dT "" LAST
+E p [["c","d"]] ns=xhtml
+T "h"
+dT "h"
+T "é"
+dT "é"
+T "😀"
+dT "😀"
+T "!"
+dT "!"
+T "" LAST
+dT "" LAST
+/E p
+dC "xy"
+E script [] ns=xhtml
+T "a"
+dT "a"
+T "<"
+dT "<"
+T "b"
+dT "b"
+T "" LAST
+dT "" LAST
+/E script
+dT "&"
+dT "a"
+dT "m"
+dT "p"
+dT ";"
+dT "" LAST
+END
+=> "ab<p c=\"d\">hÃ©ð!</p><!--xy--><script>a<b</script>&amp;"
+=== bytes 3 "ab<p c=\"d\">hÃ©ð!</p><!--xy-->"
+dT "ab"
+dT "" LAST
+E p [["c","d"]] ns=xhtml
+T "h"
+dT "h"
+T "é"
+dT "é"
+T "😀"
+dT "😀"
+T "!"
+dT "!"
+T "" LAST
+dT "" LAST
+/E p
+dC "xy"
+END
+=> "ab<p c=\"d\">hÃ©ð!</p><!--xy-->"
+=== bytes 100 "aÿþ<p a=ÿ>é</p>Ã"
+dT "a��"
+dT "" LAST
+E p [["a","�"]] ns=xhtml
+T "�" LAST
+dT "�" LAST
+/E p
+dT "�" LAST
+END
+=> "aï¿½ï¿½<p a=ÿ>ï¿½</p>ï¿½"
+=== bytes 100 "aÃ"
+dT "a"
+dT "�" LAST
+END
+=> "aï¿½"
+=== bytes 100 "aÃ<b>©"
+dT "a"
+dT "�" LAST
+E b [] ns=xhtml
+T "�"
+dT "�"
+T "" LAST
+dT "" LAST
+END
+=> "aï¿½<b>ï¿½"
+<p>[h][é][😀][!][]</p>
+<p>hE😀!</p>
+["ab<p c=\"d\" z=\"1\">hello</p>tail<b"]
+["ab<p c=\"d\">hello</p>tail<b"]
+["ab<p c=\"d\">hello</p>tail<b"]
+"�x�"
+""
+"�<p>�x�</p>"
+unread: pulls 51 seen 50
+first read true pulls >1 seen >1
+after one read: pulls 51 seen 50
+chunks 1 pulls 51 seen 50
+unread async: pulls 6 seen 5
+<p>1</p><p>2</p><p>3</p><p>4</p><p>5</p>
+true false
+{
+  value: Uint8Array(3) [ 97, 98, 99 ],
+  done: false,
+} {
+  value: undefined,
+  done: true,
+}
+[
+  [ "x-a", "1" ]
+] [
+  [ "x-a", "1" ], [ "x-b", "2" ]
+] true false
+Body already used
+false 
+y y
+exit 0

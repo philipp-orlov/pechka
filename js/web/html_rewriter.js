@@ -337,7 +337,6 @@ function scanTag(buf, i, out) {
         let vs = ne, ve = ne, re = ne;
         if (c === 61) {
             i++;
-            re = i;
             while (i < len && isWs(c = buf.charCodeAt(i))) i++;
             if (i >= len) return -1;
             if (c === 34 || c === 39) {
@@ -495,11 +494,12 @@ const elementProto = makeProto('Element', {
         if (s.can) { const m = endMutOf(s); m.after = c + m.after; } else s.afterStart = c + s.afterStart;
         return this;
     },
+    // (An element that gets content is not self-closing anymore: append, prepend, setInnerContent.)
     append(content_) {
         const s = kEl.get(this);
         if (s === undefined) return undefined;
         const c = content(content_, arguments[1]);
-        if (s.can) endMutOf(s).before += c;
+        if (s.can) { s.selfClosing = false; endMutOf(s).before += c; }
         return this;
     },
     get attributes() {
@@ -550,14 +550,13 @@ const elementProto = makeProto('Element', {
         const s = kEl.get(this);
         if (s === undefined) return undefined;
         const c = content(content_, arguments[1]);
-        if (s.can) s.afterStart = c + s.afterStart;
+        if (s.can) { s.selfClosing = false; s.afterStart = c + s.afterStart; }
         return this;
     },
     remove() {
         const s = kEl.get(this);
         if (s === undefined) return undefined;
         s.startRemoved = true;
-        s.repl = '';
         if (s.can) { removeContent(s); endMutOf(s).removed = true; }
         return this;
     },
@@ -565,7 +564,6 @@ const elementProto = makeProto('Element', {
         const s = kEl.get(this);
         if (s === undefined) return undefined;
         s.startRemoved = true;
-        s.repl = '';
         if (s.can) endMutOf(s).removed = true;
         return this;
     },
@@ -613,7 +611,7 @@ const elementProto = makeProto('Element', {
         const s = kEl.get(this);
         if (s === undefined) return undefined;
         const c = content(content_, arguments[1]);
-        if (s.can) { removeContent(s); s.afterStart = c; }
+        if (s.can) { s.selfClosing = false; removeContent(s); s.afterStart = c; }
         return this;
     },
     get tagName() {
@@ -650,7 +648,6 @@ const chunkMembers = (map, nothing) => ({
         const s = map.get(this);
         if (s === undefined) return undefined;
         s.removed = true;
-        s.repl = '';
         return this;
     },
     get removed() {
@@ -792,6 +789,7 @@ class Run {
         this.esc = 0;        // script data: 1 escaped, 2 double escaped
         this.dashes = 0;
         this.scriptExact = false;
+        this.afterEnd = false;  // the last tag was an end tag
         this.ns = 0;         // 0 HTML, 1 SVG, 2 MathML
         this.nsStack = [0];
         this.stack = [];     // the open elements
@@ -899,7 +897,8 @@ class Run {
     }
     finishDocEnd(s, obj) {
         kDocEnd.delete(obj);
-        this.put(s.after);
+        // (Also after an element that removes its content and has no end tag.)
+        if (s.after !== '') this.out.push(s.after);
     }
 
     // -- text --
@@ -1287,6 +1286,13 @@ class Run {
                 this.skip = 0;
             }
         }
+        // lol-html does not give the selectors a start tag in SVG or MathML whose handling depends on its attributes or
+        // on "/>" (an integration point, font, annotation-xml) when the tag before it was an end tag and no handler
+        // reads text, comments or the doctype. Bun has that behavior, so it is kept.
+        const afterEnd = this.afterEnd;
+        this.afterEnd = false;
+        if (afterEnd && nsBefore !== 0 && this.textN === 0 && this.commentN === 0 && this.docDoctype.length === 0 &&
+            (name === 'font' || (nsBefore === 1 ? svgHtml.has(name) : mathHtml.has(name)))) return true;
         const ns = this.ns;
         const can = ns === 0 ? !voidNames.has(name) : !selfClosing;
         // Its place among the children of its parent.
@@ -1372,6 +1378,8 @@ class Run {
         const name = lower(buf.slice(lt + 2, i));
         this.pos = end;
         this.mode = DATA;
+        // (See startTag: an end tag that no handler looks at, read while no handler reads text or comments.)
+        this.afterEnd = this.textN === 0 && this.commentN === 0;
         // The namespace.
         const ns = this.ns;
         if (ns === 0) {
@@ -1416,6 +1424,7 @@ class Run {
         }
         stack.length = k;
         if (list === null) return true;
+        this.afterEnd = false;
         this.flushTo(lt);
         this.rawStart = end;
         this.dispatch(list, 0, undefined, this.finishEnd, tok);
@@ -1508,80 +1517,92 @@ function transformNow(s, bin, what) {
     return run.out.length === 1 ? run.out[0] : run.out.join('');
 }
 
-/// A Response whose body is the rewritten body of 'input'. A body that is in memory is rewritten now; a stream is
-/// read as the result is read. An error of a handler or of the input is the error of the result's body.
+/// A Response whose body is the rewritten body of 'input'. The rewrite starts now and goes on as the input arrives,
+/// read or not, as Bun does it; a read of the result gets all that is written by then. An error of a handler or of
+/// the input is the error of the result's body.
 function transformResponse(s, input, Response) {
     const state = input._bodyState;
     if (input.bodyUsed) throw argError('Response body already used');
     const run = new Run(s.regs.slice(), s.docs.slice());
-    // (The headers that the program set or the network gave: Bun does not copy the type that a body implies.)
-    const init = { status: input.status, statusText: input.statusText, headers: input._headers !== null || input._rawHeaders ? input.headers : undefined };
-    let controller = null, reader = null, ended = false;
     const { ReadableStream } = require('web/streams');
-    /// What the rewriter wrote goes to the stream; true when the stream is over (closed or failed).
+    let controller = null, reader = null;
+    let written = '';     // what no read has taken yet
+    let wanted = false;   // a read waits
+    let over = false;     // the stream is closed or failed
+    /// What the rewriter wrote goes to the stream when a read waits for it.
     const flush = () => {
+        if (over) return;
         if (run.failed) {
-            if (!ended) { ended = true; controller.error(run.error); }
-            return true;
+            over = true;
+            controller.error(run.error);
+            return;
         }
         if (run.out.length !== 0) {
-            const bin = run.out.length === 1 ? run.out[0] : run.out.join('');
+            written += run.out.length === 1 ? run.out[0] : run.out.join('');
             run.out = [];
-            if (bin !== '') controller.enqueue(text.encodeLatin1(bin));
         }
-        if (run.suspended) return false;
-        if (run.last && !ended) { ended = true; controller.close(); }
-        return ended;
+        if (wanted && written !== '') {
+            wanted = false;
+            const bytes = text.encodeLatin1(written);
+            written = '';
+            controller.enqueue(bytes);
+        }
+        if (run.phase === 2 && !run.suspended && written === '') {
+            over = true;
+            controller.close();
+        }
     };
-    let source = null;  // the body when it is in memory
-    if (state && state.stream === null) {
+    // What the input holds when transform is called goes to the first read in one chunk, as in Bun.
+    let held = 0;
+    const later = () => { if (held === 0 || run.phase === 2 || run.failed) flush(); };
+    const stream = new ReadableStream({
+        start(c) { controller = c; },
+        pull() { wanted = true; later(); },
+        cancel(reason) {
+            over = true;
+            run.failed = true;
+            return reader !== null ? reader.cancel(reason) : undefined;
+        },
+    }, { highWaterMark: 0 });
+    run.onSettle = () => { later(); if (reader !== null && !over && !run.last) pump(); };
+    const pump = () => {
+        reader.read().then((r) => {
+            if (over) return;
+            if (held !== 0) held--;
+            if (r.done) run.feed('', true);
+            else {
+                const b = r.value instanceof Uint8Array ? r.value : new Uint8Array(r.value.buffer || r.value, r.value.byteOffset || 0, r.value.byteLength);
+                run.feed(text.decodeLatin1(b, 0, b.length, false), false);
+            }
+            if (!run.suspended) run.onSettle();
+        }, (e) => {
+            run.fail(e);
+            flush();
+        });
+    };
+    // A body that is in memory is rewritten before transform returns (up to a handler that waits).
+    let source = null;
+    if (!state || state.source === null) source = '';
+    else if (state.stream === null) {
         if (state._text !== null) source = toBin(state._text);
         else if (state._src instanceof Uint8Array) source = text.decodeLatin1(state._src, 0, state._src.length, false);
     }
-    const stream = new ReadableStream({
-        start(c) { controller = c; },
-        pull() {
-            if (reader === null || ended) return undefined;
-            return new Promise((resolve) => {
-                // A chunk that gave no output (the start of a long token): the next one is read now.
-                const settled = () => {
-                    run.onSettle = null;
-                    const had = run.out.length !== 0;
-                    if (flush() || had) resolve(); else step();
-                };
-                const step = () => reader.read().then((r) => {
-                    run.onSettle = settled;
-                    if (r.done) run.feed('', true);
-                    else {
-                        const b = r.value instanceof Uint8Array ? r.value : new Uint8Array(r.value.buffer || r.value, r.value.byteOffset || 0, r.value.byteLength);
-                        run.feed(text.decodeLatin1(b, 0, b.length, false), false);
-                    }
-                    if (!run.suspended) settled();
-                }, (e) => {
-                    run.fail(e);
-                    flush();
-                    resolve();
-                });
-                step();
-            });
-        },
-        cancel(reason) {
-            run.failed = true;
-            ended = true;
-            if (reader !== null) return reader.cancel(reason);
-            return undefined;
-        },
-    });
-    if (source !== null || !state || state.source === null) {
+    if (source !== null) {
         if (state) state.used = true;
-        run.onSettle = flush;
-        run.feed(source === null ? '' : source, true);
+        run.feed(source, true);
         flush();
     } else {
-        reader = input.body.getReader();
+        const body = input.body;
+        const c = body._controller;
+        if (c && c._queue) held = c._queue.length + (c._closeRequested ? 1 : 0);
+        reader = body.getReader();
+        pump();
     }
-    const nullBody = input.status === 204 || input.status === 205 || input.status === 304;
-    const out = new Response(nullBody ? null : stream, init);
+    // (The headers that the program set or the network gave: Bun does not copy the type that a body implies.)
+    const status = input.status;
+    const out = new Response(status === 204 || status === 205 || status === 304 ? null : stream, {
+        status, statusText: input.statusText, headers: input._headers !== null || input._rawHeaders ? input.headers : undefined,
+    });
     out._url = input._url;
     out._redirected = input._redirected;
     return out;

@@ -1,0 +1,1414 @@
+E b [["id","x"]]
+E a [["<ul",""]]
+/E a
+T "text"
+T ""
+"<b id=x><a <ul></a>text" span, b:3/2/1|[a]:1/0/0|p:nth-child(2):0/0/0 "<b id=x><a <ul></a>{tr4}{tr4}" []
+E i []
+T " "
+T ""
+E p [["class","a b"]]
+E i []
+/E p
+/E p
+E p []
+E g []
+"<i/> <p class=\"a b\"><i/></p><P><g/>" i:3/2/0|script:0/2/0|title:2/0/0|doc "&lt;B3&gt;{tr5}{tr5}<p class=\"a b\">&lt;B3&gt;<P><g/>&lt;END&gt;" []
+#1 "</ul></svg></a></div></ul>" svg *:0/0/0 | li:first-child:2/0/0 | .a:2/0/0
+  => "</ul></svg></a></div></ul>"
+#2 "</span>text<P></a><b id=x>" p:nth-child(2):2/0/0
+  => "</span>text<P></a><b id=x>"
+#3 "<g/><![CDATA[q]]><!DOCTYPE html></ul><![CDATA[q]]>" [a]:0/0/1 | :not(p):2/0/0
+  => "<g/><![CDATA[q]]><!DOCTYPE html></ul><![CDATA[q]]>"
+#4 "<i/><script>s<x></script><input disabled></div>&amp;" .a:2/0/0
+  => "<i/><script>s<x></script><input disabled></div>&amp;"
+#5 "<P><br>é</a><li>" span:0/0/1 | span, b:2/2/0
+  => "<P><br>é</a><li>"
+#6 "<input disabled></textarea><textarea></ul></p>" b:2/0/0 | br:1/0/0 | li:3/0/0
+  => "<input disabled></textarea><textarea></ul></p>"
+#7 "<textarea>&amp;</textarea></div>é" p:0/0/0 | :not(p):1/0/0
+  => "<T1>&amp;</T1></div>é"
+#8 "<div><!--c--><a</a><title>t</title>" textarea:2/1/0 | ul > li:3/0/0 | title:3/0/0 | doc
+  => "<div><!--c--><a</a><T7>{tb10}t{tb10}&lt;END&gt;"
+#9 "</p></<div></ul><li>" input:0/2/0 | doc
+  => "</p>{dc}</<div></ul><li>&lt;END&gt;"
+#10 "text<i/></div></div></p>" a:2/1/0 | li:0/0/0
+  => "text<i/></div></div></p>"
+#11 "<img src=a /><li><p class=\"a b\"></a>é" script:0/2/0
+  => "<img src=a /><li><p class=\"a b\"></a>é"
+#12 "</ul></div><b id=x></ul><title>t</title>" img:2/1/0 | div:2/0/0
+  => "</ul></div><b id=x></ul><title>t</title>"
+#13 "</span></a></b></div><li>" :not(p):0/0/0 | img:1/2/0 | li:2/0/1
+  => "</span></a></b></div><li>&lt;I5&gt;"
+#14 "<g/></li>text</a></p>" p:nth-child(2):2/0/1 | span:0/0/0
+  => "<g/></li>text</a></p>"
+#15 "<i/></p><br></ul>é" [a]:0/0/0 | *:1/1/0 | input:3/0/0
+  => "&lt;B1&gt;<i/></p>&lt;B1&gt;<br></ul>"
+#16 "<P></P ><img src=a /></div><title>t</title>" .a:2/0/1
+  => "<P></P ><img src=a /></div><title>t</title>"
+#17 "<input disabled></span><!--c--></a><ul>" span:0/0/0 | [a]:0/2/0 | p:nth-child(2):2/1/0 | doc
+  => "<input disabled></span>{dc}<!--c--></a><ul>&lt;END&gt;"
+#18 "<textarea></b><li></ul><p class=\"a b\">" b:2/0/0 | doc
+  => "<textarea>{tb3}</b{tb3}>{tb3}<{tb3}li>{tb3}</ul{tb3}>{tb3}<{tb3}p class=\"a b\">{tb3}&lt;END&gt;"
+#19 "<div><input disabled></ul></div><input disabled>" p:0/0/0 | title:0/0/0
+  => "<div><input disabled></ul></div><input disabled>"
+#20 "</p></svg></li></a><script>s<x></script>" textarea:2/0/0 | li:nth-of-type(2):2/0/0 | [a]:1/0/0
+  => "</p></svg></li></a><script>s<x></script>"
+#21 "text </span></ul><ul>" input:0/0/0 | b:0/0/0
+  => "text </span></ul><ul>"
+#22 "<img src=a /><![CDATA[q]]><svg></div><p class=\"a b\">" a:2/0/0 | i:0/0/1 | div > *:0/0/0 | doc
+  => "<img src=a /><![CDATA[q]]><svg></div><p class=\"a b\">&lt;END&gt;"
+#23 "</ul><script>s<x></script></svg></a><input disabled>" script:0/0/0
+  => "</ul><script>s<x></script></svg></a><input disabled>"
+#24 "</span><img src=a /><script>s<x></script></ul><script>s<x></script>" br:2/0/0 | script:1/0/0 | :not(p):3/1/0 | doc
+  el img removed=false can=false sc=true [["src","a"]] null false
+  throw No end tag.
+  throw No end tag.
+  el script removed=false can=true sc=false [["class","z"]] z false
+  el script removed=false can=true sc=false [["class","z"]] z false
+  => "</span><img src=a /><script class=\"z\">{tr7}{tr7}{tr7}{tr7}{last8}</N6>[ea6]</ul><script class=\"z\">{tr7}{tr7}{tr7}{tr7}{last8}</N6>[ea6]&lt;END&gt;"
+#25 "<g/></textarea><title>t</title></div><ul>" :not(p):0/1/0
+  => "<g/></textarea><title>{tb1}t{tb1}</title></div><ul>"
+#26 "&amp;&amp;&amp;</a><p class=\"a b\">" p:nth-child(2):2/2/0 | g:2/2/0
+  => "&amp;&amp;&amp;</a><p class=\"a b\">"
+#27 "<P><ul><a href=x></ul><input disabled>" [a]:0/1/0 | svg *:0/2/0 | li:2/0/1
+  => "<P><ul><a href=x></ul><input disabled>"
+#28 "<input disabled></</a></div><script>s<x></script>" div p:3/2/0 | script:2/0/0
+  => "<input disabled></</a></div><script><p6>s<x>&lt;E7&gt;</script>"
+#29 "<textarea><a href=x><P></a><!--c-->" span:1/2/0 | *:0/0/1 | svg *:3/0/0
+  => "<textarea><a href=x><P></a><!--c-->"
+#30 "</<li><!DOCTYPE html></ul></div>" b:3/0/0
+  => "</<li><!DOCTYPE html></ul></div>"
+#31 "</p></div><input disabled></div><!DOCTYPE html>" p:1/0/0 | li:nth-of-type(2):1/2/0 | div > *:3/1/0
+  => "</p></div><input disabled></div><!DOCTYPE html>"
+#32 "text<P>é</a><g/>" div > *:3/0/0
+  => "text<P>é</a><g/>"
+#33 "<img src=a /></li><textarea></ul><!--c-->" input:1/0/0 | i:1/0/0
+  => "<img src=a /></li><textarea></ul><!--c-->"
+#34 "</ul></p></textarea></div></div>" a:3/0/0 | title:1/0/0 | a:0/0/1 | doc
+  => "</ul></p></textarea></div></div>&lt;END&gt;"
+#35 "</span><!DOCTYPE html><a</a><!DOCTYPE html>" script:1/0/0 | a:0/0/0 | doc
+  => "</span><!DOCTYPE html><a</a><!DOCTYPE html>&lt;END&gt;"
+#36 "<g/></span><div></ul><g/>" br:3/0/1 | div p:0/0/1 | [a]:3/0/0 | doc
+  => "<g/></span><div></ul><g/>&lt;END&gt;"
+#37 "&amp;</b></div></div><!--c-->" :not(p):1/0/0
+  => "&amp;</b></div></div><!--c-->"
+#38 "<P>é<p class=\"a b\"></a></div>" p:nth-child(2):3/0/1 | ul > li:2/0/0 | div > *:3/0/0 | doc
+  => "<P><p class=\"a b\"></a></div>&lt;END&gt;"
+#39 "<input disabled></svg><b id=x></ul><!DOCTYPE html>" #x:1/0/0
+  => "<input disabled></svg>"
+#40 "<textarea> </b></div><g/>" div p:3/0/0 | b:0/0/0
+  => "<textarea> </b></div><g/>"
+#41 "</<textarea>text</a><!--c-->" span:1/0/0
+  => "</<textarea>text</a><!--c-->"
+#42 "</p><script>s<x></script><br></ul><div>" b:3/0/0 | br:0/2/0 | doc
+  => "</p><script></script><br></ul><div>&lt;END&gt;"
+#43 "text<img src=a /><img src=a /></div></P >" *:1/1/1 | svg *:1/0/0 | ul > li:2/1/1
+  => "text<img src=a n1=\"v&quot;1\" /><img src=a n1=\"v&quot;1\" /></div></P >"
+#44 "<img src=a /><a<!--c--></a></svg>" div > *:3/2/0
+  => "<img src=a /><a<!--c--></a></svg>"
+#45 "<li>&amp;<li></ul><img src=a />" input:1/1/0 | div p:1/0/0 | :not(p):2/0/0 | doc
+  => "<p5>&amp;{last6}<p5></ul>&lt;END&gt;"
+#46 "</span><ul></ul></div><div>" a:3/2/0 | doc
+  => "</span><ul></ul></div><div>&lt;END&gt;"
+#47 "<g/><div></li></a></P >" g:1/1/0 | script:1/0/1 | doc
+  => "<g/>&lt;I1&gt;&lt;END&gt;"
+#48 "&amp;<a href=x></span></ul></svg>" br:3/0/0
+  => "&amp;<a href=x></span></ul></svg>"
+#49 "<P></ul><svg></div><img src=a />" :not(p):1/0/1 | :not(p):0/0/0 | doc
+  => "<P></ul><svg><p1></div><img src=a />&lt;END&gt;"
+#50 "<input disabled></div></svg></a><div>" p:nth-child(2):3/0/0 | li:first-child:3/0/1 | li:nth-of-type(2):3/0/0
+  => "<input disabled></div></svg></a><div>"
+#51 "<textarea><P><script>s<x></script></ul></P >" #x:1/0/0
+  => "<textarea><P><script>s<x></script></ul></P >"
+#52 "</<span a=1 b=\"2\" C='3' d><title>t</title></div></svg>" div p:3/0/0 | input:3/0/1 | ul > li:3/1/1
+  => "</<span a=1 b=\"2\" C='3' d><title>t</title></div></svg>"
+#53 "</p></p>&amp;</a><img src=a />" span:1/0/0
+  => "</p></p>&amp;</a><img src=a />"
+#54 "text<!DOCTYPE html><a href=x></ul></" b:3/0/0 | #x:2/0/1
+  => "text<!DOCTYPE html><a href=x></ul></"
+#55 "<img src=a /><svg></a></div><P>" *:1/0/0
+  => "&lt;R1&gt;&lt;R1&gt;"
+#56 "<li></b><P></a><svg>" div > *:3/0/0 | a:2/1/1
+  => "<li></b><P></a><svg>"
+#57 "</span>é<!DOCTYPE html></ul><br>" input:2/0/0 | b:0/1/1 | li:nth-of-type(2):2/0/0 | doc
+  => "</span>{tr7}{tr7}</ul><br>&lt;END&gt;"
+#58 "<g/><g/><input disabled></div></" title:0/0/1 | div p:0/2/0 | doc
+  => "<g/><g/><input disabled></div>&lt;END&gt;"
+#59 "&amp; é</a><P>" g:2/0/0 | p:1/2/0 | title:3/0/0 | doc
+  => "</a>&lt;B3&gt;<P>&lt;END&gt;"
+#60 "</a><textarea><![CDATA[q]]></ul><svg>" br:0/1/0
+  => "</a><textarea><![CDATA[q]]></ul><svg>"
+#61 "<input disabled><title>t</title></textarea></div><br>" :not(p):2/1/0 | div > *:0/2/0
+  throw No end tag.
+  throw No end tag.
+  => "<b1><input disabled><b1><title>t{last3}</textarea></div><b1><br>"
+#62 "<textarea><img src=a /><a</a></" li:first-child:0/2/1
+  => "<textarea><img src=a /><a</a></"
+#63 "</<a</</ul><P>" #x:2/1/0 | input:1/1/0
+  => "</<a</</ul><P>"
+#64 "</p><i/></div></div><svg>" div p:0/2/0 | br:1/0/0 | [a]:3/0/0
+  => "</p><i/></div></div><svg>"
+#65 "text<ul><p class=\"a b\"></a><br>" span:2/0/0 | title:3/0/0
+  => "text<ul><p class=\"a b\"></a><br>"
+#66 "<img src=a /><div></p></ul><a" div:0/0/0 | div > *:0/0/1 | i:1/1/1
+  => "<img src=a /><div></p></ul><a"
+#67 "<li></a></b></div></a>" *:2/0/1
+  => "<li n1=\"v&quot;1\"></a></b></div></a>"
+#68 "</span></ul>text</a></span>" div > *:0/0/0 | .a:0/0/0 | doc
+  => "</span></ul>{tb1}text{tb1}</a></span>&lt;END&gt;"
+#69 "<g/><p class=\"a b\"> </ul> " input:2/0/1
+  => "<g/><p class=\"a b\"> </ul> "
+#70 "&amp;<P><img src=a /></div><a" title:0/0/0 | g:3/0/0
+  => "&amp;<P><img src=a /></div><a"
+#71 "</a><span a=1 b=\"2\" C='3' d><!--c--></a></a>" g:2/0/1 | span:2/0/0 | svg *:2/0/0
+  => "</a><span a=1 b=\"2\" C='3' d n5=\"v&quot;5\"><i4>"
+#72 "<input disabled><b id=x><ul></ul></span>" br:0/0/0 | p:3/0/0
+  => "<input disabled><b id=x><ul></ul></span>"
+#73 "<textarea><!DOCTYPE html></ul></div> " :not(p):2/0/0 | #x:2/0/0 | [a]:3/0/0
+  => "<textarea><!DOCTYPE html></ul></div> "
+#74 "</<svg></li></a><a" li:first-child:0/0/0
+  => "</<svg></li></a><a"
+#75 "<p class=\"a b\">text<span a=1 b=\"2\" C='3' d></ul></a>" #x:2/0/0 | div p:0/0/1 | a:0/0/0
+  => "<p class=\"a b\">text<span a=1 b=\"2\" C='3' d></ul></a>"
+#76 "texté<svg></div></span>" div p:0/0/0
+  => "texté<svg></div></span>"
+#77 "<img src=a /><g/></svg></a> " li:2/2/0 | span, b:1/0/0
+  => "<img src=a /><g/></svg></a> "
+#78 "<li><br><g/></ul></textarea>" div:0/1/1 | i:3/0/0 | li:first-child:2/0/1
+  => "<li><br><g/></ul></textarea>"
+#79 "<span a=1 b=\"2\" C='3' d><textarea><title>t</title></div><a href=x>" *:2/2/0 | a:2/0/0
+  => "<T1 a=1 b=\"2\" C='3' d><T1>{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}{tb3}{tr4}"
+#80 "<g/><title>t</title>&amp;</a><span a=1 b=\"2\" C='3' d>" div > *:0/1/0 | *:1/0/0 | div p:2/0/0
+  => "<g/>&lt;I2&gt;"
+#81 "&amp;<!--c--><i/></ul>text" i:2/2/0 | doc
+  el i removed=false can=true sc=true [] null false
+  => "<!--c--><i/></ul>{ta4}{ta4}&lt;END&gt;"
+#82 "</a><a</a></div></textarea>" title:0/1/0 | div > *:2/0/0 | #x:0/0/0 | doc
+  => "</a><a</a></div></textarea>&lt;END&gt;"
+#83 "<input disabled><i/><P></a><a href=x>" g:2/0/0
+  => "<input disabled><i/><P></a><a href=x>"
+#84 "<textarea><li></P ></ul><span a=1 b=\"2\" C='3' d>" br:0/0/0 | div p:2/0/1
+  => "<textarea><li></P ></ul><span a=1 b=\"2\" C='3' d>"
+#85 "</<div><input disabled></div>text" span, b:2/0/0 | a:1/2/0 | [a]:1/0/0
+  => "</<div><input disabled></div>text"
+#86 "<p class=\"a b\"></a>é</a></textarea>" li:first-child:1/0/0 | br:2/0/0 | doc
+  => "<p class=\"a b\"></a>é{last4}</a></textarea>&lt;END&gt;"
+#87 "text</li><![CDATA[q]]></ul><a href=x>" #x:3/0/0 | input:0/2/0 | span, b:2/0/0
+  => "text</li><![CDATA[q]]></ul><a href=x>"
+#88 "<img src=a /><p class=\"a b\"></textarea></div><span a=1 b=\"2\" C='3' d>" div p:1/0/0
+  => "<img src=a /><p class=\"a b\"></textarea></div><span a=1 b=\"2\" C='3' d>"
+#89 "<li></P ><a</a>text" li:3/0/1 | textarea:1/0/0 | *:2/2/0 | doc
+  => "<li n3=\"v&quot;3\"><i6>&lt;END&gt;"
+#90 "<span a=1 b=\"2\" C='3' d><span a=1 b=\"2\" C='3' d></</ul><textarea>" div:1/0/0
+  => "<span a=1 b=\"2\" C='3' d><span a=1 b=\"2\" C='3' d></</ul><textarea>"
+#91 "<g/><b id=x></div></div><i/>" *:3/0/1 | div > *:2/0/0
+  => "<g/>&lt;I3&gt;"
+#92 "&amp;<input disabled><p class=\"a b\"></a></li>" div > *:1/0/0 | span, b:1/1/0 | ul > li:0/0/1
+  => "&amp;<input disabled><p class=\"a b\"></a></li>"
+#93 "</a><svg></p></ul></b>" i:3/0/0 | ul > li:3/0/0
+  => "</a><svg></p></ul></b>"
+#94 "<!DOCTYPE html>text</b></div><textarea>" title:1/0/0 | li:first-child:1/0/0 | script:1/1/0 | doc
+  text "text" false false
+  text "" true false
+  => "text</b></div><textarea>&lt;END&gt;"
+#95 "<textarea><![CDATA[q]]>text</a><i/>" g:3/2/0
+  => "<textarea><![CDATA[q]]>text</a><i/>"
+#96 "</<g/> </ul></li>" svg *:1/1/0 | div > *:1/0/0 | title:3/0/0
+  => "</<g/> </ul></li>"
+#97 "<p class=\"a b\"><br><img src=a /></div></b>" span, b:3/2/1
+  => "<p class=\"a b\"><br><img src=a /></div></b>"
+#98 "text</textarea><!--c--></a><textarea>" li:first-child:1/1/0 | [a]:0/0/0
+  => "text</textarea><!--c--></a><textarea>"
+#99 "<img src=a /><title>t</title><ul></ul><i/>" #x:3/2/0
+  => "<img src=a /><title>t</title><ul></ul><i/>"
+#100 "<li><!--c--></ul></div></li>" ul > li:1/0/1 | p:3/1/0
+  => "<li><!--c--></ul></div></li>"
+#101 "<span a=1 b=\"2\" C='3' d></</li></a></b>" li:3/0/0 | p:2/2/0 | span, b:3/0/0
+  => "</</li></a></b>"
+#102 "<g/><i/><span a=1 b=\"2\" C='3' d></ul><![CDATA[q]]>" div:1/0/1
+  => "<g/><i/><span a=1 b=\"2\" C='3' d></ul><![CDATA[q]]>"
+#103 "&amp;<li><svg></div>&amp;" *:3/0/0 | :not(p):2/0/0 | script:2/0/0
+  el li removed=false can=true sc=false [] null false
+  el svg removed=false can=true sc=false [] null false
+  => "&amp;<li><p1><svg><p1></div>&amp;"
+#104 "</a></div></svg></a></ul>" li:nth-of-type(2):1/0/0 | doc
+  => "</a></div></svg></a></ul>&lt;END&gt;"
+#105 "<!DOCTYPE html></a><g/></ul><b id=x>" i:3/0/0 | textarea:1/0/0
+  => "<!DOCTYPE html></a><g/></ul><b id=x>"
+#106 "<textarea></li><title>t</title></div><![CDATA[q]]>" title:1/0/0 | doc
+  text "</li" false false
+  text ">" false false
+  text "<" false false
+  text "title>t" false false
+  text "</title" false false
+  text ">" false false
+  text "</div" false false
+  text ">" false false
+  text "<" false false
+  text "![CDATA[q]]>" false false
+  text "" true false
+  => "<textarea></li><title>t</title></div><![CDATA[q]]>&lt;END&gt;"
+#107 "</<p class=\"a b\">&amp;</a>&amp;" g:3/0/0 | li:first-child:1/2/0 | doc
+  => "</<p class=\"a b\">&amp;{last7}</a>&amp;{last7}&lt;END&gt;"
+#108 "<p class=\"a b\"></P ><i/></ul></ul>" svg *:1/0/0 | b:2/0/0 | img:1/1/0
+  => "<p class=\"a b\"></P ><i/></ul></ul>"
+#109 "</b></span></a></div><b id=x>" span, b:3/0/0
+  => "</b></span></a></div>&lt;R1&gt;&lt;P2&gt;"
+#110 "<img src=a /><b id=x><P></a><![CDATA[q]]>" li:first-child:1/0/0 | p:2/2/0 | p:nth-child(2):0/2/0
+  el p removed=false can=true sc=false [] null false
+  => "<img src=a /><b id=x><P></a><![CDATA[q]]>"
+#111 "<li><input disabled></P ></ul>&amp;" .a:3/0/1
+  => "<li><input disabled></P ></ul>&amp;"
+#112 "<span a=1 b=\"2\" C='3' d></svg><input disabled></div></ul>" ul > li:1/2/0 | script:3/2/0
+  => "<span a=1 b=\"2\" C='3' d></svg><input disabled></div></ul>"
+#113 "<g/>texté</a><b id=x>" li:3/1/1 | doc
+  => "<g/>{tb6}texté{tb6}</a><b id=x>&lt;END&gt;"
+#114 "&amp;<![CDATA[q]]><![CDATA[q]]></ul>é" div:2/2/0 | li:0/0/0
+  => "&amp;<![CDATA[q]]><![CDATA[q]]></ul>é"
+#115 "</a><script>s<x></script></textarea><div><title>t</title>" textarea:0/2/0 | div p:0/0/1 | br:3/1/0
+  => "</a><script>s<x></script></textarea><div><title>t</title>"
+#116 "<!DOCTYPE html><br><a<a href=x><li>" li:nth-of-type(2):2/1/1 | p:nth-child(2):0/2/0
+  => "<!DOCTYPE html><br><a<a href=x><li>"
+#117 "<textarea></textarea></<li></p>" i:0/0/0 | input:3/2/1 | i:2/0/0 | doc
+  => "<textarea></textarea>{dc}</<li></p>&lt;END&gt;"
+#118 "</&amp;</div><div>é" title:2/0/0 | doc
+  => "{dc}</&amp;</div><div>é{last3}&lt;END&gt;"
+#119 "<p class=\"a b\"><!--c--><p class=\"a b\"><a href=x><title>t</title>" img:0/0/0 | ul > li:3/1/0
+  => "<p class=\"a b\"><!--c--><p class=\"a b\"><a href=x><title>t</title>"
+#120 "</b></</p><li><li>" svg *:2/0/0 | doc
+  => "</b>{dc}</</p><li><li>&lt;END&gt;"
+#121 "<img src=a /><a href=x></b><div></p>" span, b:0/0/0 | br:3/2/0
+  => "<img src=a /><a href=x></b><div></p>"
+#122 "<li><li>text<a href=x>é" li:first-child:2/0/1 | input:1/0/1 | i:0/2/0 | doc
+  => "<T2><p1><T2><p1>text{ta8}{ta8}<a href=x>é{ta8}{ta8}&lt;END&gt;"
+#123 "<span a=1 b=\"2\" C='3' d></div> <li><title>t</title>" .a:0/0/0 | textarea:3/0/1
+  => "<span a=1 b=\"2\" C='3' d></div> <li><title>t</title>"
+#124 "</svg><P><img src=a /><div><li>" ul > li:2/0/1 | .a:1/0/1 | span:1/0/1
+  => "</svg><P><img src=a /><div><li>"
+#125 "&amp;</li><!--c--><a href=x></p>" li:0/0/0
+  => "&amp;</li><!--c--><a href=x></p>"
+#126 "</a></p><ul><li>é" div:2/0/0 | a:3/1/0
+  => "</a></p><ul><li>é"
+#127 "<!DOCTYPE html></P ></ul><div><script>s<x></script>" textarea:0/0/0
+  => "<!DOCTYPE html></P ></ul><div><script>s<x></script>"
+#128 "<![CDATA[q]]></span></li><a href=x><ul>" li:nth-of-type(2):2/0/0 | script:0/1/0 | doc
+  => "<![CDATA[q]]></span></li><a href=x><ul>&lt;END&gt;"
+#129 "</</b><span a=1 b=\"2\" C='3' d><li><p class=\"a b\"><a" b:3/0/1 | p:nth-child(2):1/0/1 | input:1/1/0
+  => "</</b><span a=1 b=\"2\" C='3' d><li><p class=\"a b\"><a"
+#130 "<p class=\"a b\"><input disabled><svg><div><input disabled></ul>" img:0/0/0 | br:2/0/1 | div > *:1/0/0
+  => "<p class=\"a b\"><input disabled><svg><div><input disabled></ul>"
+#131 "</b></svg></svg><a href=x><script>s<x></script><input disabled>" li:0/1/0 | li:nth-of-type(2):2/0/0 | doc
+  => "</b></svg></svg><a href=x><script>s{ta4}<{ta4}x>{ta4}{ta4}</script><input disabled>&lt;END&gt;"
+#132 "<img src=a /> <g/><li><ul><br>" img:0/0/1 | :not(p):0/2/0
+  => "<img src=a /> <g/><li><ul><br>"
+#133 "<li><![CDATA[q]]><title>t</title><div><p class=\"a b\"><a href=x>" li:0/2/0 | span, b:0/0/1
+  => "<li><![CDATA[q]]><title>{tr2}{tr2}</title><div><p class=\"a b\"><a href=x>"
+#134 "<span a=1 b=\"2\" C='3' d><script>s<x></script>&amp;<a href=x><input disabled></p>" g:1/0/0 | li:first-child:2/0/0
+  => "<span a=1 b=\"2\" C='3' d><script>s<x></script>&amp;<a href=x><input disabled></p>"
+#135 "</svg><img src=a /><i/><li><script>s<x></script><g/>" li:1/1/0
+  text "s" false false
+  text "<" false false
+  text "x>" false false
+  text "" true false
+  => "</svg><img src=a /><i/>&lt;R1&gt;"
+#136 "&amp;</textarea></a><div><ul><a" g:1/0/0
+  => "&amp;</textarea></a><div><ul><a"
+#137 "</a>&amp;<P><a href=x><p class=\"a b\"></li>" span:1/0/0
+  => "</a>&amp;<P><a href=x><p class=\"a b\"></li>"
+#138 "<!DOCTYPE html><ul></P ><li><input disabled><input disabled>" script:2/0/0
+  => "<!DOCTYPE html><ul></P ><li><input disabled><input disabled>"
+#139 "<![CDATA[q]]></<input disabled><div><g/><img src=a />" span:2/0/0 | title:1/0/0 | li:nth-of-type(2):2/0/0
+  => "<![CDATA[q]]></<input disabled><div><g/><img src=a />"
+#140 "</<a href=x>é<a href=x><!--c--><a href=x>" script:2/0/0 | textarea:3/1/1 | p:nth-child(2):0/0/1
+  => "</<a href=x>é<a href=x><!--c--><a href=x>"
+#141 "<p class=\"a b\"></ul><![CDATA[q]]><li></div><b id=x>" ul > li:2/0/0 | span:0/0/0 | span, b:2/0/0
+  => "<p class=\"a b\"></ul><![CDATA[q]]><li></div><b id=x>"
+#142 "</b></div></textarea><div><!DOCTYPE html><g/>" title:2/2/0 | p:nth-child(2):3/0/0 | g:0/2/0 | doc
+  => "</b></div></textarea><div><!DOCTYPE html><g/>&lt;END&gt;"
+#143 "<br><P><a<a href=x><g/></" ul > li:3/0/0 | li:2/0/1 | doc
+  => "<br><P><a<a href=x><g/>&lt;END&gt;"
+#144 "<li><span a=1 b=\"2\" C='3' d></<li><!--c--></li>" title:3/1/0 | span, b:1/0/1
+  comment "<li" false
+  comment "c" false
+  => "<li><span a=1 b=\"2\" C='3' d><i5></li>"
+#145 "<span a=1 b=\"2\" C='3' d></p></div><div></div>é" div p:3/0/1 | li:nth-of-type(2):2/0/0
+  => "<span a=1 b=\"2\" C='3' d></p></div><div></div>é"
+#146 "</svg><!DOCTYPE html><p class=\"a b\"><a href=x><!DOCTYPE html><img src=a />" a:3/2/0 | textarea:0/0/0
+  => "</svg><!DOCTYPE html><p class=\"a b\"><a href=x><i3>"
+#147 "&amp;</span></p><li><g/></a>" div p:0/0/0 | doc
+  text "&amp;" false false
+  text "" true false
+  => "&amp;</span></p><li><g/></a>&lt;END&gt;"
+#148 "</a></b></b><div><!--c--><b id=x>" a:0/0/1
+  => "</a></b></b><div><!--c--><b id=x>"
+#149 "<!DOCTYPE html>étext<a href=x></div><script>s<x></script>" .a:0/0/0 | doc
+  text "étext" false false
+  text "" true false
+  text "s" false false
+  text "<" false false
+  text "x>" false false
+  text "" true false
+  => "étext<a href=x></div><script>s<x></script>&lt;END&gt;"
+#150 "<![CDATA[q]]></svg> <li><!DOCTYPE html></" i:0/0/0 | doc
+  => "<![CDATA[q]]></svg><li>&lt;END&gt;"
+#151 "</ <img src=a /><div></svg><span a=1 b=\"2\" C='3' d>" .a:1/0/1 | span, b:3/0/0 | :not(p):2/2/0 | doc
+  => "</ <img src=a />&lt;END&gt;"
+#152 "<p class=\"a b\"><textarea><!--c--><a href=x><img src=a /><![CDATA[q]]>" i:1/0/0 | svg *:2/0/0 | li:first-child:2/1/1
+  => "<p class=\"a b\"><textarea><!--c--><a href=x><img src=a /><![CDATA[q]]>"
+#153 "</b><script>s<x></script><ul><li><div><!--c-->" #x:1/2/1 | img:0/0/0 | img:3/2/0
+  => "</b><script>s<x></script><ul><li><div><!--c-->"
+#154 "<br><img src=a /></ul><div></P ><P>" i:1/0/1 | li:1/2/0 | br:1/1/0 | doc
+  => "<br><img src=a /></ul><div></P ><P>&lt;END&gt;"
+#155 "<li><a</li><a href=x></svg></b>" #x:1/2/1 | g:2/2/0
+  => "<li><a</li><a href=x></svg></b>"
+#156 "<span a=1 b=\"2\" C='3' d>&amp;<span a=1 b=\"2\" C='3' d><li><img src=a /><title>t</title>" input:2/0/0 | br:0/0/0
+  => "<span a=1 b=\"2\" C='3' d>&amp;<span a=1 b=\"2\" C='3' d><li><img src=a /><title>t</title>"
+#157 "</svg><ul><svg><div><div><div>" [a]:2/1/0 | title:2/2/1 | doc
+  => "</svg><ul><svg><div><div><div>&lt;END&gt;"
+#158 "<title>t</title><div></svg><a href=x></P ></span>" input:2/0/0 | div:0/0/0
+  => "<title>t</title><div></svg><a href=x></P ></span>"
+#159 "</a><a href=x><g/><li></svg><![CDATA[q]]>" [a]:2/0/0
+  => "</a><a href=x><g/><li></svg><![CDATA[q]]>"
+#160 "<!DOCTYPE html></ul><title>t</title><div><img src=a /><ul>" li:nth-of-type(2):3/0/0 | doc
+  => "<!DOCTYPE html></ul><title>t{ta4}{ta4}</title><div><img src=a /><ul>&lt;END&gt;"
+#161 "<![CDATA[q]]><p class=\"a b\">&amp;<a href=x><div><P>" li:first-child:3/0/0
+  => "<![CDATA[q]]><p class=\"a b\">&amp;<a href=x><div><P>"
+#162 "</<P><i/><li></P >text" li:nth-of-type(2):3/0/0 | doc
+  => "</<P><i/><li></P >&lt;END&gt;"
+#163 "<p class=\"a b\"><span a=1 b=\"2\" C='3' d></a><div><svg><title>t</title>" li:first-child:3/0/0 | span, b:2/0/1 | img:3/1/0
+  => "<p class=\"a b\"><b4><span a=1 b=\"2\" C='3' d></a><div><svg><title>t</title>"
+#164 "</b><b id=x><P><a href=x><br></div>" div > *:0/1/0 | p:nth-child(2):3/0/0 | i:1/1/0
+  => "</b><b id=x><P><a href=x><br></div>"
+#165 "<br><!DOCTYPE html></P ><li></</span>" p:nth-child(2):0/0/0 | a:3/0/0 | textarea:2/0/0 | doc
+  => "<br><!DOCTYPE html></P ><li>{dc}</</span>&lt;END&gt;"
+#166 "<li><svg><input disabled><div><P><textarea>" div > *:0/1/0 | li:nth-of-type(2):3/2/0 | span, b:2/0/0
+  => "<li><svg><input disabled><div><P><textarea>"
+#167 "<span a=1 b=\"2\" C='3' d></b>é<a href=x><svg><ul>" p:nth-child(2):0/0/1 | i:0/0/0
+  => "<span a=1 b=\"2\" C='3' d></b>é<a href=x><svg><ul>"
+#168 "</svg>é<![CDATA[q]]><li><br></P >" textarea:0/2/0 | i:1/0/0
+  => "</svg>é<![CDATA[q]]><li><br></P >"
+#169 "<title>t</title><g/></textarea><div></text" p:nth-child(2):1/0/0 | title:2/2/0
+  => "<title>&lt;I3&gt;[eb2]</title><g/></textarea><div></text"
+#170 "</a> <a<a href=x><P>&amp;" textarea:1/0/1 | i:3/0/0 | doc
+  => "</a>{tr6}{tr6}<a<a href=x><P>{tr6}{tr6}&lt;END&gt;"
+#171 "<!DOCTYPE html><textarea></<li><svg></div>" span, b:1/0/0
+  => "<!DOCTYPE html><textarea></<li><svg></div>"
+#172 "<![CDATA[q]]><title>t</title></div><div><br><svg>" *:1/0/0
+  => "<![CDATA[q]]><title n1=\"v&quot;1\">t</title></div><div n1=\"v&quot;1\"><br n1=\"v&quot;1\"><svg n1=\"v&quot;1\">"
+#173 "<a<img src=a /><p class=\"a b\"><a href=x></<textarea>" span, b:2/1/0 | doc
+  => "<a<img src=a /><p class=\"a b\"><a href=x></<textarea>&lt;END&gt;"
+#174 "<p class=\"a b\"><a</p><li><P><li>" *:2/0/0
+  => "<p class=\"a b\">&lt;I2&gt;"
+#175 "</b><i/></b><div></span></P >" :not(p):2/2/0 | textarea:2/0/0 | a:2/0/0 | doc
+  el i removed=true can=true sc=true [] null false
+  el div removed=true can=true sc=false [] null false
+  => "</b>&lt;END&gt;"
+#176 "<br><ul>text<a href=x>  " p:2/0/0 | span:2/0/0 | li:2/0/0
+  => "<br><ul>text<a href=x>  "
+#177 "<ul><div> <li><a&amp;" :not(p):3/2/0 | ul > li:2/0/1 | p:nth-child(2):0/0/0
+  text " " false false
+  text "" true false
+  => "&lt;B3&gt;"
+#178 "<span a=1 b=\"2\" C='3' d></a><img src=a /><div></a><p class=\"a b\">" p:3/0/0 | p:nth-child(2):3/2/0 | li:nth-of-type(2):2/2/1
+  => "<span a=1 b=\"2\" C='3' d></a><img src=a /><div></a><p2>"
+#179 "</svg></ul><!--c--><a href=x></span><svg>" svg *:3/1/0 | *:3/0/0 | doc
+  => "</svg></ul><!--c-->&lt;R6&gt;&lt;END&gt;"
+#180 "<title>t</title><p class=\"a b\"><ul><li> </textarea>" div:3/0/1 | div p:0/1/0 | doc
+  => "<title>{tb6}t{tb6}</title><p class=\"a b\"><ul><li>{tb6} {tb6}</textarea>&lt;END&gt;"
+#181 "</a></P ></ul><div><a</ul>" svg *:3/0/0 | input:1/1/1 | doc
+  => "</a></P ></ul><div><a</ul>&lt;END&gt;"
+#182 "<!DOCTYPE html><span a=1 b=\"2\" C='3' d></li><a href=x></a><!DOCTYPE html>" div:0/0/0 | [a]:0/0/0
+  => "<!DOCTYPE html><span a=1 b=\"2\" C='3' d></li><a href=x></a><!DOCTYPE html>"
+#183 "<![CDATA[q]]><b id=x><span a=1 b=\"2\" C='3' d><li></span><br>" br:0/0/1 | doc
+  => "<![CDATA[q]]><b id=x><span a=1 b=\"2\" C='3' d><li></span><br>&lt;END&gt;"
+#184 "<a<input disabled><svg><div> <i/>" b:0/2/0
+  => "<a<input disabled><svg><div> <i/>"
+#185 "<p class=\"a b\"><svg></svg><a href=x><a</p>" br:0/0/0
+  => "<p class=\"a b\"><svg></svg><a href=x><a</p>"
+#186 "</b>text<g/><li></a></svg>" b:1/1/0 | doc
+  => "</b>text{ta3}{ta3}<g/><li></a></svg>&lt;END&gt;"
+#187 "<br>é<title>t</title><div><span a=1 b=\"2\" C='3' d><a" img:1/0/0 | input:2/0/0 | p:nth-child(2):3/0/0 | doc
+  => "<br>{tb7}é{tb7}<title>{tb7}t{tb7}</title><div><span a=1 b=\"2\" C='3' d><a&lt;END&gt;"
+#188 "<ul><g/>&amp;<a href=x>text</ul>" b:1/1/0 | b:2/2/0 | div:1/0/0 | doc
+  text "&amp;" false false
+  text "" true false
+  text "text" false false
+  text "" true false
+  => "<ul><g/>&amp;<a href=x>text</ul>&lt;END&gt;"
+#189 "<span a=1 b=\"2\" C='3' d><br><i/><li></textarea><input disabled>" img:1/0/1 | li:2/0/1 | li:nth-of-type(2):0/0/0
+  => "<span a=1 b=\"2\" C='3' d><br><i/><T3></textarea><input disabled>"
+#190 "</svg><textarea></a><div><a href=x><br>" li:1/2/0 | a:0/1/0 | title:3/0/0
+  => "</svg><textarea></a><div><a href=x><br>"
+#191 "<title>t</title><title>t</title><P><a href=x><span a=1 b=\"2\" C='3' d><a href=x>" g:2/0/0 | br:2/0/0
+  => "<title>t</title><title>t</title><P><a href=x><span a=1 b=\"2\" C='3' d><a href=x>"
+#192 "<a href=x><!--c--></P ><li>text</p>" li:2/0/0 | i:0/1/0 | doc
+  => "<a href=x><!--c--></P ><li n2=\"v&quot;2\"></p>&lt;END&gt;"
+#193 "<!DOCTYPE html><a<input disabled><div></textarea><g/>" g:2/0/0 | p:1/1/1
+  => "<!DOCTYPE html><a<input disabled><div></textarea><g/><i2>"
+#194 "<![CDATA[q]]><i/>é<a href=x><a href=x><a" span:2/0/0 | .a:3/0/0
+  => "<![CDATA[q]]><i/>é<a href=x><a href=x><a"
+#195 "<a<li><![CDATA[q]]><li><span a=1 b=\"2\" C='3' d></li>" script:3/1/1
+  => "<a<li><![CDATA[q]]><li><span a=1 b=\"2\" C='3' d></li>"
+#196 "<p class=\"a b\"><div></textarea><div>text<input disabled>" span:3/0/0
+  => "<p class=\"a b\"><div></textarea><div>text<input disabled>"
+#197 "</b></a><a<a href=x></textarea><img src=a />" script:3/2/1
+  => "</b></a><a<a href=x></textarea><img src=a />"
+#198 "<br></li></<li><a href=x><a href=x>" ul > li:3/0/0
+  => "<br></li></<li><a href=x><a href=x>"
+#199 "<ul><p class=\"a b\"></div><div></li><b id=x>" title:0/1/1 | div p:0/0/0 | b:0/0/0
+  => "<ul><p class=\"a b\"></div><div></li><b id=x>"
+#200 "<span a=1 b=\"2\" C='3' d></P ><p class=\"a b\"><a href=x></b><g/>" ul > li:0/0/0 | textarea:0/0/0 | #x:1/1/0
+  => "<span a=1 b=\"2\" C='3' d></P ><p class=\"a b\"><a href=x></b><g/>"
+#201 "</svg></span></p><li><textarea></" title:0/0/0 | div > *:0/0/1 | #x:1/0/0 | doc
+  => "</svg></span></p><li><textarea>&lt;END&gt;"
+#202 "<title>t</title><b id=x></b><div><i/></li>" div p:0/0/1 | li:0/0/0 | [a]:2/0/1
+  => "<title>t</title><b id=x></b><div><i/></li>"
+#203 "<a href=x><input disabled>text<a href=x></li>é" title:0/0/0 | li:nth-of-type(2):0/0/1
+  => "<a href=x><input disabled>text<a href=x></li>é"
+#204 "<!DOCTYPE html></svg> <li></b><img src=a />" div p:1/0/0 | p:2/0/0
+  => "<!DOCTYPE html></svg> <li></b><img src=a />"
+#205 "<![CDATA[q]]>text<img src=a /><div><textarea></a>" a:1/0/1 | a:0/1/0 | doc
+  => "<![CDATA[q]]>text{last4}<img src=a /><div><textarea></a>{last4}&lt;END&gt;"
+#206 "<a<![CDATA[q]]><!--c--><a href=x><i/><b id=x>" .a:1/2/0 | ul > li:1/0/0
+  => "<a<![CDATA[q]]><!--c--><a href=x><i/><b id=x>"
+#207 "</div><g/><ul><li></li><script>s<x></script>" a:1/0/0
+  => "</div><g/><ul><li></li><script>s<x></script>"
+#208 "</b><br></ul><div></b></" .a:2/1/0
+  => "</b><br></ul><div></b></"
+#209 "<br></textarea></li><a href=x><textarea><span a=1 b=\"2\" C='3' d>" i:2/0/0
+  => "<br></textarea></li><a href=x><textarea><span a=1 b=\"2\" C='3' d>"
+#210 "<ul><title>t</title><span a=1 b=\"2\" C='3' d><li><i/><![CDATA[q]]>" #x:2/2/0
+  => "<ul><title>t</title><span a=1 b=\"2\" C='3' d><li><i/><![CDATA[q]]>"
+#211 "<span a=1 b=\"2\" C='3' d><!--c--><svg><div></ul><!--c-->" i:2/0/0 | li:3/2/0 | a:1/0/0
+  => "<span a=1 b=\"2\" C='3' d><!--c--><svg><div></ul><!--c-->"
+#212 "</svg></</svg><a href=x><b id=x><P>" #x:3/0/0 | .a:0/0/0 | img:0/0/0
+  => "</svg></</svg><a href=x>"
+#213 "<title>t</title><i/><g/><li><![CDATA[q]]></b>" input:3/0/0 | a:1/0/0 | script:1/2/1
+  => "<title>t</title><i/><g/><li><![CDATA[q]]></b>"
+#214 "<a href=x><li><title>t</title><div>&amp;<title>t</title>" [a]:3/0/0 | ul > li:1/0/0 | li:first-child:3/0/0
+  => "<a href=x><T6>&lt;P5&gt;<title>t</title><div>&amp;<title>t</title>"
+#215 "<!DOCTYPE html></div>&amp;<a href=x></ul><div>" input:3/0/0 | script:2/0/0
+  => "<!DOCTYPE html></div>&amp;<a href=x></ul><div>"
+#216 "<![CDATA[q]]></a><i/><li><b id=x></span>" [a]:3/0/0 | span:3/0/0 | doc
+  => "<![CDATA[q]]></a><i/><li><b id=x></span>&lt;END&gt;"
+#217 "<a</li></a><div><![CDATA[q]]><![CDATA[q]]>" li:nth-of-type(2):0/1/0 | :not(p):2/0/0
+  => "<a</li></a><div><![CDATA[q]]><![CDATA[q]]>"
+#218 "</div></p><P><a href=x>&amp;<ul>" li:first-child:0/0/1 | [a]:3/1/0
+  => "</div></p><P><a href=x>&amp;<ul>"
+#219 "</b></P ></P ><li></ul><P>" li:nth-of-type(2):0/2/0
+  => "</b></P ></P ><li></ul><P>"
+#220 "<br></span><input disabled><div><b id=x>text" li:first-child:0/0/0
+  => "<br></span><input disabled><div><b id=x>text"
+#221 "<ul></b>é<a href=x><![CDATA[q]]><title>t</title>" div > *:1/1/0
+  => "<ul></b>é<a href=x><![CDATA[q]]><title>t</title>"
+#222 "</li><input disabled><![CDATA[q]]><li>&amp;</div>" li:first-child:1/0/0 | doc
+  text "&amp;" false false
+  text "" true false
+  => "</li><input disabled><![CDATA[q]]><li>&amp;</div>&lt;END&gt;"
+#223 "</svg></svg></textarea><div></ul></span>" div > *:1/0/0 | b:3/0/0 | img:0/0/0 | doc
+  => "</svg></svg></textarea><div></ul></span>&lt;END&gt;"
+#224 "<title>t</title>text<a<a href=x></p><textarea>" p:nth-child(2):1/0/1 | li:3/2/0 | .a:0/1/0
+  => "<title>t</title>text<a<a href=x></p><textarea>"
+#225 "<a href=x><![CDATA[q]]></<li>é<ul>" textarea:2/0/0 | [a]:1/2/0 | span:1/0/0 | doc
+  text "é" false false
+  text "" true false
+  => "<a href=x><![CDATA[q]]></<li>é<ul>&lt;END&gt;"
+#226 "</P ><script>s<x></script></div><div><title>t</title></P >" p:nth-child(2):2/0/0 | br:3/0/0 | title:3/0/0
+  el title removed=true can=true sc=false [] null false
+  => "</P ><script>s<x></script></div><div></P >"
+#227 "<![CDATA[q]]><br><p class=\"a b\"><a href=x><li>text" textarea:2/0/1 | .a:1/0/1
+  => "<![CDATA[q]]><br><p class=\"a b\"><a href=x><li>text"
+#228 "<a</textarea></p><li></p>&amp;" span, b:2/2/0 | title:1/0/1
+  => "<a</textarea></p><li></p>&amp;"
+#229 "</div>&amp;</b><div>é</div>" *:2/0/0 | div p:1/0/0
+  => "</div>&amp;</b><div><p1>é[eb2]</div>"
+#230 "</b><!--c-->text<a href=x><title>t</title><svg>" span, b:3/1/0 | a:0/0/0
+  => "</b><!--c-->text<a href=x><title>t</title><svg>"
+#231 "<br></ <li><li><textarea>" *:3/0/0 | doc
+  => "<br><a1></ <li><li><textarea>&lt;END&gt;"
+#232 "<ul><a href=x><img src=a /><div></p><li>" :not(p):3/2/0
+  el ul removed=false can=true sc=false [] null false
+  el a removed=false can=true sc=false [["href","x"]] null false
+  el img removed=false can=false sc=true [["src","a"]] null false
+  el div removed=false can=true sc=false [] null false
+  el li removed=false can=true sc=false [] null false
+  => "<ul class=\"z\"><a href=x class=\"z\"><img src=a class=\"z\" /><div class=\"z\"></p><li class=\"z\">"
+#233 "</li><li><!--c--><a href=x>é</P >" p:3/0/0 | doc
+  => "</li><li><!--c--><a href=x>{tr4}{tr4}</P >&lt;END&gt;"
+#234 "</svg></div><ul><li><title>t</title> " :not(p):0/0/0 | doc
+  => "</svg></div><ul><li><title></title>&lt;END&gt;"
+#235 "<title>t</title><P></ul><div><li>&amp;" p:0/0/0 | li:2/0/1 | p:3/0/0
+  => "<title>t</title><P n5=\"v&quot;5\">&lt;P6&gt;&lt;P4&gt;</ul><div><li>&amp;"
+#236 "<a href=x></li></li><a href=x><p class=\"a b\"><p class=\"a b\">" svg *:0/0/0 | li:2/0/0 | i:3/0/0
+  => "<a href=x></li></li><a href=x><p class=\"a b\"><p class=\"a b\">"
+#237 "</P ></p><span a=1 b=\"2\" C='3' d><li><input disabled><svg>" p:0/0/1 | p:nth-child(2):0/0/1 | li:3/0/0
+  => "</P ></p><span a=1 b=\"2\" C='3' d><li><input disabled><svg>"
+#238 "<![CDATA[q]]><!DOCTYPE html><svg><div><script>s<x></script></textarea>" svg *:1/0/0 | li:first-child:1/0/1 | g:0/0/0
+  => "<![CDATA[q]]><!DOCTYPE html><svg><div>&lt;P1&gt;<script>&lt;P1&gt;s<x></script></textarea>"
+#239 "<a</span></svg><a href=x><ul></ul>" div:1/1/1 | .a:3/0/0
+  => "<a</span></svg><a href=x><ul></ul>"
+#240 "</div></b><g/><li><p class=\"a b\"><!DOCTYPE html>" br:1/0/1 | a:1/0/0
+  => "</div></b><g/><li><p class=\"a b\"><!DOCTYPE html>"
+#241 "<b id=x>é<title>t</title><div><input disabled><br>" div:1/2/1 | textarea:1/0/1
+  => "<b id=x>é<title>t</title><div><p1><input disabled><br>"
+#242 "<br></svg>&amp;<a href=x><script>s<x></script><i/>" br:1/0/0 | ul > li:1/0/0
+  => "&lt;B1&gt;<br></svg>&amp;<a href=x><script>s<x></script><i/>"
+#243 "<ul> <i/><li><ul></p>" b:2/1/0
+  => "<ul> <i/><li><ul></p>"
+#244 "</li><![CDATA[q]]></a><div><p class=\"a b\"></svg>" img:2/0/0
+  => "</li><![CDATA[q]]></a><div><p class=\"a b\"></svg>"
+#245 "</svg><script>s<x></script><P><a href=x><input disabled><a" b:2/0/0
+  => "</svg><script>s<x></script><P><a href=x><input disabled><a"
+#246 "<title>t</title><img src=a /></P ><li><script>s<x></script></ul>" img:2/0/0 | doc
+  throw No end tag.
+  => "<title>t{ta3}{ta3}</title>&lt;B2&gt;<img src=a /></P ><li><script>s{ta3}<{ta3}x>{ta3}{ta3}</script></ul>&lt;END&gt;"
+#247 "<a href=x></textarea><input disabled><div><ul><input disabled>" li:3/0/0 | img:2/1/0 | div > *:0/0/1
+  => "<a href=x></textarea><input disabled><div><ul><input disabled>"
+#248 "</P >&amp;é<a href=x></div><br>" g:3/0/0 | div:2/1/0 | *:0/0/0
+  => "</P >&amp;é<a href=x></div><br>"
+#249 "<![CDATA[q]]><ul><![CDATA[q]]><li><!DOCTYPE html><a href=x>" li:3/0/0 | svg *:3/2/0 | div p:0/0/1
+  => "<![CDATA[q]]><ul><![CDATA[q]]><li><!DOCTYPE html><a href=x>"
+#250 "<a</</textarea><div><g/></p>" g:3/2/0 | *:1/1/0 | script:3/0/0 | doc
+  => "<a</</textarea><div>&lt;B3&gt;<g/></p>&lt;END&gt;"
+#251 "</div><a href=x><a<a href=x><!--c--><g/>" span:0/0/0 | a:3/0/0 | doc
+  => "</div><a href=x>&lt;P2&gt;<a<a href=x><!--c--><g/>&lt;END&gt;"
+#252 "<b id=x></ul></<li></div><a" script:0/1/0 | :not(p):3/0/1
+  => "<b id=x n2=\"v&quot;2\" class=\"z\">&lt;P3&gt;</ul>{cr5}</div><a"
+#253 "<br></div></div><div><!DOCTYPE html></li>" span:0/0/0 | title:2/0/0
+  => "<br></div></div><div><!DOCTYPE html></li>"
+#254 "<ul><P><p class=\"a b\"><i/><g/><input disabled>" script:0/2/0 | li:nth-of-type(2):2/1/0
+  => "<ul><P><p class=\"a b\"><i/><g/><input disabled>"
+#255 "</li><span a=1 b=\"2\" C='3' d></p><ul><!--c--><img src=a />" ul > li:0/0/0
+  => "</li><span a=1 b=\"2\" C='3' d></p><ul><!--c--><img src=a />"
+#256 "<svg></p></b></</div><a href=x>" script:1/0/1
+  => "<svg></p></b></</div><a href=x>"
+#257 "<title>t</title><!DOCTYPE html>text<i/><!DOCTYPE html><b id=x>" ul > li:1/0/0
+  => "<title>t</title><!DOCTYPE html>text<i/><!DOCTYPE html><b id=x>"
+#258 "<a href=x><svg> <ul><g/><g/>" title:1/0/0
+  => "<a href=x><svg> <ul><g/><g/>"
+#259 "</P ></b><img src=a /></<!--c--></" div p:1/0/1 | b:0/0/0 | script:1/0/0
+  => "</P ></b><img src=a /></<!--c--></"
+#260 "<![CDATA[q]]>é<!--c--><i/><div></li>" title:2/0/0 | [a]:2/0/0 | span:3/0/0 | doc
+  => "<![CDATA[q]]>{tb8}é{tb8}<!--c--><i/><div></li>&lt;END&gt;"
+#261 "<a<g/><ul><ul></P >é" div p:2/1/0 | g:1/0/1 | .a:3/0/0
+  => "<a<g/><ul><ul></P >é"
+#262 "</div> </ul></</svg><img src=a />" a:2/0/1 | img:3/2/0 | *:0/0/0
+  => "</div> </ul></</svg>&lt;B5&gt;&lt;B6&gt;<img src=a />"
+#263 "<b id=x><textarea></li><i/><img src=a /></a>" .a:2/2/0 | .a:3/0/0
+  => "<b id=x><textarea></li><i/><img src=a /></a>"
+#264 "<br><script>s<x></script><span a=1 b=\"2\" C='3' d><ul><div><b id=x>" a:2/0/0 | div p:2/1/0
+  => "<br><script>s<x></script><span a=1 b=\"2\" C='3' d><ul><div><b id=x>"
+#265 "<ul><img src=a /><svg></</P ><script>s<x></script>" .a:3/1/0 | #x:2/0/0
+  => "<ul><img src=a /><svg></</P ><script>s<x></script>"
+#266 "</li><a</svg><i/></svg></" i:3/0/0 | span, b:1/0/0
+  => "</li><a</svg></svg></"
+#267 "<svg>&amp;<g/><ul><img src=a /><span a=1 b=\"2\" C='3' d>" #x:3/0/0
+  => "<svg>&amp;<g/><ul><img src=a /><span a=1 b=\"2\" C='3' d>"
+#268 "<title>t</title><ul><title>t</title></<div><![CDATA[q]]>" i:3/0/0
+  => "<title>t</title><ul><title>t</title></<div><![CDATA[q]]>"
+#269 "<a href=x><div>&amp;<i/></P ><!--c-->" #x:0/0/0
+  => "<a href=x><div>&amp;<i/></P ><!--c-->"
+#270 "</P ><a href=x><i/><ul></svg><P>" input:0/0/0
+  => "</P ><a href=x><i/><ul></svg><P>"
+#271 "é</ul></a></<img src=a /></b>" #x:0/0/0 | #x:3/0/0 | div > *:3/1/0
+  => "é</ul></a></<img src=a /></b>"
+#272 "<a<p class=\"a b\"><P><i/></<title>t</title>" input:0/1/0 | b:1/0/0 | i:2/0/0
+  => "<a<p class=\"a b\"><P><i/></<title>t</title>"
+#273 "</div><P></P ><ul><P><div>" [a]:1/0/0 | script:1/0/0 | li:nth-of-type(2):2/1/0
+  => "</div><P></P ><ul><P><div>"
+#274 "<b id=x><span a=1 b=\"2\" C='3' d><input disabled></<svg></span>" li:nth-of-type(2):1/1/0 | ul > li:2/0/1 | doc
+  => "<b id=x><span a=1 b=\"2\" C='3' d><input disabled>{dc}</<svg></span>&lt;END&gt;"
+#275 " <b id=x>é<i/><br><![CDATA[q]]>" [a]:1/0/1 | a:2/0/0
+  => " <b id=x>é<i/><br><![CDATA[q]]>"
+#276 "<ul><!DOCTYPE html><![CDATA[q]]><ul></<ul>" li:nth-of-type(2):1/2/0 | textarea:2/0/0
+  => "<ul><!DOCTYPE html><![CDATA[q]]><ul></<ul>"
+#277 "</li><svg></textarea></<P><P>" li:first-child:1/0/0 | :not(p):1/0/1
+  => "</li><svg>&lt;I2&gt;"
+#278 "<svg>text<a<i/><svg>text" div > *:2/0/1 | doc
+  => "<svg>text{ta4}{ta4}<a<i/><svg>text{ta4}{ta4}&lt;END&gt;"
+#279 "<title>t</title>é</<ul><br><title>t</title>" li:first-child:2/0/0
+  => "<title>t</title>é</<ul><br><title>t</title>"
+#280 "<a href=x><g/></div></</</div>" div > *:2/0/0
+  => "<a href=x><g/></div></</</div>"
+#281 "</P ><br><p class=\"a b\"><i/><P></span>" p:nth-child(2):2/1/1
+  => "</P ><br><p class=\"a b\"><i/><P></span>"
+#282 "é<textarea></p><ul><svg><textarea>" textarea:3/0/0 | div > *:3/0/0 | [a]:1/2/0 | doc
+  text "é" false false
+  text "" true false
+  text "</p" false false
+  text ">" false false
+  text "<" false false
+  text "ul>" false false
+  text "<" false false
+  text "svg>" false false
+  text "<" false false
+  text "textarea>" false false
+  text "" true false
+  => "é&lt;R3&gt;&lt;END&gt;"
+#283 "<a<title>t</title></b></<br><ul>" p:nth-child(2):3/2/1 | br:0/0/1 | ul > li:1/0/0
+  => "<a<title>t</title></b></<br><ul>"
+#284 "</div><img src=a />text<i/><a</P >" textarea:3/0/0 | input:0/0/1 | a:1/0/0
+  => "</div><img src=a />text<i/><a</P >"
+#285 "<b id=x><a <ul></a>text" span, b:3/2/1 | [a]:1/0/0 | p:nth-child(2):0/0/0
+  => "<b id=x><a <ul></a>{tr4}{tr4}"
+#286 " <i/><img src=a /></</span>&amp;" *:0/0/0 | textarea:0/0/0
+  => " <i/><img src=a /></</span>&amp;"
+#287 "<ul><ul><!--c--><i/> </div>" span, b:0/1/0 | :not(p):1/0/0 | doc
+  => "<ul><ul>{dc}<!--c--><i/> {last3}</div>&lt;END&gt;"
+#288 "</li><div><ul><ul><a<svg>" *:0/0/0 | div > *:0/0/0
+  => "</li><div><ul><ul><a<svg>"
+#289 "<svg></a></ul></</a><textarea>" :not(p):0/0/0 | div > *:3/0/0
+  => "<svg></a></ul></</a><textarea>"
+#290 "<script>s<x></script></ul></li><i/></span><li>" *:0/0/0
+  => "<script>s<x></script></ul></li><i/></span><li>"
+#291 "<a href=x><p class=\"a b\"><span a=1 b=\"2\" C='3' d><ul> </P >" :not(p):1/0/1
+  => "<a href=x><p class=\"a b\"><span a=1 b=\"2\" C='3' d><ul> </N1>[ea1][ea1]"
+#292 "</P ></P ><svg></<a " p:1/2/0
+  => "</P ></P ><svg></<a "
+#293 "é<span a=1 b=\"2\" C='3' d></svg><i/></a>&amp;" svg *:1/0/0
+  => "é<span a=1 b=\"2\" C='3' d></svg><i/></a>&amp;"
+#294 "<a<b id=x><g/><ul></span><p class=\"a b\">" p:1/1/0 | :not(p):2/0/1 | p:nth-child(2):1/0/1
+  => "<a<b id=x><g/><ul></span><p>"
+#295 "</div><input disabled><title>t</title></ <svg>" svg *:2/0/0 | #x:0/0/0 | p:nth-child(2):0/0/0 | doc
+  => "</div><input disabled><title>{tr3}{tr3}</title>{dc}</ <svg>&lt;END&gt;"
+#296 "<b id=x><svg>&amp;<i/></textarea></textarea>" div:2/1/0 | p:3/0/1 | title:0/0/0 | doc
+  => "<b id=x><svg>&amp;{last8}<i/></textarea></textarea>&lt;END&gt;"
+#297 " text<i/><ul><a href=x></ul>" br:2/0/1 | div > *:0/0/1 | title:2/0/0
+  => " text<i/><ul><a href=x></ul>"
+#298 "<ul><![CDATA[q]]></a></<span a=1 b=\"2\" C='3' d><!DOCTYPE html>" div:2/2/0 | i:1/0/0 | doc
+  => "<ul>{dc}<![CDATA[q]]></a>{dc}</<span a=1 b=\"2\" C='3' d><!DOCTYPE html>&lt;END&gt;"
+#299 "</li><g/><P><i/>text<br>" br:3/0/0 | input:2/0/0
+  => "</li><g/><P><i/>text"
+#300 "<svg><br></P ><ul></textarea><i/>" b:3/0/1 | img:3/0/0
+  => "<svg><br></P ><ul></textarea><i/>"
+#301 "<script>s<x></script></textarea><input disabled></<a href=x></p>" img:3/0/0 | a:3/0/0 | doc
+  text "s" false false
+  text "<" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  => "<script>s<x></script></textarea><input disabled></<a href=x></p>&lt;END&gt;"
+#302 "<a href=x><title>t</title>é<i/><span a=1 b=\"2\" C='3' d></svg>" b:3/0/0
+  => "<a href=x><title>t</title>é<i/><span a=1 b=\"2\" C='3' d></svg>"
+#303 "</P ><!--c--><![CDATA[q]]><ul>text<a" img:3/1/0
+  => "</P ><!--c--><![CDATA[q]]><ul>text<a"
+#304 "é<a</textarea></</textarea></ul>" li:0/0/0
+  => "é<a</textarea></</textarea></ul>"
+#305 "</textarea><i/><a<i/><a href=x><input disabled>" img:0/2/0
+  => "</textarea><i/><a<i/><a href=x><input disabled>"
+#306 "</div><li></<ul><span a=1 b=\"2\" C='3' d><br>" li:0/0/0 | :not(p):0/0/1 | textarea:3/0/0
+  => "</div><li><span a=1 b=\"2\" C='3' d><br>"
+#307 "<b id=x><div></div></text<a href=x>" g:0/2/0 | br:2/0/1 | li:1/2/0
+  => "<b id=x><div></div></text<a href=x>"
+#308 " </a><p class=\"a b\"><i/></textarea></p>" span:1/0/0 | p:1/2/0 | li:nth-of-type(2):3/0/1
+  => " </a><p class=\"a b\"><i/></textarea><e2></p>"
+#309 "<ul></li></p><ul><i/><g/>" g:1/0/0 | textarea:2/0/1 | p:1/0/0
+  => "<ul></li></p><ul><i/>"
+#310 "</li><p class=\"a b\"></b></</li><a" span:1/0/1 | a:0/1/0
+  => "</li><p class=\"a b\"></b></</li><a"
+#311 "<svg></P >text<i/></b></li>" script:1/0/0 | li:nth-of-type(2):0/0/0 | doc
+  => "<svg></P >t{ta2}e{ta2}x{ta2}t{ta2}{ta2}<i/></b></li>&lt;END&gt;"
+#312 "<script>s<x></script></span> <ul><textarea><input disabled>" ul > li:2/0/0 | ul > li:3/0/1
+  => "<script>s<x></script></span> <ul><textarea><input disabled>"
+#313 "<a href=x><b id=x><img src=a /></<i/><img src=a /></li>" svg *:3/1/0 | i:0/0/0 | li:2/0/0
+  => "<a href=x><b id=x><img src=a /></<i/><img src=a /></li>"
+#314 "</P ><input disabled><!--c--><i/></li><a href=x><ul>" br:1/0/0
+  => "</P ><input disabled><!--c--><i/></li><a href=x><ul>"
+#315 "é</svg><ul><ul></b><b id=x><br>" g:2/0/0 | #x:3/1/0 | textarea:1/0/0
+  => "é</svg><ul><ul></b><b3><b id=x>&lt;I5&gt;"
+#316 "</textarea>text</ul></<textarea><g/></b>" script:0/1/0
+  => "</textarea>text</ul></<textarea><g/></b>"
+#317 "</div><![CDATA[q]]></li><i/><i/></<p class=\"a b\">" a:2/0/0 | div p:1/1/0 | input:3/1/0 | doc
+  => "</div>{dc}<![CDATA[q]]></li><i/><i/>{dc}</<p class=\"a b\">&lt;END&gt;"
+#318 "<b id=x><script>s<x></script><span a=1 b=\"2\" C='3' d><ul></li></li></" i:0/0/0
+  => "<b id=x><script>s<x></script><span a=1 b=\"2\" C='3' d><ul></li></li></"
+#319 " <br><svg></</b>é<textarea>" li:nth-of-type(2):2/1/0 | li:2/0/0 | b:1/1/0
+  => " <br><svg></</b>é<textarea>"
+#320 "<!--c--></textarea></svg><i/><textarea><img src=a /><input disabled>" textarea:3/0/0
+  => "<!--c--></textarea></svg><i/><img src=a /><input disabled>"
+#321 "</li><title>t</title><g/><ul>&amp;</a><P>" *:1/0/1 | b:3/1/0 | g:0/0/0
+  => "</li>"
+#322 "<svg><!--c--><title>t</title></</ul><b id=x><i/>" div:3/1/0
+  => "<svg><!--c--><title>t</title></</ul><b id=x><i/>"
+#323 "<script>s<x></script></&amp;<i/><b id=x><script>s<x></script><script>s<x></script>" b:1/0/1 | p:0/2/1 | li:first-child:3/0/0 | doc
+  => "<script>{tb9}s{tb9}<{tb9}x{tb9}>{tb9}</script>{dc}</&amp;<i/><b id=x><script>{tb9}s{tb9}<{tb9}x{tb9}>{tb9}</script><script>{tb9}s{tb9}<{tb9}x{tb9}>{tb9}</script>&lt;END&gt;"
+#324 "<i/><i/><i/><ul><![CDATA[q]]></<svg>" span:3/0/1 | doc
+  => "<i/><i/><i/><ul><![CDATA[q]]></<svg>&lt;END&gt;"
+#325 "</P ><li></a></&amp;<span a=1 b=\"2\" C='3' d></li>" ul > li:1/0/1 | textarea:1/1/0 | ul > li:2/2/0
+  => "</P ><li></a></&amp;<span a=1 b=\"2\" C='3' d></li>"
+#326 "é</div><P><i/></ul><![CDATA[q]]><ul>" .a:2/0/1 | img:1/0/0 | doc
+  => "é{last5}</div><P><i/></ul><![CDATA[q]]><ul>&lt;END&gt;"
+#327 "</textarea></a></P ><ul><b id=x><!--c--> " #x:0/0/1 | g:3/0/0 | svg *:2/0/0
+  => "</textarea></a></P ><ul><b id=x>{cb1}<!--c--> "
+#328 "</div></li><input disabled></<![CDATA[q]]><P><b id=x>" li:first-child:2/0/1 | div > *:1/0/0 | doc
+  => "</div></li><input disabled></<![CDATA[q]]><P><b id=x>&lt;END&gt;"
+#329 "<b id=x></p>é<i/>&amp;</b></div>" span, b:0/1/1 | div:1/0/0 | script:3/0/0
+  => "<b id=x></p>{tb1}é{tb1}<i/>{tb1}&{tb1}a{tb1}m{tb1}p{tb1};{tb1}</b></div>"
+#330 " </P ><![CDATA[q]]><ul></ul><title>t</title><a" :not(p):2/0/0 | .a:0/0/0
+  el ul removed=false can=true sc=false [] null false
+  el title removed=false can=true sc=false [] null false
+  => " </P ><![CDATA[q]]><ul><e2></ul><title>t<e2></title><a"
+#331 "<!--c--></span></textarea></<b id=x><div><![CDATA[q]]>" br:3/0/0 | [a]:1/1/0 | textarea:3/0/0
+  => "<!--c--></span></textarea></<b id=x><div><![CDATA[q]]>"
+#332 "</li></b><a<i/><![CDATA[q]]></span><!DOCTYPE html>" img:1/2/0 | #x:2/2/0
+  => "</li></b><a<i/><![CDATA[q]]></span><!DOCTYPE html>"
+#333 "<svg><input disabled></<ul><title>t</title><![CDATA[q]]></a>" script:3/0/0 | script:1/0/0 | textarea:2/1/0
+  => "<svg><input disabled></<ul><title>t</title><![CDATA[q]]></a>"
+#334 "<script>s<x></script></svg></div></<li><ul>&amp;" title:1/0/0 | div p:0/0/0 | doc
+  text "s" false false
+  text "<" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  text "&" false false
+  text "a" false false
+  text "m" false false
+  text "p" false false
+  text ";" false false
+  text "" true false
+  => "<script>s<x></script></svg></div></<li><ul>&amp;&lt;END&gt;"
+#335 "<i/> <p class=\"a b\"><i/></p><P><g/>" i:3/2/0 | script:0/2/0 | title:2/0/0 | doc
+  => "&lt;B3&gt;{tr5}{tr5}<p class=\"a b\">&lt;B3&gt;<P><g/>&lt;END&gt;"
+#336 "</P ><![CDATA[q]]></p><ul>étext</span>" input:0/0/0 | g:2/1/0
+  => "</P ><![CDATA[q]]></p><ul>étext</span>"
+#337 "é<script>s<x></script></b></<title>t</title><title>t</title></ul>" div > *:2/0/0 | svg *:1/0/1 | span:1/0/0
+  => "é<script>s<x></script></b></<title>t</title><title>t</title></ul>"
+#338 "</textarea><img src=a />text<i/><li></div><!--c-->" textarea:0/2/0 | p:nth-child(2):1/0/0
+  => "</textarea><img src=a />text<i/><li></div><!--c-->"
+#339 "<div></textarea> <ul></p></span> " p:2/0/0 | :not(p):2/0/0 | #x:2/0/0
+  => "<T4></textarea> <T4></p></span> "
+#340 "<b id=x>&amp;<img src=a /></é<textarea><b id=x>" b:0/0/0 | span, b:2/0/0 | doc
+  => "{tr3}{tr3}{tr3}{tr3}{tr3}{tr3}<img src=a />{dc}</é<textarea>&lt;END&gt;"
+#341 " <!--c--><!--c--><i/><title>t</title><ul></div>" li:2/2/0 | span:0/1/0 | p:3/0/1
+  => " <!--c--><!--c--><i/><title>t</title><ul></div>"
+#342 "<!--c--></<ul><ul><li></P ><a" ul > li:3/0/0 | div:2/0/0
+  => "<!--c--></<ul><ul>&lt;R1&gt;&lt;P2&gt;"
+#343 "</li><a href=x></ul></</p>text<![CDATA[q]]>" div p:1/0/0 | .a:1/2/0 | div p:3/2/0
+  => "</li><a href=x></ul></</p>text<![CDATA[q]]>"
+#344 "<svg><li></li><i/>é&amp;<!DOCTYPE html>" #x:3/0/0 | [a]:2/2/0 | doc
+  => "<svg><li></li><i/>{tb8}é{tb8}&{tb8}a{tb8}m{tb8}p{tb8};{tb8}<!DOCTYPE html>&lt;END&gt;"
+#345 "<script>s<x></script></div><span a=1 b=\"2\" C='3' d><ul><script>s<x></script></div></a>" [a]:1/0/0
+  => "<script>s<x></script></div><span a=1 b=\"2\" C='3' d><ul><script>s<x></script></div></a>"
+#346 "<i/><P><svg></<ul><svg>&amp;" p:nth-child(2):3/0/0 | g:2/0/0
+  => "<i/><P><svg></<ul><svg>&amp;"
+#347 "</P ></li></svg><i/><p class=\"a b\"><textarea><g/>" span, b:0/0/0 | doc
+  => "</P ></li></svg><i/><p class=\"a b\"><textarea><{ta1}g{ta1}/{ta1}>{ta1}{ta1}&lt;END&gt;"
+#348 "é</p><g/><ul><input disabled><li></span>" svg *:2/2/1 | ul > li:0/0/0 | doc
+  => "é{last6}</p><g/><ul><input disabled><li></span>&lt;END&gt;"
+#349 "</textarea><!DOCTYPE html><title>t</title></<script>s<x></script></P ></ul>" img:0/0/0 | doc
+  text "t" false false
+  text "" true false
+  text "s" false false
+  text "" true false
+  => "</textarea><title>t</title></<script>s<x></script></P ></ul>&lt;END&gt;"
+#350 "<div></span>&amp;<i/><ul> <!--c-->" g:2/0/0 | img:1/0/0
+  => "<div></span>&amp;<i/><ul> <!--c-->"
+#351 "<b id=x></b><i/><ul><p class=\"a b\">&amp; " title:0/1/0 | doc
+  => "<b id=x></b><i/><ul><p class=\"a b\">{tr2}{tr2}{tr2}{tr2}{tr2}{tr2}{tr2}&lt;END&gt;"
+#352 " é</a></<input disabled><p class=\"a b\"><b id=x>" a:2/0/0 | svg *:2/0/0
+  => " é</a></<input disabled><p class=\"a b\"><b id=x>"
+#353 "<!--c--></svg><P><i/><script>s<x></script><svg></div>" input:3/0/0
+  => "<!--c--></svg><P><i/><script>s<x></script><svg></div>"
+#354 "</ul> </P ><ul><ul></textarea><a" li:nth-of-type(2):1/1/0 | li:nth-of-type(2):2/2/1 | doc
+  => "</ul>{tb8} {tb8}</P ><ul><ul></textarea><a&lt;END&gt;"
+#355 "<svg><textarea><input disabled></<p class=\"a b\"></ul><![CDATA[q]]>" textarea:3/0/0 | doc
+  el t1 removed=false can=true sc=false [] null false
+  text "q" false false
+  text "" true false
+  => "<svg><T1><input disabled></<p class=\"a b\"></ul><![CDATA[q]]>&lt;END&gt;"
+#356 "<script>s<x></script><script>s<x></script>é<i/><input disabled><!DOCTYPE html><!DOCTYPE html>" *:1/0/0 | div p:1/2/0 | doc
+  text "s" false false
+  text "<" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  text "s" false false
+  text "<" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  text "é" false false
+  text "" true false
+  => "<script>s<x></script><script>s<x></script>é<i/><input disabled>&lt;END&gt;"
+#357 "<i/><img src=a /><![CDATA[q]]><ul><g/><br></a>" div:3/1/0
+  => "<i/><img src=a /><![CDATA[q]]><ul><g/><br></a>"
+#358 "</P ><a</textarea></<!--c--><i/>&amp;" li:0/0/0 | img:2/0/0 | doc
+  => "</P ><a</textarea>{dc}</<!--c--><i/>&amp;{last3}&lt;END&gt;"
+#359 "é&amp;<a<i/></div></p><g/>" span:2/0/0
+  => "é&amp;<a<i/></div></p><g/>"
+#360 "</textarea><ul></<ul><!DOCTYPE html></svg></span>" div p:0/1/0 | .a:3/0/0
+  => "</textarea><ul></<ul><!DOCTYPE html></svg></span>"
+#361 "<div></</div></<g/><a</ul>" .a:2/0/0
+  => "<div></</div></<g/><a</ul>"
+#362 "<b id=x><a href=x><p class=\"a b\"><i/><!--c--></ul><!--c-->" [a]:0/0/0 | li:first-child:2/1/0
+  => "<b id=x><a href=x><p class=\"a b\"><i/><!--c--></ul><!--c-->"
+#363 " </ul></p><ul></div><input disabled> " li:first-child:1/0/0
+  => " </ul></p><ul></div><input disabled> "
+#364 "<!--c--></div></b></<!DOCTYPE html><br><b id=x>" span, b:3/1/0 | p:1/1/0 | div:0/0/0
+  => "<!--c--></div></b></<!DOCTYPE html><br>&lt;P1&gt;"
+#365 "</ul><P>text<i/><g/><a href=x></div>" :not(p):1/0/1
+  => "</ul><P>text<i/><p1><g/><p1><a href=x><p1></div>"
+#366 "<svg><span a=1 b=\"2\" C='3' d> <ul><!--c--></p><a" br:3/0/1 | input:2/1/0 | textarea:1/0/0
+  => "<svg><span a=1 b=\"2\" C='3' d> <ul><!--c--></p><a"
+#367 "<script>s<x></script></p><img src=a /></</div><g/><![CDATA[q]]>" img:1/1/0
+  => "<script>s<x></script></p><T1 src=a /></</div><g/><![CDATA[q]]>"
+#368 "<i/><!DOCTYPE html><!--c--><i/><!DOCTYPE html><a<!DOCTYPE html>" script:3/0/1 | li:nth-of-type(2):1/0/0 | p:2/2/0 | doc
+  => "<i/><!DOCTYPE html><!--c--><i/><!DOCTYPE html><a<!DOCTYPE html>&lt;END&gt;"
+#369 "<P><svg><ul><ul></svg></li></a>" a:0/0/1
+  => "<P><svg><ul><ul></svg></li></a>"
+#370 "é</b></ul></<img src=a /><input disabled>&amp;" i:2/1/1 | input:3/2/0 | div:2/0/0 | doc
+  => "{tb12}é{tb12}</b></ul>{dc}</<img src=a />{tb12}&{tb12}a{tb12}m{tb12}p{tb12};{tb12}&lt;END&gt;"
+#371 "</textarea>é</li><i/><div><img src=a /><g/>" li:nth-of-type(2):0/0/1
+  => "</textarea>é</li><i/><div><img src=a /><g/>"
+#372 "<div><g/><span a=1 b=\"2\" C='3' d><ul></P ><a href=x></span>" div > *:2/0/1 | g:3/0/0 | li:nth-of-type(2):2/0/0
+  el g removed=false can=true sc=true [] null false
+  => "<div><g n4=\"v&quot;4\" /><span a=1 b=\"2\" C='3' d><ul></P ><a href=x></span>"
+#373 "</p> <svg></</svg><b id=x></ul>" *:0/2/0
+  => "</p> <svg></</svg><b id=x></ul>"
+#374 " <textarea></svg><i/><img src=a /><g/><!--c-->" p:1/0/0 | [a]:3/0/0 | p:0/2/0
+  => " <textarea></svg><i/><img src=a /><g/><!--c-->"
+#375 "<!--c--><title>t</title><g/><ul><div></ " b:3/0/0 | doc
+  => "<!--c--><title>{tb4}t{tb4}</title><g/><ul><div></ &lt;END&gt;"
+#376 "</ul><img src=a /><title>t</title></</P ></li><b id=x>" li:1/2/0 | *:2/1/1 | .a:0/0/0
+  => "</ul><b5>&lt;R4&gt;<b5>&lt;R4&gt;</</P ></li><b5>&lt;R4&gt;"
+#377 "<svg><a&amp;<i/></svg>é</div>" ul > li:3/0/0
+  => "<svg><a&amp;<i/></svg>é</div>"
+#378 "<script>s<x></script><i/><i/><ul><img src=a /><img src=a /><a" .a:1/0/0 | .a:2/0/1 | div p:2/0/0
+  => "<script>s<x></script><i/><i/><ul><img src=a /><img src=a /><a"
+#379 "<i/><ul></a></<div></a><![CDATA[q]]>" #x:3/2/0
+  => "<i/><ul></a></<div></a><![CDATA[q]]>"
+#380 "<P><div><P><i/></P ><b id=x><!DOCTYPE html>" li:first-child:0/0/0 | svg *:3/0/0 | b:1/1/0 | doc
+  => "<P><div><P><i/></P ><b id=x><!DOCTYPE html>&lt;END&gt;"
+#381 "é<a href=x></P ><ul><svg><script>s<x></script><a href=x>" p:nth-child(2):2/0/0 | doc
+  => "{tb3}é{tb3}<a href=x></P ><ul><svg><script>{tb3}s{tb3}<x></script><a href=x>&lt;END&gt;"
+#382 "</textarea></ul><input disabled></<br></<title>t</title>" :not(p):0/0/0 | p:nth-child(2):0/0/0 | b:1/0/0
+  => "</textarea></ul><input disabled></<br></<title>t</title>"
+#383 "<div><p class=\"a b\">é<i/></<span a=1 b=\"2\" C='3' d></svg>" svg *:2/2/0 | title:1/1/1
+  => "<div><p class=\"a b\">é<i/></<span a=1 b=\"2\" C='3' d></svg>"
+#384 "</p><P><![CDATA[q]]><ul><P><![CDATA[q]]><span a=1 b=\"2\" C='3' d>" img:0/0/0 | [a]:2/0/0 | li:3/0/0 | doc
+  => "</p><P>{dc}<![CDATA[q]]><ul><P>{dc}<![CDATA[q]]>&lt;B2&gt;<span a=1 b=\"2\" C='3' d>&lt;END&gt;"
+#385 " <span a=1 b=\"2\" C='3' d></textarea></<svg><!--c--><li>" g:1/0/0 | li:nth-of-type(2):3/0/1
+  => " <span a=1 b=\"2\" C='3' d></textarea></<svg><!--c--><li>"
+#386 "<!--c--><b id=x><a<i/><br><P><img src=a />" title:3/2/0 | div > *:1/0/1 | a:1/0/1
+  => "<!--c--><b id=x><a<i/><br><P><img src=a />"
+#387 "</ul><!DOCTYPE html></<ul></</b>text" a:1/0/0 | #x:3/0/1
+  => "</ul><!DOCTYPE html></<ul></</b>text"
+#388 "</span><svg></div></<P><title>t</title></p>" input:3/0/0 | b:0/2/0 | p:2/0/0
+  => "</span><svg></div></<P><title>t</title></p>"
+#389 "<script>s<x></script>text<p class=\"a b\"><i/><svg><div><div>" div > *:1/2/1 | :not(p):2/0/0
+  => "<script>&lt;P5&gt;s<x>&lt;E6&gt;</script>text<p class=\"a b\"><i/>&lt;P5&gt;<svg>&lt;P5&gt;<div>&lt;P5&gt;<div>&lt;P5&gt;"
+#390 "<i/>é</p><ul><br></span></textarea>" textarea:2/0/0 | div p:1/2/0 | span:3/0/0
+  => "<i/>é</p><ul><br></span></textarea>"
+#391 "<P><g/></b></</<![CDATA[q]]>é" p:0/0/0 | p:1/0/0 | doc
+  => "<P><g/></b></</<![CDATA[q]]>{tr2}{tr2}&lt;END&gt;"
+#392 "é<br>text&amp;<P><ul></P >" div:2/2/0 | li:first-child:1/0/1 | *:1/0/0 | doc
+  text "é" false false
+  text "" true false
+  throw No end tag.
+  text "t" false false
+  text "e" false false
+  text "x" false false
+  text "t" false false
+  text "&" false false
+  text "a" false false
+  text "m" false false
+  text "p" false false
+  text ";" false false
+  text "" true false
+  => "é<br>text&amp;<P><ul>&lt;END&gt;"
+#393 "</textarea><textarea> <!--c--></span><P><a href=x>" li:0/0/0 | div > *:2/0/0 | doc
+  => "</textarea><textarea>{tb3} {tb3}<{tb3}!{tb3}-{tb3}-{tb3}c{tb3}-{tb3}-{tb3}>{tb3}</span{tb3}>{tb3}<{tb3}P{tb3}>{tb3}<{tb3}a{tb3} {tb3}h{tb3}r{tb3}e{tb3}f{tb3}={tb3}x{tb3}>{tb3}&lt;END&gt;"
+#394 "<div><title>t</title><img src=a /><a text<title>t</title>" span:2/0/0 | li:0/0/1 | a:1/0/0
+  => "<div><title>t</title><img src=a /><a text<title>t</title>"
+#395 "</p><!--c--><!--c-->&amp;<a<title>t</title></svg>" div p:0/1/0 | br:0/0/0
+  => "</p><!--c--><!--c-->&amp;<a<title>t</title></svg>"
+#396 " <a<ul><!--c--></a></div><span a=1 b=\"2\" C='3' d>" .a:1/0/0 | li:first-child:0/0/0 | br:3/1/0
+  => " <a<ul><!--c--></a></div><span a=1 b=\"2\" C='3' d>"
+#397 "<!--c--><i/></ul><a</span></span><li>" [a]:3/0/0 | span, b:1/0/0
+  => "<!--c--><i/></ul><a</span></span><li>"
+#398 "</ul><li></li>&amp; <textarea><img src=a />" p:nth-child(2):1/1/0 | img:1/2/0 | script:0/0/0
+  => "</ul><li></li>&amp; <textarea><img src=a />"
+#399 "</span><div><span a=1 b=\"2\" C='3' d><!--c--><a<ul>text" span, b:3/0/0 | i:1/0/0 | doc
+  text "t" false false
+  text "e" false false
+  text "x" false false
+  text "t" false false
+  text "" true false
+  => "</span><div>&lt;P2&gt;<!--c--><a<ul>text&lt;END&gt;"
+#400 "<script>s<x></script></a><svg><a</a></P ></p>" svg *:1/0/0 | #x:3/0/0 | g:1/0/0
+  => "<script>s<x></script></a><svg><a< a n1=\"v&quot;1\"></P ></p>"
+#401 "<i/></ul></svg>&amp;</span>text<div>" br:2/0/0 | li:first-child:0/0/1
+  => "<i/></ul></svg>&amp;</span>text<div>"
+#402 "<P><p class=\"a b\"><g/><!--c--> &amp;</textarea>" g:0/1/0
+  text " " false false
+  text "&" false false
+  text "a" false false
+  text "m" false false
+  text "p" false false
+  text ";" false false
+  text "" true false
+  => "<P><p class=\"a b\"><g/><!--c--> &amp;</textarea>"
+#403 "<input disabled></P ><title>t</title><a<a</div>é" script:2/0/0 | #x:1/0/0 | doc
+  => "<input disabled></P ><title>{tr4}{tr4}</title><a<a</div>{tr4}{tr4}&lt;END&gt;"
+#404 "</textarea><span a=1 b=\"2\" C='3' d>&amp;&amp;</a><svg></P >" a:0/0/0
+  => "</textarea><span a=1 b=\"2\" C='3' d>&amp;&amp;</a><svg></P >"
+#405 "<div><b id=x><i/><!--c--></span><textarea><a href=x>" i:2/1/0 | p:nth-child(2):1/0/0
+  text "<" false false
+  text "a" false false
+  text " " false false
+  text "h" false false
+  text "r" false false
+  text "e" false false
+  text "f" false false
+  text "=" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  => "<div><b id=x><p2><!--c--></span><textarea><a href=x>"
+#406 "</p><input disabled></a><atext<li><title>t</title>" li:nth-of-type(2):0/0/0
+  => "</p><input disabled></a><atext<li><title>t</title>"
+#407 " <svg><P>&amp;</textarea></P ></svg>" textarea:1/0/1 | span:0/0/0
+  => " <svg><P>&amp;</textarea></P ></svg>"
+#408 "<!--c-->text</P ><!--c--><a href=x> <span a=1 b=\"2\" C='3' d>" *:3/1/0 | doc
+  => "<!--c-->{tr5}{tr5}{tr5}{tr5}{tr5}</P ><!--c--><b3><a href=x class=\"z\">{tr5}{tr5}<b3><span a=1 b=\"2\" C='3' d class=\"z\">&lt;END&gt;"
+#409 "</ul><![CDATA[q]]><input disabled><a<span a=1 b=\"2\" C='3' d>&amp;<li>" div:1/0/1 | b:1/0/0 | doc
+  text "&" false false
+  text "a" false false
+  text "m" false false
+  text "p" false false
+  text ";" false false
+  text "" true false
+  => "</ul><![CDATA[q]]><input disabled><a<span a=1 b=\"2\" C='3' d>&amp;<li>&lt;END&gt;"
+#410 "</span><g/>é&amp;text<p class=\"a b\"><img src=a />" b:3/0/1
+  => "</span><g/>é&amp;text<p class=\"a b\"><img src=a />"
+#411 "<script>s<x></script><br><![CDATA[q]]><!--c--></textarea><svg>text" span:1/1/1 | svg *:0/2/0
+  => "<script>s<x></script><br><![CDATA[q]]><!--c--></textarea><svg>text"
+#412 "<i/></textarea></textarea><a<a href=x></textarea></p>" ul > li:2/0/1
+  => "<i/></textarea></textarea><a<a href=x></textarea></p>"
+#413 "<P><title>t</title><a&amp;<span a=1 b=\"2\" C='3' d></ul><div>" .a:0/0/1 | .a:0/0/0
+  => "<P><title>t</title><a&amp;<span a=1 b=\"2\" C='3' d></ul><div>"
+#414 "<input disabled><!--c--></<!--c-->text<!DOCTYPE html></textarea>" #x:2/1/0
+  => "<input disabled><!--c--></<!--c-->text<!DOCTYPE html></textarea>"
+#415 "</textarea></</div><a</textarea><br>é" li:first-child:0/0/1 | title:3/2/0
+  => "</textarea></</div><a</textarea><br>é"
+#416 "<div><i/><p class=\"a b\">&amp;<a href=x><i/></P >" p:nth-child(2):2/0/0
+  => "<div><i/><p class=\"a b\">&amp;<a href=x><i/></P >"
+#417 "</p><li></p><!--c--><span a=1 b=\"2\" C='3' d></p><a href=x>" :not(p):0/0/0 | a:0/0/0
+  => "</p><li></p><!--c--><span a=1 b=\"2\" C='3' d></p><a href=x>"
+#418 "text<div></b><a</b></svg><title>t</title>" br:1/0/0
+  => "text<div></b><a</b></svg><title>t</title>"
+#419 "<!--c--></a>text&amp;<textarea><a</svg>" img:3/0/0 | input:2/0/0 | doc
+  => "{dc}<!--c--></a>t{ta6}e{ta6}x{ta6}t{ta6}&{ta6}a{ta6}m{ta6}p{ta6};{ta6}{ta6}<textarea><{ta6}a{ta6}</svg{ta6}>{ta6}{ta6}&lt;END&gt;"
+#420 "</ul></li> <!--c--><i/></ul><span a=1 b=\"2\" C='3' d>" script:1/0/0
+  => "</ul></li> <!--c--><i/></ul><span a=1 b=\"2\" C='3' d>"
+#421 "</span><p class=\"a b\"><img src=a /><a</li><input disabled><li>" title:3/2/0 | textarea:1/0/0 | li:first-child:1/0/0 | doc
+  => "</span><p class=\"a b\"><img src=a /><a</li><input disabled><li>&lt;END&gt;"
+#422 "<script>s<x></script></P ><!--c-->&amp;</b><br><img src=a />" i:1/0/0
+  => "<script>s<x></script></P ><!--c-->&amp;</b><br><img src=a />"
+#423 "<i/></span><ul><!--c--><textarea><a href=x>text" input:2/0/0 | g:1/0/0 | input:2/0/0
+  => "<i/></span><ul><!--c--><textarea><a href=x>text"
+#424 "<P><b id=x></ul><a<i/></p></p>" div > *:0/2/0
+  => "<P><b id=x></ul><a<i/></p></p>"
+#425 "<input disabled><input disabled></li>&amp;</li><g/><div>" textarea:2/0/0 | br:3/0/0 | ul > li:2/0/1
+  => "<input disabled><input disabled></li>&amp;</li><g/><div>"
+#426 "</textarea></svg><span a=1 b=\"2\" C='3' d><!--c--></b><a</textarea>" p:0/0/0
+  => "</textarea></svg><span a=1 b=\"2\" C='3' d><!--c--></b><a</textarea>"
+#427 "<div>text<svg><a<textarea></li>é" b:2/2/0 | input:1/0/0 | input:0/0/0 | doc
+  => "<div>t{ta6}e{ta6}x{ta6}t{ta6}{ta6}<svg><a<textarea></li>é{ta6}{ta6}&lt;END&gt;"
+#428 "</p><![CDATA[q]]></svg>&amp;<i/><input disabled></P >" li:3/0/0
+  => "</p><![CDATA[q]]></svg>&amp;<i/><input disabled></P >"
+#429 "text<script>s<x></script><g/><!--c--></li><img src=a /><a href=x>" ul > li:1/0/0 | div > *:1/0/0 | p:0/0/0 | doc
+  => "{tr3}{tr3}{tr3}{tr3}{tr3}<script>{tr3}{tr3}{tr3}{tr3}{tr3}</script><g/>{dc}<!--c--></li><img src=a /><a href=x>&lt;END&gt;"
+#430 "<!--c--><br><title>t</title><a<b id=x><a href=x><title>t</title>" div p:3/2/1
+  => "<!--c--><br><title>t</title><a<b id=x><a href=x><title>t</title>"
+#431 "</ul></textarea>&amp;&amp;<![CDATA[q]]><b id=x></svg>" #x:1/0/0 | li:first-child:1/0/0 | i:1/1/1 | doc
+  => "</ul></textarea>{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{tr6}{dc}<![CDATA[q]]><b id=x>&lt;P1&gt;</svg>&lt;END&gt;"
+#432 "</span>&amp;<i/><!--c-->&amp;<g/><span a=1 b=\"2\" C='3' d>" [a]:3/0/0
+  => "</span>&amp;<i/><!--c-->&amp;<g/><span a=1 b=\"2\" C='3' d class=\"z\">"
+#433 "<g/><!--c--></a><a</ul></<li>" p:nth-child(2):1/2/1 | g:2/0/0 | i:2/0/0
+  => "<g n5=\"v&quot;5\"><p6><!--c--></a><a</ul></<li>"
+#434 "<i/></<P>&amp;<b id=x></li><img src=a />" span, b:2/0/0
+  el b removed=false can=true sc=false [["id","x"]] null false
+  => "<i/></<P>&amp;<b id=x>&lt;P2&gt;</li><img src=a />"
+#435 "<P><a href=x></P ><!--c--><![CDATA[q]]>é</b>" svg *:0/0/0 | li:nth-of-type(2):1/1/0 | b:1/0/0
+  => "<P><a href=x></P ><!--c--><![CDATA[q]]>é</b>"
+#436 "<input disabled><li><input disabled><a&amp;<img src=a /><p class=\"a b\">" br:2/0/0
+  => "<input disabled><li><input disabled><a&amp;<img src=a /><p class=\"a b\">"
+#437 "<textarea></div>é&amp;</ul></a></" g:0/2/0 | img:3/0/1 | .a:1/0/0
+  => "<textarea></div>é&amp;</ul></a></"
+#438 "<div></a><![CDATA[q]]><!--c--><b id=x><b id=x><textarea>" title:2/0/0
+  => "<div></a><![CDATA[q]]><!--c--><b id=x><b id=x><textarea>"
+#439 "</p></li></textarea><a<![CDATA[q]]><script>s<x></script><input disabled>" a:3/0/0 | div > *:3/0/0 | script:2/1/0 | doc
+  el script removed=false can=true sc=false [] null false
+  => "</p></li></textarea><a<![CDATA[q]]><script>&lt;P8&gt;s{ta10}{ta9}<{ta10}{ta9}x{ta10}{ta9}>{ta10}{ta9}{ta10}{ta9}</script><input disabled>&lt;END&gt;"
+#440 "text</p><a&amp;&amp;<div><P>" input:1/1/0 | div:3/0/0
+  => "text</p><a&amp;&amp;<div><P>"
+#441 "<!--c--></P ></<!--c--></ul><span a=1 b=\"2\" C='3' d><i/>" li:nth-of-type(2):3/0/0 | ul > li:0/2/0 | input:3/1/0 | doc
+  => "<!--c--></P ></<!--c--></ul><span a=1 b=\"2\" C='3' d><i/>&lt;END&gt;"
+#442 "</ul></span></div><a</p><![CDATA[q]]><script>s<x></script>" textarea:1/0/0 | div > *:2/0/1
+  => "</ul></span></div><a</p><![CDATA[q]]><script>s<x></script>"
+#443 "</span></b><p class=\"a b\">&amp;é<!--c--><svg>" *:3/1/0 | img:1/0/0 | *:0/0/0
+  el p removed=false can=true sc=false [["class","a b"]] a b false
+  el svg removed=true can=true sc=false [] null false
+  => "</span></b><p class=\"a b\"><i3>"
+#444 "<g/><input disabled></p><!--c--><title>t</title><P></li>" div:1/0/0 | [a]:1/0/1
+  => "<g/><input disabled></p><!--c--><title>t</title><P></li>"
+#445 "<i/></svg></b><a<li></b><ul>" b:2/0/0 | div > *:3/1/0 | ul > li:3/0/0 | doc
+  => "<i/></svg></b><a<li></b><ul>&lt;END&gt;"
+#446 "<P> text&amp;</p><title>t</title><br>" span:0/1/0 | [a]:0/2/1 | doc
+  => "<P>{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}{tr5}</p><title>{tr5}{tr5}</title><br>&lt;END&gt;"
+#447 "<input disabled><![CDATA[q]]> <!--c-->é<div></b>" div p:2/0/0 | input:0/2/1 | .a:1/0/0
+  => "<input disabled><![CDATA[q]]> <!--c-->é<div></b>"
+#448 "<textarea><script>s<x></script><img src=a /><a<title>t</title></span><p class=\"a b\">" .a:0/0/0 | .a:1/0/0 | doc
+  => "<textarea><script>s<x></script><img src=a /><a<title>t</title></span><p class=\"a b\">{last2}&lt;END&gt;"
+#449 "<div><img src=a /><!--c-->&amp;<li><![CDATA[q]]></" [a]:2/1/0 | b:1/0/0 | #x:1/0/0 | doc
+  => "<div><img src=a />{dc}<!--c-->{tb6}&{tb6}a{tb6}m{tb6}p{tb6};{tb6}<li>{dc}<![CDATA[q]]>{tb6}</{tb6}&lt;END&gt;"
+#450 "</p></textarea><ul><!--c--></p><ul><textarea>" li:first-child:3/0/0 | br:0/0/0
+  => "</p></textarea><ul><!--c--></p><ul><textarea>"
+#451 "text&amp;</ul><aé<P><input disabled>" span, b:1/0/1 | script:3/1/0 | div > *:2/2/0
+  => "text&amp;</ul><aé<P><input disabled>"
+#452 "<img src=a /><ul></li>&amp;<title>t</title>text<P>" :not(p):3/1/1 | p:nth-child(2):3/0/0
+  throw No end tag.
+  el p removed=false can=true sc=false [["class","z"]] z false
+  => "<b1><b2><img src=a /><b1><b2><ul></li>&{ta4}a{ta4}m{ta4}p{ta4};{ta4}{ta4}<b1><b2><title>t{ta4}{ta4}t{ta4}e{ta4}x{ta4}t{ta4}{ta4}<P class=\"z\">"
+#453 "</ul></<span a=1 b=\"2\" C='3' d><!--c--><li><title>t</title><i/>" br:1/0/1 | img:0/2/0 | *:2/1/0
+  text "t" false false
+  text "" true false
+  => "</ul></<span a=1 b=\"2\" C='3' d><!--c--><li><p6>&lt;P5&gt;<title><p6>&lt;P5&gt;t</title><i/><p6>&lt;P5&gt;"
+#454 "</span><a href=x><svg><a<p class=\"a b\"></div><script>s<x></script>" img:3/0/1 | span:3/1/1
+  => "</span><a href=x><svg><a<p class=\"a b\"></div><script>s<x></script>"
+#455 "<g/></ul></svg>&amp;<input disabled></span><svg>" script:0/0/1 | li:nth-of-type(2):2/0/0 | textarea:2/0/0
+  => "<g/></ul></svg>&amp;<input disabled></span><svg>"
+#456 "<i/></div><g/><!--c--><script>s<x></script><textarea></li>" a:2/1/0 | ul > li:2/2/1
+  => "<i/></div><g/><!--c--><script>s<x></script><textarea></li>"
+#457 "<P><P><title>t</title><a<ul><ul><ul>" i:0/0/1 | #x:2/0/0 | #x:3/0/1
+  => "<P><P><title>t</title><a<ul><ul><ul>"
+#458 "<input disabled></li>&amp;&amp;<p class=\"a b\"></P ><br>" li:nth-of-type(2):2/0/1 | input:1/2/1
+  => "<input disabled></li>&amp;&amp;<p class=\"a b\"></P ><br>"
+#459 "<textarea></p><i/><!--c--><input disabled>text</b>" div > *:0/2/0 | doc
+  => "<textarea></p{ta3}>{ta3}<{ta3}i{ta3}/{ta3}>{ta3}<{ta3}!{ta3}-{ta3}-{ta3}c{ta3}-{ta3}-{ta3}>{ta3}<{ta3}i{ta3}n{ta3}p{ta3}u{ta3}t{ta3} {ta3}d{ta3}i{ta3}s{ta3}a{ta3}b{ta3}l{ta3}e{ta3}d{ta3}>{ta3}t{ta3}e{ta3}x{ta3}t{ta3}</b{ta3}>{ta3}{ta3}&lt;END&gt;"
+#460 "<div><!DOCTYPE html></a><a<script>s<x></script>&amp;<p class=\"a b\">" *:2/0/0 | li:nth-of-type(2):0/0/0
+  => "&lt;B2&gt;<div><!DOCTYPE html></a>&lt;B2&gt;<a<script>s&lt;B2&gt;<x></script>&amp;&lt;B2&gt;<p>"
+#461 "</p></span><P>&amp;<ul></div></" p:3/0/0
+  => "</p></span>&lt;R3&gt;"
+#462 "text</b></P ><!--c--><p class=\"a b\"><svg><textarea>" b:1/2/0 | #x:1/0/0 | doc
+  => "{tr5}{tr5}{tr5}{tr5}{tr5}</b></P ><!--c--><p class=\"a b\"><svg><textarea>&lt;END&gt;"
+#463 "<img src=a />é<input disabled><a<input disabled><textarea><input disabled>" li:3/0/0
+  => "<img src=a />é<input disabled><a<input disabled><textarea><input disabled>"
+#464 "</ul></svg>é&amp;<script>s<x></script><li><P>" ul > li:1/0/0 | div > *:3/0/0
+  => "</ul></svg>é&amp;<script>s<x></script><li><P>"
+#465 "</span> <![CDATA[q]]><!--c--><ul></P ><i/>" div p:3/2/0
+  => "</span> <![CDATA[q]]><!--c--><ul></P ><i/>"
+#466 "<g/><textarea></textarea><a</div> <script>s<x></script>" #x:0/0/0 | li:first-child:1/0/1
+  => "<g/><textarea></textarea><a</div> <script>s<x></script>"
+#467 "&amp;<script>s<x></script><a&amp;<!DOCTYPE html>&amp;<svg>" li:first-child:2/0/0 | doc
+  => "&{ta3}a{ta3}m{ta3}p{ta3};{ta3}{ta3}<script>s{ta3}<{ta3}x{ta3}>{ta3}{ta3}</script><a&amp;<!DOCTYPE html>&{ta3}a{ta3}m{ta3}p{ta3};{ta3}{ta3}<svg>&lt;END&gt;"
+#468 "<P><img src=a /></<!--c--><g/><p class=\"a b\"></li>" p:nth-child(2):0/2/0 | [a]:1/2/0
+  => "<P><img src=a /></<!--c--><g/><p class=\"a b\"></li>"
+#469 "<input disabled><a</div><a<!--c--></svg><ul>" :not(p):2/0/0 | doc
+  => "<input disabled><a</div>&lt;P2&gt;<p1><a<!--c-->&lt;P2&gt;<p1></svg><ul>&lt;P2&gt;<p1>&lt;END&gt;"
+#470 "<textarea>&amp;<p class=\"a b\">&amp;</div></textarea><br>" svg *:0/0/0 | ul > li:1/0/0
+  => "<textarea>&amp;<p class=\"a b\">&amp;</div></textarea><br>"
+#471 "<div><ul></p><!--c--><!DOCTYPE html></ul></b>" img:2/2/1
+  => "<div><ul></p><!--c--><!DOCTYPE html></ul></b>"
+#472 "</p><div></b><a<g/><!DOCTYPE html><p class=\"a b\">" g:3/0/0 | textarea:1/0/0 | doc
+  => "</p><div></b><a<g/><p class=\"a b\">&lt;END&gt;"
+#473 "text<a href=x>text&amp;<!--c--><br></" title:1/0/0 | doc
+  => "text{last2}<a href=x>text&amp;{last2}<!--c--><br></{last2}&lt;END&gt;"
+#474 "<img src=a /></ul> <!--c--></div><i/><textarea>" a:3/0/0 | .a:2/0/0 | doc
+  => "<img src=a /></ul> {ta6}{ta6}{dc}<!--c--></div><i/><textarea>&lt;END&gt;"
+#475 "</ul><p class=\"a b\"><img src=a /><a<!DOCTYPE html></p><input disabled>" input:1/2/0
+  => "</ul><p class=\"a b\"><img src=a /><a<!DOCTYPE html></p>"
+#476 "</span><P><!--c-->&amp;<g/></svg><P>" div > *:3/0/0 | br:2/0/0
+  => "</span><P><!--c-->&amp;<g/></svg><P>"
+#477 "<g/><span a=1 b=\"2\" C='3' d><ul><!--c--><!--c--><a<i/>" textarea:0/0/0
+  => "<g/><span a=1 b=\"2\" C='3' d><ul><!--c--><!--c--><a<i/>"
+#478 "&amp;</p></ul><a<div></ul><script>s<x></script>" p:2/2/0 | div:2/0/0 | b:1/0/0 | doc
+  => "&{ta8}a{ta8}m{ta8}p{ta8};{ta8}{ta8}</p></ul><a<div></ul><script>s{ta8}<{ta8}x{ta8}>{ta8}{ta8}</script>&lt;END&gt;"
+#479 "<P><!DOCTYPE html></li>&amp;</P ><input disabled><svg>" div:0/0/0
+  => "<P><!DOCTYPE html></li>&amp;</P ><input disabled><svg>"
+#480 "<input disabled><svg><span a=1 b=\"2\" C='3' d><!--c--></svg><br></li>" li:2/0/0 | ul > li:0/0/0 | .a:0/0/1
+  => "<input disabled><svg><span a=1 b=\"2\" C='3' d><!--c--></svg><br></li>"
+#481 "<textarea></b><svg><a<img src=a /><a href=x><ul>" span:0/1/0
+  => "<textarea></b><svg><a<img src=a /><a href=x><ul>"
+#482 "</é</svg>&amp;<div></p><br>" div p:1/0/0 | p:0/0/0 | .a:0/0/0
+  => "</é</svg>&amp;<div></p><br>"
+#483 "</p><g/><g/><!--c--></P ><g/></b>" .a:3/0/0
+  => "</p><g/><g/><!--c--></P ><g/></b>"
+#484 "text <title>t</title><a</svg><a<p class=\"a b\">" [a]:1/1/0 | i:2/0/0 | a:3/0/1
+  => "text <title>t</title><a</svg><a<p class=\"a b\">"
+#485 "<img src=a /><textarea>&amp;&amp;<img src=a /></li></" li:first-child:3/0/0
+  => "<img src=a /><textarea>&amp;&amp;<img src=a /></li></"
+#486 "<li><title>t</title><i/><!--c--><div><input disabled><textarea>" span, b:1/0/0 | textarea:0/2/0 | div:0/1/0
+  => "<li><title>t</title><i/><!--c--><div><input disabled><textarea>"
+#487 "</span><img src=a /></a><a</P ><img src=a /><input disabled>" svg *:3/1/0
+  => "</span><img src=a /></a><a</P ><img src=a /><input disabled>"
+#488 "<g/><a<P>&amp;</svg><a href=x><P>" br:0/0/0 | [a]:1/0/0 | div:1/0/0 | doc
+  => "<g/><a<P>&{ta3}a{ta3}m{ta3}p{ta3};{ta3}{ta3}</svg><a href=x><P>&lt;END&gt;"
+#489 "&amp;<i/></P ><!--c--><img src=a /><b id=x>&amp;" g:2/0/0
+  => "&amp;<i/></P ><!--c--><img src=a /><b id=x>&amp;"
+#490 "<P><ul><input disabled><a<div><g/><g/>" script:0/1/0 | li:nth-of-type(2):3/0/0 | a:1/0/0
+  => "<P><ul><input disabled><a<div><g/><g/>"
+#491 "<input disabled><div>é&amp;<P></</span>" a:2/0/0
+  => "<input disabled><div>é&amp;<P></</span>"
+#492 "<textarea></a><![CDATA[q]]><!--c--><svg></li></ul>" i:0/0/0 | li:1/0/1 | div > *:2/0/1
+  => "<textarea></a><![CDATA[q]]><!--c--><svg></li></ul>"
+#493 "</</ul></textarea><a<br>é<!--c-->" li:nth-of-type(2):1/0/0
+  => "</</ul></textarea><a<br>é<!--c-->"
+#494 "</p><p class=\"a b\"><a&amp;</<img src=a /> " div > *:3/1/1 | script:3/0/0 | p:2/0/1
+  => "</p><p class=\"z\" n9=\"v&quot;9\"><a&amp;</<img src=a /> "
+#495 "text</P ></<!--c--><P></a><b id=x>" *:1/0/1 | doc
+  => "</P >{dc}</<!--c-->&lt;B1&gt;<P></a>&lt;B1&gt;<b id=x>&lt;END&gt;"
+#496 "<img src=a /><span a=1 b=\"2\" C='3' d></div><a<svg><b id=x></div>" div:3/0/1 | i:1/0/0 | i:3/1/0
+  => "<img src=a /><span a=1 b=\"2\" C='3' d></div><a<svg><b id=x></div>"
+#497 "<li><b id=x><p class=\"a b\">&amp;<br><script>s<x></script><a<li>" .a:0/2/0
+  text "&" false false
+  text "a" false false
+  text "m" false false
+  text "p" false false
+  text ";" false false
+  text "" true false
+  text "s" false false
+  text "<" false false
+  text "x" false false
+  text ">" false false
+  text "" true false
+  => "<li><b id=x><p class=\"a b\">{tb1}&{tb1}a{tb1}m{tb1}p{tb1};{tb1}<br><script>{tb1}s{tb1}<{tb1}x{tb1}>{tb1}</script><a<li>"
+#498 "</span><!DOCTYPE html></p><!--c--></<div><![CDATA[q]]>é" title:3/2/0
+  => "</span><!DOCTYPE html></p><!--c--></<div><![CDATA[q]]>é"
+#499 "<g/><svg></b><a<P><span a=1 b=\"2\" C='3' d><!DOCTYPE html><li>" span:1/2/0
+  => "<g/><svg></b><a<P><span a=1 b=\"2\" C='3' d>&lt;P1&gt;<!DOCTYPE html><li>"
+#500 "&amp;texttext&amp;<svg><![CDATA[q]]></a><![CDATA[q]]>" img:0/2/1
+  => "&amp;texttext&amp;<svg><![CDATA[q]]></a><![CDATA[q]]>"
+#501 "</a>é <!--c--><br><!--c-->&amp;</ul>" b:3/2/0 | title:2/1/0 | doc
+  => "</a>{tr9}{tr9}{tr9}{dc}<!--c--><br>{dc}<!--c-->{tr9}{tr9}{tr9}</ul>&lt;END&gt;"
+#502 "<input disabled><g/><img src=a /><a</<P><g/><![CDATA[q]]>" svg *:2/0/0 | svg *:3/2/0
+  => "<input disabled><g/><img src=a /><a</<P><g/><![CDATA[q]]>"
+#503 "<textarea><br><!--c-->&amp;</a></b></span></li>" *:0/0/0 | input:3/0/0
+  => "<textarea><br><!--c-->&amp;</a></b></span></li>"
+#504 "</<textarea><ul><!--c--></span><title>t</title></ul><textarea>" p:nth-child(2):3/0/0 | textarea:3/0/0 | doc
+  => "</<textarea><ul><!--c--></span><title>t{last7}</title></ul><b4><b5>&lt;R6&gt;&lt;END&gt;"
+#505 "</p><title>t</title></ul><a <div><!--c--></li>" div > *:2/0/0 | p:3/1/0
+  => "</p><title>t</title></ul><a <div><!--c--></li>"
+#506 "text<!--c--></li>&amp;<a</span> </textarea>" [a]:1/0/0 | #x:0/1/0
+  => "text<!--c--></li>&amp;<a</span> </textarea>"
+#507 "<img src=a /><a<span a=1 b=\"2\" C='3' d><!--c--></a><![CDATA[q]]><b id=x><span a=1 b=\"2\" C='3' d>" i:3/0/0 | *:3/2/0 | :not(p):0/1/0
+  => "<b4><img src=a n5=\"v&quot;5\" /><b4><a<span a=1 b=\"2\" C='3' d n5=\"v&quot;5\">&lt;I6&gt;"
+#508 "<li><i/></span><a</span><ul></div></textarea>" div p:2/0/0 | span, b:0/1/0 | input:2/0/0
+  => "<li><i/></span><a</span><ul></div></textarea>"
+#509 "</span><li></svg>&amp; <P><a<span a=1 b=\"2\" C='3' d>" title:1/0/0 | title:2/1/1 | title:0/1/0
+  => "</span><li></svg>&amp; <P><a<span a=1 b=\"2\" C='3' d>"
+#510 "<g/><div><g/><!--c--><atext<![CDATA[q]]><a" span:3/0/0 | p:2/0/0 | i:3/0/0 | doc
+  => "<g/><div><g/>{dc}<!--c--><atext<![CDATA[q]]><a&lt;END&gt;"
+#511 "&amp;</a><script>s<x></script><a</a><title>t</title><!DOCTYPE html></span>" img:2/0/0 | textarea:0/0/0 | g:0/0/0 | doc
+  => "{tb3}&am{tb3}p;{tb3}</a><script>{tb3}s{tb3}<{tb3}x>{tb3}</script><a</a><title>{tb3}t{tb3}</title></span>&lt;END&gt;"
+#512 "</a></li>&amp;&amp;</span></div></a><a" div:1/0/0 | li:0/1/0 | script:2/0/1 | doc
+  => "</a></li>&am{ta6}p;&{ta6}amp{ta6};{ta6}{ta6}</span></div></a><a&lt;END&gt;"
+#513 "<input disabled><p class=\"a b\"><i/><!--c--> </span>&amp;<svg>" svg *:0/0/1
+  => "<input disabled><p class=\"a b\"><i/><!--c--> </span>&amp;<svg>"
+#514 "<textarea></P ><a href=x><a<a<textarea><g/></" *:2/0/1 | doc
+  => "&lt;R1&gt;&lt;END&gt;"
+#515 "</<span a=1 b=\"2\" C='3' d><P>&amp;<a href=x><ul></span><svg>" p:nth-child(2):1/0/1
+  => "</<span a=1 b=\"2\" C='3' d><P>&amp;<a href=x><ul></span><svg>"
+#516 "<p class=\"a b\"><b id=x></P ><!--c--><span a=1 b=\"2\" C='3' d></P ></ul><div>" li:nth-of-type(2):0/0/1 | doc
+  => "<p class=\"a b\"><b id=x></P ><!--c--><span a=1 b=\"2\" C='3' d></P ></ul><div>&lt;END&gt;"
+#517 "text<input disabled><!DOCTYPE html><atexttext<!--c--></svg>" [a]:3/0/0 | doc
+  text "tex" false false
+  text "t" false false
+  text "" true false
+  => "text<input disabled><!DOCTYPE html><atexttext<!--c--></svg>&lt;END&gt;"
+#518 "<img src=a /><svg>é&amp;</textarea>&amp; <div>" i:1/0/0 | div > *:0/1/0 | doc
+  => "<img src=a /><svg></textarea><div>&lt;END&gt;"
+#519 "<li>text<![CDATA[q]]><!--c--><a href=x></div><b id=x><g/>" div p:0/0/0 | span, b:1/1/0
+  => "<li>text<![CDATA[q]]><!--c--><a href=x></div><b id=x><g/>"
+#520 "</span><![CDATA[q]]><textarea><a<span a=1 b=\"2\" C='3' d><svg></div></div>" script:3/0/0 | span:2/0/0
+  => "</span><![CDATA[q]]><textarea><a<span a=1 b=\"2\" C='3' d><svg></div></div>"
+#521 "<g/><g/><a&amp;text<textarea><a<g/>" span:2/0/0 | span, b:0/0/0
+  => "<g/><g/><a&amp;text<textarea><a<g/>"
+#522 "&amp;<br></<!--c--></textarea><li><![CDATA[q]]><p class=\"a b\">" img:0/0/0 | span:3/0/0
+  => "&amp;<br></<!--c--></textarea><li><![CDATA[q]]><p class=\"a b\">"
+#523 "</a></textarea><div><a<a href=x></P ><!DOCTYPE html><script>s<x></script>" div:3/0/0 | div p:2/0/0
+  => "</a></textarea><p2>"
+#524 "<input disabled><title>t</title><p class=\"a b\">&amp;<span a=1 b=\"2\" C='3' d> </a><p class=\"a b\">" :not(p):2/0/0 | div > *:1/0/0 | p:nth-child(2):2/0/0
+  => "<input disabled class=\"z\"><title class=\"z\">t</title><p class=\"a b\">&amp;<span b=\"2\" C='3' d class=\"z\"> </a><p class=\"a b\">"
+#525 "<textarea><!--c--></p><!--c-->text&amp;&amp;<script>s<x></script>" *:1/0/0 | span:0/1/0 | *:1/0/0
+  => "<b3><textarea><!--c--></p><!--c-->text&amp;&amp;<script>s<x></script>"
+#526 "</</<b id=x><a</textarea><p class=\"a b\"><g/></p>" p:nth-child(2):3/0/0 | .a:1/1/0 | title:2/1/0 | doc
+  => "{dc}</</<b id=x><a</textarea><p class=\"a b\"><g/>&lt;END&gt;"
+#527 "<p class=\"a b\"><i/>text&amp;<i/></svg></span><title>t</title>" li:nth-of-type(2):2/0/0 | li:first-child:1/0/0 | li:2/2/1
+  => "<p class=\"a b\"><i/>text&amp;<i/></svg></span><title>t</title>"
+#528 "text<li> <!--c--></li></textarea></ul></p>" #x:1/0/0 | br:2/0/1 | div p:0/0/0
+  => "text<li> <!--c--></li></textarea></ul></p>"
+#529 "<img src=a /></div><br><a</b></ul><!--c-->&amp;" i:0/0/0 | a:0/0/0 | #x:3/1/0
+  => "<img src=a /></div><br><a</b></ul><!--c-->&amp;"
+#530 "<li></a><!--c-->&amp;<textarea><!DOCTYPE html> <b id=x>" div p:2/0/0
+  => "<li></a><!--c-->&amp;<textarea><!DOCTYPE html> <b id=x>"
+#531 "<span a=1 b=\"2\" C='3' d></li><ul><img src=a /><i/><br><b id=x>&amp;" script:1/0/0 | doc
+  => "<span a=1 b=\"2\" C='3' d></li><ul><img src=a /><i/><br><b id=x>{tb2}&{tb2}amp{tb2};{tb2}&lt;END&gt;"
+#532 "<g/></p><li></textarea></li><i/></div></b>" li:0/0/0
+  => "<g/></p><li></textarea></li><i/></div></b>"
+#533 "&amp;</P ></li><title>t</title></b></p><a<i/>" img:2/1/0
+  => "&amp;</P ></li><title>t</title></b></p><a<i/>"
+#534 "</a></span><span a=1 b=\"2\" C='3' d><img src=a /><textarea></svg><![CDATA[q]]></b>" div:1/1/0
+  => "</a></span><span a=1 b=\"2\" C='3' d><img src=a /><textarea></svg><![CDATA[q]]></b>"
+#535 "<!DOCTYPE html><b id=x></span></textarea><i/><a<!DOCTYPE html><a href=x>" :not(p):0/1/1
+  => "<!DOCTYPE html><b id=x></span></textarea><i/><a<!DOCTYPE html><a href=x>"
+#536 "<textarea><input disabled></svg><title>t</title></li></ul></a>text" textarea:3/1/0 | div > *:3/2/0 | doc
+  => "{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}{tr4}{ta10}&lt;END&gt;"
+#537 "</</svg><g/><img src=a /></b><input disabled>&amp;<a href=x>" p:nth-child(2):1/1/0 | p:nth-child(2):2/0/0
+  => "</</svg><g/><img src=a /></b><input disabled>&amp;<a href=x>"
+#538 "<p class=\"a b\">text<script>s<x></script></textarea><textarea><br><g/> " li:nth-of-type(2):0/2/0 | span, b:0/0/0
+  => "<p class=\"a b\">text<script>s<x></script></textarea><textarea><br><g/> "
+#539 "text<![CDATA[q]]>&amp;<title>t</title>&amp;<a href=x></span></a>" #x:3/2/1 | li:nth-of-type(2):2/0/0 | doc
+  => "text{last9}{dc}<![CDATA[q]]>&amp;{last9}<title>t{last9}</title>&amp;{last9}<a href=x></span></a>&lt;END&gt;"
+#540 "<img src=a /><script>s<x></script><i/><img src=a /></ul></p></ul> " a:2/2/0 | span, b:2/0/0
+  => "<img src=a /><script>s<x></script><i/><img src=a /></ul></p></ul> "
+#541 "<li><br><a href=x></textarea><b id=x><g/><!--c--><P>" div p:0/2/0 | :not(p):3/0/0
+  el li removed=false can=true sc=false [] null false
+  el br removed=false can=false sc=false [] null false
+  el a removed=false can=true sc=false [["href","x"]] null false
+  el b removed=false can=true sc=false [["id","x"]] null false
+  el g removed=false can=true sc=true [] null false
+  => "&lt;B3&gt;&lt;B5&gt;<li>&lt;B3&gt;&lt;B5&gt;<br>&lt;B3&gt;&lt;B5&gt;<a href=x></textarea>&lt;B3&gt;&lt;B5&gt;<b id=x>&lt;B3&gt;&lt;B5&gt;<g/><!--c--><P>"
+#542 "<span a=1 b=\"2\" C='3' d></textarea><P><title>t</title><![CDATA[q]]><a <br>" script:3/2/0 | div:2/0/1 | #x:1/0/0
+  => "<span a=1 b=\"2\" C='3' d></textarea><P><title>t</title><![CDATA[q]]><a <br>"
+#543 "<g/>&amp;</P ><img src=a />&amp;</li></p><P>" li:2/2/0 | li:3/1/1 | #x:1/1/0
+  => "<g/>&amp;</P ><img src=a />&amp;</li></p><P>"
+#544 "&amp;<!--c--><!DOCTYPE html></textarea></ul><input disabled><div><br>" br:1/2/0 | a:0/0/0 | *:1/0/0
+  => "&amp;<!--c--><!DOCTYPE html></textarea></ul>&lt;B4&gt;<input disabled>&lt;B4&gt;<div>&lt;B4&gt;<br>&lt;A1&gt;"
+#545 "</a></é<title>t</title><b id=x><img src=a /></textarea></P >" div:3/2/0 | li:1/0/0 | p:2/0/0
+  => "</a></é<title>t</title><b id=x><img src=a /></textarea></P >"
+#546 "<!DOCTYPE html><a href=x><![CDATA[q]]><img src=a /><![CDATA[q]]><a href=x>é<img src=a />" :not(p):2/0/0 | .a:2/0/0 | #x:1/1/0 | doc
+  => "&lt;B2&gt;<a href=x class=\"z\"><![CDATA[q]]>&lt;B2&gt;<img src=a class=\"z\" /><![CDATA[q]]>&lt;B2&gt;<a href=x class=\"z\">é{ta7}{ta7}&lt;B2&gt;<img src=a class=\"z\" />&lt;END&gt;"
+#547 "<textarea><li><textarea></textarea>&amp;<b id=x></P ></P >" textarea:1/0/0
+  => "<textarea><li><textarea></N1>[ea1]&amp;<b id=x></P ></P >"
+#548 "</</div><a<title>t</title></ul><g/><a href=x><!--c-->" li:first-child:0/0/0 | doc
+  => "</</div><a<title>t{last1}</title></ul><g/><a href=x><!--c-->&lt;END&gt;"
+#549 "<p class=\"a b\"><P></<img src=a /><b id=x></<title>t</title><!DOCTYPE html>" li:nth-of-type(2):2/0/0
+  => "<p class=\"a b\"><P></<img src=a /><b id=x></<title>t</title><!DOCTYPE html>"
+#550 "</b></li><div></textarea><![CDATA[q]]></li></svg><!--c-->" #x:1/0/0
+  => "</b></li><div></textarea><![CDATA[q]]></li></svg><!--c-->"
+#551 "<img src=a /></p><p class=\"a b\"><title>t</title><title>t</title>é<span a=1 b=\"2\" C='3' d><input disabled>" a:0/0/0
+  => "<img src=a /></p><p class=\"a b\"><title>t</title><title>t</title>é<span a=1 b=\"2\" C='3' d><input disabled>"
+#552 "<li><!DOCTYPE html></p><img src=a /><li><img src=a /><li><ul>" ul > li:3/0/0
+  => "<li><!DOCTYPE html></p><img src=a /><li><img src=a /><li><ul>"
+#553 "<span a=1 b=\"2\" C='3' d></span><b id=x></textarea></p></a><img src=a /><input disabled>" script:1/0/0 | div p:1/0/0
+  => "<span a=1 b=\"2\" C='3' d></span><b id=x></textarea></p></a><img src=a /><input disabled>"
+#554 "<g/></b>text<title>t</title>é<b id=x>text<li>" li:0/0/1 | script:2/0/0
+  => "<g/></b>text<title>t</title>é<b id=x>text<li>"
+#555 "&amp;<input disabled> <img src=a /><title>t</title><script>s<x></script></p>é" br:3/0/1 | div:3/2/0
+  => "&amp;<input disabled> <img src=a /><title>t</title><script>s<x></script></p>é"
+#556 "</a></svg><br></textarea><li><div><div><li>" p:1/0/1 | input:3/0/0 | doc
+  => "</a></svg><br></textarea><li><div><div><li>&lt;END&gt;"
+#557 "<!DOCTYPE html> <!--c--><title>t</title></p><span a=1 b=\"2\" C='3' d></textarea><![CDATA[q]]>" :not(p):0/0/1 | b:0/0/0
+  => "<!DOCTYPE html> <!--c--><title>t</title></p><span a=1 b=\"2\" C='3' d></textarea><![CDATA[q]]>{ca1}"
+#558 "<textarea><![CDATA[q]]><ul><img src=a />é<![CDATA[q]]>é</ul>" textarea:3/0/0 | a:3/0/1
+  => ""
+#559 "</<script>s<x></script><li></textarea><title>t</title><!--c--></P ><![CDATA[q]]>" li:first-child:2/0/0 | .a:3/1/0 | ul > li:0/0/1
+  => "</<script>s<x></script><li class=\"z\"></textarea><title>t</title><!--c--></P ><![CDATA[q]]>"
+#560 "<p class=\"a b\"><img src=a /></li><title>t</title><li><P><a href=x></ul>" input:0/0/0 | input:2/0/0 | :not(p):2/0/0
+  => "<p class=\"a b\"><img src=a class=\"z\" /></li><title class=\"z\">t</title><li class=\"z\"><P><a href=x class=\"z\"></ul>"
+#561 "</b></textarea><span a=1 b=\"2\" C='3' d><img src=a /></p></b><title>t</title><textarea>" #x:3/0/0 | i:3/1/0 | span:3/0/0
+  el span removed=false can=true sc=false [["a","1"],["b","2"],["c","3"],["d",""]] null true
+  => "</b></textarea><T10 a=1 b=\"2\" C='3' d><img src=a /></p></b><title>t</title><textarea>"
+#562 "<img src=a />&amp;</span></textarea>é<title>t</title></svg></li>" a:2/0/0 | a:3/1/0 | svg *:3/0/0
+  => "<img src=a />&amp;</span></textarea>é<title>t</title></svg></li>"
+#563 "<li><ul></svg><title>t</title><script>s<x></script><div><span a=1 b=\"2\" C='3' d><textarea>" ul > li:1/0/0 | div > *:3/0/0 | title:2/1/0 | doc
+  text "t" false false
+  text "" true false
+  => "<li><ul></svg>&lt;R6&gt;<script>{tr8}{tr8}{tr8}{tr8}</script><div>&lt;END&gt;"
+#564 "<span a=1 b=\"2\" C='3' d></<g/><img src=a /><ul></span><li><span a=1 b=\"2\" C='3' d>" g:3/0/0 | input:3/0/0 | ul > li:1/1/0
+  => "<span a=1 b=\"2\" C='3' d></<g/><img src=a /><ul></span><li><span a=1 b=\"2\" C='3' d>"
+#565 "</svg><a href=x><script>s<x></script></textarea><p class=\"a b\"><![CDATA[q]]><img src=a /></textarea>" li:2/0/0 | doc
+  => "</svg><a href=x><script>s<x>{last3}</script></textarea><p class=\"a b\">{dc}<![CDATA[q]]><img src=a /></textarea>&lt;END&gt;"
+#566 "&amp;</ul>&amp;<title>t</title><input disabled><ul>text<span a=1 b=\"2\" C='3' d>" br:1/0/0
+  => "&amp;</ul>&amp;<title>t</title><input disabled><ul>text<span a=1 b=\"2\" C='3' d>"
+#567 "</a></div><i/><img src=a /><script>s<x></script><P></p><a" p:0/0/0
+  => "</a></div><i/><img src=a /><script>s<x></script><P></p><a"
+#568 "<!DOCTYPE html><P><a href=x></textarea><ul>text<div></span>" span, b:2/0/0
+  => "<!DOCTYPE html><P><a href=x></textarea><ul>text<div></span>"
+#569 "<textarea><span a=1 b=\"2\" C='3' d><P><title>t</title><p class=\"a b\"><title>t</title></textarea><a" textarea:1/0/0
+  => "<textarea><span a=1 b=\"2\" C='3' d><P><title>t</title><p class=\"a b\"><title>t</title><a"
+#570 "</</p></P ><img src=a /><input disabled></div>é<svg>" li:first-child:0/0/0 | doc
+  => "</</p></P ><img src=a /><input disabled></div>é{ta1}{ta1}<svg>&lt;END&gt;"
+#571 "<p class=\"a b\"><!DOCTYPE html><!DOCTYPE html></textarea><script>s<x></script></span></P ></" input:3/0/0 | textarea:3/0/1
+  => "<p class=\"a b\"><!DOCTYPE html><!DOCTYPE html></textarea><script>s<x></script></span></P ></"
+#572 "</b><svg>é<title>t</title><ul><textarea><a href=x><svg>" .a:1/0/0 | b:1/1/0
+  => "</b><svg>é<title>t</title><ul><textarea><a href=x><svg>"
+#573 "<img src=a /></b><![CDATA[q]]><img src=a /><p class=\"a b\"><ul><title>t</title><div>" a:0/0/0 | i:2/0/1 | doc
+  => "<img src=a /></b><![CDATA[q]]><img src=a /><p class=\"a b\"><ul><title>{tr4}{tr4}</title><div>&lt;END&gt;"
+#574 "<li>é<textarea></textarea><input disabled></P ></svg></svg>" ul > li:3/0/0 | *:3/0/0
+  => "&lt;R6&gt;"
+#575 "<span a=1 b=\"2\" C='3' d></svg><a<title>t</title><script>s<x></script>text<span a=1 b=\"2\" C='3' d><div>" g:2/0/1 | p:0/0/0 | doc
+  text "t" false false
+  text "" true false
+  text "s" false false
+  text "<" false false
+  text "x>" false false
+  text "" true false
+  text "tex" false false
+  text "t" false false
+  text "" true false
+  => "<span a=1 b=\"2\" C='3' d></svg><a<title>t</title><script>s<x></script>text<span a=1 b=\"2\" C='3' d><div>&lt;END&gt;"
+#576 "</svg> </<img src=a /><!--c-->&amp;<li></svg>" b:0/1/0 | li:nth-of-type(2):0/0/0 | svg *:2/0/0 | doc
+  => "</svg>{tr4}{tr4}</<img src=a /><!--c-->{tr4}{tr4}{tr4}<li></svg>&lt;END&gt;"
+#577 "&amp;<textarea><div></textarea></div></div><img src=a /></div>" br:3/1/0 | .a:1/1/0 | a:0/0/0
+  => "&amp;<textarea><div></textarea></div></div><img src=a /></div>"
+#578 "</a><script>s<x></script><p class=\"a b\"><title>t</title><!DOCTYPE html><svg>text<g/>" p:2/1/0 | textarea:0/0/0 | a:2/0/0
+  => "</a><script>s<x></script><p class=\"a b\"><title>{tb3}t{tb3}</title><!DOCTYPE html><svg>{tb3}te{tb3}xt{tb3}<g/>"
+#579 "<!DOCTYPE html><img src=a /></p><img src=a /><g/><textarea></p></div>" span, b:0/2/0 | b:1/2/0 | p:3/0/0 | doc
+  => "<img src=a /></p><img src=a /><g/><textarea>{tr9}{tr9}{tr9}{tr9}{tr9}&lt;END&gt;"
+#580 "<![CDATA[q]]><a<b id=x></textarea><!--c--><li><div><script>s<x></script>" div > *:3/2/0 | #x:3/2/1 | textarea:0/1/0
+  => "<![CDATA[q]]><a<b id=x n7=\"v&quot;7\">&lt;I8&gt;"
+#581 "</&amp;text<title>t</title></div></P ></textarea><p class=\"a b\">" li:first-child:2/2/0 | input:0/0/0 | li:nth-of-type(2):0/0/1
+  => "</&amp;text<title>t</title></div></P ></textarea><p class=\"a b\">"
+#582 "<p class=\"a b\"><ul> <img src=a /><!DOCTYPE html> é<script>s<x></script>" input:1/2/0 | doc
+  text " " false false
+  text "" true false
+  text " é" false false
+  text "" true false
+  text "s" false false
+  text "<" false false
+  text "x>" false false
+  text "" true false
+  => "<p class=\"a b\"><ul> <img src=a /><!DOCTYPE html> é<script>s<x></script>&lt;END&gt;"
+#583 "</b><div><br></textarea><g/>&amp;</P ></p>" .a:3/2/1
+  => "</b><div><br></textarea><g/>&amp;</P ></p>"
+#584 "<br><a href=x><!--c--><title>t</title><!--c--><p class=\"a b\"><a href=x><title>t</title>" title:2/2/0
+  text "t" false false
+  text "" true false
+  text "t" false false
+  text "" true false
+  => "<br><a href=x><!--c--><title>t{ta3}{ta3}&lt;E2&gt;</title><!--c--><p class=\"a b\"><a href=x><title>t{ta3}{ta3}&lt;E2&gt;</title>"
+#585 "<li></ul><ul><img src=a /></div></svg><title>t</title></p>" ul > li:1/2/0 | doc
+  => "<li></ul><ul><img src=a /></div></svg><title>{tr4}{tr4}</title></p>&lt;END&gt;"
+#586 "<span a=1 b=\"2\" C='3' d><p class=\"a b\"><li></textarea><!DOCTYPE html></textarea></svg>&amp;" g:0/2/0 | doc
+  => "<span a=1 b=\"2\" C='3' d><p class=\"a b\"><li></textarea></textarea></svg>{tr3}{tr3}{tr3}{tr3}&lt;END&gt;"
+#587 "</svg><P></li><title>t</title><g/></ul><span a=1 b=\"2\" C='3' d><b id=x>" b:2/2/1 | doc
+  => "</svg><P></li><title>t{last6}</title><g/></ul><span a=1 b=\"2\" C='3' d><b id=x n2=\"v&quot;2\">&lt;P1&gt;&lt;END&gt;"
+#588 "&amp;<span a=1 b=\"2\" C='3' d><span a=1 b=\"2\" C='3' d><img src=a /><img src=a /><!DOCTYPE html><li>&amp;" svg *:1/2/0 | div > *:0/0/0
+  => "&amp;<span a=1 b=\"2\" C='3' d><span a=1 b=\"2\" C='3' d><img src=a /><img src=a /><!DOCTYPE html><li>&amp;"
+#589 "</a><b id=x></span></textarea><div><br><img src=a /></b>" p:0/0/0 | span, b:0/0/0
+  => "</a><b id=x></span></textarea><div><br><img src=a /></b>"
+#590 "<!DOCTYPE html><!DOCTYPE html></svg><title>t</title></P ><i/>text<i/>" span, b:3/0/0 | div p:2/0/0
+  => "<!DOCTYPE html><!DOCTYPE html></svg><title>t</title></P ><i/>text<i/>"
+#591 "<![CDATA[q]]><svg><g/><img src=a /></svg></p></p></b>" div > *:1/0/0 | textarea:0/2/0
+  => "<![CDATA[q]]><svg><g/><img src=a /></svg></p></p></b>"
+#592 "</text<script>s<x></script></textarea><img src=a /></svg><div><a href=x>" [a]:0/0/0 | li:1/0/0
+  => "</text<script>s<x></script></textarea><img src=a /></svg><div><a href=x>"
+#593 "<p class=\"a b\">é&amp;<title>t</title><div><a</textarea>text" input:3/0/0 | .a:1/0/0
+  => "<p class=\"a b\"><p4>é&amp;<title>t</title><div><a</textarea>text"
+#594 "</b><g/><i/><img src=a /></P ></ul>é<a href=x>" .a:2/0/0 | g:1/0/0 | input:2/0/0
+  => "</b>&lt;B3&gt;<g/><i/><img src=a /></P ></ul>é<a href=x>"
+#595 "<br> <a href=x></textarea></svg><input disabled></P >text" title:0/0/0 | input:3/0/0 | li:first-child:0/0/0 | doc
+  => "<br><a href=x></textarea></svg>&lt;B1&gt;<input disabled></P >&lt;END&gt;"
+#596 "<li><textarea><P><title>t</title><img src=a /><br><a href=x></a>" span:3/0/1 | #x:0/0/0 | input:3/0/0 | doc
+  => "<li><textarea>&lt;END&gt;"
+#597 "<span a=1 b=\"2\" C='3' d><title>t</title></P ><img src=a /><div><a href=x><title>t</title> " g:2/0/1 | [a]:2/1/0 | *:3/0/0
+  => "<span a=1 b=\"2\" C='3' d class=\"z\" n9=\"v&quot;9\">&lt;I4&gt;"
+#598 "</svg><img src=a /><!DOCTYPE html></textarea></P ></p><svg></a>" b:1/0/1 | div p:1/0/0 | b:0/1/0
+  => "</svg><img src=a /><!DOCTYPE html></textarea></P ></p><svg></a>"
+#599 "<title>t</title><aé<title>t</title></svg><g/></li><br>" svg *:3/0/1 | ul > li:3/0/0 | li:nth-of-type(2):3/2/0
+  => "<title>t</title><aé<title>t</title></svg><g/></li><br>"
+exit 0
