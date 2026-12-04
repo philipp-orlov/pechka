@@ -1,0 +1,136 @@
+1 WebView navigate:fn1E evaluate:fn1E screenshot:fn0E cdp:fn1E click:fn2E type:fn1E press:fn1E scroll:fn2E scrollTo:fn1E resize:fn2E goBack:fn0E goForward:fn0E reload:fn0E close:fn0E url:getE title:getE loading:getE onNavigated:getsetE onNavigationFailed:getsetE constructor:fn1
+[ "Symbol(Symbol.toStringTag)", "Symbol(Symbol.dispose)", "Symbol(Symbol.asyncDispose)" ] true
+{"width":0} ERR RangeError ERR_OUT_OF_RANGE "The value of \"width\" is out of range. It must be >= 1 and <= 16384. Received 0"
+{"height":20000} ERR RangeError ERR_OUT_OF_RANGE "The value of \"height\" is out of range. It must be >= 1 and <= 16384. Received 20000"
+{"headless":false} ERR Error ERR_METHOD_NOT_IMPLEMENTED "headless: false is not yet implemented"
+{"backend":"nope"} ERR TypeError ERR_INVALID_ARG_VALUE "backend.type must be \"webkit\" or \"chrome\""
+{"backend":{}} ERR TypeError ERR_INVALID_ARG_TYPE "backend.type must be a string"
+{"backend":{"type":"chrome","url":"ws://x","path":"/x"}} ERR TypeError ERR_INVALID_ARG_VALUE "backend.url (connect mode) cannot be combined with backend.path or backend.argv (spawn mode)"
+{"dataStore":"x"} ERR TypeError ERR_INVALID_ARG_VALUE "dataStore must be \"ephemeral\" or { directory: string }"
+{"dataStore":{}} ERR TypeError ERR_INVALID_ARG_TYPE "dataStore.directory must be a string"
+{"console":5} ERR TypeError ERR_INVALID_ARG_TYPE "console must be globalThis.console or a function"
+{"url":5} ERR TypeError ERR_INVALID_ARG_TYPE "url must be a string"
+WebView {
+  navigate: [Function: navigate],
+  evaluate: [Function: evaluate],
+  screenshot: [Function: screenshot],
+  cdp: [Function: cdp],
+  click: [Function: click],
+  type: [Function: type],
+  press: [Function: press],
+  scroll: [Function: scroll],
+  scrollTo: [Function: scrollTo],
+  resize: [Function: resize],
+  goBack: [Function: goBack],
+  goForward: [Function: goForward],
+  reload: [Function: reload],
+  close: [Function: close],
+  url: "",
+  title: "",
+  loading: false,
+  onNavigated: null,
+  onNavigationFailed: null,
+  [Symbol(Symbol.dispose)]: [Function: close],
+  [Symbol(Symbol.asyncDispose)]: [Function: close],
+  addEventListener: [Function: addEventListener],
+  removeEventListener: [Function: removeEventListener],
+  dispatchEvent: [Function: dispatchEvent],
+}
+[] [object WebView] ["",""] false null null
+cdp before navigate ERR Error ERR_INVALID_STATE "Invalid state: WebView.cdp(): no session - await navigate() first"
+true true ""
+second navigate ERR Error ERR_INVALID_STATE "Invalid state: a navigation is already pending"
+undefined false <origin>/ Home [ "ok <origin>/" ]
+evaluate 42 => 42
+evaluate "s" => s
+evaluate [1,2,3] => [ 1, 2, 3 ]
+evaluate ({a:1,b:[true,null]}) => {
+  a: 1,
+  b: [ true, null ],
+}
+evaluate undefined => undefined
+evaluate null => null
+evaluate () => 1 => {}
+evaluate Promise.resolve(7) => 7
+evaluate document.title => Home
+evaluate new Date(0) => {}
+evaluate 1n => undefined
+evaluate NaN => undefined
+evaluate Symbol() ERR Error undefined "Object couldn't be returned by value"
+evaluate new Map([[1,2]]) => {}
+evaluate throw new Error("boom") ERR Error undefined "Unexpected token 'throw'"
+evaluate (() => { throw new TypeError("bad") })() ERR Error undefined "bad"
+evaluate Promise.reject(new Error("rej")) ERR Error undefined "rej"
+evaluate Promise.reject(5) ERR Error undefined "5"
+evaluate nope.x ERR Error undefined "nope is not defined"
+evaluate let x = 1; x ERR Error undefined "Unexpected identifier 'x'"
+evaluate (() => { const a = {}; a.a = a; return a })() ERR Error undefined "Object reference chain is too long"
+evaluate  ERR Error undefined "Unexpected token ')'"
+evaluate() ERR TypeError ERR_INVALID_ARG_TYPE "The \"script\" argument must be of type string. Received undefined"
+evaluate(5) ERR TypeError ERR_INVALID_ARG_TYPE "The \"script\" argument must be of type string. Received type number (5)"
+second evaluate ERR Error ERR_INVALID_STATE "Invalid state: an evaluate() is already pending"
+1
+click undefined [ 1, true ]
+2
+click missing ERR Error undefined "timeout waiting for '#none' to be actionable"
+click bad selector ERR Error undefined "Failed to execute 'querySelector' on 'Document': '##' is not a valid selector."
+type undefined héllo "w"
+press undefined héllo "w
+["ab Y",[["x",false,true],["Backspace",false,true],["ArrowLeft",false,true],["Home",false,true],["End",false,true],["Delete",false,true],["Escape",false,true],[" ",false,true],["Y",true,true],["Enter",false,true]]]
+press() ERR TypeError ERR_INVALID_ARG_TYPE "The \"key\" argument must be of type string. Received undefined"
+press F5 ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'key' must be a virtual key name (Enter, Tab, Escape, Arrow*, etc.) or a single character. Received 'F5'"
+press ab ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'key' must be a virtual key name (Enter, Tab, Escape, Arrow*, etc.) or a single character. Received 'ab'"
+type() ERR TypeError ERR_INVALID_ARG_TYPE "The \"text\" argument must be of type string. Received undefined"
+type(5) ERR TypeError ERR_INVALID_ARG_TYPE "The \"text\" argument must be of type string. Received type number (5)"
+resize(0, 5) ERR RangeError ERR_OUT_OF_RANGE "The value of \"width\" is out of range. It must be >= 1 and <= 16384. Received 0"
+resize(5) ERR RangeError ERR_OUT_OF_RANGE "The value of \"height\" is out of range. It must be >= 1 and <= 16384. Received 0"
+scroll(1) ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'dx/dy' must be finite. Received NaN"
+scroll(Infinity, 0) ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'dx/dy' must be finite. Received Infinity"
+scrollTo() ERR TypeError ERR_INVALID_ARG_TYPE "The \"selector\" argument must be of type string. Received undefined"
+scrollTo block ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'block' must be \"start\", \"center\", \"end\", or \"nearest\". Received 'x'"
+scrollTo missing ERR Error undefined "timeout waiting for '#none'"
+resize undefined [ 500, 350 ]
+<origin>/two Two
+scroll undefined undefined true undefined
+history undefined Home undefined Two undefined Two undefined Two
+[ "ok <origin>/", "ok <origin>/form", "ok <origin>/", "ok <origin>/two", "ok <origin>/", "ok <origin>/two",
+  "ok <origin>/two"
+]
+Blob image/png true
+Buffer 89504e47
+String iVBORw0K
+Buffer ffd8ffe0
+Buffer 52494646
+screenshot gif ERR TypeError ERR_INVALID_ARG_VALUE "format must be \"png\", \"jpeg\", or \"webp\""
+screenshot encoding ERR TypeError ERR_INVALID_ARG_VALUE "encoding must be \"blob\", \"buffer\", \"base64\", or \"shmem\""
+screenshot quality ERR RangeError ERR_OUT_OF_RANGE "The value of \"quality\" is out of range. It must be >= 0 and <= 100. Received 500"
+[ "name", "size" ] true true
+cdp jsVersion,product,protocolVersion,revision,userAgent {"result":{"type":"number","value":2,"description":"2"}}
+cdp unknown ERR Error undefined "'No.such' wasn't found"
+cdp bad params ERR Error undefined "Invalid parameters"
+cdp() ERR TypeError ERR_INVALID_ARG_TYPE "The \"method\" argument must be of type string. Received undefined"
+cdp(method, 5) ERR TypeError ERR_INVALID_ARG_TYPE "params must be a JSON-serializable object"
+[["MessageEvent","Network.responseReceived",200,"<origin>/two"]]
+navigate refused ERR Error undefined "net::ERR_UNSAFE_PORT"
+navigate invalid ERR Error undefined "Cannot navigate to invalid URL"
+navigate() ERR TypeError ERR_INVALID_ARG_TYPE "The \"url\" argument must be of type string. Received undefined"
+[ "ok <origin>/two", "failed Error net::ERR_UNSAFE_PORT", "failed Error Cannot navigate to invalid URL" ] <origin>/two Two
+close undefined undefined
+pending evaluate ERR Error undefined "WebView closed"
+closed evaluate ERR Error ERR_INVALID_STATE "Invalid state: WebView.evaluate: view is closed"
+closed navigate ERR Error ERR_INVALID_STATE "Invalid state: WebView.navigate: view is closed"
+closed click ERR Error ERR_INVALID_STATE "Invalid state: WebView.click: view is closed"
+closed screenshot ERR Error ERR_INVALID_STATE "Invalid state: WebView.screenshot: view is closed"
+closed cdp ERR Error ERR_INVALID_STATE "Invalid state: WebView.cdp: view is closed"
+<origin>/two Two false
+true ""
+navigate with the first pending ERR Error ERR_INVALID_STATE "Invalid state: a navigation is already pending"
+Home <origin>/
+[["log","a",1,true,null,"object:null","object:Object","object:array"],["warning","w"],["error","object:error"],["info",1.5],["debug",0]]
+mirrored 2 x
+i5
+third undefined undefined
+disposed ERR Error ERR_INVALID_STATE "Invalid state: WebView.evaluate: view is closed"
+closeAll undefined
+after closeAll ERR Error undefined "Chrome process closed the pipe"
+exit 0

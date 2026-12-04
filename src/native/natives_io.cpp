@@ -13,6 +13,7 @@
 //   ptyOpen(cols, rows)     [master, slave] of a new pseudo-terminal or -errno (POSIX); ptyResize, ptyFlags,
 //                           ptySetFlag and ptyRaw work on the master (Bun.Terminal).
 //   readRef(fd, hold)       whether a descriptor that reads or writes holds the loop (POSIX).
+//   nonblock(fd)            make a descriptor of the program's own (a pipe end) fit for readStart and write (POSIX).
 //
 // On Windows a descriptor has no readiness to watch: a pipe made for a child is overlapped, with a read and a write in
 // flight on the loop's completion port; any other (a console, a pipe or a file the process was given) is read by a
@@ -585,6 +586,10 @@ sys::SpawnOptions spawnOptions(const Value& o)
     }
     s.detached = o.get("detached").toBool();
     s.controllingTty = o.get("ctty").toBool();
+    const Value extra = o.get("extra");  // descriptors for the child's 3, 4 and up (POSIX)
+    if (!extra.isNullish())
+        for (std::uint32_t i = 0, n = extra.length(); i < n; ++i)
+            s.extraFds.push_back(extra.get(i).toInt());
     s.verbatimArguments = o.get("verbatim").toBool();
     if (o.get("uid").isNumber())
         s.uid = o.get("uid").toInt();
@@ -867,6 +872,11 @@ void installIoNatives(Runtime& rt, Value& native)
         return out;
     }, 1);
 #if !defined(_WIN32)
+    // A descriptor that readStart and write may use: its reads and writes do not wait.
+    def(ctx, n, "nonblock", [](CallInfo& ci) -> Value {
+        const int fd = ci.arg(0).toInt();
+        return Value(::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK) == 0 ? 0 : -errno);
+    }, 1);
     def(ctx, n, "readRef", [io](CallInfo& ci) -> Value {
         const auto it = io->pipes.find(ci.arg(0).toInt());
         if (it != io->pipes.end()) {

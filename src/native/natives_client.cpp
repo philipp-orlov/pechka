@@ -124,6 +124,8 @@ struct ClientState
     /// The callbacks of the thread's exchanges, by id: JavaScript values stay on the program's thread.
     std::unordered_map<double, std::vector<Value>> callbacks;
     double nextMoved = kMovedIds;
+    /// Whether each open WebSocket holds the loop, by id (wsRef).
+    std::unordered_map<double, std::shared_ptr<bool>> socketHolds;
     static constexpr double kMovedIds = double(std::uint64_t(1) << 40);  ///< ids from here on are the thread's
 };
 
@@ -317,6 +319,16 @@ void installClientNatives(Runtime& rt, Value& native)
             r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
         auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4)});
         Runtime* rtp = &rt;
+        auto hold = std::make_shared<bool>(true);
+        auto key = std::make_shared<double>(0);
+        ClientState* sp = state.get();
+        // The end of the socket: it holds the loop no longer.
+        auto ended = [rtp, hold, key, sp] {
+            if (*hold)
+                rtp->unref();
+            *hold = false;
+            sp->socketHolds.erase(*key);
+        };
         http::ClientWebSocketHandlers h;
         h.onOpen = [rtp, fns](http::ClientResponseHead&& head) {
             script::Context& c = rtp->context();
@@ -342,16 +354,16 @@ void installClientNatives(Runtime& rt, Value& native)
             }
             rtp->callback((*fns)[1], {payload});
         };
-        h.onClose = [rtp, fns](int code, std::string reason) {
-            rtp->unref();
+        h.onClose = [rtp, fns, ended](int code, std::string reason) {
+            ended();
             if (fns->empty())
                 return;
             const Value cb = (*fns)[2];
             fns->clear();
             rtp->callback(cb, {Value(code), rtp->context().str(reason)});
         };
-        h.onError = [rtp, fns](int code, std::string message) {
-            rtp->unref();
+        h.onError = [rtp, fns, ended](int code, std::string message) {
+            ended();
             if (fns->empty())
                 return;
             const Value cb = (*fns)[3];
@@ -360,8 +372,20 @@ void installClientNatives(Runtime& rt, Value& native)
         };
         rt.ref();
         const double id = double(client->webSocket(std::move(r), std::move(h)));
-        return Value(insecure ? -id : id);
+        *key = insecure ? -id : id;
+        state->socketHolds[*key] = hold;
+        return Value(*key);
     }, 5);
+    // Whether an open WebSocket holds the loop (Bun.WebView's link to a browser does not).
+    def(ctx, n, "wsRef", [&rt, state](CallInfo& ci) -> Value {
+        const auto it = state->socketHolds.find(ci.arg(0).toDouble());
+        const bool on = ci.arg(1).toBool();
+        if (it != state->socketHolds.end() && *it->second != on) {
+            on ? rt.ref() : rt.unref();
+            *it->second = on;
+        }
+        return Value::undefined();
+    }, 2);
     auto clientFor = [state](double id) -> http::Client* {
         return id < 0 ? state->insecure.get() : state->client.get();
     };

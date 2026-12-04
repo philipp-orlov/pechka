@@ -209,4 +209,4 @@ class AbortController {
     get [Symbol.toStringTag]() { return 'AbortController'; }
 }
 
-module.exports = { Event, EventTarget, CustomEvent, AbortController, AbortSignal, DOMException, abortSignal };
+module.exports = { Event, EventTarget, CustomEvent, AbortController, AbortSignal, DOMException, abortSignal, kListeners };
