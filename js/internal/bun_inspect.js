@@ -155,7 +155,7 @@ class Formatter {
         if (form !== undefined) {
             const shown = form(v);
             this.seen.push(v);
-            try { return this.entries(proto.constructor.name, Reflect.ownKeys(shown).map((k) => [k, shown[k]]), depth, indent); } finally { this.seen.pop(); }
+            try { return this.entries(Object.hasOwn(proto, 'constructor') ? proto.constructor.name : proto[Symbol.toStringTag], Reflect.ownKeys(shown).map((k) => [typeof k === 'symbol' ? `[${String(k)}]` : k, shown[k]]), depth, indent); } finally { this.seen.pop(); }
         }
         const custom = v[kCustom];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||

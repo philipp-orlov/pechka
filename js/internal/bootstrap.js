@@ -96,6 +96,17 @@ for (const name of ['performance', 'Performance', 'PerformanceEntry', 'Performan
     'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming', 'PerformanceTiming'])
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
 lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
+// (Bun lists HTMLRewriter among the global's own keys.)
+Object.defineProperty(globalThis, 'HTMLRewriter', {
+    configurable: true,
+    enumerable: true,
+    get() {
+        const value = internalRequire('web/html_rewriter').HTMLRewriter;
+        Object.defineProperty(globalThis, 'HTMLRewriter', { value, writable: true, configurable: true, enumerable: true });
+        return value;
+    },
+    set(value) { Object.defineProperty(globalThis, 'HTMLRewriter', { value, writable: true, configurable: true, enumerable: true }); },
+});
 // The main thread's scope (a worker's is set up by internal/worker_scope).
 for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'postMessage', 'alert', 'confirm', 'prompt'])
     lazyGlobal(name, () => internalRequire('web/scope')[name]);
