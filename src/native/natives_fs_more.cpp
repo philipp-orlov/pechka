@@ -7,7 +7,7 @@
 //   watchOpen(onEvent(wd, mask, name)) -> id | -errno     a watcher (inotify); it holds the loop open
 //   watchAdd(id, path, recursive) -> wd | -errno           one more file or directory in it
 //   watchRef(id, on), watchClose(id)
-// Linux and macOS have the watcher; Windows has none of these. What is missing gives -ENOSYS.
+// Linux and macOS have the watcher; Windows has the rest, not the watcher. What is missing gives -ENOSYS.
 // On macOS a watcher is one FSEvents stream. It gives inotify's mask bits, and the name is the path under the watched
 // directory. The stream sees the directories below by itself: a second watchAdd gives -EEXIST.
 #include <cerrno>
@@ -16,7 +16,11 @@
 #include <memory>
 #include <string>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <windows.h>
+#include <io.h>
+#include <cstdint>
+#else
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/time.h>
@@ -200,8 +204,62 @@ void installFsMoreNatives(Runtime& rt, Value& native)
     native.set("fsx", n);
     const auto missing = [](CallInfo&) -> Value { return Value(-ENOSYS); };
 #if defined(_WIN32)
-    for (const char* name : {"fchmod", "fchown", "futimes", "statfs"})
-        def(ctx, n, name, missing, 0);
+    // As Node on Windows: only the owner's write bit counts (without it the file is read-only), and fchown does nothing.
+    def(ctx, n, "fchmod", [](CallInfo& ci) -> Value {
+        const HANDLE h = HANDLE(::_get_osfhandle(ci.arg(0).toInt()));
+        if (h == INVALID_HANDLE_VALUE)
+            return Value(-EBADF);
+        FILE_BASIC_INFO info{};
+        if (!::GetFileInformationByHandleEx(h, FileBasicInfo, &info, sizeof info))
+            return Value(-EPERM);
+        const DWORD a = info.FileAttributes;
+        info.FileAttributes = (ci.arg(1).toInt() & 0200) ? (a & ~DWORD(FILE_ATTRIBUTE_READONLY)) : (a | FILE_ATTRIBUTE_READONLY);
+        if (info.FileAttributes == 0)
+            info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+        if (info.FileAttributes == a)
+            return Value(0);
+        return Value(::SetFileInformationByHandle(h, FileBasicInfo, &info, sizeof info) ? 0 : -EPERM);
+    }, 2);
+    def(ctx, n, "fchown", [](CallInfo& ci) -> Value {
+        return Value(HANDLE(::_get_osfhandle(ci.arg(0).toInt())) == INVALID_HANDLE_VALUE ? -EBADF : 0);
+    }, 3);
+    def(ctx, n, "futimes", [](CallInfo& ci) -> Value {
+        const HANDLE h = HANDLE(::_get_osfhandle(ci.arg(0).toInt()));
+        if (h == INVALID_HANDLE_VALUE)
+            return Value(-EBADF);
+        FILETIME times[2];
+        for (int k = 0; k < 2; ++k) {
+            // 100 ns units since 1601.
+            const auto ticks = std::uint64_t(std::int64_t(ci.arg(k + 1).toDouble() * 1e7) + 116444736000000000LL);
+            times[k].dwLowDateTime = DWORD(ticks);
+            times[k].dwHighDateTime = DWORD(ticks >> 32);
+        }
+        return Value(::SetFileTime(h, nullptr, &times[0], &times[1]) ? 0 : -EPERM);
+    }, 3);
+    // As libuv on Windows: the disk's clusters (a file gives its directory's disk); no type, no file counts.
+    def(ctx, n, "statfs", [&ctx](CallInfo& ci) -> Value {
+        const std::string path = ci.arg(0).toString();
+        std::wstring w(std::size_t(::MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0)), L'\0');
+        ::MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, w.data(), int(w.size()));
+        w.resize(w.size() ? w.size() - 1 : 0);
+        const DWORD attributes = ::GetFileAttributesW(w.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+            return Value(::GetLastError() == ERROR_ACCESS_DENIED ? -EACCES : -ENOENT);
+        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            const std::size_t slash = w.find_last_of(L"\\/");
+            w = slash == std::wstring::npos ? std::wstring(L".") : w.substr(0, slash + 1);
+        }
+        if (!w.empty() && w.back() != L'\\' && w.back() != L'/')
+            w += L'\\';
+        DWORD sectorsPerCluster = 0, bytesPerSector = 0, freeClusters = 0, clusters = 0;
+        if (!::GetDiskFreeSpaceW(w.c_str(), &sectorsPerCluster, &bytesPerSector, &freeClusters, &clusters))
+            return Value(-EIO);
+        const double bsize = double(sectorsPerCluster) * double(bytesPerSector);
+        Value out = ctx.array();
+        for (const double v : {0.0, bsize, bsize, double(clusters), double(freeClusters), double(freeClusters), 0.0, 0.0})
+            out.push(Value(v));
+        return out;
+    }, 1);
 #else
     def(ctx, n, "fchmod", [](CallInfo& ci) -> Value {
         return Value(::fchmod(ci.arg(0).toInt(), mode_t(ci.arg(1).toInt())) == 0 ? 0 : -errno);

@@ -38,8 +38,9 @@ function deserialize(bytes) {
 
 function setTimeZone(zone) {
     if (typeof zone !== 'string') throw new TypeError('setTimeZone requires a timezone string');
-    if (process.platform !== 'win32' && zone !== 'UTC' && !require('node/fs').existsSync('/usr/share/zoneinfo/' + zone))
-        throw new TypeError(`Invalid timezone: "${zone}"`);
+    // (Windows has no zone files: its zones are ICU's.)
+    const known = process.platform === 'win32' ? native.zone(zone) !== undefined : require('node/fs').existsSync('/usr/share/zoneinfo/' + zone);
+    if (zone !== 'UTC' && !known) throw new TypeError(`Invalid timezone: "${zone}"`);
     process.env.TZ = zone;
     return zone === 'UTC' ? 'Etc/UTC' : zone;
 }

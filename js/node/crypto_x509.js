@@ -1,7 +1,7 @@
 // node:crypto's X509Certificate and Certificate (SPKAC) on OpenSSL's X509 (native.pkey).
 'use strict';
 
-const pk = native.pkey;  // absent on Windows
+const pk = native.pkey;
 const { codes, makeError } = require('internal/errors');
 const keys = require('node/crypto_keys');
 const adopt = require('internal/adopt');

@@ -20,6 +20,8 @@ function fileURLToPath(url) {
             e.code = 'ERR_INVALID_FILE_URL_PATH';
             throw e;
         }
+        // (The files in a compiled executable are under /$bunfs/root/ on every platform.)
+        if (url.hostname === '' && p.startsWith('/$bunfs/')) return decodeURIComponent(p);
         p = decodeURIComponent(p.replace(/\//g, '\\'));
         if (url.hostname !== '') return `\\\\${url.hostname}${p}`;
         const letter = p.charCodeAt(1) | 0x20;

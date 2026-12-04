@@ -3,7 +3,7 @@
 'use strict';
 
 const nc = native.crypto;
-const pk = native.pkey;  // absent on Windows
+const pk = native.pkey;
 const { codes, makeError, describe } = require('internal/errors');
 
 const kToken = {};  // marks a handle that this module made

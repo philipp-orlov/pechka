@@ -1,0 +1,55 @@
+MIMEType => ["text","html","text/html","text/html;charset=UTF-8;q=\"a b\"","UTF-8",["charset","q"],true,"charset=UTF-8;q=\"a b\"","\"text/html;charset=UTF-8;q=\\\"a b\\\"\"","MIMEParams"]
+MIME more => ["text/plain;a=1;b=\"x\\\"y\"",[["a","1"],["b","x\"y"]],null,"a/b","a/b;x=\"\";y=\"z w\""]
+MIME bad sub THROWS TypeError ERR_INVALID_MIME_SYNTAX The MIME syntax for a subtype in "a/" is invalid
+MIME bad sub2 THROWS TypeError ERR_INVALID_MIME_SYNTAX The MIME syntax for a subtype in "a/b c" is invalid at 1
+MIME set bad THROWS TypeError ERR_INVALID_MIME_SYNTAX The MIME syntax for a parameter name in "a b" is invalid at 1
+getCallSites => [true,true,["functionName","scriptId","scriptName","lineNumber","columnNumber","column"],"string","number",1]
+module misc => [{},"function",null,null,true,{"compileCacheStatus":{"FAILED":0,"ENABLED":1,"ALREADY_ENABLED":2,"DISABLED":3}},null,"function",1,-1,-1]
+SourceMap => [{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AACA"},{"generatedLine":0,"generatedColumn":0,"originalLine":0,"originalColumn":0,"originalSource":"a.ts"},{"generatedLine":1,"generatedColumn":0,"originalLine":1,"originalColumn":0,"originalSource":"a.ts"},{"line":1,"column":0,"fileName":"a.ts"},null]
+_extensions => [[".cts",".js",".json",".mjs",".mts",".node",".ts"],"function",2]
+vm.SyntheticModule => ["linked","linked","evaluated",5,"string",true]
+vm.Script props => [null,null,"object"]
+v8 misc => [{"committed_size_bytes":0,"resident_size_bytes":0,"used_size_bytes":0,"space_statistics":[],"type_names":[],"detail_level":"detailed"},["createHook","onInit","onBefore","onAfter","onSettled"],"function","function","function","function"]
+v8 GCProfiler => [null,"number",1,[],null]
+dnsp => ["function","function","function",true]
+AssertionError toString => [true,"AssertionError [ERR_ASSERTION]: boom"]
+MIMEType set => ["application/json;a=\"b c\"",[["a","b c"]]]
+MIMEType bad THROWS TypeError ERR_INVALID_MIME_SYNTAX The MIME syntax for a type in "nope" is invalid
+MIMEType bad2 => "a/b"
+MIMEType bad type THROWS TypeError ERR_INVALID_MIME_SYNTAX The MIME syntax for a type in "a b" is invalid at 1
+_errnoException => ["Error","open ENOENT orig","ENOENT",-2,"open"]
+_errnoException2 => ["read EACCES","EACCES"]
+convertProcessSignalToExitCode => [143,137,130]
+convertProcessSignalToExitCode bad THROWS TypeError ERR_INVALID_ARG_VALUE The argument 'signalCode' must be one of: 'SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGILL', 'SIGTRAP', 'SIGABRT', 'SIGIOT', 'SIGBUS', 'SIGFPE', 'SIGKILL', 'SIGUSR1', 'SIGSEGV', 'SIGUSR2', 'SIGPIPE', 'SIGALRM', 'SIGTERM', 'SIGCHLD', 'SIGSTKFLT', 'SIGCONT', 'SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU', 'SIGURG', 'SIGXCPU', 'SIGXFSZ', 'SIGVTALRM', 'SIGPROF', 'SIGWINCH', 'SIGIO', 'SIGPOLL', 'SIGPWR', 'SIGSYS'. Received 'SIGNOPE'
+getSystemErrorMessage => ["no such file or directory","permission denied","unknown error 98"]
+getSystemErrorName => ["ENOENT",["ENOENT","no such file or directory"]]
+parseEnv => {"A":"1","B":"two words","C":"x","D":"a b","E":"back","F":"l1\nl2","G":"","H":"spaced"}
+parseEnv bad THROWS TypeError ERR_INVALID_ARG_TYPE The "content" argument must be of type string. Received type number (5)
+setTraceSigInt => undefined
+log type => function
+isEventTarget => [true,false,false]
+_resolveLookupPaths => [["/a"],["/a/node_modules"],null]
+_findPath => [false,"boolean"]
+findSourceMap => undefined
+register => undefined
+vm.createScript => [true,3]
+vm.Module => ["function","function","function"]
+fileURLToPathBuffer THROWS TypeError ERR_INVALID_FILE_URL_PATH File URL path must be absolute
+fileURLToPathBuffer bad THROWS TypeError ERR_INVALID_URL_SCHEME The URL must be of scheme file
+USP => [{"a":"1","b":"2"},2,2]
+Url => ["a.com:80","/p","q=1","function","function"]
+events.getMaxListeners => [3,10,true,"symbol","symbol"]
+events.setMaxListeners target => 5
+EEAR => ["object",true,"function","number"]
+resolveObjectURL => [true,"hi",null,null,null]
+Buffer slices => ["hC)","hÃ©","héllo","68c3a9","aMOp","aMOpbA",2,2,"héllo wörld","c3b6726c64"]
+Buffer writes => [3,1,2,2,2,2,2,2,"616263e9c3a9ff00686968697a007900"]
+Buffer aliases => ["function","function","function","function","function","function","function",1.5,false,false,false]
+Buffer write bad THROWS RangeError ERR_BUFFER_OUT_OF_BOUNDS "offset" is outside of buffer bounds
+path._makeLong => ["\\\\?\\C:\\a\\b",true,"\\\\?\\C:\\a","x"]
+assert.Assert => ["function",false,["AssertionError","ERR_ASSERTION"],"function",null,true,"undefined","function","undefined","undefined"]
+assert.Assert strict => strict
+assert.Assert call THROWS TypeError ERR_CONSTRUCT_CALL_REQUIRED Class constructor Assert cannot be invoked without `new`
+CallTracker => [1,["message","actual","expected","operator","stack"],"Expected the calls function to be executed 2 time(s) but was executed 1 time(s).",[{"arguments":[1]}],[],["ERR_ASSERTION","Expected the calls function to be executed 2 time(s) but was executed 0 time(s)."]]
+enroll => ["function",2,"function","function","undefined"]
+exit 0

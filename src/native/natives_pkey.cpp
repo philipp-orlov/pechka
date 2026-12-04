@@ -29,10 +29,27 @@
 //   x509CheckIssued(c, issuer) -> bool   x509CheckPrivateKey(c, key) -> bool
 //   spkac(op, data) -> bool | Uint8Array | string | null   (op: 0 verify, 1 the public key as PEM, 2 the challenge)
 //   lastError() -> string
-// Windows has no OpenSSL: the group is absent there, and the JavaScript says so.
+// Windows has no OpenSSL: there the same natives are CNG's and this project's own (pkey_win_*.inc).
 #include "pechka/rt/runtime.hpp"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "hash/digests.hpp"
+#include "hash/md5.hpp"
+#else
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/dh.h>
@@ -58,7 +75,11 @@
 namespace pechka {
 
 #ifdef _WIN32
-void installPkeyNatives(Runtime&, script::Value&) {}
+namespace {
+#include "pkey_win_bn.inc"
+#include "pkey_win_der.inc"
+#include "pkey_win_curves.inc"
+#include "pkey_win_natives.inc"
 #else
 namespace {
 

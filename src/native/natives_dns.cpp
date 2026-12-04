@@ -444,6 +444,26 @@ void installDnsNatives(Runtime& rt, Value& native)
             });
         return Value::undefined();
     }, 3);
+
+#if defined(_WIN32)
+    // The system's DNS servers (Windows has no /etc/resolv.conf): IPv4 addresses as text.
+    def(ctx, n, "servers", [&ctx](CallInfo&) -> Value {
+        Value list = ctx.array();
+        DWORD size = 0;
+        if (::DnsQueryConfig(DnsConfigDnsServerList, 0, nullptr, nullptr, nullptr, &size) != ERROR_SUCCESS || size == 0)
+            return list;
+        std::vector<unsigned char> buffer(size);
+        if (::DnsQueryConfig(DnsConfigDnsServerList, 0, nullptr, nullptr, buffer.data(), &size) != ERROR_SUCCESS)
+            return list;
+        const auto* array = reinterpret_cast<const IP4_ARRAY*>(buffer.data());
+        for (DWORD i = 0; i < array->AddrCount; ++i) {
+            char text[INET_ADDRSTRLEN] = {};
+            if (inet_ntop(AF_INET, &array->AddrArray[i], text, sizeof text))
+                list.push(ctx.str(text));
+        }
+        return list;
+    }, 0);
+#endif
 }
 
 }  // namespace pechka

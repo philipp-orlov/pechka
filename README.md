@@ -299,8 +299,8 @@ executable, a command line tool, and a WebSocket chat.
 - `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
-  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers; on OpenSSL,
-  and on CNG on Windows),
+  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers, keys and
+  certificates; on OpenSSL, and on CNG on Windows),
   `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
   `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
   Web `Worker`), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
@@ -395,6 +395,14 @@ the event loop is IOCP.
 - **No OpenSSL.** `crypto` is on CNG, with libcore's libhash for the digests that CNG does not have. TLS is on SChannel
   and checks certificates against the Windows certificate store. Ciphers, HMACs, PBKDF2, scrypt and digests give the
   bytes that OpenSSL gives on Linux, and certificate errors have the same codes.
+- **Keys and certificates without OpenSSL.** `KeyObject`, `sign` and `verify`, RSA encryption, key generation,
+  `diffieHellman`, ECDH, HKDF, primes, `X509Certificate`, SPKAC and Web Crypto's RSA, ECDSA, ECDH, Ed25519 and X25519
+  work on Windows too (`src/native/pkey_win_*.inc`). CNG does the private operations of RSA and of P-256, P-384, P-521
+  and secp256k1, and makes keys of RSA with the exponent 65537. pechka's own code does the formats (DER, PEM,
+  encrypted PKCS#8, X.509), the paddings of RSA, Ed25519 and X25519, and keys of RSA with other exponents. OpenSSL reads
+  the keys that it writes. DSA, Ed448, X448 and secp224r1 are not there. An error has a code `ERR_OSSL_...` as on
+  Linux, but not OpenSSL's message. AES key wrap, and AES-GCM with a nonce that is not 12 bytes or a tag shorter than
+  12 bytes, are done over CNG's AES.
 - **One executable.** `pechka.exe` is 17.7 MB and needs nothing beside it: the C++ runtime is built in, and the C
   runtime is the one in Windows 10 and later. The crypto, TLS and DNS libraries of Windows load at their first use.
 - **Windows behavior.** `process.platform` is `win32`, `path` is `path.win32`, and file names are UTF-8. The shell of
@@ -404,18 +412,28 @@ the event loop is IOCP.
 - **Package binaries and workspaces.** Windows gives symbolic links only with Developer Mode. `install` writes
   `node_modules/.bin/<name>.cmd` for each binary. For a `node` or `bun` shebang, the `.cmd` runs pechka. A workspace is
   a junction. `fs.symlink` makes a junction for the type `junction`.
-- **Time zones.** `Bun.cron` reads named time zones from the system's ICU (`icu.dll`, Windows 10 1903 and later).
+- **Time zones.** `Bun.cron` reads named time zones from the system's ICU (`icu.dll`, Windows 10 1903 and later). So
+  does `Date`: a named `TZ` (`America/New_York`), given at start or set in `process.env.TZ`, and `setTimeZone` of
+  `bun:jsc` work as on Linux. Git Bash removes `TZ` from the environment of a Windows program; use `cmd` or
+  PowerShell to give it.
+- **bun:ffi.** Calls and callbacks use the Windows x64 convention. `long` has 32 bits, and a function of the C library
+  has its UCRT name: `_strtoui64`, not `strtoul`, for a number of 64 bits.
+- **Unix sockets.** `net.listen` and `net.connect` take a path (`C:\x\y.sock`) on an `AF_UNIX` socket (Windows 10
+  1803 and later), and `fs.stat` shows the socket as a socket.
 - **Archives.** `Bun.Archive` keeps only the read-only bit of a file mode. It makes symbolic links only with Developer
   Mode. Windows removes a dot at the end of a name, so extraction of an entry named `...` fails.
-- **Not done yet.** `net.listen` on a path does not work. The bundler walks the module graph in JavaScript, not in C++.
-- **Not tested yet.** The work of 2026-12-03 (`Bun.WebView`, `bun:ffi`, `Bun.secrets`, `Bun.Image`, the new node
-  modules and Web globals) and its 44 tests were not built or run on Windows. `Bun.Terminal` (no ConPTY),
-  `child_process.fork` with IPC, `fs.watch` and `Bun.cron` in the system's scheduler are not written for Windows.
-- **Tests.** 73 of the 74 JavaScript tests pass, and the serve and compile tests pass (2026-12-02). The runner skips
-  `unix_sockets`. Three tests have their Windows output in `<name>.win32.out`:
+- **Not done yet.** The bundler walks the module graph in JavaScript, not in C++. `Bun.Terminal` (no ConPTY),
+  `fs.watch` and `Bun.cron` in the system's scheduler are not written for Windows.
+- **Not tested yet.** `tests/webview/run.sh` (`Bun.WebView` with Chrome) and `tests/secrets/run.sh` (`Bun.secrets` in
+  the Credential Manager) were not run on Windows.
+- **Tests.** All 114 JavaScript tests that the runner runs on Windows pass, and the serve and compile tests pass
+  (2026-12-03). The runner skips `bun_terminal` and `cron_os` (POSIX only). Five tests have their Windows output in
+  `<name>.win32.out`:
   - `archive`: file modes, symbolic links and names with a dot at the end.
-  - `bun_tcp`: the order of the server's close and the client's data.
   - `fs_router`: a directory name with a dot at the end.
+  - `node_fs_more`: file modes, `\` in the paths of directory entries, no `fs.watch`, and the POSIX constants.
+  - `node_more_exports`: Windows paths in `url` and `path`, and the error numbers of Windows.
+  - `node_process`: no `setuid` and its group, and `umask`.
 - `archive.win32.out` is correct for an account without Developer Mode.
 
 Speed against Linux x64 on the same machine (an i7-1165G7 laptop, Linux in WSL 2):

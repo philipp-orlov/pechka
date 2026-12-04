@@ -153,6 +153,13 @@ void Runtime::install()
     lazyGroup(*this, native, "channel", installChannelNatives);
 #if defined(_WIN32)
     installZoneNatives(*this, native);
+    // A TZ from the start that names a zone (the C runtime knows none of them). Once, by the first runtime.
+    static const bool zoneApplied = [] {
+        if (const char* tz = std::getenv("TZ"); tz && *tz)
+            applyTimeZone(tz);
+        return true;
+    }();
+    (void)zoneApplied;
 #endif
 
     // source(name): an embedded source as a string, made when the loader first asks for it.

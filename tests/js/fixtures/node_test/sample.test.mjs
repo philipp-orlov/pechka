@@ -92,7 +92,7 @@ test('mock.timers', () => {
 });
 
 test('the context', async (t) => {
-    console.log(t.name, t.fullName, t.filePath.split('/').pop(), t.signal.aborted, t.passed, t.error, t.attempt, t.workerId, t.tags);
+    console.log(t.name, t.fullName, t.filePath.split(/[\\/]/).pop(), t.signal.aborted, t.passed, t.error, t.attempt, t.workerId, t.tags);
     console.log(Object.getOwnPropertyNames(Object.getPrototypeOf(t)).sort().join(' '));
     console.log(getTestContext() === t, t.mock.constructor.name, t.mock === mock, typeof t.assert.equal, t.assert.equal === assert.equal);
     t.plan(2);

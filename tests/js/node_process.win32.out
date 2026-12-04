@@ -1,0 +1,67 @@
+_debugEnd => undefined
+_debugProcess => undefined
+_startProfilerIdleNotifier => undefined
+_stopProfilerIdleNotifier => undefined
+_linkedBinding => undefined
+dlopen THROWS Error ERR_DLOPEN_FAILED /no/such.node: cannot open shared object file: No such file or directory
+_fatalException => function
+_getActiveHandles => []
+_getActiveRequests => []
+getActiveResourcesInfo => []
+_kill => 0
+_kill bad => 3
+_tickCallback => undefined
+assert ok => undefined
+assert THROWS Error ERR_ASSERTION msg
+availableMemory => numbertrue
+constrainedMemory => number
+ipc => [null,false,null,null,true]
+finalization => [["register","registerBeforeExit","unregister"],null,null]
+getBuiltinModule => [true,true,null,true,true]
+getBuiltinModule bad THROWS TypeError ERR_INVALID_ARG_TYPE The "moduleName" argument must be of type string. Received type number (5)
+hasUCC => false
+setUCC => [true,false]
+setUCC bad THROWS TypeError ERR_INVALID_ARG_TYPE The "fn" argument must be of type function or null. Received type number (5)
+setUCC twice THROWS Error ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET `process.setupUncaughtExceptionCapture()` was called while a capture callback was already active
+setuid same THROWS Error ENOSYS setuid() failed: ENOSYS: Function not implemented
+setgid same THROWS Error ENOSYS setgid() failed: ENOSYS: Function not implemented
+seteuid THROWS Error ENOSYS seteuid() failed: ENOSYS: Function not implemented
+setegid THROWS Error ENOSYS setegid() failed: ENOSYS: Function not implemented
+setuid bad THROWS Error ENOSYS setuid() failed: ENOSYS: Function not implemented
+setuid type THROWS TypeError ERR_INVALID_ARG_TYPE The "id" argument must be of type number or string. Received an instance of Object
+getgroups => true
+loadEnvFile => [null,"1","two words","single","d","multi\\nline","a\nb"]
+loadEnvFile missing THROWS Error ENOENT ENOENT: no such file or directory, open '/no/such/.env'
+loadEnvFile keep => kept
+openStdin => true
+ref called
+unref called
+ref => [null,null,null,null]
+report vals => [false,"","",false,false,false,null,null]
+setSourceMapsEnabled => undefined
+threadCpuUsage => [["user","system"],"number"]
+execve => 3
+misc => [null,false,[],0,9229,"NodeEnvironmentFlagsSet",true,true]
+ee => [false,false,"EventEmitter","process","[object process]"]
+release => ["name","sourceUrl","headersUrl"]
+resourceUsage => ["userCPUTime","systemCPUTime","maxRSS","sharedMemorySize","unsharedDataSize","unsharedStackSize","minorPageFault","majorPageFault","swappedOut","fsRead","fsWrite","ipcSent","ipcReceived","signalsCount","voluntaryContextSwitches","involuntaryContextSwitches"]
+memoryUsage => ["rss","heapTotal","heapUsed","external","arrayBuffers"]
+cpuUsage => ["user","system"]
+umask => ["number",0,0]
+exitCode bad THROWS TypeError ERR_INVALID_ARG_TYPE The "code" argument must be of type number. Received type string ('x')
+title => zz
+nextTick bad THROWS TypeError ERR_INVALID_ARG_TYPE The "callback" argument must be of type function. Received type number (5)
+hrtime bad THROWS TypeError ERR_INVALID_ARG_TYPE The "time" argument must be an instance of Array. Received type number (5)
+kill bad sig THROWS TypeError ERR_UNKNOWN_SIGNAL Unknown signal: SIGNOPE
+kill bad pid THROWS TypeError ERR_INVALID_ARG_TYPE The "pid" argument must be of type number. Received type string ('x')
+version => [true,"string","string","node",true]
+report keys => [["compact","directory","filename","getReport","reportOnFatalError","reportOnSignal","reportOnUncaughtException","excludeEnv","writeReport"],"string"]
+lengths => [2,0,1,1,1,1,3]
+exitCode => [3,0]
+exitCode bad THROWS TypeError ERR_INVALID_ARG_TYPE The "code" argument must be of type number. Received type string ('x')
+exitCode fraction THROWS RangeError ERR_OUT_OF_RANGE The value of "code" is out of range. It must be an integer. Received 1.5
+config => ["target_defaults","variables"]
+namespace => ["function","function","function","function","function","object","function","function","function","object","function"]
+captured nobody catches this
+builtinModules 76 _http_agent _http_client _http_common _http_incoming _http_outgoing _http_server _stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap _stream_writable _tls_common _tls_wrap assert assert/strict async_hooks buffer bun:ffi bun:jsc bun:sqlite bun:test bun child_process cluster console constants crypto dgram diagnostics_channel dns dns/promises domain events fs fs/promises http http2 https inspector inspector/promises module net node:sqlite os path path/posix path/win32 perf_hooks process punycode querystring readline readline/promises repl stream stream/consumers stream/promises stream/web string_decoder sys timers timers/promises tls trace_events tty undici url util util/types v8 vm wasi worker_threads ws zlib
+exit 0

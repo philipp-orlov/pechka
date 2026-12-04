@@ -38,7 +38,7 @@ console.log(jsc.describe(1), typeof jsc.describe({ a: 1 }), typeof jsc.describeA
 console.log(jsc.noInline(() => 1), jsc.noFTL(() => 1), jsc.noOSRExitFuzzing(() => 1), jsc.optimizeNextInvocation(() => 1), jsc.releaseWeakRefs());
 console.log(jsc.numberOfDFGCompiles(() => 1), jsc.reoptimizationRetryCount(() => 1), jsc.totalCompileTime(() => 1), jsc.isRope('flat'), jsc.bytecodeOrderStats());
 console.log(jsc.setRandomSeed(42), jsc.getRandomSeed(), Array.isArray(jsc.getProtectedObjects()), jsc.estimateShallowMemoryUsageOf(1));
-console.log(jsc.callerSourceOrigin().split('/').pop(), jsc.startSamplingProfiler(), typeof jsc.samplingProfilerStackTraces());
+console.log(jsc.callerSourceOrigin().split(/[\\/]/).pop(), jsc.startSamplingProfiler(), typeof jsc.samplingProfilerStackTraces());
 T('codeCoverageForFile', () => jsc.codeCoverageForFile('x', 'y'));
 console.log(Object.keys(jsc.generateHeapSnapshotForDebugging()));
 const calls = [];

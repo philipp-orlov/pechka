@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The crypto natives on Windows (included by natives_crypto.cpp, inside its anonymous namespace): CNG for SHA-256,
-// SHA-384, SHA-512, random bytes, PBKDF2 and the AES and 3DES ciphers; libhash for MD5, SHA-1 (CNG's does not use the
+// SHA-384, SHA-512, random bytes, PBKDF2 and the AES and 3DES ciphers (AES key wrap, and GCM with a nonce or tag that
+// CNG does not take, are done here over CNG's AES); libhash for MD5, SHA-1 (CNG's does not use the
 // SHA instructions: a third of the speed) and the digests that CNG does not have. The
 // natives, their arguments and their results are those of the OpenSSL version.
 
@@ -394,7 +395,7 @@ bool scrypt(const Bytes& password, const Bytes& salt, std::uint64_t N, std::uint
     return ok;
 }
 
-enum class Mode { Ecb, Cbc, Ctr, Ofb, Cfb, Gcm, Chacha };
+enum class Mode { Ecb, Cbc, Ctr, Ofb, Cfb, Gcm, Chacha, Wrap };
 
 struct CipherSpec
 {
@@ -425,6 +426,9 @@ const CipherSpec kCiphers[] = {
     {"aes-256-cfb", Mode::Cfb, BCRYPT_AES_ECB_ALG_HANDLE, 32, 16, 16},
     {"chacha20-poly1305", Mode::Chacha, BCRYPT_CHACHA20_POLY1305_ALG_HANDLE, 32, 16, 12},
     {"des-ede3-cbc", Mode::Cbc, BCRYPT_3DES_CBC_ALG_HANDLE, 24, 8, 8},
+    {"aes128-wrap", Mode::Wrap, BCRYPT_AES_ECB_ALG_HANDLE, 16, 8, 8},
+    {"aes192-wrap", Mode::Wrap, BCRYPT_AES_ECB_ALG_HANDLE, 24, 8, 8},
+    {"aes256-wrap", Mode::Wrap, BCRYPT_AES_ECB_ALG_HANDLE, 32, 8, 8},
 };
 
 const char* const kCipherAliases[][2] = {
@@ -432,6 +436,7 @@ const char* const kCipherAliases[][2] = {
     {"id-aes128-gcm", "aes-128-gcm"},    {"id-aes192-gcm", "aes-192-gcm"},    {"id-aes256-gcm", "aes-256-gcm"},
     {"aes-128-cfb128", "aes-128-cfb"},   {"aes-192-cfb128", "aes-192-cfb"},   {"aes-256-cfb128", "aes-256-cfb"},
     {"des3", "des-ede3-cbc"},
+    {"id-aes128-wrap", "aes128-wrap"},   {"id-aes192-wrap", "aes192-wrap"},   {"id-aes256-wrap", "aes256-wrap"},
 };
 
 const CipherSpec* cipherOf(std::string name)
@@ -468,11 +473,17 @@ struct Cipher
     unsigned tagSize = 0;
     bool chained = false;  ///< a chained call was made: the final call ends the chain
     BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+    // GCM in software (gcmSoft) for what CNG's GCM does not take: a nonce that is not 12 bytes, a tag under 12 bytes.
+    bool soft = false;
+    std::vector<unsigned char> softNonce;
+    BCRYPT_KEY_HANDLE ecb = nullptr;  ///< AES-ECB with the same key
 
     ~Cipher()
     {
         if (key)
             BCryptDestroyKey(key);
+        if (ecb)
+            BCryptDestroyKey(ecb);
         SecureZeroMemory(iv, sizeof iv);
         SecureZeroMemory(stream, sizeof stream);
         if (!pending.empty())
@@ -576,6 +587,128 @@ bool aeadCall(Cipher& c, const unsigned char* in, std::size_t size, unsigned cha
     c.info.pbAuthData = nullptr;
     c.info.cbAuthData = 0;
     return BCRYPT_SUCCESS(s) && got == size;
+}
+
+/// One block of AES-ECB with the key `k`, in either direction.
+bool ecbBlock(BCRYPT_KEY_HANDLE k, bool encrypt, const unsigned char* in, unsigned char* out)
+{
+    ULONG got = 0;
+    const NTSTATUS s = encrypt ? BCryptEncrypt(k, const_cast<PUCHAR>(in), 16, nullptr, nullptr, 0, out, 16, &got, 0)
+                               : BCryptDecrypt(k, const_cast<PUCHAR>(in), 16, nullptr, nullptr, 0, out, 16, &got, 0);
+    return BCRYPT_SUCCESS(s) && got == 16;
+}
+
+/// x = x * h in GCM's field.
+void ghashMul(unsigned char* x, const unsigned char* h)
+{
+    unsigned char z[16] = {0}, v[16];
+    std::memcpy(v, h, 16);
+    for (int i = 0; i < 128; ++i) {
+        if ((x[i / 8] >> (7 - i % 8)) & 1)
+            for (int j = 0; j < 16; ++j)
+                z[j] ^= v[j];
+        const bool low = v[15] & 1;
+        for (int j = 15; j > 0; --j)
+            v[j] = static_cast<unsigned char>((v[j] >> 1) | (v[j - 1] << 7));
+        v[0] >>= 1;
+        if (low)
+            v[0] ^= 0xe1;
+    }
+    std::memcpy(x, z, 16);
+}
+/// GHASH of `data`, padded with zeros to whole blocks, into y.
+void ghash(unsigned char* y, const unsigned char* h, const unsigned char* data, std::size_t size)
+{
+    for (std::size_t i = 0; i < size; i += 16) {
+        const std::size_t n = size - i < 16 ? size - i : 16;
+        for (std::size_t j = 0; j < n; ++j)
+            y[j] ^= data[i + j];
+        ghashMul(y, h);
+    }
+}
+void lengthBlock(unsigned char* b, std::uint64_t a, std::uint64_t c)
+{
+    for (int i = 0; i < 8; ++i) {
+        b[i] = static_cast<unsigned char>((a * 8) >> (56 - 8 * i));
+        b[8 + i] = static_cast<unsigned char>((c * 8) >> (56 - 8 * i));
+    }
+}
+/// The whole message of GCM in software over AES-ECB (NIST SP 800-38D); the tag (16 bytes) to `tag`.
+bool gcmSoft(Cipher& c, const unsigned char* in, std::size_t size, unsigned char* out, unsigned char* tag)
+{
+    unsigned char h[16] = {0}, j0[16] = {0}, ctr[16], ks[16], len[16];
+    if (!ecbBlock(c.ecb, true, h, h))
+        return false;
+    if (c.softNonce.size() == 12) {
+        std::memcpy(j0, c.softNonce.data(), 12);
+        j0[15] = 1;
+    } else {
+        ghash(j0, h, c.softNonce.data(), c.softNonce.size());
+        lengthBlock(len, 0, c.softNonce.size());
+        ghash(j0, h, len, 16);
+    }
+    std::memcpy(ctr, j0, 16);
+    unsigned char s[16] = {0};
+    ghash(s, h, c.aad.data(), c.aad.size());
+    if (c.decrypt)
+        ghash(s, h, in, size);
+    for (std::size_t i = 0; i < size; i += 16) {
+        for (int j = 15; j >= 12 && ++ctr[j] == 0; --j) {
+        }
+        if (!ecbBlock(c.ecb, true, ctr, ks))
+            return false;
+        for (std::size_t j = 0; j < 16 && i + j < size; ++j)
+            out[i + j] = in[i + j] ^ ks[j];
+    }
+    if (!c.decrypt)
+        ghash(s, h, out, size);
+    lengthBlock(len, c.aad.size(), size);
+    ghash(s, h, len, 16);
+    if (!ecbBlock(c.ecb, true, j0, ks))
+        return false;
+    for (int j = 0; j < 16; ++j)
+        tag[j] = ks[j] ^ s[j];
+    return true;
+}
+
+/// AES key wrap (RFC 3394) of a whole message, with the IV in `c.iv`.
+bool keyWrap(Cipher& c, const unsigned char* in, std::size_t size, std::vector<unsigned char>& out)
+{
+    if (size % 8 || size < (c.decrypt ? 24u : 16u))
+        return false;
+    const std::size_t n = size / 8 - (c.decrypt ? 1 : 0);
+    unsigned char a[8], b[16];
+    std::vector<unsigned char> r(n * 8);
+    std::memcpy(a, c.decrypt ? in : c.iv, 8);
+    std::memcpy(r.data(), c.decrypt ? in + 8 : in, n * 8);
+    for (int step = 0; step < 6; ++step) {
+        const int j = c.decrypt ? 5 - step : step;
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = c.decrypt ? n - k : k + 1;
+            const std::uint64_t t = std::uint64_t(n) * std::uint64_t(j) + i;
+            if (c.decrypt)
+                for (int x = 0; x < 8; ++x)
+                    a[x] ^= static_cast<unsigned char>(t >> (56 - 8 * x));
+            std::memcpy(b, a, 8);
+            std::memcpy(b + 8, &r[(i - 1) * 8], 8);
+            if (!ecbBlock(c.key, !c.decrypt, b, b))
+                return false;
+            std::memcpy(a, b, 8);
+            if (!c.decrypt)
+                for (int x = 0; x < 8; ++x)
+                    a[x] ^= static_cast<unsigned char>(t >> (56 - 8 * x));
+            std::memcpy(&r[(i - 1) * 8], b + 8, 8);
+        }
+    }
+    if (c.decrypt) {
+        if (std::memcmp(a, c.iv, 8) != 0)
+            return false;
+        out = std::move(r);
+    } else {
+        out.assign(a, a + 8);
+        out.insert(out.end(), r.begin(), r.end());
+    }
+    return true;
 }
 
 }  // namespace
@@ -698,8 +831,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
         const bool aead = spec->mode == Mode::Gcm || spec->mode == Mode::Chacha;
         if (!aead && iv.size != spec->iv)
             ci.fail(script::ErrorCode::TypeError, "Invalid initialization vector");
-        if (aead && iv.size != spec->iv)
-            return Value::null();  // CNG takes a nonce of 12 bytes only
+        if (aead && iv.size != spec->iv && (spec->mode != Mode::Gcm || iv.size == 0))
+            return Value::null();  // CNG takes a nonce of 12 bytes only; gcmSoft takes the others of GCM
         auto* c = new Cipher();
         c->spec = spec;
         c->decrypt = decrypt;
@@ -707,9 +840,17 @@ void installCryptoNatives(Runtime& rt, Value& native)
             delete c;
             return Value::null();
         }
-        if (aead)
+        if (spec->mode == Mode::Gcm) {
+            c->softNonce.assign(iv.data, iv.data + iv.size);
+            c->soft = iv.size != 12;
+            if (!BCRYPT_SUCCESS(BCryptGenerateSymmetricKey(BCRYPT_AES_ECB_ALG_HANDLE, &c->ecb, nullptr, 0, const_cast<PUCHAR>(key.data), ULONG(key.size), 0))) {
+                delete c;
+                return Value::null();
+            }
+        }
+        if (aead && iv.size == spec->iv)
             std::memcpy(c->nonce, iv.data, iv.size);
-        else if (iv.size)
+        else if (!aead && iv.size)
             std::memcpy(c->iv, iv.data, iv.size);
         return ctx.native(cipherKey(), c, freeCipher);
     }, 4);
@@ -725,7 +866,14 @@ void installCryptoNatives(Runtime& rt, Value& native)
                 ci.fail(script::ErrorCode::Exception, "cipher update failed");
             return u8;
         }
-        if (mode == Mode::Chacha) {  // CNG does not chain ChaCha20-Poly1305 calls: the whole message goes at the end
+        if (mode == Mode::Wrap) {  // the whole message in one call, as OpenSSL takes it
+            std::vector<unsigned char> out;
+            if (!keyWrap(*c, data.data, data.size, out))
+                ci.fail(script::ErrorCode::Exception, "cipher update failed");
+            return bytesValue(ctx, out.data(), out.size());
+        }
+        // CNG does not chain ChaCha20-Poly1305 calls, and gcmSoft takes the whole message: it goes at the end.
+        if (mode == Mode::Chacha || c->soft) {
             c->pending.insert(c->pending.end(), data.data, data.data + data.size);
             return ctx.newUint8Array(0);
         }
@@ -769,11 +917,22 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!c)
             ci.fail(script::ErrorCode::TypeError, "not a cipher");
         const Mode mode = c->spec->mode;
-        if (mode == Mode::Ctr || mode == Mode::Ofb || mode == Mode::Cfb)
+        if (mode == Mode::Ctr || mode == Mode::Ofb || mode == Mode::Cfb || mode == Mode::Wrap)
             return ctx.newUint8Array(0);
         if (c->aead()) {
             if (c->decrypt && c->tagSize == 0)
                 return Value::null();
+            if (c->soft) {
+                std::vector<unsigned char> out(c->pending.size() + 1);
+                unsigned char tag[16];
+                if (!gcmSoft(*c, c->pending.data(), c->pending.size(), out.data(), tag))
+                    return Value::null();
+                if (!c->decrypt)
+                    std::memcpy(c->tag, tag, 16);
+                else if (std::memcmp(tag, c->tag, c->tagSize) != 0)
+                    return Value::null();
+                return bytesValue(ctx, out.data(), c->pending.size());
+            }
             std::vector<unsigned char> out(c->pending.size() + 1);
             if (!aeadCall(*c, c->pending.data(), c->pending.size(), out.data(), true))
                 return Value::null();
@@ -821,9 +980,14 @@ void installCryptoNatives(Runtime& rt, Value& native)
     def(ctx, n, "cipherSetTag", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
         const Bytes tag(ci.arg(1));
-        // CNG checks tags of 12 to 16 bytes.
-        if (!c || !c->aead() || !c->decrypt || tag.size < 12 || tag.size > 16)
+        // CNG checks tags of 12 to 16 bytes; gcmSoft the shorter ones of GCM, if no data went to CNG yet.
+        if (!c || !c->aead() || !c->decrypt || tag.size > 16 || tag.size < (c->spec->mode == Mode::Gcm ? 4u : 12u))
             return Value(false);
+        if (tag.size < 12) {
+            if (c->chained)
+                return Value(false);
+            c->soft = true;
+        }
         std::memcpy(c->tag, tag.data, tag.size);
         c->tagSize = unsigned(tag.size);
         return Value(true);

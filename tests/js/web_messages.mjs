@@ -1,6 +1,6 @@
 // BuildMessage and ResolveMessage: the globals, and the errors of specifiers that name nothing.
 const dir = import.meta.dir;
-const clean = (s) => String(s).replaceAll(dir, '<dir>');
+const clean = (s) => String(s).replaceAll(JSON.stringify(dir).slice(1, -1), '<dir>').replaceAll(dir, '<dir>').replaceAll('<dir>\\\\', '<dir>/').replaceAll('<dir>\\', '<dir>/');
 const tr = (f) => { try { return f(); } catch (e) { return e.constructor.name + ': ' + e.message + ' | ' + e.code; } };
 console.log(BuildError === BuildMessage, ResolveError === ResolveMessage);
 for (const C of [BuildMessage, ResolveMessage]) {

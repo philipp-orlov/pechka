@@ -15,16 +15,19 @@ console.log(suffix === (process.platform === 'darwin' ? 'dylib' : process.platfo
 
 const libcName = process.platform === 'darwin' ? 'libSystem.B.dylib' : process.platform === 'win32' ? 'ucrtbase.dll' : 'libc.so.6';
 const libmName = process.platform === 'linux' ? 'libm.so.6' : libcName;
+// (long is 32 bits on Windows: labs and strtoul are _abs64 and _strtoui64 there. The UCRT has no snprintf to link, its
+// headers define it: msvcrt.dll has it as _snprintf, and strncmp keeps the count of symbols.)
+const win = process.platform === 'win32';
 const lib = dlopen(libcName, {
     strlen: { args: ['cstring'], returns: 'usize' },
     abs: { args: ['i32'], returns: FFIType.i32 },
-    labs: { args: ['i64'], returns: 'i64' },
+    [win ? '_abs64' : 'labs']: { args: ['i64'], returns: 'i64' },
     llabs: { args: ['i64_fast'], returns: 'i64_fast' },
     getenv: { args: ['cstring'], returns: 'cstring' },
     atoi: { args: ['cstring'], returns: 'int' },
     atof: { args: ['cstring'], returns: 'double' },
     strtoull: { args: ['cstring', 'ptr', 'int'], returns: 'u64_fast' },
-    strtoul: { args: ['cstring', 'ptr', 'int'], returns: 'u64' },
+    [win ? '_strtoui64' : 'strtoul']: { args: ['cstring', 'ptr', 'int'], returns: 'u64' },
     toupper: { args: ['char'], returns: 'char' },
     isdigit: { args: ['int'], returns: 'bool' },
     memset: { args: ['ptr', 'int', 'usize'], returns: 'ptr' },
@@ -35,7 +38,8 @@ const lib = dlopen(libcName, {
     free: { args: ['ptr'] },
     qsort: { args: ['ptr', 'usize', 'usize', 'function'] },
     bsearch: { args: ['ptr', 'ptr', 'usize', 'usize', 'callback'], returns: 'ptr' },
-    snprintf: { args: ['buffer', 'usize', 'cstring', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int'], returns: 'int' },
+    ...(win ? { strncmp: { args: ['cstring', 'cstring', 'usize'], returns: 'int' } }
+            : { snprintf: { args: ['buffer', 'usize', 'cstring', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int'], returns: 'int' } }),
 });
 const libm = dlopen(libmName, {
     pow: { args: ['f64', 'f64'], returns: 'f64' },
@@ -45,6 +49,7 @@ const libm = dlopen(libmName, {
     powf: { args: ['float', 'float'], returns: 'float' },
 });
 const { symbols } = lib;
+const labs = win ? symbols._abs64 : symbols.labs, strtoul = win ? symbols._strtoui64 : symbols.strtoul;
 console.log(Object.keys(lib).join(), typeof lib.close, Object.prototype.toString.call(lib), Object.keys(symbols).length);
 console.log(symbols.abs.name, symbols.abs.length, symbols.strtoull.length, symbols.free.length, typeof symbols.abs.ptr, symbols.abs.native === symbols.abs);
 
@@ -52,13 +57,14 @@ console.log(symbols.abs.name, symbols.abs.length, symbols.strtoull.length, symbo
 console.log(symbols.abs(-5), symbols.abs(-3.7), symbols.abs(2 ** 31 + 5), symbols.abs(-7n), symbols.abs(true), symbols.abs(null), symbols.abs(), symbols.abs({}), symbols.abs([-9]));
 show(() => symbols.abs('5'));
 show(() => symbols.abs(Symbol()));
-console.log(symbols.labs(-5), symbols.labs(-5n), symbols.labs(-(2n ** 62n)), symbols.labs(3.9));
-show(() => symbols.labs(null));
-show(() => symbols.labs('1'));
+console.log(labs(-5), labs(-5n), labs(-(2n ** 62n)), labs(3.9));
+show(() => labs(null));
+show(() => labs('1'));
 console.log(symbols.llabs(-5), symbols.llabs(-(2 ** 53) + 1), symbols.llabs(-(2 ** 53)), symbols.llabs(-(2n ** 62n)));
-console.log(symbols.toupper(97), symbols.toupper(-56), symbols.isdigit(49), symbols.isdigit(97));
+// (What isdigit gives for a digit is the C library's: glibc's 2048 has a low byte of 0, which a bool reads as false.)
+console.log(symbols.toupper(97), symbols.toupper(-56), typeof symbols.isdigit(49), symbols.isdigit(97));
 console.log(symbols.strtoull('123', null, 10), symbols.strtoull('9007199254740991', null, 10), symbols.strtoull('9007199254740992', null, 10), symbols.strtoull('ffffffffffffffff', null, 16));
-console.log(symbols.strtoul('123', null, 10), symbols.strtoul('18446744073709551615', null, 10));
+console.log(strtoul('123', null, 10), strtoul('18446744073709551615', null, 10));
 
 // ---- strings ----
 console.log(symbols.strlen('hello'), symbols.strlen('héllo 世界'), symbols.strlen(Buffer.from('abc\0')), symbols.strlen(new Uint8Array([65, 66, 0]).buffer), symbols.strlen(new DataView(new Uint8Array([65, 66, 67, 68, 0]).buffer, 1)));
@@ -168,7 +174,7 @@ safe.close();
 // the stack, which bun:ffi (Bun's and pechka's) does not do.
 const line = Buffer.alloc(64);
 if (process.platform === 'darwin') console.log(26, '1 2 3 4 5 6 7 8 9 end');
-else console.log(symbols.snprintf(line, 64, '%d %d %d %d %d %d %d %d %d end', 1, 2, 3, 4, 5, 6, 7, 8, 9), CString(ptr(line)));
+else console.log((process.platform === 'win32' ? dlopen('msvcrt.dll', { _snprintf: { args: ['buffer', 'usize', 'cstring', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int', 'int'], returns: 'int' } }).symbols._snprintf : symbols.snprintf)(line, 64, '%d %d %d %d %d %d %d %d %d end', 1, 2, 3, 4, 5, 6, 7, 8, 9), CString(ptr(line)));
 
 // ---- functions by address ----
 const linked = linkSymbols({ absolute: { ptr: symbols.abs.ptr, args: ['i32'], returns: 'i32' }, length: { ptr: BigInt(symbols.strlen.ptr), args: ['ptr'], returns: 'u64_fast' } });

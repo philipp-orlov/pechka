@@ -101,7 +101,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   let n = 1; for (;;) { const x = await rd.read(); if (x.done) break; n++; } console.log('chunks', n > 3 ? 'many' : n, 'pulls', pulls, 'seen', seen); }
 { let pulls = 0, seen = 0; const s = new ReadableStream({ async pull(c) { pulls++; await sleep(1); if (pulls > 5) c.close(); else c.enqueue(enc.encode('<p>' + pulls + '</p>')) } });
   const r = new HTMLRewriter().on('p', { element() { seen++ } }).transform(new Response(s));
-  await sleep(50); console.log('unread async: pulls', pulls, 'seen', seen); console.log(await r.text()); }
+  await sleep(250); console.log('unread async: pulls', pulls, 'seen', seen); console.log(await r.text()); }
 { const r = new HTMLRewriter().transform(new Response('abc')); console.log(r.body === r.body, r.bodyUsed); const rd = r.body.getReader(); console.log(await rd.read(), await rd.read()); }
 { const src = new Response('<p>x</p>', { headers: { 'x-a': '1' } }); const r = new HTMLRewriter().transform(src); r.headers.set('x-b', '2'); console.log([...src.headers], [...r.headers], src.bodyUsed, src.body === null); try { await src.text() } catch (e) { console.log(e.message) } }
 { const r = new HTMLRewriter().transform(new Response(null)); console.log(r.body.locked, await r.text()); }

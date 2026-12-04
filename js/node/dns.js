@@ -152,6 +152,7 @@ function resolverMethods(target) {
 }
 
 function readServers() {
+    if (nd.servers) return nd.servers();
     try {
         return require('node/fs').readFileSync('/etc/resolv.conf', 'utf8').split('\n')
             .map((l) => /^\s*nameserver\s+(\S+)/.exec(l)).filter(Boolean).map((m) => m[1]);

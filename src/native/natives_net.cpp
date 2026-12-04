@@ -247,6 +247,24 @@ struct NetState
             writeNext(id);
         };
         const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data());
+#if defined(_WIN32)
+        // As epoll's loop and libuv's try-write: what the socket takes now completes now, not at an IOCP completion
+        // after the reads that came in meanwhile. (A limit on the depth: each completion starts the next write.)
+        static thread_local int depth = 0;
+        if (!s.tls && depth < 16) {
+            const std::size_t sent = s.conn->tryWrite(data, w.bytes.size(), nullptr, 0);
+            if (sent == w.bytes.size()) {
+                ++depth;
+                onWritten(net::IoResult{sent, true, 0});
+                --depth;
+                return;
+            }
+            if (sent) {
+                w.bytes.erase(0, sent);
+                data = reinterpret_cast<const unsigned char*>(w.bytes.data());
+            }
+        }
+#endif
         if (s.tls)
             s.tls->asyncWrite(data, w.bytes.size(), std::move(onWritten));
         else
@@ -338,8 +356,12 @@ void installNetNatives(Runtime& rt, Value& native)
         };
         sockaddr_storage address;
         socklen_t length = 0;
-        // A path: a unix domain socket.
-        if (!host.empty() && host[0] == '/') {
+        // A path: a unix domain socket. (On Windows a path starts with a drive: C:\x.)
+        bool isPath = !host.empty() && host[0] == '/';
+#if defined(_WIN32)
+        isPath = isPath || (host.size() > 2 && host[1] == ':' && (host[2] == '\\' || host[2] == '/'));
+#endif
+        if (isPath) {
             if (!net::unixAddress(host, address, length)) {
                 st->rt.loop().post([st, done] { st->rt.callback(done, {Value(ENAMETOOLONG), st->rt.context().str("the socket path is too long")}); });
                 return Value(id);

@@ -5,7 +5,7 @@
 'use strict';
 
 const nc = native.crypto;
-const pk = native.pkey;  // absent on Windows
+const pk = native.pkey;
 
 const kToken = {};  // what the constructors take from this module only
 const kUsages = ['encrypt', 'decrypt', 'sign', 'verify', 'deriveKey', 'deriveBits', 'wrapKey', 'unwrapKey'];
@@ -242,15 +242,16 @@ function crypt(p, f, data, decrypt) {
         const c = nc.cipher(`aes-${f.data.length * 8}-gcm`, f.data, iv, decrypt);
         if (c === null) throw operationError();
         if (aad && aad.length) nc.cipherSetAAD(c, aad);
+        // (The final call can give bytes too: CNG keeps back what is short of a block.)
         if (decrypt) {
             nc.cipherSetTag(c, data.subarray(data.length - tag));
             const out = nc.cipherUpdate(c, data.subarray(0, data.length - tag));
-            if (nc.cipherFinal(c) === null) throw operationError();
-            return out;
+            const last = nc.cipherFinal(c);
+            if (last === null) throw operationError();
+            return concat(out, last);
         }
         const out = nc.cipherUpdate(c, data);
-        nc.cipherFinal(c);
-        return concat(out, nc.cipherGetTag(c, tag));
+        return concat(concat(out, nc.cipherFinal(c)), nc.cipherGetTag(c, tag));
     }
     if (name === 'AES-KW') return aesKw(f.data, data, decrypt);
     // RSA-OAEP

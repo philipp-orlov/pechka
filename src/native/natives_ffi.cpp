@@ -20,8 +20,8 @@
 //   x86-64 (System V): 6 integer and 8 vector registers; the rest in 8-byte slots.
 //   x86-64 (Windows): 4 places, each the integer or the vector register of its position; the rest in 8-byte slots.
 // Not covered: structures by value, long double; variadic functions on Apple arm64 (their variable arguments go on
-// the stack) and floating-point variable arguments on Windows (they go in both registers); on Windows a callback that
-// takes a floating-point value among its first four arguments.
+// the stack) and floating-point variable arguments on Windows (they go in both registers). On Windows a callback that
+// takes a floating-point value among its first four arguments is one of 8 for each choice of those four.
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -81,7 +81,11 @@ constexpr unsigned kGprs = 6, kFprs = 8;
 #error "bun:ffi: no calling rule for this processor"
 #endif
 constexpr unsigned kCallStackWords = 32;      // the words of stack a call can pass
+#if defined(_WIN32)
+constexpr unsigned kCallbackStackWords = 24;  // and a callback can read (Windows has 4 places in registers, not 14)
+#else
 constexpr unsigned kCallbackStackWords = 16;  // and a callback can read
+#endif
 
 struct Place
 {
@@ -446,6 +450,15 @@ Value invoke(Ffi& st, const Signature& sig, void* fn, CallInfo& ci)
 // ---- callbacks ----
 
 constexpr int kCallbacks = 256;
+#if defined(_WIN32)
+// On Windows a floating-point argument among the first four is in the vector register of its place, which a function
+// with an integer parameter there does not read. Each choice of those four (Signature::vectorMask, 1 to 15) has
+// kMaskedSlots thunks of its own, at the slots after the kCallbacks of the integer ones.
+constexpr int kMaskedSlots = 8;
+constexpr int kAllSlots = kCallbacks + 15 * kMaskedSlots;
+#else
+constexpr int kAllSlots = kCallbacks;
+#endif
 
 struct Callback
 {
@@ -457,7 +470,7 @@ struct Callback
     std::uint32_t generation = 0;  // a call posted for a callback that was closed since is dropped
     std::string text;              // the string it returned last as a cstring: C reads it after the return
 };
-Callback gCallbacks[kCallbacks];
+Callback gCallbacks[kAllSlots];
 std::mutex gCallbackMutex;  // taking and freeing a slot, and a call from a thread that is not the callback's
 thread_local Runtime* tlRuntime = nullptr;
 thread_local int tlSlot = 0;
@@ -533,8 +546,16 @@ U enter(int slot, const U* g, const D* f, const U* s)
 #define PECHKA_NOINLINE __attribute__((noinline))
 #endif
 
+// The words of stack a callback reads: kCallbackStackWords of them.
+#if defined(_WIN32)
+#define PECHKA_S16_PARAMS                                                                                                   \
+    U s0, U s1, U s2, U s3, U s4, U s5, U s6, U s7, U s8, U s9, U s10, U s11, U s12, U s13, U s14, U s15, U s16, U s17, \
+        U s18, U s19, U s20, U s21, U s22, U s23
+#define PECHKA_S16 s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23
+#else
 #define PECHKA_S16_PARAMS U s0, U s1, U s2, U s3, U s4, U s5, U s6, U s7, U s8, U s9, U s10, U s11, U s12, U s13, U s14, U s15
 #define PECHKA_S16 s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15
+#endif
 #if defined(_WIN32)
 #define PECHKA_THUNK_PARAMS U g0, U g1, U g2, U g3, PECHKA_S16_PARAMS
 #define PECHKA_THUNK_ARGS g0, g1, g2, g3, PECHKA_S16
@@ -598,10 +619,86 @@ constexpr std::array<ThunkVector, sizeof...(I)> thunksVector(std::index_sequence
 const std::array<ThunkInteger, kCallbacks> kThunksInteger = thunksInteger(std::make_index_sequence<kCallbacks>());
 const std::array<ThunkVector, kCallbacks> kThunksVector = thunksVector(std::make_index_sequence<kCallbacks>());
 
+#if defined(_WIN32)
+template <int M>
+using MA0 = std::conditional_t<(M & 1) != 0, D, U>;
+template <int M>
+using MA1 = std::conditional_t<(M & 2) != 0, D, U>;
+template <int M>
+using MA2 = std::conditional_t<(M & 4) != 0, D, U>;
+template <int M>
+using MA3 = std::conditional_t<(M & 8) != 0, D, U>;
+template <class A>
+U integerOf(A a)
+{
+    if constexpr (std::is_same_v<A, D>)
+        return 0;
+    else
+        return a;
+}
+template <class A>
+D vectorOf(A a)
+{
+    if constexpr (std::is_same_v<A, D>)
+        return a;
+    else
+        return 0;
+}
+#define PECHKA_MASKED_PARAMS MA0<M> a0, MA1<M> a1, MA2<M> a2, MA3<M> a3, PECHKA_S16_PARAMS
+#define PECHKA_MASKED_ARGS a0, a1, a2, a3, PECHKA_S16
+template <int M>
+PECHKA_NOINLINE U entryMaskedInteger(PECHKA_MASKED_PARAMS)
+{
+    const U g[] = {integerOf(a0), integerOf(a1), integerOf(a2), integerOf(a3)};
+    const D f[] = {vectorOf(a0), vectorOf(a1), vectorOf(a2), vectorOf(a3)};
+    const U s[] = {PECHKA_S16};
+    return enter(tlSlot, g, f, s);
+}
+template <int M>
+PECHKA_NOINLINE D entryMaskedVector(PECHKA_MASKED_PARAMS)
+{
+    const U g[] = {integerOf(a0), integerOf(a1), integerOf(a2), integerOf(a3)};
+    const D f[] = {vectorOf(a0), vectorOf(a1), vectorOf(a2), vectorOf(a3)};
+    const U s[] = {PECHKA_S16};
+    return doubleOf(enter(tlSlot, g, f, s));
+}
+template <int N, int M>
+U thunkMaskedInteger(PECHKA_MASKED_PARAMS)
+{
+    tlSlot = N;
+    return entryMaskedInteger<M>(PECHKA_MASKED_ARGS);
+}
+template <int N, int M>
+D thunkMaskedVector(PECHKA_MASKED_PARAMS)
+{
+    tlSlot = N;
+    return entryMaskedVector<M>(PECHKA_MASKED_ARGS);
+}
+using MaskedThunks = std::array<void*, 2 * kMaskedSlots>;  // the integer ones, then the vector ones
+template <int M, std::size_t... I>
+MaskedThunks maskedThunks(std::index_sequence<I...>)
+{
+    return {{reinterpret_cast<void*>(&thunkMaskedInteger<kCallbacks + (M - 1) * kMaskedSlots + int(I), M>)...,
+             reinterpret_cast<void*>(&thunkMaskedVector<kCallbacks + (M - 1) * kMaskedSlots + int(I), M>)...}};
+}
+template <std::size_t... M>
+std::array<MaskedThunks, 15> allMaskedThunks(std::index_sequence<M...>)
+{
+    return {{maskedThunks<int(M) + 1>(std::make_index_sequence<kMaskedSlots>())...}};
+}
+const std::array<MaskedThunks, 15> kMaskedThunks = allMaskedThunks(std::make_index_sequence<15>());
+#endif
+
 void* thunkOf(int slot, std::uint8_t ret)
 {
-    return ret == kF64 || ret == kF32 ? reinterpret_cast<void*>(kThunksVector[slot])
-                                      : reinterpret_cast<void*>(kThunksInteger[slot]);
+    const bool vector = ret == kF64 || ret == kF32;
+#if defined(_WIN32)
+    if (slot >= kCallbacks) {
+        const int i = slot - kCallbacks;
+        return kMaskedThunks[std::size_t(i / kMaskedSlots)][std::size_t(i % kMaskedSlots + (vector ? kMaskedSlots : 0))];
+    }
+#endif
+    return vector ? reinterpret_cast<void*>(kThunksVector[slot]) : reinterpret_cast<void*>(kThunksInteger[slot]);
 }
 
 void freeCallback(Callback& cb)
@@ -799,10 +896,17 @@ Value ffiObject(Runtime& rt)
 
     def(ctx, n, "callback", [st](CallInfo& ci) -> Value {
         Signature sig = layout(ci.arg(1), std::uint8_t(ci.arg(2).toInt()));
-        if (sig.stackBytes > kCallbackStackWords * 8 || sig.vectorMask)
+        if (sig.stackBytes > kCallbackStackWords * 8)
             st->fail("bun:ffi: unsupported callback signature");
+        int from = 0, to = kCallbacks;
+#if defined(_WIN32)
+        if (sig.vectorMask) {
+            from = kCallbacks + int(sig.vectorMask - 1) * kMaskedSlots;
+            to = from + kMaskedSlots;
+        }
+#endif
         std::lock_guard<std::mutex> lock(gCallbackMutex);
-        for (int slot = 0; slot < kCallbacks; slot++) {
+        for (int slot = from; slot < to; slot++) {
             Callback& cb = gCallbacks[slot];
             if (cb.rt.load())
                 continue;
@@ -813,12 +917,12 @@ Value ffiObject(Runtime& rt)
             cb.rt.store(&st->rt, std::memory_order_release);
             return Value(double(reinterpret_cast<std::uintptr_t>(thunkOf(slot, cb.sig.ret))));
         }
-        st->fail("bun:ffi: too many open JSCallbacks (" + std::to_string(kCallbacks) + "): close the ones that are done");
+        st->fail("bun:ffi: too many open JSCallbacks (" + std::to_string(to - from) + "): close the ones that are done");
     }, 4);
     def(ctx, n, "closeCallback", [st](CallInfo& ci) -> Value {
         void* p = reinterpret_cast<void*>(std::uintptr_t(ci.arg(0).toDouble()));
         std::lock_guard<std::mutex> lock(gCallbackMutex);
-        for (int slot = 0; slot < kCallbacks; slot++) {
+        for (int slot = 0; slot < kAllSlots; slot++) {
             Callback& cb = gCallbacks[slot];
             if (cb.rt.load() == &st->rt && thunkOf(slot, cb.sig.ret) == p)
                 freeCallback(cb);

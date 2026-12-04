@@ -1,5 +1,5 @@
 // Bun.ModuleGraph: a graph loads its own instances of the modules; globals, run, current, onError, dispose.
-const t = async (label, f) => { try { const v = await f(); console.log(label, '=>', v); } catch (e) { console.log(label, 'THROW', e.constructor.name, e.code, e.message.replace(process.cwd(), '<cwd>')); } };
+const t = async (label, f) => { try { const v = await f(); console.log(label, '=>', v); } catch (e) { console.log(label, 'THROW', e.constructor.name, e.code, e.message.replace(process.cwd(), '<cwd>').replace('<cwd>\\', '<cwd>/')); } };
 const G = Bun.ModuleGraph;
 const D = './fixtures/module_graph/';
 console.log(G.name, G.length, Object.prototype.toString.call(new G()), Bun.inspect(G));

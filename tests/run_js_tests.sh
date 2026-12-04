@@ -30,12 +30,14 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
     [ -f "$expected" ] || continue
     if [ -n "$WIN" ]; then
         [ -f "${t%.*}.win32.out" ] && expected="${t%.*}.win32.out"
-        # (net.listen on a path is a named pipe on Windows, which pechka does not have.)
-        if [ "$t" = unix_sockets.cjs ]; then
-            echo "SKIP $t (Unix domain sockets)"
+        # (Windows has no pseudo-terminal for Bun.Terminal, as in Bun, and no crontab: Bun.cron uses its scheduler.)
+        case "$t" in
+        bun_terminal.mjs | cron_os.mjs)
+            echo "SKIP $t (POSIX only)"
             skip=$((skip + 1))
             continue
-        fi
+            ;;
+        esac
     fi
     [ -n "$MAC" ] && [ -f "${t%.*}.darwin.out" ] && expected="${t%.*}.darwin.out"
     n=$((n + 1))

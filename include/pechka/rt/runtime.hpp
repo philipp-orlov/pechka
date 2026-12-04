@@ -154,6 +154,8 @@ void installFfiNatives(Runtime& rt, script::Value& native);
 void installSecretsNatives(Runtime& rt, script::Value& native);
 #if defined(_WIN32)
 void installZoneNatives(Runtime& rt, script::Value& native);
+/// The zone of every date from TZ's value (null: none): a zone that ICU names, else the C runtime's reading of it.
+void applyTimeZone(const char* tz);
 #endif
 
 /// The text of a string value as UTF-8 that a peer accepts (a WebSocket text frame): a surrogate with no partner

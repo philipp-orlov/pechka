@@ -127,7 +127,8 @@ class Socket extends Duplex {
     }
     _final(cb) {
         if (this._id === null) { this.once('connect', () => this._final(cb)); return; }
-        nnet.shutdown(this._id, (err) => cb(err && err !== native.fs.errno.ENOTCONN ? errnoError(err, 'shutdown') : null));  // already gone
+        // (Already gone: ENOTCONN, and ECONNRESET on Windows after the peer's reset.)
+        nnet.shutdown(this._id, (err) => cb(err && err !== native.fs.errno.ENOTCONN && err !== native.fs.errno.ECONNRESET ? errnoError(err, 'shutdown') : null));
     }
     _destroy(err, cb) {
         this._clearTimer();

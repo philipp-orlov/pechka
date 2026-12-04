@@ -1,0 +1,74 @@
+fchmodSync => [null,438]
+fchmod => [null,null]
+fchmod mode => 438
+fchmodSync bad THROWS Error EBADF EBADF: bad file descriptor, fchmod
+fchmodSync type THROWS TypeError ERR_INVALID_ARG_TYPE The "fd" argument must be of type number. Received type string ('x')
+fchownSync => undefined
+fchown => [null,null]
+futimesSync => [null,1000000,2000000]
+futimes => [null,null]
+futimes after => [5000,6000]
+futimesSync bad THROWS Error EBADF EBADF: bad file descriptor, futime
+readvSync => [11,"hello"," world\u0000\u0000\u0000\u0000"]
+readv => [null,6,["llo"," wo"]]
+writevSync => [5,"HELLO world"]
+writev => [null,5,2,"HELLO worLD"]
+writev no pos => abc
+statfsSync => ["Object",["type","bsize","frsize","blocks","bfree","bavail","files","ffree"],"number",true,true]
+statfsSync bigint => ["Object","bigint"]
+statfs => [null,["type","bsize","frsize","blocks","bfree","bavail","files","ffree"]]
+statfs missing THROWS Error ENOENT ENOENT: no such file or directory, statfs '/no/such/dir'
+fsp.statfs => ["type","bsize","frsize","blocks","bfree","bavail","files","ffree"]
+globSync => ["sub/b.js","sub/deep/c.js"]
+globSync cwd => ["b.js","deep"]
+globSync multi => ["a.txt","sub/b.js","w.txt"]
+globSync types => [["Dirent","b.js",false,"<d>\\sub"],["Dirent","deep",true,"<d>\\sub"]]
+globSync exclude arr => ["sub/b.js","sub/deep/c.js"]
+globSync brace => ["sub/deep/c.js","sub/deep/d.ts"]
+globSync dir => ["sub","sub/b.js","sub/deep","sub/deep/c.js","sub/deep/d.ts"]
+globSync none => []
+glob cb => [null,["sub/deep/d.ts"]]
+fsp.glob => ["sub/b.js","sub/deep/c.js"]
+fsp.glob type => ["function","function"]
+mkdtempDisposableSync => [["path","remove"],"function",true,"function",false]
+fsp.mkdtempDisposable => [["path","remove"],true,"function",false]
+openAsBlob => ["Blob",11,"text/plain;charset=utf-8","HELLO worLD"]
+openAsBlob type => text/plain;charset=utf-8
+_toUnixTimestamp => [1500,"1970-01-01T00:00:02.000Z",3]
+_toUnixTimestamp bad THROWS TypeError ERR_INVALID_ARG_TYPE The "time" argument must be of type number or Date. Received an instance of Object
+Dir => ["Dir",true,"sub",["b.js","deep"],["constructor","readSync","read","close","closeSync","path"]]
+Dir async => ["b.js","deep"]
+Dir closed THROWS Error ERR_DIR_CLOSED Directory handle was closed
+FileReadStream => [true,true,"ReadStream","WriteStream"]
+Utf8Stream => ["function",["append","constructor","contentMode","destroy","end","fd","file","flush","flushSync","fsync","maxLength","minLength","mkdir","mode","periodicFlush","reopen","sync","write","writing"]]
+fsp.fd => [null,438,null,null,null,null,5,null]
+fsp.read/write => [[],null,null,"bcde",2,2,"XY",null]
+fsp.exists => [true,false]
+lchmod => ["undefined","undefined","function"]
+constants => [2,7,false,false,false,0,0,1]
+Stats proto => [["dev","ino","mode","nlink","uid","gid","rdev","size","blksize","blocks","atimeMs","mtimeMs","ctimeMs","birthtimeMs"],"function",true,true,true]
+watch THROWS Error ENOSYS ENOSYS: function not implemented, watch '<d>'
+watch missing THROWS Error ENOENT ENOENT: no such file or directory, watch '/no/such/dir'
+watchFile => [3,1,"Stats"]
+fsp.watch => ["Error"]
+true 15
+function function true
+5 1000000 15
+{"dev":1,"ino":8,"mode":2,"nlink":3,"uid":4,"gid":5,"rdev":6,"size":9,"blksize":7,"blocks":10,"atimeMs":11,"mtimeMs":12,"ctimeMs":13,"birthtimeMs":14} 11
+true true false 0 0 undefined true true false false utf8 0
+true true
+"one\ntwo\n"
+u finish
+u close
+true false
+u2 ready true
+""
+u2 drain
+flushed null "buffered"
+ERR_INVALID_STATE Invalid state: Utf8Stream is destroyed
+ERR_INVALID_ARG_TYPE The "fd" argument must be one of type number or string. Received undefined
+undefined Cannot call a class constructor Utf8Stream without |new|
+drop toolongdata
+true true
+"ok"
+exit 0

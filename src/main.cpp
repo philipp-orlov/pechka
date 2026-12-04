@@ -111,6 +111,8 @@ int main(int argc, char** argv)
     ::SetConsoleOutputCP(CP_UTF8);
     for (int fd = 0; fd < 3; ++fd)
         ::_setmode(fd, _O_BINARY);
+    // A bad descriptor is an error the call returns (EBADF), as in libuv, not the end of the process.
+    ::_set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {});
 #endif
     fixAllocatorLimits();
     Job job;

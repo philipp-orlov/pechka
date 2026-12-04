@@ -430,12 +430,18 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
 #if defined(_WIN32)
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
-        ::_putenv_s(ci.arg(0).toString().c_str(), ci.arg(1).toString().c_str());
+        const std::string name = ci.arg(0).toString(), value = ci.arg(1).toString();
+        ::_putenv_s(name.c_str(), value.c_str());
+        if (_stricmp(name.c_str(), "TZ") == 0)
+            applyTimeZone(value.c_str());  // a program that sets TZ changes the zone of its dates
         return Value::undefined();
     }, 2);
     // An empty value removes the variable from the C runtime's environment.
     def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
-        ::_putenv_s(ci.arg(0).toString().c_str(), "");
+        const std::string name = ci.arg(0).toString();
+        ::_putenv_s(name.c_str(), "");
+        if (_stricmp(name.c_str(), "TZ") == 0)
+            applyTimeZone(nullptr);
         return Value::undefined();
     }, 1);
 #else
