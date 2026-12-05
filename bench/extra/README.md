@@ -6,7 +6,7 @@ pinned to the fast cores (`taskset -c 15-19`), with nothing else running.
 | Item | What it measures | How to run |
 |---|---|---|
 | `sqlite.mjs` | `bun:sqlite`: 100,000 inserts in a transaction, a select of all rows, 50,000 point queries, a GROUP BY (best of 3) | `build/pechka bench/extra/sqlite.mjs` |
-| `sqlite_file.mjs` | `bun:sqlite` on a database file in DIR: the same parts, and 1,000 inserts and 1,000 updates with a commit each (best of 3). DIR must be on a disk, not on tmpfs. The mode is `default`, `wal` (`PRAGMA journal_mode = WAL`) or `wal-normal` (also `synchronous = NORMAL`); libsql has no such modes and flushes each commit in all three | `build/pechka bench/extra/sqlite_file.mjs DIR [mode]` |
+| `sqlite_file.mjs` | `bun:sqlite` on a database file in DIR: the same parts, and 1,000 inserts and 1,000 updates with a commit each (best of 3). DIR must be on a disk, not on tmpfs. The mode is `default`, `wal` (`PRAGMA journal_mode = WAL`) or `wal-normal` (also `synchronous = NORMAL`, where neither flushes each commit); libsql has no journal modes, so `default` and `wal` are the same for pechka | `build/pechka bench/extra/sqlite_file.mjs DIR [mode]` |
 | `promises.mjs` | promises: time per operation of eight cases | `build/pechka bench/extra/promises.mjs` |
 | `fetch_remote.mjs` | fetches against a server in another process, 1, 10 and 50 at a time | start `bench/serve/hello.mjs` with `PORT=39111` on other cores, then `build/pechka bench/extra/fetch_remote.mjs 39111` |
 | `wasm.mjs` | WebAssembly: a function that calls itself, a loop, and a call of an export from JavaScript (best of 5) | `build/pechka bench/extra/wasm.mjs` |

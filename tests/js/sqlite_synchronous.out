@@ -1,0 +1,20 @@
+{
+  synchronous: 2,
+}
+{
+  synchronous: 1,
+}
+{
+  synchronous: 2,
+}
+{
+  n: 102,
+}
+{
+  n: 102,
+  top: 102,
+}
+{
+  synchronous: 2,
+}
+exit 0
