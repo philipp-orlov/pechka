@@ -1097,10 +1097,12 @@ void installIntlNatives(Runtime& rt, Value& native)
         const std::string id = localeId(argText(ci, 0));
         const std::string style = argText(ci, 1);
         auto d = std::make_unique<DisplayNames>();
+        // (Names that stand alone are capitalized as the locale says, as JavaScriptCore does: "Кириллица" in Russian.)
         int contexts[] = {ci.arg(2).toBool() ? UDISPCTX_DIALECT_NAMES : UDISPCTX_STANDARD_NAMES,
-                          style == "long" ? UDISPCTX_LENGTH_FULL : UDISPCTX_LENGTH_SHORT, UDISPCTX_NO_SUBSTITUTE};
+                          style == "long" ? UDISPCTX_LENGTH_FULL : UDISPCTX_LENGTH_SHORT, UDISPCTX_NO_SUBSTITUTE,
+                          UDISPCTX_CAPITALIZATION_FOR_STANDALONE};
         UErrorCode st = U_ZERO_ERROR;
-        d->ldn = ICU(uldn_openForContext)(id.c_str(), contexts, 3, &st);
+        d->ldn = ICU(uldn_openForContext)(id.c_str(), contexts, 4, &st);
         if (failed(st)) {
             d->ldn = nullptr;
             fail(ci, st, "uldn_open");

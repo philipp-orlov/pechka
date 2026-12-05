@@ -2112,7 +2112,11 @@ function supportedValuesOf(key) {
     key = `${key}`;
     let list;
     switch (key) {
-        case 'calendar': list = N.supportedValues('calendar').filter(c => c !== 'islamic' && c !== 'islamic-rgsa'); break;
+        // (Apple's ICU adds regional calendars; "malayalam" and "vietnamese" are longer than a tag's 8 letters, and no
+        // locale can name them.)
+        case 'calendar':
+            list = N.supportedValues('calendar').filter(c => c !== 'islamic' && c !== 'islamic-rgsa' && /^[a-z0-9]{3,8}(-[a-z0-9]{3,8})*$/.test(c));
+            break;
         case 'collation': list = N.supportedValues('collation').filter(c => c !== 'standard' && c !== 'search'); break;
         case 'currency': list = N.supportedValues('currency'); break;
         case 'numberingSystem': list = allNumberingSystems().slice(); break;

@@ -393,7 +393,7 @@ executable, a command line tool, and a WebSocket chat.
   `RelativeTimeFormat`, `Segmenter`, `getCanonicalLocales` and `supportedValuesOf`, and the locale methods of
   `Number`, `BigInt`, `Date`, `String`, `Array` and the typed arrays. `Date`'s `toString` shows the long zone name
   ("Pacific Standard Time"), as Bun. pechka loads ICU when a program first uses it: `libicuuc` and `libicui18n` of
-  version 68 or later on Linux, `libicucore` on macOS, `icu.dll` on Windows (macOS and Windows not tested yet). The
+  version 68 or later on Linux, `libicucore` on macOS (tested, see the macOS section), `icu.dll` on Windows (not tested yet). The
   text follows the system's ICU data: 74 on Ubuntu 24.04, where Bun has 78.3 built in. With no ICU, `Intl` is
   `undefined` and the locale methods give the engine's en-US text. test262 `intl402` without `Temporal`: 1,237 of
   1,282 pass (Bun 1,239). Of the 7 that only Bun passes, 6 need ICU 78 data and 1 is an engine limit (an array
@@ -497,9 +497,16 @@ event loop is kqueue.
 - **`fs.watch`.** A watcher is one FSEvents stream. CoreServices is loaded at the first watch, not at every start.
   FSEvents also gives what happened shortly before the watch began: pechka drops an event for a file whose change
   time is older than the watch.
+- **`Intl`.** It runs on the system's `/usr/lib/libicucore.dylib` (ICU 78.1 on macOS 26.6), which pechka loads at the
+  first use. A comparison of 344 lines (12 locales, every `Intl` class, the locale methods, `TZ` and `LANG`) gives
+  Bun's text but for Apple's data: `Intl.supportedValuesOf` has the currency `LSM` and 8 regional calendars
+  (`bangla`, `gujarati`, `kannada`, `marathi`, `odia`, `tamil`, `telugu`, `vikram`) that Bun does not have. Two more
+  calendars of Apple's, `malayalam` and `vietnamese`, are left out: a tag cannot name them. After a change of
+  `process.env.TZ`, `toLocaleString` uses the new zone; Bun keeps the first one. A process that makes one
+  `Intl.NumberFormat` takes 5.8 ms (Bun 5.4 ms), one `Intl.DateTimeFormat` 6.2 ms (Bun 6.9 ms).
 - **Not written for macOS.** `Bun.cron` with launchd, the `webkit` backend of `Bun.WebView`, and
   `screenshot({ encoding: "shmem" })`.
-- **Tests.** 118 of the 118 JavaScript tests, and the serve and compile tests (2026-12-03). `tests/ffi/run.sh` passes.
+- **Tests.** 121 of the 121 JavaScript tests, and the serve and compile tests (2026-12-05). `tests/ffi/run.sh` passes.
   `tests/webview/run.sh` with Chrome gives the expected output without its `shmem` line. `tests/secrets/roundtrip.mjs`
   on the Keychain gives the expected output. Five tests have their macOS output in `<name>.darwin.out`. It is the
   output of Bun 1.4.5 on macOS:
