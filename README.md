@@ -607,8 +607,9 @@ the executable as code images. The plan is `../match-bun.md`; what is done is in
    85 ns (Bun 235 ns).
 
 The package manager, `bun:sqlite` and the bundler, on the same machine (2026-11-30, against Bun 1.4.5; best of nine
-on the fast cores for `install` and `build`, best of five on one fast core for `bun:sqlite`; the install with an empty cache is the range
-of five runs against the registry). The fixtures and the method are in `bench/extra/README.md`:
+on the fast cores for `install` and `build`; the install with an empty cache is the range of five runs against the
+registry). The `bun:sqlite` rows are from 2026-12-05, with libsql 1.0.26.1205: best of five on one fast core in
+memory, and the range of two or three runs on a file on an NVMe disk (ext4). The fixtures and the method are in `bench/extra/README.md`:
 
 | Task | pechka | Bun 1.4.5 |
 |---|---|---|
@@ -616,11 +617,18 @@ of five runs against the registry). The fixtures and the method are in `bench/ex
 | `install`: lockfile and cache, no node_modules | 23.3 ms, 20 MB | **13.8 ms**, **15 MB** |
 | `install`: from the cache, no lockfile | 41.7 ms, 31 MB | **17.9 ms**, **25 MB** |
 | `install`: empty cache | 0.73 to 0.99 s | 0.57 to 1.52 s |
-| `bun:sqlite`: select 100,000 rows | **6.8 ms** | 10.8 ms |
-| `bun:sqlite`: a GROUP BY over 100 groups | **6.7 ms** | 13.1 ms |
-| `bun:sqlite`: 50,000 point queries | 17.0 ms | 16.9 ms |
-| `bun:sqlite`: 100,000 inserts in a transaction | 28.2 ms | 27.3 to 28.9 ms |
-| `bun:sqlite`: peak memory of the whole run | **44 MB** | 88 MB |
+| `bun:sqlite` in memory: select 100,000 rows | **6.5 ms** | 10.7 ms |
+| `bun:sqlite` in memory: a GROUP BY over 100 groups | **6.6 ms** | 12.9 ms |
+| `bun:sqlite` in memory: 50,000 point queries | 17.1 ms | 16.8 ms |
+| `bun:sqlite` in memory: 100,000 inserts in a transaction | 27.7 ms | 27.0 ms |
+| `bun:sqlite` in memory: peak memory of the whole run | **45 MB** | 88 MB |
+| `bun:sqlite` on a file: 1,000 inserts, a commit each | **1.35 to 1.42 s** | 11.4 to 13.1 s; 3.9 to 4.5 s with WAL |
+| `bun:sqlite` on a file: 1,000 updates, a commit each | **1.33 to 1.42 s** | 11.2 to 12.7 s; 3.8 to 4.4 s with WAL |
+| `bun:sqlite` on a file: 50,000 point queries | **19.7 to 20.3 ms** | 152 to 154 ms; 75 to 76 ms with WAL |
+| `bun:sqlite` on a file: 100,000 inserts in a transaction | 35.6 to 37.5 ms | 47.4 to 52.8 ms; 35.9 to 36.8 ms with WAL |
+| `bun:sqlite` on a file: select 100,000 rows | **7.6 to 7.7 ms** | 9.5 to 11.5 ms |
+| `bun:sqlite` on a file: a GROUP BY over 100 groups | **6.9 to 7.0 ms** | 13.7 to 14.2 ms |
+| `bun:sqlite` on a file, commits that SQLite does not flush (WAL and `synchronous = NORMAL`): 1,000 inserts | 1.39 s | **22 ms** |
 | `build`: ajv, rxjs, immutable, htmlparser2, yaml, date-fns (695 modules) | 15.1 ms, **23 MB**, 0.68 MB out | 14.8 ms, 55 MB, 0.65 MB out |
 | `build`: TypeScript, Babel and chalk (257 modules) | **124 ms**, 178 MB, **10.6 MB out** | 136 ms, 178 MB, 11.2 MB out |
 
@@ -638,6 +646,24 @@ How these got here, and what is left:
    libnosql keeps the path down the right edge of a table for ascending inserts: inserts 30.2 to 27.3 ms, a select of
    100,000 rows 10.4 to 6.8 ms, point queries 20.2 to 17.1 ms. `tests/soak/soak_sqlite.mjs` holds the resident size at
    24 MB over 24 rounds.
+
+   2026-12-05, with libsql 1.0.26.1205. The rows in memory did not change, and the cause is not libsql. The same
+   work in C++ with no JavaScript takes libsql 10.2 ms for the point queries and SQLite 3.45.1 13.4 ms, the select
+   2.7 and 3.4 ms, the GROUP BY 6.5 and 12.5 ms, the inserts 19.3 and 17.6 ms. For one point query that is 204 ns in
+   libsql and 127 ns in pechka's call from JavaScript (the call into native code, the row object and its string);
+   Bun has 268 ns in SQLite and 60 ns in its call. pechka's call is the part to make faster. The inserts in memory are
+   SQLite's best case: it has no journal there, and libsql writes checked copy-on-write pages to a file that is not
+   flushed.
+
+   On a file the two differ much more (`bench/extra/sqlite_file.mjs`). Each commit reaches the disk in both. libsql
+   needs one flush for a commit; SQLite needs a journal file for each, or one flush of its WAL. A read in SQLite
+   takes and frees a file lock (two system calls with a journal, a shared-memory lock with WAL); a read in libsql
+   is a snapshot with no system call.
+
+   One case is the other way. libsql sets its durability when the file is opened, and `PRAGMA synchronous` changes
+   nothing. A program that sets WAL and `synchronous = NORMAL` or `OFF` gets commits that SQLite does not flush
+   (22 ms for 1,000) and that pechka still flushes (1.39 s). Not done: a libnosql store that changes its durability
+   while open, and the pragma on it.
 3. The bundler walks the module graph in native code since 2026-11-29: each file is read, printed and its imports
    resolved on a pool of threads, one work queue for the whole graph (it was a round for each level, with the
    resolution in JavaScript between rounds). Since 2026-11-30: a syntax tree node is 144 bytes (168 before) and the
