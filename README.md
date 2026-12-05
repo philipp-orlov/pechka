@@ -379,8 +379,8 @@ executable, a command line tool, and a WebSocket chat.
   `Request`, `Response`, `crypto.subtle` with `CryptoKey` (digests, HMAC, AES, RSA, ECDSA, ECDH, Ed25519, X25519,
   HKDF, PBKDF2), `MessageChannel`, `MessagePort`, `BroadcastChannel`, `CompressionStream`, `DecompressionStream`,
   the `Performance` classes, `URLPattern`, `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, `alert`,
-  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, three are not there:
-  `Intl`, `Temporal` and `ShadowRealm` (the engine has none of them).
+  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, two are not there:
+  `Temporal` and `ShadowRealm` (the engine has neither).
 - `WebAssembly` on [libwasm](deps/libwasm) (2026-12-04): `validate`, `compile`, `instantiate` and their streaming
   forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
   `CompileError`, `LinkError`, `RuntimeError`. WebAssembly 2.0 without vectors: 33,777 of the specification's test
@@ -388,6 +388,16 @@ executable, a command line tool, and a WebSocket chat.
   each function is compiled to machine code at its first call; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
   `fib(35)` and the machine code 0.026 s). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
   of a `.wasm` file as a module. Not measured against Bun (see [Where Bun is ahead](#-where-bun-is-ahead), 12).
+- `Intl` on the system's ICU (2026-12-05): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
+  `ListFormat`, `Locale` (with its week, hour cycle and time zone data), `NumberFormat`, `PluralRules`,
+  `RelativeTimeFormat`, `Segmenter`, `getCanonicalLocales` and `supportedValuesOf`, and the locale methods of
+  `Number`, `BigInt`, `Date`, `String`, `Array` and the typed arrays. `Date`'s `toString` shows the long zone name
+  ("Pacific Standard Time"), as Bun. pechka loads ICU when a program first uses it: `libicuuc` and `libicui18n` of
+  version 68 or later on Linux, `libicucore` on macOS, `icu.dll` on Windows (macOS and Windows not tested yet). The
+  text follows the system's ICU data: 74 on Ubuntu 24.04, where Bun has 78.3 built in. With no ICU, `Intl` is
+  `undefined` and the locale methods give the engine's en-US text. test262 `intl402` without `Temporal`: 1,237 of
+  1,282 pass (Bun 1,239). Of the 7 that only Bun passes, 6 need ICU 78 data and 1 is an engine limit (an array
+  length past 2^32 - 2). Error messages are JavaScriptCore's.
   The six WebAssembly workloads of JetStream 3 against Node 22 (V8), ms for an iteration after the first: hashset
   7.1 (Node 9.0), zlib 29.9 (31.2), tsf 14.1 (14.1), quicksort 8.2 (7.2 to 8.1), gccloops 15.2 (13.8), richards
   53.0 (17.6). `node:wasi` runs preview 1 programs on it: arguments, the environment, clocks, random numbers, the
@@ -686,7 +696,7 @@ pechka states what it has not reached. Each item has the measured figure of both
     for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` on Windows
     has no termios flags. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
     loads, with literal arguments; `pechka build` does not expand them. `Bun.cron` registers with crontab on Linux
-    only. `Temporal`, `Intl` and `ShadowRealm` wait for the engine (TOML dates are strings),
+    only. `Temporal` and `ShadowRealm` wait for the engine (TOML dates are strings),
     as do `using` declarations. A `Bun.plugin` callback cannot wait for the event loop while a module loads
     (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
 11. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL through `Bun.sql`,
@@ -699,3 +709,11 @@ pechka states what it has not reached. Each item has the measured figure of both
     arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
     and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. Windows x86-64 runs machine code (2026-12-04); the macOS and Windows arm64
     parts of libwasm are written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.
+13. `Intl` (2026-12-05) loads the system's ICU at its first use; Bun has ICU built in. A whole process that makes
+    one `Intl.NumberFormat` takes 4.9 ms (Bun 2.6 ms), one `Intl.DateTimeFormat` 6.8 ms (Bun 5.3 ms), and
+    `String(new Date())` 4.6 ms (Bun 4.3 ms). A program that uses no locale method pays only for the replaced methods at the start (`-e 1`:
+    7.21 M instructions, 7.03 M before). The text follows the system's ICU, not Bun's 78.3: with ICU 74, 207 of 3,514 lines
+    of a comparison differ from Bun, all from the ICU data (Arabic digits, the day periods, Japanese zone names,
+    `Monday 15 January 2024` for en-GB). Four differences are JavaScriptCore's own and are not copied: the tag
+    "Segment String Iterator" (the specification says "Segmenter"), `new Intl.Locale("iw").language` ("iw"; pechka
+    "he"), the variant of `en-US-posix`, and the source of one part of a currency range.

@@ -197,6 +197,7 @@ add_library(pechka_rt STATIC
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
     src/native/natives_wasm.cpp
+    src/native/natives_intl.cpp
     src/native/natives_proto.cpp
     src/native/natives_ffi.cpp
     src/native/natives_secrets.cpp

@@ -1,0 +1,33 @@
+nf 1,234,567.891
+nf de 1.234,50 €
+nf parts [{"type":"integer","value":"26"},{"type":"percentSign","value":"%"}]
+nf compact 12K
+nf bigint 12,345,678,901,234,567,890
+nf string 0.1234567890123456789
+nf range ~300%
+nf options {"locale":"en-US","numberingSystem":"latn","style":"currency","currency":"JPY","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+dtf 1/15/2024
+dtf time 1:05:09 PM
+dtf parts [{"type":"hour","value":"6"},{"type":"literal","value":":"},{"type":"minute","value":"35"},{"type":"literal","value":" "},{"type":"dayPeriod","value":"PM"}]
+dtf h23 h23
+dtf range Jan 15 – Feb 24, 2024
+dtf zone Europe/Berlin
+dtf bad zone RangeError: invalid time zone: Mars/Base
+pr ["other","one","two","other"]
+pr ru ["one","few","many","other"]
+coll ["9","10","a","ä","b","B"]
+rtf yesterday
+lf a, b, or c
+seg ["Hello","world"]
+dn Germany
+loc en-Latn-US-u-ca-gregory
+df 1:02:03
+canonical ["en-US","zh-Hant-TW"]
+bad tag RangeError: invalid language tag: en-
+no new TypeError: calling PluralRules constructor without new is invalid
+toLocale ["1.234,5","$5.00"]
+array toLocale 1.234,5,2
+date toLocale January 15, 2024
+localeCompare -1
+upper İ
+exit 0

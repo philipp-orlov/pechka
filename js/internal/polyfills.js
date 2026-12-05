@@ -95,23 +95,126 @@ define(SP, 'isDisjointFrom', function isDisjointFrom(other) {
     return true;
 });
 
-// Number#toLocaleString and friends: en-US until Intl exists (match-bun.md T4-12).
-const plainToLocale = Number.prototype.toLocaleString;
-Object.defineProperty(Number.prototype, 'toLocaleString', {
-    value: function toLocaleString(locales, options) {
-        const n = Number(this);
-        if (!Number.isFinite(n)) return plainToLocale.call(n);
-        const max = options && options.maximumFractionDigits !== undefined ? options.maximumFractionDigits : 3;
-        const min = options && options.minimumFractionDigits !== undefined ? options.minimumFractionDigits : 0;
-        let s = Math.abs(n).toFixed(Math.max(min, max));
-        let [int, frac = ''] = s.split('.');
-        frac = frac.replace(/0+$/, '');
-        while (frac.length < min) frac += '0';
-        int = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-        return (n < 0 ? '-' : '') + int + (frac ? '.' + frac : '');
-    },
-    writable: true, configurable: true, enumerable: false,
-});
+// The locale methods of the built-ins: Intl's (js/web/intl.js), loaded at the first call, when the system has ICU. With
+// no ICU, numbers keep this en-US text and the rest the engine's.
+function enNumberToLocale(n, options) {
+    if (!Number.isFinite(n)) return String(n);
+    const max = options && options.maximumFractionDigits !== undefined ? options.maximumFractionDigits : 3;
+    const min = options && options.minimumFractionDigits !== undefined ? options.minimumFractionDigits : 0;
+    let s = Math.abs(n).toFixed(Math.max(min, max));
+    let [int, frac = ''] = s.split('.');
+    frac = frac.replace(/0+$/, '');
+    while (frac.length < min) frac += '0';
+    int = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (n < 0 ? '-' : '') + int + (frac ? '.' + frac : '');
+}
+{
+    let intl;
+    const I = () => {
+        if (intl === undefined) intl = require('web/intl');
+        return intl.Intl === undefined ? null : intl;
+    };
+    const replace = (target, name, fn) => Object.defineProperty(target, name, { value: fn, writable: true, configurable: true, enumerable: false });
+    const numberValue = Number.prototype.valueOf;
+    const bigintValue = BigInt.prototype.valueOf;
+    const dateTime = Date.prototype.getTime;
+    const original = {
+        bigint: BigInt.prototype.toLocaleString,
+        date: Date.prototype.toLocaleString,
+        dateDate: Date.prototype.toLocaleDateString,
+        dateTime: Date.prototype.toLocaleTimeString,
+        compare: String.prototype.localeCompare,
+        upper: String.prototype.toLocaleUpperCase,
+        lower: String.prototype.toLocaleLowerCase,
+    };
+    const text = (self, name) => {
+        if (self === null || self === undefined) throw new TypeError('String.prototype.' + name + ' called on null or undefined');
+        return `${self}`;
+    };
+    replace(Number.prototype, 'toLocaleString', { toLocaleString(locales = undefined, options = undefined) {
+        const n = numberValue.call(this);
+        const i = I();
+        return i !== null ? i.numberToLocaleString(n, locales, options) : enNumberToLocale(n, options);
+    } }.toLocaleString);
+    replace(BigInt.prototype, 'toLocaleString', { toLocaleString(locales = undefined, options = undefined) {
+        const n = bigintValue.call(this);
+        const i = I();
+        return i !== null ? i.numberToLocaleString(n.toString(), locales, options) : original.bigint.call(n);
+    } }.toLocaleString);
+    replace(Date.prototype, 'toLocaleString', { toLocaleString(locales = undefined, options = undefined) {
+        const t = dateTime.call(this);
+        const i = I();
+        return i !== null ? i.dateToLocaleString(t, locales, options, 'any', 'all') : original.date.call(this);
+    } }.toLocaleString);
+    replace(Date.prototype, 'toLocaleDateString', { toLocaleDateString(locales = undefined, options = undefined) {
+        const t = dateTime.call(this);
+        const i = I();
+        return i !== null ? i.dateToLocaleString(t, locales, options, 'date', 'date') : original.dateDate.call(this);
+    } }.toLocaleDateString);
+    replace(Date.prototype, 'toLocaleTimeString', { toLocaleTimeString(locales = undefined, options = undefined) {
+        const t = dateTime.call(this);
+        const i = I();
+        return i !== null ? i.dateToLocaleString(t, locales, options, 'time', 'time') : original.dateTime.call(this);
+    } }.toLocaleTimeString);
+    // ECMA-402: each element's toLocaleString gets the locales and the options. (The engine's methods call it with none.)
+    const arrayLocale = Array.prototype.toLocaleString;
+    const TypedArrayPrototype = Object.getPrototypeOf(Int8Array.prototype);
+    const typedLocale = TypedArrayPrototype.toLocaleString;
+    const typedLength = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length').get;
+    const typedBuffer = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'buffer').get;
+    const detached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached').get;
+    const typedEntries = TypedArrayPrototype.entries;
+    const joinLocale = (o, len, locales, options) => {
+        let out = '';
+        for (let k = 0; k < len; k++) {
+            if (k > 0) out += ',';
+            const e = o[k];
+            if (e !== undefined && e !== null) out += String(e.toLocaleString(locales, options));
+        }
+        return out;
+    };
+    replace(Array.prototype, 'toLocaleString', { toLocaleString(locales = undefined, options = undefined) {
+        if (I() === null) return arrayLocale.call(this);
+        if (this === null || this === undefined) throw new TypeError('Array.prototype.toLocaleString called on null or undefined');
+        const o = Object(this);
+        const n = Math.trunc(Number(o.length));
+        return joinLocale(o, n > 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : 0, locales, options);
+    } }.toLocaleString);
+    replace(TypedArrayPrototype, 'toLocaleString', { toLocaleString(locales = undefined, options = undefined) {
+        if (I() === null) return typedLocale.call(this);
+        const len = typedLength.call(this);
+        const buffer = typedBuffer.call(this);
+        if (buffer instanceof ArrayBuffer && detached.call(buffer)) throw new TypeError('Underlying ArrayBuffer has been detached from the view or out-of-bounds');
+        typedEntries.call(this);  // (the TypeError for a view out of the bounds of its buffer)
+        return joinLocale(this, len, locales, options);
+    } }.toLocaleString);
+    replace(String.prototype, 'localeCompare', { localeCompare(that, locales = undefined, options = undefined) {
+        const s = text(this, 'localeCompare');
+        const t = `${that}`;
+        const i = I();
+        return i !== null ? i.localeCompare(s, t, locales, options) : original.compare.call(s, t);
+    } }.localeCompare);
+    replace(String.prototype, 'toLocaleUpperCase', { toLocaleUpperCase(locales = undefined) {
+        const s = text(this, 'toLocaleUpperCase');
+        const i = I();
+        return i !== null ? i.toLocaleCase(s, locales, true) : original.upper.call(s);
+    } }.toLocaleUpperCase);
+    replace(String.prototype, 'toLocaleLowerCase', { toLocaleLowerCase(locales = undefined) {
+        const s = text(this, 'toLocaleLowerCase');
+        const i = I();
+        return i !== null ? i.toLocaleCase(s, locales, false) : original.lower.call(s);
+    } }.toLocaleLowerCase);
+    const forms = ['NFC', 'NFD', 'NFKC', 'NFKD'];
+    replace(String.prototype, 'normalize', { normalize(form = undefined) {
+        const s = text(this, 'normalize');
+        const f = form === undefined ? 'NFC' : `${form}`;
+        if (!forms.includes(f)) throw new RangeError('argument does not match any normalization form');
+        // ASCII text is the same in every form.
+        if (/^[\x00-\x7f]*$/.test(s)) return s;
+        const n = native.intl;
+        return n.available() ? n.normalize(s, f) : s;
+    } }.normalize);
+}
 
 // Error.prepareStackTrace for Error.captureStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text;
 // its lines become V8-style CallSite objects for a program's prepareStackTrace (depd, callsites). `new Error().stack`

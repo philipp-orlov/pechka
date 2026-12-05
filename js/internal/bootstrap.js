@@ -97,6 +97,7 @@ for (const name of ['performance', 'Performance', 'PerformanceEntry', 'Performan
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
 lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
 lazyGlobal('WebAssembly', () => internalRequire('web/webassembly').WebAssembly);
+lazyGlobal('Intl', () => internalRequire('web/intl').Intl);
 // (Bun lists HTMLRewriter among the global's own keys.)
 Object.defineProperty(globalThis, 'HTMLRewriter', {
     configurable: true,

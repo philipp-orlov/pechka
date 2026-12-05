@@ -153,6 +153,9 @@ void installProtoNatives(Runtime& rt, script::Value& native);
 void installFfiNatives(Runtime& rt, script::Value& native);
 void installSecretsNatives(Runtime& rt, script::Value& native);
 void installWasmNatives(Runtime& rt, script::Value& native);
+void installIntlNatives(Runtime& rt, script::Value& native);
+/// Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from ICU at the first use.
+void installIntlZoneNames();
 #if defined(_WIN32)
 void installZoneNatives(Runtime& rt, script::Value& native);
 /// The zone of every date from TZ's value (null: none): a zone that ICU names, else the C runtime's reading of it.
