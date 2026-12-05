@@ -106,6 +106,20 @@ Api load()
 #undef PECHKA_ICU_LOAD_OPTIONAL
     if (!all)
         return Api();
+#if defined(_WIN32)
+    // ICU's default locale is the user's locale. icu.dll of Windows adds the user's settings to it (en_US@calendar=...;
+    // hours=h12;...) at the first call that needs it, which takes about 7 ms. pechka does not use them.
+    wchar_t user[LOCALE_NAME_MAX_LENGTH];
+    if (const int n = ::GetUserDefaultLocaleName(user, LOCALE_NAME_MAX_LENGTH); n > 1) {
+        const std::string tag(user, user + n - 1);  // ("de-DE_phoneb": the tag ends at the sort order)
+        char id[160] = {};
+        std::int32_t parsed = 0;
+        UErrorCode st = U_ZERO_ERROR;
+        a.uloc_forLanguageTag(tag.c_str(), id, std::int32_t(sizeof id - 1), &parsed, &st);
+        if (!failed(st) && id[0])
+            a.uloc_setDefault(id, &st);
+    }
+#endif
     std::uint8_t v[4] = {};
     a.u_getVersion(v);
     a.version = std::to_string(v[0]) + "." + std::to_string(v[1]);
@@ -400,6 +414,41 @@ struct PluralRules
             ICU(uplrules_close)(rules);
     }
 };
+
+/// The category of a range from the categories of its two ends, for an ICU with no uplrules_selectForRange: CLDR's
+/// plural ranges of the language, read as ICU reads them. A pair that the data does not give is "other", as in ICU.
+std::u16string pluralRange(const std::string& language, std::u16string_view first, std::u16string_view second)
+{
+    std::u16string result = u"other";
+    if (!ICU(ures_openDirect))
+        return result;
+    UErrorCode st = U_ZERO_ERROR;
+    UResourceBundle* data = ICU(ures_openDirect)(nullptr, "pluralRanges", &st);
+    UResourceBundle* locales = ICU(ures_getByKey)(data, "locales", nullptr, &st);
+    std::int32_t n = 0;
+    const UChar* set = ICU(ures_getStringByKey)(locales, language.c_str(), &n, &st);
+    UResourceBundle* rules = ICU(ures_getByKey)(data, "rules", nullptr, &st);
+    UResourceBundle* pairs = failed(st) ? nullptr : ICU(ures_getByKey)(rules, std::string(set, set + n).c_str(), nullptr, &st);
+    const std::int32_t count = failed(st) ? 0 : ICU(ures_getSize)(pairs);
+    for (std::int32_t i = 0; i < count; ++i) {
+        UResourceBundle* pair = ICU(ures_getByIndex)(pairs, i, nullptr, &st);
+        std::int32_t n0 = 0, n1 = 0, n2 = 0;
+        const UChar* from = ICU(ures_getStringByIndex)(pair, 0, &n0, &st);
+        const UChar* to = ICU(ures_getStringByIndex)(pair, 1, &n1, &st);
+        const UChar* range = ICU(ures_getStringByIndex)(pair, 2, &n2, &st);
+        const bool found = !failed(st) && first == std::u16string_view(from, std::size_t(n0)) &&
+                           second == std::u16string_view(to, std::size_t(n1));
+        if (found)
+            result.assign(range, std::size_t(n2));
+        ICU(ures_close)(pair);
+        if (found || failed(st))
+            break;
+    }
+    for (UResourceBundle* r : {pairs, rules, locales, data})
+        if (r)
+            ICU(ures_close)(r);
+    return result;
+}
 
 struct Collator
 {
@@ -959,6 +1008,17 @@ void installIntlNatives(Runtime& rt, Value& native)
     }, 2);
     def(ctx, n, "prRange", [&ctx](CallInfo& ci) -> Value {
         PluralRules& p = need<PluralRules>(ci, 0);
+        if (!ICU(uplrules_selectForRange)) {
+            std::u16string ends[2];
+            for (int i = 0; i < 2; ++i) {
+                Numbers::format(ci, p.number, ci.arg(std::size_t(3 + i)));
+                ends[i] = units16([&](UChar* b, std::int32_t cap, UErrorCode* s) {
+                    return ICU(uplrules_selectFormatted)(p.rules, p.number.result, b, cap, s);
+                });
+            }
+            const std::string id = localeId(argText(ci, 1));
+            return str16(ctx, pluralRange(id.substr(0, id.find_first_of("_@")), ends[0], ends[1]));
+        }
         const Value skeleton = ci.arg(2);
         Numbers::openRange(ci, p.number, localeId(argText(ci, 1)), skeleton.units());
         Numbers::formatRange(ci, p.number, ci.arg(3), ci.arg(4));
@@ -1202,10 +1262,22 @@ void installIntlNatives(Runtime& rt, Value& native)
     native.set("intl", n);
 }
 
+#if defined(_WIN32)
+void loadIntlIcu()
+{
+    (void)api();
+}
+#endif
+
+std::string localZoneName(double utc, const void* data)
+{
+    return zoneLongName(utc, data);
+}
+
 void installIntlZoneNames()
 {
-#if !defined(_WIN32)
-    // The long name in Date's text; the offset stays the C library's. Once, by the first runtime.
+    // The long name in Date's text; the offset stays the C library's (on Windows, applyTimeZone gives it when TZ names
+    // a zone). Once, by the first runtime.
     static const bool installed = [] {
         script::LocalZone zone;
         zone.name = zoneLongName;
@@ -1213,7 +1285,6 @@ void installIntlZoneNames()
         return true;
     }();
     (void)installed;
-#endif
 }
 
 }  // namespace pechka

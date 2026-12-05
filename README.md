@@ -385,7 +385,7 @@ executable, a command line tool, and a WebSocket chat.
   forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
   `CompileError`, `LinkError`, `RuntimeError`. WebAssembly 2.0 without vectors: 33,777 of the specification's test
   commands pass, and the 19 that fail use features that are not there. On arm64 and x86-64 (Linux, macOS, Windows)
-  each function is compiled to machine code at its first call; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
+  each function is compiled to machine code at its first call, with the bodies of small functions built into their callers; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
   `fib(35)` and the machine code 0.026 s). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
   of a `.wasm` file as a module. Not measured against Bun (see [Where Bun is ahead](#-where-bun-is-ahead), 12).
 - `Intl` on the system's ICU (2026-12-05): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
@@ -393,7 +393,7 @@ executable, a command line tool, and a WebSocket chat.
   `RelativeTimeFormat`, `Segmenter`, `getCanonicalLocales` and `supportedValuesOf`, and the locale methods of
   `Number`, `BigInt`, `Date`, `String`, `Array` and the typed arrays. `Date`'s `toString` shows the long zone name
   ("Pacific Standard Time"), as Bun. pechka loads ICU when a program first uses it: `libicuuc` and `libicui18n` of
-  version 68 or later on Linux, `libicucore` on macOS (tested, see the macOS section), `icu.dll` on Windows (not tested yet). The
+  version 68 or later on Linux, `libicucore` on macOS (tested, see the macOS section), `icu.dll` on Windows (tested, see the Windows section). The
   text follows the system's ICU data: 74 on Ubuntu 24.04, where Bun has 78.3 built in. With no ICU, `Intl` is
   `undefined` and the locale methods give the engine's en-US text. test262 `intl402` without `Temporal`: 1,237 of
   1,282 pass (Bun 1,239). Of the 7 that only Bun passes, 6 need ICU 78 data and 1 is an engine limit (an array
@@ -439,6 +439,13 @@ the event loop is IOCP.
   does `Date`: a named `TZ` (`America/New_York`), given at start or set in `process.env.TZ`, and `setTimeZone` of
   `bun:jsc` work as on Linux. Git Bash removes `TZ` from the environment of a Windows program; use `cmd` or
   PowerShell to give it.
+- **`Intl`.** It runs on the system's `icu.dll` (ICU 72.1 and the zone data 2022g on Windows 11), which pechka loads at
+  the first use. `icu.dll` exports only the functions that ICU calls stable. Thus `PluralRules.prototype.selectRange`
+  reads CLDR's plural ranges from ICU's data itself. `Date`'s text shows the long zone name, as on Linux. test262
+  `intl402` without `Temporal`: 1,235 of 1,284 pass. Two failures come from ICU 72: it has no `Asia/Urumqi` and no
+  `Asia/Kashgar`, and it gives the era "AH" to a year before the Hijra. pechka sets ICU's default locale from the
+  user's locale name. Else `icu.dll` reads the user's settings for it, which takes 7 ms. A process that makes one
+  `Intl.NumberFormat` takes 4 ms more than `-e 1`, and one `Intl.DateTimeFormat` 5 to 7 ms more.
 - **bun:ffi.** Calls and callbacks use the Windows x64 convention. `long` has 32 bits, and a function of the C library
   has its UCRT name: `_strtoui64`, not `strtoul`, for a number of 64 bits.
 - **Unix sockets.** `net.listen` and `net.connect` take a path (`C:\x\y.sock`) on an `AF_UNIX` socket (Windows 10

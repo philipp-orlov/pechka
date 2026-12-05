@@ -156,7 +156,12 @@ void installWasmNatives(Runtime& rt, script::Value& native);
 void installIntlNatives(Runtime& rt, script::Value& native);
 /// Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from ICU at the first use.
 void installIntlZoneNames();
+/// That name at the instant `utc` (milliseconds since 1970), as a script::LocalZone::name; empty with no ICU.
+std::string localZoneName(double utc, const void* data);
 #if defined(_WIN32)
+/// Loads icu.dll for Intl, which first sets ICU's default locale (natives_intl.cpp). Any other first use of icu.dll
+/// takes about 7 ms more.
+void loadIntlIcu();
 void installZoneNatives(Runtime& rt, script::Value& native);
 /// The zone of every date from TZ's value (null: none): a zone that ICU names, else the C runtime's reading of it.
 void applyTimeZone(const char* tz);

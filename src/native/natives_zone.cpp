@@ -41,6 +41,7 @@ struct Icu
 
     Icu()
     {
+        loadIntlIcu();
         const HMODULE dll = ::LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!dll)
             return;
@@ -146,18 +147,20 @@ void applyTimeZone(const char* tz)
     if (!name.empty() && name[0] == ':')
         name.erase(0, 1);
     ::_tzset();
+    // Date's text keeps the zone's long name (installIntlZoneNames).
+    script::LocalZone zone;
+    zone.name = localZoneName;
     if (name.empty() || !icu().loaded) {
-        script::setLocalZone({});
+        script::setLocalZone(zone);
         return;
     }
     const std::u16string id = zoneId(std::u16string(name.begin(), name.end()));
     // (Each table stays for the rest of the process: a date on another thread may still read the one before.)
     auto table = std::make_unique<ZoneTable>();
     if (id.empty() || !zoneTable(id, *table)) {
-        script::setLocalZone({});
+        script::setLocalZone(zone);
         return;
     }
-    script::LocalZone zone;
     zone.offset = tableOffset;
     zone.data = table.release();
     script::setLocalZone(zone);

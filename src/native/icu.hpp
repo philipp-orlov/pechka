@@ -46,6 +46,7 @@ struct UBreakIterator;
 struct ULocaleDisplayNames;
 struct UNumberingSystem;
 struct UNormalizer2;
+struct UResourceBundle;
 
 // The values of ICU's enumerations that pechka passes.
 enum : int {
@@ -77,6 +78,7 @@ enum : int {
 #define PECHKA_ICU_FUNCTIONS(X) \
     X(void, u_getVersion, (std::uint8_t*)) \
     X(std::int32_t, uloc_forLanguageTag, (const char*, char*, std::int32_t, std::int32_t*, UErrorCode*)) \
+    X(void, uloc_setDefault, (const char*, UErrorCode*)) \
     X(std::int32_t, uloc_toLanguageTag, (const char*, char*, std::int32_t, UBool, UErrorCode*)) \
     X(std::int32_t, uloc_canonicalize, (const char*, char*, std::int32_t, UErrorCode*)) \
     X(std::int32_t, uloc_addLikelySubtags, (const char*, char*, std::int32_t, UErrorCode*)) \
@@ -151,7 +153,6 @@ enum : int {
     X(UPluralRules*, uplrules_openForType, (const char*, int, UErrorCode*)) \
     X(void, uplrules_close, (UPluralRules*)) \
     X(std::int32_t, uplrules_selectFormatted, (const UPluralRules*, const UFormattedNumber*, UChar*, std::int32_t, UErrorCode*)) \
-    X(std::int32_t, uplrules_selectForRange, (const UPluralRules*, const UFormattedNumberRange*, UChar*, std::int32_t, UErrorCode*)) \
     X(UEnumeration*, uplrules_getKeywords, (const UPluralRules*, UErrorCode*)) \
     X(UNumberFormat*, unum_open, (int, const UChar*, std::int32_t, const char*, void*, UErrorCode*)) \
     X(void, unum_setAttribute, (UNumberFormat*, int, std::int32_t)) \
@@ -195,9 +196,19 @@ enum : int {
     X(const UNormalizer2*, unorm2_getNFKDInstance, (UErrorCode*)) \
     X(std::int32_t, unorm2_normalize, (const UNormalizer2*, const UChar*, std::int32_t, UChar*, std::int32_t, UErrorCode*))
 
-// Functions of later versions: null when the system's ICU is older.
+// Functions of later versions and functions that ICU calls draft: null when the system's ICU does not export them.
+// icu.dll of Windows exports only the stable ones, so no uplrules_selectForRange; the ures_* functions read the plural
+// ranges in its place.
 #define PECHKA_ICU_OPTIONAL(X) \
-    X(std::int32_t, ucal_getIanaTimeZoneID, (const UChar*, std::int32_t, UChar*, std::int32_t, UErrorCode*))
+    X(std::int32_t, ucal_getIanaTimeZoneID, (const UChar*, std::int32_t, UChar*, std::int32_t, UErrorCode*)) \
+    X(std::int32_t, uplrules_selectForRange, (const UPluralRules*, const UFormattedNumberRange*, UChar*, std::int32_t, UErrorCode*)) \
+    X(UResourceBundle*, ures_openDirect, (const char*, const char*, UErrorCode*)) \
+    X(UResourceBundle*, ures_getByKey, (const UResourceBundle*, const char*, UResourceBundle*, UErrorCode*)) \
+    X(UResourceBundle*, ures_getByIndex, (const UResourceBundle*, std::int32_t, UResourceBundle*, UErrorCode*)) \
+    X(const UChar*, ures_getStringByKey, (const UResourceBundle*, const char*, std::int32_t*, UErrorCode*)) \
+    X(const UChar*, ures_getStringByIndex, (const UResourceBundle*, std::int32_t, std::int32_t*, UErrorCode*)) \
+    X(std::int32_t, ures_getSize, (const UResourceBundle*)) \
+    X(void, ures_close, (UResourceBundle*))
 
 struct Api
 {
