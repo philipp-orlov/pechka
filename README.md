@@ -446,6 +446,11 @@ the event loop is IOCP.
   `Asia/Kashgar`, and it gives the era "AH" to a year before the Hijra. pechka sets ICU's default locale from the
   user's locale name. Else `icu.dll` reads the user's settings for it, which takes 7 ms. A process that makes one
   `Intl.NumberFormat` takes 4 ms more than `-e 1`, and one `Intl.DateTimeFormat` 5 to 7 ms more.
+- **WebAssembly.** libwasm makes the same machine code as on Linux x64. The six WebAssembly workloads of JetStream 3
+  against Node 26 (V8) on the same machine (i7-1165G7), ms for the best iteration after the first: hashset 28.2 (Node
+  25.2), zlib 52.2 (46.5), tsf 18.8 (15.7), quicksort 27.5 (23.9), gccloops 23.1 (18.5), richards 83.0 (16.7).
+  Inlining changed none of them by more than 5%: their time is in loops, not in calls of small functions. richards
+  is calls from JavaScript into WebAssembly (see [Where Bun is ahead](#-where-bun-is-ahead), 12).
 - **bun:ffi.** Calls and callbacks use the Windows x64 convention. `long` has 32 bits, and a function of the C library
   has its UCRT name: `_strtoui64`, not `strtoul`, for a number of 64 bits.
 - **Unix sockets.** `net.listen` and `net.connect` take a path (`C:\x\y.sock`) on an `AF_UNIX` socket (Windows 10
