@@ -23,7 +23,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "1.0.26.1205";
 constexpr const char* kBunVersion = "1.4.5";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
 
 /// Whether the program was started under the name `name` (the last part of argv[0]; on Windows also `name.exe`).

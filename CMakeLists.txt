@@ -3,7 +3,7 @@
 # The engine, the loop, the file system and the rest are libraries of their own (git submodules in deps/); pechka binds them to JavaScript
 # ("thin native, thick JavaScript"): include/ holds the headers, src/ the bindings, js/ the modules a program sees.
 cmake_minimum_required(VERSION 3.16...3.28)
-project(pechka VERSION 0.1.0 LANGUAGES CXX)
+project(pechka VERSION 1.0.26.1205 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)

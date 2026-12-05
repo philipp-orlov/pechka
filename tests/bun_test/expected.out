@@ -1,4 +1,4 @@
-pechka test v0.1.0 (bun:test)
+pechka test v1.0.26.1205 (bun:test)
 
 fail.test.js:
 error: expect(received).toEqual(expected)
