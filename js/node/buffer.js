@@ -57,6 +57,9 @@ function Buffer(arg, encodingOrOffset, length) {
     return Buffer.from(arg, encodingOrOffset, length);
 }
 Object.setPrototypeOf(Buffer, Uint8Array);
+// What a method of Uint8Array makes for a Buffer (`slice`, `map`, `filter` called on one): the class, which makes the
+// typed array at once, where `Buffer(n)` would go through `Buffer.alloc`. (A getter in Node; the value is the same.)
+Object.defineProperty(Buffer, Symbol.species, { value: FastBuffer, configurable: true });
 Buffer.prototype = FastBuffer.prototype;
 Object.defineProperty(FastBuffer.prototype, 'constructor', { value: Buffer, writable: true, configurable: true });
 Buffer.poolSize = 8192;
@@ -162,6 +165,19 @@ Buffer.concat = function concat(list, totalLength) {
     // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and joined by the
     // native in one call, with no piece read here.
     if (totalLength === undefined || ((totalLength | 0) === totalLength && totalLength >= 0)) {
+        if (count === 1 && totalLength === undefined) {
+            // One short piece (what a stream with a single chunk gives): its copy, made and filled here in compiled
+            // code, with no call out. (A long one goes on to the native, which writes the bytes once.)
+            const b = list[0];
+            if (b instanceof Uint8Array) {
+                const n = b.length;
+                if (n > 0 && n <= 4096) {
+                    const one = new FastBuffer(n);
+                    one.set(b);
+                    return one;
+                }
+            }
+        }
         const out = text.concat(list, count, totalLength, FastBuffer.prototype);
         if (typeof out === 'object') return out;
         if (out < 0) throw codes.ERR_INVALID_ARG_TYPE(`list[${-out - 1}]`, 'Buffer or Uint8Array', list[-out - 1]);
@@ -263,12 +279,24 @@ proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
     return n;
 };
 proto.slice = function slice(start, end) { return this.subarray(start, end); };
+// An index as Node reads it: cut to a whole number (so 1.9 is 1, and what is not a number is 0), counted from the end
+// when negative, and held to the length.
+function adjustOffset(offset, length) {
+    offset = Math.trunc(offset);
+    if (offset === 0 || offset !== offset) return 0;
+    if (offset < 0) { offset += length; return offset > 0 ? offset : 0; }
+    return offset < length ? offset : length;
+}
 proto.subarray = function subarray(start, end) {
     const len = this.length;
-    start = start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
-    end = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
-    if (end < start) end = start;
-    return new FastBuffer(this.buffer, this.byteOffset + start, end - start);
+    if ((start | 0) !== start) start = adjustOffset(start, len);
+    else if (start < 0) { start += len; if (start < 0) start = 0; }
+    else if (start > len) start = len;
+    if (end === undefined) end = len;
+    else if ((end | 0) !== end) end = adjustOffset(end, len);
+    else if (end < 0) { end += len; if (end < 0) end = 0; }
+    else if (end > len) end = len;
+    return new FastBuffer(this.buffer, this.byteOffset + start, end > start ? end - start : 0);
 };
 proto.write = function write(string, offset, length, encoding) {
     if (typeof string !== 'string') throw codes.ERR_INVALID_ARG_TYPE('argument', 'string', string);

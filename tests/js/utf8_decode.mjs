@@ -36,3 +36,28 @@ for (let at = 0; at < 140; at++) {
     for (let cut = 1; cut <= 3; cut++) if (b.subarray(0, b.length - cut).toString() !== s.slice(0, -2) + '�') across++;
 }
 console.log('across', across);
+// Runs of characters of three bytes (CJK text), which the wide steps hand to a step of their own once a run is long:
+// of lengths on both sides of what it takes to begin one, begun at every place of a step behind characters of one,
+// two and four bytes, ended by each of those and by the end of the text, then cut short and damaged.
+const cjk = '這是一段很長的中文文字用來測試三個位元組的字元，。日本語のテキスト한국어';
+const between = ['', 'a', 'é', '😀', 'ab ', 'é!', '\u{10ffff}', 'ß中', '😀😀'];
+const lead = 'The text before. é中😀 '.repeat(48);  // (past what is decoded in one pass)
+let runs = 0;
+for (let at = 0; at < 48; at++) {
+    for (let len = 0; len < 420; len += 1 + (len > 40 ? rnd(40) : rnd(3))) {
+        let run = '';
+        for (let i = 0; i < len; i++) run += cjk[rnd(cjk.length)];
+        const s = lead + 'x'.repeat(at) + between[rnd(between.length)] + run + between[rnd(between.length)] + run.slice(0, rnd(60)) +
+                  between[rnd(between.length)];
+        const b = enc.encode(s);
+        if (dec.decode(b) !== s || Buffer.from(b.buffer, b.byteOffset, b.length).toString() !== s) runs++;
+        const cut = b.subarray(0, b.length - 1 - rnd(3)), bad = b.slice();
+        bad[lead.length + rnd(bad.length - lead.length)] = rnd(2) ? edge[rnd(edge.length)] : rnd(256);
+        for (const c of [cut, bad]) {
+            const t = dec.decode(c);
+            if (Buffer.from(c.buffer, c.byteOffset, c.length).toString() !== t) runs++;
+            mix(t.slice(-200));
+        }
+    }
+}
+console.log('runs', runs, 'hash', h.toString(16));

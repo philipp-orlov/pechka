@@ -491,6 +491,45 @@ const PackLanes& packLanes() noexcept
     return table;
 }
 
+/// Characters of three bytes of valid UTF-8 from `p + k` on (where one begins) decoded into `o`, eight in a step while
+/// 28 bytes are ahead, `o` has room for eight units before `end`, and the next 24 bytes are eight such characters.
+/// Where it stopped, at the beginning of a character.
+///
+/// A character's last two bytes give twelve bits by one multiply-add (b2 + 64 * b1, each less its top two bits), and
+/// its lead, put in the upper byte of the lane, the four above them by a shift that drops its 0xE: some twelve
+/// instructions for 24 bytes, with no lanes to pack. It takes nothing else, and is entered only well inside a run of
+/// such characters (`kThreeByteRun`): in text where they come a few at a time between others, the branches into and
+/// out of it would cost more than the steps it saves.
+///
+/// (Not inlined: its constants would take registers from the step that calls it, which runs far more often.)
+__attribute__((target("avx2,popcnt"), noinline)) std::size_t writeThreeByteRunAvx2(const unsigned char* p, std::size_t n, std::size_t k, char16_t*& o,
+                                                                               const char16_t* end)
+{
+    const __m256i leadNibble = _mm256_broadcastsi128_si256(
+        _mm_setr_epi8(char(0xF0), 0, 0, char(0xF0), 0, 0, char(0xF0), 0, 0, char(0xF0), 0, 0, 0, 0, 0, 0));
+    const __m256i leadIs = _mm256_broadcastsi128_si256(
+        _mm_setr_epi8(char(0xE0), 0, 0, char(0xE0), 0, 0, char(0xE0), 0, 0, char(0xE0), 0, 0, 0, 0, 0, 0));
+    const __m256i lastTwo = _mm256_broadcastsi128_si256(_mm_setr_epi8(2, 1, 5, 4, 8, 7, 11, 10, -1, -1, -1, -1, -1, -1, -1, -1));
+    const __m256i first = _mm256_broadcastsi128_si256(_mm_setr_epi8(-1, 0, -1, 3, -1, 6, -1, 9, -1, -1, -1, -1, -1, -1, -1, -1));
+    const __m256i six = _mm256_set1_epi8(0x3F), weights = _mm256_set1_epi16(0x4001);
+    while (k + 28 <= n && end - o >= 8) {
+        const __m256i v = _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + k))),
+                                                  _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + k + 12)), 1);
+        if (_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(v, leadNibble), leadIs)) != -1)
+            break;
+        const __m256i low = _mm256_maddubs_epi16(_mm256_and_si256(_mm256_shuffle_epi8(v, lastTwo), six), weights);
+        const __m256i units = _mm256_or_si256(low, _mm256_slli_epi16(_mm256_shuffle_epi8(v, first), 4));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm256_castsi256_si128(_mm256_permute4x64_epi64(units, 0x08)));
+        o += 8;
+        k += 24;
+    }
+    return k;
+}
+
+/// The bytes in a row, in whole steps, that held nothing but characters of three bytes before `writeThreeByteRunAvx2`
+/// is entered: a clause of CJK text between two other characters is mostly shorter, a paragraph of it far longer.
+constexpr unsigned kThreeByteRun = 64;
+
 /// Valid UTF-8 from `p` on decoded into `o`, 16 bytes in a step, while 18 bytes are ahead and `o` has room for 16 units
 /// before `end`; where it stopped, at the beginning of a character.
 ///
@@ -500,11 +539,16 @@ const PackLanes& packLanes() noexcept
 /// Every step is 16 bytes whatever they are, so no step waits for what the one before found: a character begun near
 /// the end of one has its other bytes dropped by the next, and only a lead of four in the last place hands something
 /// over (`carry`: the next step's first lane is its second surrogate).
-__attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsigned char* p, std::size_t n, char16_t*& o, const char16_t* end)
+///
+/// The steps themselves are `shortUtf8StepsAvx2`, which goes from `i` and comes back either at the end or, with `run`
+/// set, where a run of characters of three bytes is to be taken by `writeThreeByteRunAvx2` (a function of their own
+/// that calls nothing: a call inside the loop would have the compiler keep the loop's constants in memory).
+__attribute__((target("avx2,popcnt"), noinline)) std::size_t shortUtf8StepsAvx2(const unsigned char* p, std::size_t n, std::size_t i, char16_t*& to,
+                                                                             const char16_t* end, std::size_t& run)
 {
     const PackLanes& pack = packLanes();
-    std::size_t i = 0;
-    unsigned carry = 0;
+    char16_t* o = to;
+    unsigned carry = 0, threes = 0;
     while (i + 18 <= n && end - o >= 16) {
         const __m128i in = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
         const unsigned high = unsigned(_mm_movemask_epi8(in));
@@ -512,6 +556,7 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
             _mm256_storeu_si256(reinterpret_cast<__m256i*>(o), _mm256_cvtepu8_epi16(in));
             o += 16;
             i += 16;
+            threes = 0;
             continue;
         }
         // Each byte with the one behind it (and the one behind that, for a lead of three) as the unit they would make;
@@ -524,8 +569,9 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
         const __m256i two = _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(cur, _mm256_set1_epi16(0x1F)), 6), next);
         __m256i units = _mm256_blendv_epi8(cur, two, _mm256_cvtepi8_epi16(lead));
         const __m128i lead3 = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xE0))), in);  // (a lead of four too)
+        const unsigned leads3 = unsigned(_mm_movemask_epi8(lead3));
         unsigned keep = ~(high & ~leads) & 0xFFFF;
-        if (_mm_movemask_epi8(lead3) | carry) {
+        if (leads3 | carry) {
             const __m256i next2 = _mm256_and_si256(_mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + 2))),
                                                    _mm256_set1_epi16(0x3F));
             const __m256i three = _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi16(cur, 12), _mm256_slli_epi16(next, 6)), next2);
@@ -547,6 +593,19 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
                 units = _mm256_blendv_epi8(units, low, _mm256_cvtepi8_epi16(behind4));
                 keep |= ((four << 1) | carry) & 0xFFFF;
                 carry = four >> 15;
+                threes = 0;
+            } else {
+                // A step with nothing but characters of three bytes (CJK text) keeps exactly its leads of three: no
+                // byte is ASCII, no lead is of two, and none of four is here or left over. After `kThreeByteRun` bytes
+                // of such steps in a row the fixed shuffle takes over from where the first character begins (in the
+                // first three bytes: what is before it ends one the step before began), for as long as the text goes
+                // on so. The count is kept without a branch: where such steps come and go, one would be guessed wrong.
+                threes = keep == leads3 ? threes + 1 : 0;
+                if (threes >= kThreeByteRun / 16) {
+                    run = i + unsigned(__builtin_ctz(leads3));
+                    to = o;
+                    return i;
+                }
             }
         }
         const unsigned first = keep & 0xFF, second = keep >> 8;
@@ -567,17 +626,33 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
         while (i < n && (p[i] & 0xC0) == 0x80)
             ++i;
     }
+    to = o;
     return i;
+}
+
+__attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsigned char* p, std::size_t n, char16_t*& o, const char16_t* end)
+{
+    for (std::size_t i = 0;;) {
+        std::size_t run = std::size_t(-1);
+        i = shortUtf8StepsAvx2(p, n, i, o, end, run);
+        if (run == std::size_t(-1))
+            return i;
+        // (A run it cannot take, near the end, leaves the steps to go on from where they were: they ask again only
+        // after as many steps as it took to ask.)
+        if (const std::size_t k = writeThreeByteRunAvx2(p, n, run, o, end); k != run)
+            i = k;
+    }
 }
 
 /// As `writeShortUtf8Avx2` with 32 bytes in a step, while 34 bytes are ahead and `o` has room for 32 units: a lane of
 /// 16 bits for each byte in one register, and the lanes that stay packed by one instruction.
-__attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::size_t writeShortUtf8Avx512(const unsigned char* p, std::size_t n,
-                                                                                                        char16_t*& o, const char16_t* end)
+__attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"), noinline)) std::size_t shortUtf8StepsAvx512(
+    const unsigned char* p, std::size_t n, std::size_t i, char16_t*& to, const char16_t* end, std::size_t& run)
 {
     const __m512i low6 = _mm512_set1_epi16(0x3F);
-    std::size_t i = 0;
+    char16_t* o = to;
     std::uint32_t carry = 0;
+    unsigned threes = 0;
     while (i + 34 <= n && end - o >= 32) {
         const __m256i in = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
         const std::uint32_t high = std::uint32_t(_mm256_movemask_epi8(in));
@@ -586,6 +661,7 @@ __attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::siz
             _mm512_storeu_si512(o, cur);
             o += 32;
             i += 32;
+            threes = 0;
             continue;
         }
         const __mmask32 leads = _mm256_cmpge_epu8_mask(in, _mm256_set1_epi8(char(0xC0)));
@@ -612,6 +688,15 @@ __attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::siz
                 units = _mm512_mask_mov_epi16(units, __mmask32(behind4), low);
                 keep |= behind4;
                 carry = four >> 31;
+                threes = 0;
+            } else {
+                // (Characters of three bytes and nothing else, for some steps in a row: see writeShortUtf8Avx2.)
+                threes = keep == std::uint32_t(lead3) ? threes + 1 : 0;
+                if (threes >= kThreeByteRun / 32) {
+                    run = i + unsigned(__builtin_ctz(std::uint32_t(lead3)));
+                    to = o;
+                    return i;
+                }
             }
         }
         _mm512_storeu_si512(o, _mm512_maskz_compress_epi16(__mmask32(keep), units));
@@ -625,7 +710,21 @@ __attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::siz
         while (i < n && (p[i] & 0xC0) == 0x80)
             ++i;
     }
+    to = o;
     return i;
+}
+
+__attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::size_t writeShortUtf8Avx512(const unsigned char* p, std::size_t n,
+                                                                                                        char16_t*& o, const char16_t* end)
+{
+    for (std::size_t i = 0;;) {
+        std::size_t run = std::size_t(-1);
+        i = shortUtf8StepsAvx512(p, n, i, o, end, run);
+        if (run == std::size_t(-1))
+            return i;
+        if (const std::size_t k = writeThreeByteRunAvx2(p, n, run, o, end); k != run)
+            i = k;
+    }
 }
 #endif
 
