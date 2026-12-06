@@ -226,12 +226,32 @@ proto.equals = function equals(other) {
 proto.compare = function compare(target, targetStart = 0, targetEnd = target.length, sourceStart = 0, sourceEnd = this.length) {
     return compareBytes(this, sourceStart, sourceEnd, target, targetStart, targetEnd);
 };
-proto.copy = function copy(target, targetStart = 0, sourceStart = 0, sourceEnd = this.length) {
-    if (sourceEnd > this.length) sourceEnd = this.length;
+// An argument of `copy` as an integer, by Node's rule: a whole number as it is, a fraction rounded down, and 0 for what
+// is no number or past the integers a double holds exactly.
+function copyIndex(v) {
+    if (Number.isInteger(v)) return v;
+    v = +v;
+    return v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Math.floor(v) : 0;
+}
+proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
+    if (!(target instanceof Uint8Array)) {
+        // Another view takes the bytes as they are, into its own bytes.
+        if (!ArrayBuffer.isView(target)) throw codes.ERR_INVALID_ARG_TYPE('target', 'Buffer or Uint8Array', target);
+        target = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
+    }
+    const length = this.length;
+    // Node's rules: no place below zero, and no start of the source past its end.
+    if (targetStart === undefined) targetStart = 0;
+    else if ((targetStart = copyIndex(targetStart)) < 0) throw codes.ERR_OUT_OF_RANGE('targetStart', '>= 0', targetStart);
+    if (sourceStart === undefined) sourceStart = 0;
+    else if ((sourceStart = copyIndex(sourceStart)) < 0 || sourceStart > length) throw codes.ERR_OUT_OF_RANGE('sourceStart', `>= 0 && <= ${length}`, sourceStart);
+    if (sourceEnd === undefined) sourceEnd = length;
+    else if ((sourceEnd = copyIndex(sourceEnd)) < 0) throw codes.ERR_OUT_OF_RANGE('sourceEnd', '>= 0', sourceEnd);
+    if (sourceEnd > length) sourceEnd = length;
     if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
     const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
     // The whole of it goes as it is: no view of the part is made.
-    if (sourceStart === 0 && n === this.length) target.set(this, targetStart);
+    if (sourceStart === 0 && n === length) target.set(this, targetStart);
     else target.set(this.subarray(sourceStart, sourceStart + n), targetStart);
     return n;
 };
