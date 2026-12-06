@@ -256,12 +256,193 @@ bool isAscii(std::string_view in)
     return (any & 0x8080808080808080ull) == 0;
 }
 
+#if defined(__x86_64__)
+/// What this machine has past SSE2 for code that shuffles bytes: 2 with AVX2 and POPCNT, 1 with SSSE3, else 0.
+inline int shuffleLevel() noexcept
+{
+    static const int level = [] {
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt") ? 2 : __builtin_cpu_supports("ssse3") ? 1 : 0;
+    }();
+    return level;
+}
+
+/// The whole blocks of 32 bytes of `p` checked as UTF-8, 32 bytes in a step (the lookup of Keiser and Lemire,
+/// "Validating UTF-8 in less than one instruction per byte"): false when they are not valid. Else `done` is where the
+/// last character that begins in them begins, which the caller checks again with what follows it, and `units` the
+/// UTF-16 units of the text before it.
+__attribute__((target("avx2,popcnt"))) bool validUtf8BlocksAvx2(const unsigned char* p, std::size_t n, std::size_t& done,
+                                                                std::size_t& units)
+{
+    // What two bytes in a row can have wrong, a bit each; three tables give, by the first byte's two nibbles and the
+    // second byte's high one, the errors each allows, and an error all three allow is one.
+    enum : std::uint8_t
+    {
+        kTooShort = 1 << 0,   // a lead byte, then no continuation
+        kTooLong = 1 << 1,    // an ASCII byte, then a continuation
+        kOverlong3 = 1 << 2,  // E0, then below A0
+        kTooLarge = 1 << 3,   // F4, then 90 or more; F5 and above
+        kSurrogate = 1 << 4,  // ED, then A0 or more
+        kOverlong2 = 1 << 5,  // C0 or C1
+        kTooLarge1000 = 1 << 6,
+        kOverlong4 = 1 << 6,  // F0, then below 90
+        kTwoConts = 1 << 7,   // a continuation, then a continuation: right only as byte three or four
+        kCarry = kTooShort | kTooLong | kTwoConts
+    };
+#define PECHKA_ROW(...) _mm256_broadcastsi128_si256(_mm_setr_epi8(__VA_ARGS__))
+#define B(x) char(std::uint8_t(x))
+    const __m256i firstHigh = PECHKA_ROW(B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong),
+                                         B(kTooLong), B(kTwoConts), B(kTwoConts), B(kTwoConts), B(kTwoConts), B(kTooShort | kOverlong2),
+                                         B(kTooShort), B(kTooShort | kOverlong3 | kSurrogate),
+                                         B(kTooShort | kTooLarge | kTooLarge1000 | kOverlong4));
+    const __m256i firstLow = PECHKA_ROW(B(kCarry | kOverlong3 | kOverlong2 | kOverlong4), B(kCarry | kOverlong2), B(kCarry), B(kCarry),
+                                        B(kCarry | kTooLarge), B(kCarry | kTooLarge | kTooLarge1000),
+                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
+                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
+                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
+                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000 | kSurrogate),
+                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000));
+    const __m256i secondHigh = PECHKA_ROW(B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort),
+                                          B(kTooShort),
+                                          B(kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge1000 | kOverlong4),
+                                          B(kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge),
+                                          B(kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge),
+                                          B(kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge), B(kTooShort), B(kTooShort),
+                                          B(kTooShort), B(kTooShort));
+#undef B
+#undef PECHKA_ROW
+    const __m256i nibble = _mm256_set1_epi8(15);
+    // A block that ends inside a character: its last byte a lead, or one of the two before a lead of a longer one.
+    const __m256i mostAtEnd = _mm256_setr_epi8(-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                               -1, -1, -1, -1, -1, -1, char(0xEF), char(0xDF), char(0xBF));
+    __m256i error = _mm256_setzero_si256(), before = _mm256_setzero_si256(), open = _mm256_setzero_si256();
+    std::size_t i = 0, count = 0;
+    for (; i + 32 <= n; i += 32) {
+        const __m256i in = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const std::uint32_t high = std::uint32_t(_mm256_movemask_epi8(in));
+        if (high == 0) {
+            // ASCII: wrong only behind a character the block before left open.
+            error = _mm256_or_si256(error, open);
+            open = _mm256_setzero_si256();
+            before = in;
+            count += 32;
+            continue;
+        }
+        // The bytes one, two and three places before each byte.
+        const __m256i joined = _mm256_permute2x128_si256(before, in, 0x21);
+        const __m256i prev1 = _mm256_alignr_epi8(in, joined, 15), prev2 = _mm256_alignr_epi8(in, joined, 14),
+                      prev3 = _mm256_alignr_epi8(in, joined, 13);
+        const __m256i special = _mm256_and_si256(
+            _mm256_and_si256(_mm256_shuffle_epi8(firstHigh, _mm256_and_si256(_mm256_srli_epi16(prev1, 4), nibble)),
+                             _mm256_shuffle_epi8(firstLow, _mm256_and_si256(prev1, nibble))),
+            _mm256_shuffle_epi8(secondHigh, _mm256_and_si256(_mm256_srli_epi16(in, 4), nibble)));
+        // Two continuations in a row are right exactly where the byte two before leads three or four bytes, or the
+        // byte three before leads four.
+        const __m256i third = _mm256_subs_epu8(prev2, _mm256_set1_epi8(char(0xE0 - 0x80)));
+        const __m256i fourth = _mm256_subs_epu8(prev3, _mm256_set1_epi8(char(0xF0 - 0x80)));
+        const __m256i must = _mm256_and_si256(_mm256_or_si256(third, fourth), _mm256_set1_epi8(char(0x80)));
+        error = _mm256_or_si256(error, _mm256_xor_si256(must, special));
+        open = _mm256_subs_epu8(in, mostAtEnd);
+        before = in;
+        // A unit for each byte that begins a character, and one more for a lead of four.
+        const std::uint32_t conts = high & ~std::uint32_t(_mm256_movemask_epi8(_mm256_cmpgt_epi8(in, _mm256_set1_epi8(char(0xBF)))));
+        const std::uint32_t four =
+            std::uint32_t(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_max_epu8(in, _mm256_set1_epi8(char(0xF0))), in)));
+        count += 32 - unsigned(__builtin_popcount(conts)) + unsigned(__builtin_popcount(four));
+    }
+    if (!_mm256_testz_si256(error, error))
+        return false;
+    // Back to where the last character begins: at most three continuations behind it are its own.
+    std::size_t at = i;
+    if (at) {
+        --at;
+        for (int k = 0; k < 3 && at > 0 && (p[at] & 0xC0) == 0x80; ++k)
+            --at;
+        if ((p[at] & 0xC0) == 0x80)
+            return false;  // four continuations in a row, or text that begins with one
+        count -= 1 + (p[at] >= 0xF0);
+    }
+    done = at;
+    units = count;
+    return true;
+}
+
+/// For each choice among eight 16-bit lanes (a bit each), the shuffle that puts the chosen ones first, in order.
+struct PackLanes
+{
+    alignas(16) std::uint8_t at[256][16];
+};
+const PackLanes& packLanes() noexcept
+{
+    static const PackLanes table = [] {
+        PackLanes t;
+        for (unsigned mask = 0; mask < 256; ++mask) {
+            unsigned k = 0;
+            for (unsigned lane = 0; lane < 8; ++lane) {
+                if (mask & (1u << lane)) {
+                    t.at[mask][2 * k] = std::uint8_t(2 * lane);
+                    t.at[mask][2 * k + 1] = std::uint8_t(2 * lane + 1);
+                    ++k;
+                }
+            }
+            for (; k < 8; ++k)
+                t.at[mask][2 * k] = t.at[mask][2 * k + 1] = 0x80;
+        }
+        return t;
+    }();
+    return table;
+}
+
+/// Valid UTF-8 from `p + i` on (a character begins there) decoded into `o`, 16 bytes in a step, while a step's bytes
+/// are all of characters of one or two bytes and `o` has room for 16 units before `end`; where it stopped: at the
+/// beginning of a character.
+__attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsigned char* p, std::size_t i, std::size_t n, char16_t*& o,
+                                                                     const char16_t* end)
+{
+    const PackLanes& pack = packLanes();
+    while (i + 17 <= n && end - o >= 16) {
+        const __m128i in = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+        const unsigned high = unsigned(_mm_movemask_epi8(in));
+        if (high == 0) {
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(o), _mm256_cvtepu8_epi16(in));
+            o += 16;
+            i += 16;
+            continue;
+        }
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xE0))), in)))
+            break;  // a character of three or four bytes: the caller's
+        // Each byte with the one behind it as the unit they would make; kept where the byte is no continuation.
+        const __m128i lead = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xC0))), in);
+        const unsigned leads = unsigned(_mm_movemask_epi8(lead));
+        const __m256i cur = _mm256_cvtepu8_epi16(in);
+        const __m256i next = _mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + 1)));
+        const __m256i two = _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(cur, _mm256_set1_epi16(0x1F)), 6),
+                                            _mm256_and_si256(next, _mm256_set1_epi16(0x3F)));
+        const __m256i units = _mm256_blendv_epi8(cur, two, _mm256_cvtepi8_epi16(lead));
+        const unsigned keep = ~(high & ~leads) & 0xFFFFu;
+        const unsigned first = keep & 0xFF, second = keep >> 8;
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(o),
+                         _mm_shuffle_epi8(_mm256_castsi256_si128(units), _mm_load_si128(reinterpret_cast<const __m128i*>(pack.at[first]))));
+        o += __builtin_popcount(first);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_shuffle_epi8(_mm256_extracti128_si256(units, 1),
+                                                                         _mm_load_si128(reinterpret_cast<const __m128i*>(pack.at[second]))));
+        o += __builtin_popcount(second);
+        i += 16 + (leads >> 15);  // a lead in the last place took the byte behind the step
+    }
+    return i;
+}
+#endif
+
 /// True when `in` is valid UTF-8 (the WHATWG decoder would change nothing), with its length in UTF-16 units.
 bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
 {
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
     std::size_t i = 0, units = 0;
+#if defined(__x86_64__)
+    if (n >= 64 && shuffleLevel() == 2 && !validUtf8BlocksAvx2(p, n, i, units))
+        return false;
+#endif
     while (i < n) {
         if (i + 8 <= n) {
             std::uint64_t w;
@@ -306,11 +487,24 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
 }
 
 /// Valid UTF-8 of `units` UTF-16 units, decoded straight into `o`.
-void writeValidUtf8(std::string_view in, char16_t* o)
+void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size_t units)
 {
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
+#if defined(__x86_64__)
+    const bool wide = n >= 64 && shuffleLevel() == 2;
+    const char16_t* const end = o + units;
+    std::size_t next = 0;  // where the wide steps are tried again
+#endif
     for (std::size_t i = 0; i < n;) {
+#if defined(__x86_64__)
+        if (wide && i >= next) {
+            i = writeShortUtf8Avx2(p, i, n, o, end);
+            next = i + 16;  // (it stopped at a longer character, or near the end: some characters one by one first)
+            if (i >= n)
+                break;
+        }
+#endif
         if (i + 8 <= n) {
             std::uint64_t w;
             std::memcpy(&w, p + i, 8);
@@ -542,7 +736,7 @@ Value validUtf8String(script::Context& ctx, std::string_view in)
     std::size_t units = 0;
     for (std::size_t i = 0; i < n; ++i)
         units += (p[i] & 0xC0) != 0x80 ? (p[i] >= 0xF0 ? 2 : 1) : 0;
-    return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o); });
+    return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o, units); });
 }
 
 Value asciiString(script::Context& ctx, std::string_view in)
@@ -630,6 +824,55 @@ inline bool hexBlock(const char* p, __m128i& out)
 }
 #endif
 
+#if defined(__x86_64__)
+/// The hex digits of `in` (a byte each) in pairs as bytes into `out`, 64 digits in a step, up to a step that has
+/// anything else; the count of bytes made.
+__attribute__((target("avx2"))) std::size_t decodeHexBlocksAvx2(const char* in, std::size_t pairs, unsigned char* out)
+{
+    const __m256i zero = _mm256_set1_epi8('0'), nine = _mm256_set1_epi8(9), lower = _mm256_set1_epi8(0x20), a = _mm256_set1_epi8('a'),
+                  five = _mm256_set1_epi8(5), ten = _mm256_set1_epi8(10);
+    // In each pair the first digit is sixteen times its value: the two as one 16-bit sum.
+    const __m256i weights = _mm256_set1_epi16(0x0110);
+    std::size_t i = 0;
+    for (; i + 32 <= pairs; i += 32) {
+        __m256i half[2];
+        __m256i good = _mm256_set1_epi8(-1);
+        for (int k = 0; k < 2; ++k) {
+            const __m256i c = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(in + 2 * i + 32 * k));
+            const __m256i digit = _mm256_sub_epi8(c, zero), letter = _mm256_sub_epi8(_mm256_or_si256(c, lower), a);
+            // At most a bound, unsigned: the smaller of the two is the byte itself.
+            const __m256i isDigit = _mm256_cmpeq_epi8(_mm256_min_epu8(digit, nine), digit);
+            const __m256i isLetter = _mm256_cmpeq_epi8(_mm256_min_epu8(letter, five), letter);
+            good = _mm256_and_si256(good, _mm256_or_si256(isDigit, isLetter));
+            half[k] = _mm256_maddubs_epi16(_mm256_blendv_epi8(_mm256_add_epi8(letter, ten), digit, isDigit), weights);
+        }
+        if (_mm256_movemask_epi8(good) != -1)
+            break;
+        // Packing takes the two halves of each side in turn: the middle quarters change places.
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + i), _mm256_permute4x64_epi64(_mm256_packus_epi16(half[0], half[1]), 0xD8));
+    }
+    return i;
+}
+
+/// Whole steps of 32 bytes of `in` as 64 lower case hex digits each into `out`; the count of bytes taken.
+__attribute__((target("avx2"))) std::size_t encodeHexBlocksAvx2(const char* in, std::size_t size, std::uint8_t* out)
+{
+    const __m256i digits = _mm256_broadcastsi128_si256(_mm_setr_epi8('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'));
+    const __m256i nibble = _mm256_set1_epi8(15);
+    std::size_t i = 0;
+    for (; i + 32 <= size; i += 32) {
+        const __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(in + i));
+        const __m256i hi = _mm256_shuffle_epi8(digits, _mm256_and_si256(_mm256_srli_epi16(b, 4), nibble));
+        const __m256i lo = _mm256_shuffle_epi8(digits, _mm256_and_si256(b, nibble));
+        // Interleaved within each half of the 32 bytes: the first halves of both, then the second.
+        const __m256i x = _mm256_unpacklo_epi8(hi, lo), y = _mm256_unpackhi_epi8(hi, lo);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + 2 * i), _mm256_permute2x128_si256(x, y, 0x20));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + 2 * i + 32), _mm256_permute2x128_si256(x, y, 0x31));
+    }
+    return i;
+}
+#endif
+
 /// The value of a hex digit, -1 for any other character.
 inline int hexDigit(unsigned c) noexcept
 {
@@ -660,6 +903,10 @@ std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
         vst1q_u8(out + i, vorrq_u8(vshlq_n_u8(hi, 4), lo));
     }
 #elif defined(__x86_64__)
+    if constexpr (sizeof(C) == 1) {
+        if (shuffleLevel() == 2)
+            i = decodeHexBlocksAvx2(reinterpret_cast<const char*>(in.data()), pairs, out);
+    }
     // 32 characters to 16 bytes; a block with anything else goes to the loop below, which stops at it.
     for (; i + 16 <= pairs; i += 16) {
         __m128i bytes;
@@ -669,7 +916,8 @@ std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
     }
 #endif
     for (; i < pairs; ++i) {
-        const int hi = hexDigit(std::make_unsigned_t<C>(in[2 * i])), lo = hexDigit(std::make_unsigned_t<C>(in[2 * i + 1]));
+        // (Only the low byte of a unit counts, as in Node and Bun.)
+        const int hi = hexDigit(in[2 * i] & 0xFF), lo = hexDigit(in[2 * i + 1] & 0xFF);
         if ((hi | lo) < 0)
             break;
         out[i] = static_cast<unsigned char>(hi * 16 + lo);
@@ -693,6 +941,8 @@ void encodeHexBytes(std::string_view in, std::uint8_t* out)
     }
 #elif defined(__x86_64__)
     // A nibble's digit is '0' on from it, and 'a' - '0' - 10 more from ten on.
+    if (shuffleLevel() == 2)
+        i = encodeHexBlocksAvx2(in.data(), in.size(), out);
     const __m128i nibble = _mm_set1_epi8(15), nine = _mm_set1_epi8(9), zero = _mm_set1_epi8('0'), past = _mm_set1_epi8('a' - '0' - 10);
     for (; i + 16 <= in.size(); i += 16) {
         const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in.data() + i));
@@ -778,16 +1028,6 @@ std::size_t decodeBase64Blocks(const C* in, std::size_t n, const signed char* ta
     return i;
 }
 #elif defined(__x86_64__)
-/// What this machine has past SSE2 for the base64 blocks, which need byte shuffles: 2 with AVX2, 1 with SSSE3, else 0.
-inline int shuffleLevel() noexcept
-{
-    static const int level = [] {
-        __builtin_cpu_init();
-        return __builtin_cpu_supports("avx2") ? 2 : __builtin_cpu_supports("ssse3") ? 1 : 0;
-    }();
-    return level;
-}
-
 /// For each sextet, what to add to it for its character, by a code worked out from it: 13 below 26, 0 below 52, then
 /// 1 to 12.
 __attribute__((target("ssse3"))) inline __m128i base64Offsets(const char* alphabet)
@@ -1112,6 +1352,33 @@ void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
 
 /// A string argument as bytes when it is kept so (`Value::latin1`), else as its UTF-16 units; a value that is no
 /// string as the units of its text, in `owned`.
+/// The last place at or before `from` where `needle` (not empty, no longer than `hay`) begins in `hay`, or npos.
+std::size_t findLast(std::string_view hay, std::string_view needle, std::size_t from)
+{
+    // The places where it may begin are those before `end`; its first byte is looked for backwards among them.
+    std::size_t end = std::min(from, hay.size() - needle.size()) + 1;
+    const char first = needle[0];
+    while (end > 0) {
+#if defined(__linux__)
+        const void* hit = ::memrchr(hay.data(), static_cast<unsigned char>(first), end);
+        if (!hit)
+            break;
+        const std::size_t i = std::size_t(static_cast<const char*>(hit) - hay.data());
+#else
+        std::size_t i = end;
+        while (i > 0 && hay[i - 1] != first)
+            --i;
+        if (i == 0)
+            break;
+        --i;
+#endif
+        if (needle.size() == 1 || std::memcmp(hay.data() + i + 1, needle.data() + 1, needle.size() - 1) == 0)
+            return i;
+        end = i;
+    }
+    return std::string_view::npos;
+}
+
 struct TextArg
 {
     std::string_view bytes;       ///< `data()` null: use `units`
@@ -1141,7 +1408,7 @@ script::Value utf8String(script::Context& ctx, std::string_view bytes)
         return asciiString(ctx, bytes);
     std::size_t units = 0;
     if (validUtf8Units(bytes, units))
-        return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(bytes, o); });
+        return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(bytes, o, units); });
     std::string out;
     sanitizeUtf8(bytes, out, false, false, nullptr);
     return validUtf8String(ctx, out);
@@ -1334,7 +1601,7 @@ void installTextNatives(Runtime& rt, Value& native)
         // Valid text (nearly all of it): counted in one pass and decoded in the next, with no checked copy between.
         std::size_t units = 0;
         if (validUtf8Units(in, units)) {
-            Value text = ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o); });
+            Value text = ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o, units); });
             if (!stream)
                 return text;
             return ctx.array({text, bytesValue(ctx, nullptr, 0)});
@@ -1490,6 +1757,40 @@ void installTextNatives(Runtime& rt, Value& native)
         const std::string_view in = viewOf(ci, 0);
         return ctx.strFill8(in.size() * 2, [&](std::uint8_t* out) { encodeHexBytes(in, out); });
     }, 3);
+    // compareBytes(a, aStart, aEnd, b, bStart, bEnd) -> -1, 0 or 1: the two ranges (clamped to their views) in the
+    // order of their bytes, the shorter first when it begins the longer.
+    def(ctx, text, "compareBytes", [](CallInfo& ci) -> Value {
+        const std::string_view a = viewOf(ci, 0), b = viewOf(ci, 3);
+        const std::size_t n = std::min(a.size(), b.size());
+        const int c = n ? std::memcmp(a.data(), b.data(), n) : 0;
+        return Value(std::int32_t(c < 0 ? -1 : c > 0 ? 1 : a.size() < b.size() ? -1 : a.size() > b.size() ? 1 : 0));
+    }, 6);
+    // indexOfBytes(view, needle, from, last) -> the first place at or after `from` where `needle` (a byte, or a view
+    // that is not empty) is in `view`, or with `last` the last place at or before `from`; -1 when there is none.
+    def(ctx, text, "indexOfBytes", [](CallInfo& ci) -> Value {
+        const Value::Bytes whole = ci.arg(0).bytes();
+        const std::string_view hay(reinterpret_cast<const char*>(whole.data), whole.size);
+        const Value what = ci.arg(1);
+        char one = 0;
+        std::string_view needle(&one, 1);
+        if (what.isNumber()) {
+            one = char(std::uint8_t(what.toInt()));
+        } else {
+            const Value::Bytes b = what.bytes();
+            needle = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+        }
+        const double from = ci.arg(2).toDouble();
+        std::size_t at = std::string_view::npos;
+        if (needle.empty() || needle.size() > hay.size()) {
+            // nowhere
+        } else if (ci.arg(3).toBool()) {
+            if (from >= 0)
+                at = findLast(hay, needle, from >= double(hay.size()) ? hay.size() : std::size_t(from));
+        } else if (!(from >= double(hay.size()))) {
+            at = hay.find(needle, from > 0 ? std::size_t(from) : 0);
+        }
+        return at == std::string_view::npos ? Value(std::int32_t(-1)) : at <= 0x7FFFFFFFu ? Value(std::int32_t(at)) : Value(double(at));
+    }, 4);
     // decodeHex(string): pairs of hex digits up to the first that is not one (Node's rule).
     def(ctx, text, "decodeHex", [&ctx](CallInfo& ci) -> Value {
         const TextArg in(ci.arg(0));

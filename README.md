@@ -583,7 +583,9 @@ the executable as code images. The plan is `../match-bun.md`; what is done is in
 2. pechka's own modules start from images of their compiled code, made when pechka is built (libscript
    `Context::loadImage`, T0-27): no parse and no compile at the start.
 3. base64 and hex are encoded and decoded 48 and 16 bytes at a time (NEON), into and from strings of one byte a
-   character (T0-28).
+   character (T0-28). On x86-64 with AVX2, hex goes 32 bytes at a time, UTF-8 is checked 32 bytes at a time and
+   text of one and two bytes a character is written 16 bytes at a time. `Buffer.compare`, `equals`, `indexOf`,
+   `lastIndexOf` and `includes` over long ranges are one native call.
 4. A fetch response makes its stream and its Headers object only when the program reads them.
 5. Worker messages reuse one writer, one reader and one receive buffer.
 6. A server request costs little until the handler asks: the header lines cross to JavaScript as one string, and the

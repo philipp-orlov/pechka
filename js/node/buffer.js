@@ -142,6 +142,11 @@ Buffer.compare = function compare(a, b) {
     return compareBytes(a, 0, a.length, b, 0, b.length);
 };
 function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
+    // Whole ranges inside two byte arrays are compared by the native at once; short ones, and anything else, here.
+    if (aEnd - aStart >= 32 && bEnd - bStart >= 32 && aStart >>> 0 === aStart && aEnd >>> 0 === aEnd && bStart >>> 0 === bStart &&
+        bEnd >>> 0 === bEnd && a instanceof Uint8Array && b instanceof Uint8Array && aEnd <= a.length && bEnd <= b.length) {
+        return text.compareBytes(a, aStart, aEnd, b, bStart, bEnd);
+    }
     const n = Math.min(aEnd - aStart, bEnd - bStart);
     for (let i = 0; i < n; i++) {
         const x = a[aStart + i], y = b[bStart + i];
@@ -202,7 +207,7 @@ proto.toString = function toString(encoding, start, end) {
 proto.toLocaleString = proto.toString;
 proto.equals = function equals(other) {
     if (!(other instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('otherBuffer', 'Buffer or Uint8Array', other);
-    return this === other || compareBytes(this, 0, this.length, other, 0, other.length) === 0;
+    return this === other || (this.length === other.length && compareBytes(this, 0, this.length, other, 0, other.length) === 0);
 };
 proto.compare = function compare(target, targetStart = 0, targetEnd = target.length, sourceStart = 0, sourceEnd = this.length) {
     return compareBytes(this, sourceStart, sourceEnd, target, targetStart, targetEnd);
@@ -253,24 +258,43 @@ proto.fill = function fill(value, offset = 0, end = this.length, encoding) {
         Uint8Array.prototype.fill.call(this, 0, offset, end);
         return this;
     }
-    for (let i = offset, j = 0; i < end; i++, j = (j + 1) % bytes.length) this[i] = bytes[j];
+    // The pattern once, then what is filled copied behind itself, twice as much each time.
+    let filled = Math.min(bytes.length, end - offset);
+    for (let j = 0; j < filled; j++) this[offset + j] = bytes[j];
+    while (filled > 0 && offset + filled < end) {
+        const more = Math.min(filled, end - offset - filled);
+        this.copyWithin(offset + filled, offset, offset + more);
+        filled += more;
+    }
     return this;
 };
 function indexOfImpl(buf, value, byteOffset, encoding, last) {
     if (typeof byteOffset === 'string') { encoding = byteOffset; byteOffset = undefined; }
     const len = buf.length;
-    let from = byteOffset === undefined ? (last ? len - 1 : 0) : Number(byteOffset);
-    if (Number.isNaN(from)) from = last ? len - 1 : 0;
+    let from = byteOffset === undefined ? NaN : Number(byteOffset);
+    const whole = Number.isNaN(from);  // no place given: all of it
+    if (whole) from = last ? len - 1 : 0;
+    from = Math.trunc(from);
     if (from < 0) from = len + from;
+    // A few bytes are looked at here; the native takes the rest of a byte array at once.
+    const bytes = buf instanceof Uint8Array;
     if (typeof value === 'number') {
         value &= 255;
-        if (last) { for (let i = Math.min(from, len - 1); i >= 0; i--) if (buf[i] === value) return i; }
-        else { for (let i = Math.max(from, 0); i < len; i++) if (buf[i] === value) return i; }
-        return -1;
+        if (last) {
+            let i = Math.min(from, len - 1);
+            const near = bytes ? Math.max(i - 16, -1) : -1;
+            for (; i > near; i--) if (buf[i] === value) return i;
+            return i >= 0 ? text.indexOfBytes(buf, value, i, true) : -1;
+        }
+        let i = Math.max(from, 0);
+        const near = bytes ? Math.min(i + 16, len) : len;
+        for (; i < near; i++) if (buf[i] === value) return i;
+        return i < len ? text.indexOfBytes(buf, value, i, false) : -1;
     }
     const needle = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
     const n = needle.length;
-    if (n === 0) return last ? Math.min(from, len) : Math.min(Math.max(from, 0), len);
+    if (n === 0) return whole && last ? len : Math.min(Math.max(from, 0), len);  // nothing is found at the place itself
+    if (bytes && len >= 64 && needle instanceof Uint8Array) return text.indexOfBytes(buf, needle, from, last);
     if (last) {
         for (let i = Math.min(from, len - n); i >= 0; i--) {
             let j = 0;
