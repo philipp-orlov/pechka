@@ -12,7 +12,8 @@
 // lives and dies as one there (an instance, a host function, a table or a global of the host's) has a life object,
 // each handle and each exported function holds the life object of what it stands for, a life object holds those of
 // what its instance, table or global refers to (libwasm says when that changes: wasm::LifeHooks), and the life object
-// of a host function holds the JavaScript function. The C++ side keeps only that function's identity.
+// of a host function holds the JavaScript function. The C++ side keeps only that function's identity. An object that
+// a table or a global holds as externref is held the same way, by the life object of that table or global (`Externs`).
 //   init(CompileError, LinkError, RuntimeError, memoryGrew): the error classes, and a function that is called with
 //     the WebAssembly.Memory object of a memory that grew
 //   adopt(handle, object): `object` stands for the handle's function, memory, table or global from now on (not for a
@@ -89,6 +90,140 @@ struct Anchor
 };
 const char Anchor::typeKey = 0;
 
+struct Life;
+struct Externs;
+struct State;
+
+/// An address -> a pointer, in one block with no node for each entry: an entry comes and goes with every value that
+/// passes through WebAssembly once.
+template <class T>
+class AddressMap
+{
+public:
+    T* find(const void* key) const noexcept
+    {
+        if (!count_)
+            return nullptr;
+        for (std::size_t i = home(key);; i = (i + 1) & mask_) {
+            if (slots_[i].key == key)
+                return slots_[i].value;
+            if (!slots_[i].key)
+                return nullptr;
+        }
+    }
+    /// `key` is not in it yet.
+    void insert(const void* key, T* value)
+    {
+        if ((count_ + 1) * 2 > slots_.size())  // (half full at most: the entries next to one another stay few)
+            resize(slots_.empty() ? 16 : slots_.size() * 2);
+        place(key, value);
+        ++count_;
+    }
+    /// Takes `key` out if it stands for `value`.
+    void erase(const void* key, const T* value) noexcept
+    {
+        if (!count_)
+            return;
+        std::size_t i = home(key);
+        for (;; i = (i + 1) & mask_) {
+            if (slots_[i].key == key)
+                break;
+            if (!slots_[i].key)
+                return;
+        }
+        if (slots_[i].value != value)
+            return;
+        --count_;
+        // What was put past this place because of it moves up, so that every entry is found from its own place on.
+        for (;;) {
+            std::size_t j = i;
+            for (;;) {
+                j = (j + 1) & mask_;
+                if (!slots_[j].key) {
+                    slots_[i].key = nullptr;
+                    if (slots_.size() > 1024 && count_ * 16 < slots_.size()) {
+                        try {
+                            resize(slots_.size() / 4);
+                        } catch (...) {
+                            // (It stays as large as it was.)
+                        }
+                    }
+                    return;
+                }
+                const std::size_t k = home(slots_[j].key);
+                if (i <= j ? (k <= i || k > j) : (k <= i && k > j))
+                    break;
+            }
+            slots_[i] = slots_[j];
+            i = j;
+        }
+    }
+
+private:
+    struct Slot
+    {
+        const void* key = nullptr;
+        T* value = nullptr;
+    };
+    std::size_t home(const void* key) const noexcept
+    {
+        std::uint64_t x = std::uint64_t(reinterpret_cast<std::uintptr_t>(key));
+        x ^= x >> 31;
+        x *= 0x9E3779B97F4A7C15ull;
+        return std::size_t(x >> 32) & mask_;
+    }
+    void place(const void* key, T* value) noexcept
+    {
+        std::size_t i = home(key);
+        while (slots_[i].key)
+            i = (i + 1) & mask_;
+        slots_[i].key = key;
+        slots_[i].value = value;
+    }
+    void resize(std::size_t size)
+    {
+        std::vector<Slot> old(size);
+        old.swap(slots_);
+        mask_ = size - 1;
+        for (const Slot& slot : old)
+            if (slot.key)
+                place(slot.key, slot.value);
+    }
+    std::vector<Slot> slots_;
+    std::size_t count_ = 0;
+    std::size_t mask_ = 0;
+};
+
+/// A JavaScript value that WebAssembly holds as externref: see Externs.
+struct ExternCell
+{
+    /// That a life object holds the cell's value, for the tables and globals of one holder that hold the cell.
+    struct Hold
+    {
+        const void* holder = nullptr;  ///< the holder's lifeKey(); null: no hold
+        Life* life = nullptr;
+        std::uint32_t place = 0;  ///< the value's place in the life's bag
+        std::size_t count = 0;    ///< the holder's tables and globals that hold the cell
+    };
+    enum class Is : std::uint8_t
+    {
+        Strong,  ///< `value` is the value
+        Weak,    ///< the value is known by identity: the life objects that hold it keep it
+        Dead,    ///< those life objects went while their tables still had the cell: it reads as undefined
+    };
+    Value value;
+    const void* id = nullptr;
+    script::Type type = script::Type::Undefined;
+    Externs* owner = nullptr;
+    std::size_t held = 0;     ///< the tables and globals that hold it
+    std::size_t paired = 0;   ///< those of them a life object's hold stands for
+    std::uint32_t holds = 0;  ///< the life objects that hold the value: `one`, and the rest in Externs::others
+    Hold one;
+    Is is = Is::Strong;
+    bool cyclic = false;  ///< an object or a function: what may reach a handle of WebAssembly's again
+    bool loose = false;   ///< in `loose`
+};
+
 /// The life object of each thing of libwasm's that lives and dies as one (its `lifeKey()`), holding none of them: an
 /// entry goes when libwasm says the thing ended, or when the life object is collected.
 struct Lives
@@ -97,9 +232,18 @@ struct Lives
     {
         const void* cell;
         script::Type type;
-        const void* life;
+        Life* life;
     };
     std::unordered_map<const void*, Entry> map;
+    const void* lastKey = nullptr;  ///< the entry asked for last, for the next ask
+    Life* last = nullptr;
+    void forget(const void* key) noexcept
+    {
+        if (lastKey == key) {
+            lastKey = nullptr;
+            last = nullptr;
+        }
+    }
 };
 
 /// A JavaScript function that WebAssembly imports, as the host function made for it knows it: by identity. The
@@ -111,45 +255,86 @@ struct Imported
     bool alive = true;
 };
 
-/// What a life object stands for. It holds the table, which may outlive the State.
+/// What a life object stands for. It holds the table, which may outlive the State. The life object holds the
+/// externref values that the tables and globals of its thing have, each at a place (`Context::holdAt`): a value put in
+/// or taken out costs the same however many there are.
 struct Life
 {
     std::shared_ptr<Lives> table;
     const void* key;
+    const void* self = nullptr;  ///< the life object, by identity
+    script::Type selfType = script::Type::Undefined;
     std::shared_ptr<Imported> imported;  ///< of a host function
+    std::vector<ExternCell*> places;     ///< the cell whose value is at each place, or null
+    std::uint32_t used = 0;
+    bool gone = false;  ///< libwasm ended what this stands for: the life object is not touched any more
     static const char typeKey;
     Life(std::shared_ptr<Lives> t, const void* k) : table(std::move(t)), key(k) {}
     Life(const Life&) = delete;
     Life& operator=(const Life&) = delete;
-    ~Life()
+    ~Life();
+
+    /// The life object holds `v` for the cell `c` from now on; the place.
+    std::uint32_t put(script::Context& ctx, const Value& v, ExternCell* c)
     {
-        if (imported)
-            imported->alive = false;
-        const auto it = table->map.find(key);
-        if (it != table->map.end() && it->second.life == this)
-            table->map.erase(it);
+        const Value object = Value::fromIdentity(selfType, self);
+        const std::uint32_t place = ctx.holdAt(object, v);
+        if (place >= places.size()) {
+            try {
+                places.resize(std::size_t(place) + 1, nullptr);
+            } catch (...) {
+                ctx.unholdAt(object, place);
+                throw;
+            }
+        }
+        places[place] = c;
+        ++used;
+        return place;
+    }
+    /// The place is free again. With `live`, the life object lets go of the value; without, it is left alone (it is
+    /// the collector's, or gone with the context).
+    void take(script::Context* ctx, std::uint32_t place) noexcept
+    {
+        places[place] = nullptr;
+        --used;
+        if (ctx)
+            ctx->unholdAt(Value::fromIdentity(selfType, self), place);
     }
 };
 const char Life::typeKey = 0;
 
 /// The JavaScript values that WebAssembly holds as externref. A value has a cell (one for each object, however often it
-/// goes in); the engine says how many tables and globals hold the cell (wasm::ExternRefHooks). A cell that none holds
-/// may still be in a parameter, a local or a result of running code, so it stays until no WebAssembly runs (`depth`),
-/// and then it is free for the next value. The cells outlive the State while a table or a global still holds one.
+/// goes in); the engine says how many tables and globals hold the cell, and whose they are (wasm::ExternRefHooks). A
+/// cell that none holds may still be in a parameter, a local or a result of running code, so it stays until no
+/// WebAssembly runs (`depth`), and then it is free for the next value. The cells outlive the State while a table or a
+/// global still holds one.
+///
+/// A cell keeps its value only while running code may have it, and for good only when the value is no object. An
+/// object in a table would otherwise be a root: one that reaches a handle of that table's instance again -- a
+/// closure over its exports, say -- would keep the instance and itself. What holds such a value is the life object
+/// of each holder whose tables and globals have the cell (`ExternCell::Hold`); the cell knows it by identity.
 struct Externs
 {
-    struct Cell
+    using Cell = ExternCell;
+    struct Pair
     {
-        Value value;
-        const void* id = nullptr;
-        Externs* owner = nullptr;
-        std::size_t held = 0;  ///< the tables and globals that hold it
-        bool loose = false;    ///< in `loose`
+        const Cell* cell;
+        const void* holder;
+        bool operator==(const Pair& o) const noexcept { return cell == o.cell && holder == o.holder; }
+    };
+    struct PairHash
+    {
+        std::size_t operator()(const Pair& p) const noexcept
+        {
+            return std::hash<const void*>()(p.cell) * 0x9E3779B97F4A7C15ull ^ std::hash<const void*>()(p.holder);
+        }
     };
     std::deque<Cell> cells;
     std::vector<Cell*> spare;
     std::vector<Cell*> loose;  ///< cells to look at when no WebAssembly runs: what none holds is let go of
-    std::unordered_map<const void*, Cell*> byId;
+    AddressMap<Cell> byId;
+    std::unordered_map<Pair, Cell::Hold, PairHash> others;  ///< the holds of a cell past its first
+    State* state = nullptr;                                 ///< null once the State went
     std::size_t heldCells = 0;
     int depth = 0;        ///< calls from JavaScript that are in WebAssembly or between a value and its place
     bool closed = false;  ///< the State went: the values are gone, the cells stay while they are held
@@ -158,9 +343,15 @@ struct Externs
     {
         const void* id = v.isUndefined() ? static_cast<const void*>(this) : v.identity();  // (one cell for undefined too)
         if (id) {
-            const auto it = byId.find(id);
-            if (it != byId.end())
-                return it->second;
+            if (Cell* c = byId.find(id)) {
+                if (c->is == Cell::Is::Weak) {
+                    // Running code gets the cell: its value stays whatever becomes of the tables that have it.
+                    c->value = v;
+                    c->is = Cell::Is::Strong;
+                    toLoose(c);
+                }
+                return c;
+            }
         }
         Cell* c;
         if (!spare.empty()) {
@@ -174,7 +365,7 @@ struct Externs
         try {
             loose.push_back(c);
             if (id)
-                byId.emplace(id, c);
+                byId.insert(id, c);
         } catch (...) {
             if (!loose.empty() && loose.back() == c)
                 loose.pop_back();
@@ -184,7 +375,72 @@ struct Externs
         c->loose = true;
         c->value = v;
         c->id = id;
+        c->type = v.type();
+        c->cyclic = v.isObject() || v.isFunction();
+        c->is = Cell::Is::Strong;
         return c;
+    }
+
+    /// The value of a cell, as a new reference.
+    static Value valueOf(const Cell* c) noexcept
+    {
+        switch (c->is) {
+            case Cell::Is::Strong: return c->value;
+            case Cell::Is::Weak: return Value::fromIdentity(c->type, c->id);
+            default: return Value::undefined();
+        }
+    }
+
+    Cell::Hold* holdOf(Cell* c, const void* holder) noexcept
+    {
+        if (c->one.holder == holder)
+            return &c->one;
+        if (c->holds > (c->one.holder ? 1u : 0u)) {
+            const auto it = others.find(Pair{c, holder});
+            if (it != others.end())
+                return &it->second;
+        }
+        return nullptr;
+    }
+    void dropHold(Cell* c, const void* holder) noexcept
+    {
+        if (c->one.holder == holder)
+            c->one = Cell::Hold();
+        else
+            others.erase(Pair{c, holder});
+        --c->holds;
+    }
+    /// Nothing keeps the value of a cell that tables still have: it is not found for a value any more, and reads as
+    /// undefined.
+    void die(Cell* c) noexcept
+    {
+        if (c->id) {
+            byId.erase(c->id, c);
+            c->id = nullptr;
+        }
+        c->is = Cell::Is::Dead;
+    }
+    /// The life object `life` went, and its bag with it: its hold on the cell is no more.
+    void lifeEnded(Cell* c, const Life* life) noexcept
+    {
+        Cell::Hold* h = holdOf(c, life->key);
+        if (!h || h->life != life)
+            return;
+        c->paired -= h->count;
+        dropHold(c, life->key);
+        if (c->is == Cell::Is::Weak && !c->holds)
+            die(c);
+    }
+    void toLoose(Cell* c) noexcept
+    {
+        if (c->loose)
+            return;
+        c->loose = true;
+        try {
+            loose.push_back(c);
+        } catch (...) {
+            c->loose = false;  // (it stays a cell until the State goes)
+        }
     }
 
     void sweep() noexcept
@@ -194,56 +450,50 @@ struct Externs
             Cell* c = loose.back();
             loose.pop_back();
             c->loose = false;
-            if (c->held)
+            if (c->held) {
+                // Life objects hold the value for every place that has the cell: the cell lets go of it.
+                if (c->is == Cell::Is::Strong && c->cyclic && c->holds && c->paired == c->held) {
+                    c->is = Cell::Is::Weak;
+                    c->value = Value();
+                }
                 continue;
+            }
             if (c->id) {
-                const auto it = byId.find(c->id);
-                if (it != byId.end() && it->second == c)
-                    byId.erase(it);
+                byId.erase(c->id, c);
                 c->id = nullptr;
             }
             Value gone = std::move(c->value);
             c->value = Value();
+            c->is = Cell::Is::Strong;
+            c->cyclic = false;
+            c->paired = 0;
             spare.push_back(c);
         }
     }
 
-    static void retain(void* ref, std::size_t count)
-    {
-        Cell* c = static_cast<Cell*>(ref);
-        if (!c->held)
-            ++c->owner->heldCells;
-        c->held += count;
-    }
-    static void release(void* ref, std::size_t count)
-    {
-        Cell* c = static_cast<Cell*>(ref);
-        Externs* e = c->owner;
-        c->held -= count;
-        if (c->held)
-            return;
-        --e->heldCells;
-        if (e->closed) {
-            if (!e->heldCells)
-                delete e;
-            return;
-        }
-        if (!c->loose) {
-            c->loose = true;
-            try {
-                e->loose.push_back(c);
-            } catch (...) {
-                c->loose = false;  // (it stays a cell until the State goes)
-            }
-        }
-        if (!e->depth)
-            e->sweep();
-    }
+    static void retain(void* ref, std::size_t count, const void* holder) noexcept;
+    static void release(void* ref, std::size_t count, const void* holder) noexcept;
 };
 
-struct State;
+Life::~Life()
+{
+    if (imported)
+        imported->alive = false;
+    if (used)
+        for (ExternCell* c : places)
+            if (c)
+                c->owner->lifeEnded(c, this);
+    if (table->last == this)
+        table->forget(key);
+    const auto it = table->map.find(key);
+    if (it != table->map.end() && it->second.life == this)
+        table->map.erase(it);
+}
+
 /// The State whose WebAssembly this thread works on: what libwasm's hooks, which get no context, speak to.
 thread_local State* tState = nullptr;
+/// Every State of this thread: what ended is looked for in each (it may end in a collection of any of them).
+thread_local std::vector<State*> tStates;
 
 struct State
 {
@@ -267,16 +517,20 @@ struct State
         life.drop = &State::lifeDrop;
         life.gone = &State::lifeGone;
         wasm::setLifeHooks(life);
+        externs->state = this;
+        tStates.push_back(this);
         tState = this;
     }
     State(const State&) = delete;
     State& operator=(const State&) = delete;
     ~State()
     {
+        tStates.erase(std::remove(tStates.begin(), tStates.end(), this), tStates.end());
         if (tState == this)
-            tState = nullptr;
+            tState = tStates.empty() ? nullptr : tStates.back();
         // No value outlives the context; a cell that a table or a global still holds stays, with nothing in it.
         externs->closed = true;
+        externs->state = nullptr;
         for (Externs::Cell& c : externs->cells)
             c.value = Value();
         if (!externs->heldCells)
@@ -306,6 +560,8 @@ struct State
             delete made;
             throw;
         }
+        made->self = object.identity();
+        made->selfType = object.type();
         lives->map.insert_or_assign(key, Lives::Entry{object.identity(), object.type(), made});
         if (externs->depth)
             transit.push_back(object);
@@ -342,10 +598,107 @@ struct State
     }
     static void lifeGone(const void* key) noexcept
     {
-        if (State* const st = tState)
-            st->lives->map.erase(key);
+        for (State* st : tStates) {
+            const auto it = st->lives->map.find(key);
+            if (it == st->lives->map.end())
+                continue;
+            it->second.life->gone = true;
+            st->lives->forget(key);
+            st->lives->map.erase(it);
+            return;
+        }
     }
 };
+
+void Externs::retain(void* ref, std::size_t count, const void* holder) noexcept
+{
+    Cell* c = static_cast<Cell*>(ref);
+    Externs* e = c->owner;
+    if (!c->held)
+        ++e->heldCells;
+    c->held += count;
+    if (!c->cyclic || c->is == Cell::Is::Dead || !e->state)
+        return;
+    if (Cell::Hold* h = e->holdOf(c, holder)) {
+        h->count += count;
+        c->paired += count;
+        return;
+    }
+    // The holder's life object holds the value from here. (What is made on the way may start a collection, which
+    // may end other lives and their holds, but not this one's: the holder is in use.)
+    State& st = *e->state;
+    try {
+        Lives& lives = *st.lives;
+        if (lives.lastKey != holder) {
+            const Value object = st.life(holder);  // (kept by what holds the holder, or until the outermost call ends)
+            lives.last = lives.map.find(holder)->second.life;
+            lives.lastKey = holder;
+        }
+        Life* const life = lives.last;
+        Cell::Hold made;
+        made.holder = holder;
+        made.life = life;
+        made.place = life->put(st.ctx, valueOf(c), c);
+        made.count = count;
+        if (!c->one.holder) {
+            c->one = made;
+        } else {
+            try {
+                e->others.emplace(Pair{c, holder}, made);
+            } catch (...) {
+                life->take(&st.ctx, made.place);
+                throw;
+            }
+        }
+        ++c->holds;
+        c->paired += count;
+    } catch (...) {
+        // No hold: the cell keeps the value itself while these places have it.
+        if (c->is == Cell::Is::Weak) {
+            c->value = valueOf(c);
+            c->is = Cell::Is::Strong;
+        }
+    }
+}
+
+void Externs::release(void* ref, std::size_t count, const void* holder) noexcept
+{
+    Cell* c = static_cast<Cell*>(ref);
+    Externs* e = c->owner;
+    if (Cell::Hold* h = e->holdOf(c, holder)) {
+        const std::size_t n = std::min(count, h->count);
+        h->count -= n;
+        c->paired -= n;
+        if (!h->count) {
+            Life* const life = h->life;
+            const std::uint32_t place = h->place;
+            // (A holder that ended may be the collector's, and its life object's bag freed: no value is touched.)
+            const bool live = e->state && !life->gone;
+            if (live && c->is == Cell::Is::Weak) {
+                // What running code may still have of it stays until none runs.
+                c->value = valueOf(c);
+                c->is = Cell::Is::Strong;
+                e->toLoose(c);
+            }
+            e->dropHold(c, holder);
+            life->take(live ? &e->state->ctx : nullptr, place);
+            if (c->is == Cell::Is::Weak && !c->holds)
+                e->die(c);
+        }
+    }
+    c->held -= count;
+    if (c->held)
+        return;
+    --e->heldCells;
+    if (e->closed) {
+        if (!e->heldCells)
+            delete e;
+        return;
+    }
+    e->toLoose(c);
+    if (!e->depth)
+        e->sweep();
+}
 
 /// Around each way from JavaScript into WebAssembly, and around the making of a value and its store in a table or a
 /// global: the cells that nothing holds go when the outermost one ends.
@@ -414,6 +767,17 @@ std::shared_ptr<T> need(CallInfo& ci, std::size_t i)
     if (!p)
         ci.fail(ErrorCode::TypeError, "not a WebAssembly object of the kind this takes");
     return p;
+}
+
+/// The same without a reference of its own: the argument keeps the object for the call. For what is called often.
+template <class T>
+T& use(CallInfo& ci, std::size_t i)
+{
+    const Value& v = ci.arg(i);
+    auto* box = v.isObject() ? static_cast<Box<T>*>(v.nativeHandle(&Box<T>::key)) : nullptr;
+    if (!box || !box->p)
+        ci.fail(ErrorCode::TypeError, "not a WebAssembly object of the kind this takes");
+    return *box->p;
 }
 
 /// The engine object a handle stands for: the same address for every handle of one function, memory, table or global.
@@ -563,7 +927,7 @@ Value fromWasm(State& st, ValType type, Val v)
             if (!v.ref)
                 return Value::null();
             return handleFor(st, wasm::Function::fromRef(v.ref));
-        default: return v.ref ? static_cast<const Externs::Cell*>(v.ref)->value : Value::null();
+        default: return v.ref ? Externs::valueOf(static_cast<const Externs::Cell*>(v.ref)) : Value::null();
     }
 }
 
@@ -1009,21 +1373,21 @@ void installWasmNatives(Runtime& rt, Value& native)
         }
     });
     def("tableFuncs", 1, [](CallInfo& ci) -> Value { return Value(need<wasm::Table>(ci, 0)->type().element == ValType::FuncRef); });
-    def("tableSize", 1, [](CallInfo& ci) -> Value { return Value(double(need<wasm::Table>(ci, 0)->size())); });
+    def("tableSize", 1, [](CallInfo& ci) -> Value { return Value(double(use<wasm::Table>(ci, 0).size())); });
     def("tableGet", 2, [st](CallInfo& ci) -> Value {
-        const auto t = need<wasm::Table>(ci, 0);
+        wasm::Table& t = use<wasm::Table>(ci, 0);
         const double index = ci.arg(1).toDouble();
-        if (!(index >= 0 && index < t->size()))
+        if (!(index >= 0 && index < t.size()))
             ci.fail(ErrorCode::RangeError, "WebAssembly.Table.get(): the index is out of range");
-        return fromWasm(*st, t->type().element, t->get(std::uint32_t(index)));
+        return fromWasm(*st, t.type().element, t.get(std::uint32_t(index)));
     });
     def("tableSet", 3, [st](CallInfo& ci) -> Value {
         const InWasm in(*st);
-        const auto t = need<wasm::Table>(ci, 0);
+        wasm::Table& t = use<wasm::Table>(ci, 0);
         const double index = ci.arg(1).toDouble();
-        if (!(index >= 0 && index < t->size()))
+        if (!(index >= 0 && index < t.size()))
             ci.fail(ErrorCode::RangeError, "WebAssembly.Table.set(): the index is out of range");
-        t->set(std::uint32_t(index), defaultValue(*st, t->type().element, ci.arg(2)));
+        t.set(std::uint32_t(index), defaultValue(*st, t.type().element, ci.arg(2)));
         return Value::undefined();
     });
     def("tableGrow", 3, [st](CallInfo& ci) -> Value {
@@ -1045,15 +1409,15 @@ void installWasmNatives(Runtime& rt, Value& native)
         return handleFor(*st, wasm::Global::create(type, defaultValue(*st, type.type, ci.arg(2))));
     });
     def("globalGet", 1, [st](CallInfo& ci) -> Value {
-        const auto g = need<wasm::Global>(ci, 0);
-        return fromWasm(*st, g->type().type, g->get());
+        wasm::Global& g = use<wasm::Global>(ci, 0);
+        return fromWasm(*st, g.type().type, g.get());
     });
     def("globalSet", 2, [st](CallInfo& ci) -> Value {
         const InWasm in(*st);
-        const auto g = need<wasm::Global>(ci, 0);
-        if (!g->type().isMutable)
+        wasm::Global& g = use<wasm::Global>(ci, 0);
+        if (!g.type().isMutable)
             ci.fail(ErrorCode::TypeError, "WebAssembly.Global.value: the global cannot change");
-        g->set(toWasm(*st, g->type().type, ci.arg(1)));
+        g.set(toWasm(*st, g.type().type, ci.arg(1)));
         return Value::undefined();
     });
     def("globalType", 1, [st](CallInfo& ci) -> Value {

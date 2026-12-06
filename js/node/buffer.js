@@ -202,6 +202,10 @@ proto.toString = function toString(encoding, start, end) {
     start = start === undefined || start < 0 ? 0 : start | 0;
     end = end === undefined || end > len ? len : end | 0;
     if (end <= start) return '';
+    // The usual names as they are usually spelled, before any is looked up.
+    if (encoding === 'utf8' || encoding === undefined) return text.decodeUtf8(this, start, end, false, false);
+    if (encoding === 'hex') return text.encodeHex(this, start, end);
+    if (encoding === 'base64') return text.encodeBase64(this, start, end, false);
     const enc = encodingOrThrow(encoding);
     switch (enc) {
         case 'utf8': return text.decodeUtf8(this, start, end, false, false);

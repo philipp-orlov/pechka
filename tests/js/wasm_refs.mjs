@@ -211,3 +211,43 @@ const level = rss();
 cycles(6000);
 settle();
 console.log('cycles', hits, within(rss() - level));
+
+// The same through an externref: an object in a table or a global that reaches the table, the global or the instance
+// again -- a closure over the exports, a table that holds itself. What a table or a global has stays while they do,
+// with nothing else to keep it, and is the value that went in.
+const mrefs = new WebAssembly.Module(refs);
+let found = 0;
+const held = (count) => {
+  for (let i = 0; i < count; i++) {
+    const { exports: e } = new WebAssembly.Instance(mrefs);
+    const pad = new Array(64).fill(i);
+    e.set(0, { e, pad, call: () => e.same(i) });
+    e.setg(() => e.t.get(0));
+    const host = new WebAssembly.Table({ element: 'externref', initial: 2 });
+    host.set(1, { host, e });
+    e.set(1, host);
+    const g = new WebAssembly.Global({ value: 'externref', mutable: true }, null);
+    g.value = { g, e, host };
+    found += e.t.get(0).call() === i ? 1 : 0;
+    found += e.g.value().pad[5] === i ? 1 : 0;
+    found += e.t.get(1).get(1).e === e ? 1 : 0;
+    found += g.value.g === g ? 1 : 0;
+  }
+};
+held(1000);
+settle();
+const floor = rss();
+const stay = new WebAssembly.Instance(mrefs).exports;
+const many = new WebAssembly.Table({ element: 'externref', initial: 2000 });
+for (let i = 0; i < 2000; i++) many.set(i, { n: i, text: 'v' + i });
+stay.setg({ n: -1 });
+stay.set(0, { n: -2 });
+held(6000);
+settle();
+let same = 0;
+for (let i = 0; i < 2000; i++) same += many.get(i).n === i && many.get(i).text === 'v' + i ? 1 : 0;
+for (let r = 0; r < 50; r++)
+  for (let i = 0; i < 2000; i++) many.set(i, { n: r + i });
+settle();
+for (let i = 0; i < 2000; i++) same += many.get(i).n === 49 + i ? 1 : 0;
+console.log('externref cycles', found, within(rss() - floor), same, stay.g.value.n, stay.t.get(0).n, stay.swap(null).n, stay.g.value);

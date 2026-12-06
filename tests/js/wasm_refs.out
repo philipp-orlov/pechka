@@ -8,4 +8,5 @@ linked instances 22000 true
 one table 840000 true
 kept 1400/1400
 cycles 980000 true
+externref cycles 28000 true 4000 -1 -2 -1 null
 exit 0

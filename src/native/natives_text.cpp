@@ -5,6 +5,7 @@
 // hex. TextEncoder, TextDecoder, Buffer and atob/btoa stand on these.
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <type_traits>
@@ -268,55 +269,93 @@ inline int shuffleLevel() noexcept
     return level;
 }
 
-/// The whole blocks of 32 bytes of `p` checked as UTF-8, 32 bytes in a step (the lookup of Keiser and Lemire,
-/// "Validating UTF-8 in less than one instruction per byte"): false when they are not valid. Else `done` is where the
-/// last character that begins in them begins, which the caller checks again with what follows it, and `units` the
-/// UTF-16 units of the text before it.
-__attribute__((target("avx2,popcnt"))) bool validUtf8BlocksAvx2(const unsigned char* p, std::size_t n, std::size_t& done,
-                                                                std::size_t& units)
+/// Whether the text kernels may take 64 bytes in a step: AVX-512 with the byte and word instructions and the compress of
+/// VBMI2 (Ice Lake and Zen 4 on). PECHKA_NO_AVX512 in the environment keeps them to AVX2.
+inline bool wideText() noexcept
 {
-    // What two bytes in a row can have wrong, a bit each; three tables give, by the first byte's two nibbles and the
-    // second byte's high one, the errors each allows, and an error all three allow is one.
-    enum : std::uint8_t
-    {
-        kTooShort = 1 << 0,   // a lead byte, then no continuation
-        kTooLong = 1 << 1,    // an ASCII byte, then a continuation
-        kOverlong3 = 1 << 2,  // E0, then below A0
-        kTooLarge = 1 << 3,   // F4, then 90 or more; F5 and above
-        kSurrogate = 1 << 4,  // ED, then A0 or more
-        kOverlong2 = 1 << 5,  // C0 or C1
-        kTooLarge1000 = 1 << 6,
-        kOverlong4 = 1 << 6,  // F0, then below 90
-        kTwoConts = 1 << 7,   // a continuation, then a continuation: right only as byte three or four
-        kCarry = kTooShort | kTooLong | kTwoConts
-    };
-#define PECHKA_ROW(...) _mm256_broadcastsi128_si256(_mm_setr_epi8(__VA_ARGS__))
-#define B(x) char(std::uint8_t(x))
-    const __m256i firstHigh = PECHKA_ROW(B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong), B(kTooLong),
-                                         B(kTooLong), B(kTwoConts), B(kTwoConts), B(kTwoConts), B(kTwoConts), B(kTooShort | kOverlong2),
-                                         B(kTooShort), B(kTooShort | kOverlong3 | kSurrogate),
-                                         B(kTooShort | kTooLarge | kTooLarge1000 | kOverlong4));
-    const __m256i firstLow = PECHKA_ROW(B(kCarry | kOverlong3 | kOverlong2 | kOverlong4), B(kCarry | kOverlong2), B(kCarry), B(kCarry),
-                                        B(kCarry | kTooLarge), B(kCarry | kTooLarge | kTooLarge1000),
-                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
-                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
-                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000),
-                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000 | kSurrogate),
-                                        B(kCarry | kTooLarge | kTooLarge1000), B(kCarry | kTooLarge | kTooLarge1000));
-    const __m256i secondHigh = PECHKA_ROW(B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort), B(kTooShort),
-                                          B(kTooShort),
-                                          B(kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge1000 | kOverlong4),
-                                          B(kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge),
-                                          B(kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge),
-                                          B(kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge), B(kTooShort), B(kTooShort),
-                                          B(kTooShort), B(kTooShort));
-#undef B
-#undef PECHKA_ROW
+    static const bool wide = [] {
+        __builtin_cpu_init();
+        return shuffleLevel() == 2 && __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
+               __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512vbmi2") && !std::getenv("PECHKA_NO_AVX512");
+    }();
+    return wide;
+}
+
+/// The lookup of Keiser and Lemire ("Validating UTF-8 in less than one instruction per byte"). What two bytes in a row
+/// can have wrong, a bit each; three tables give, by the first byte's two nibbles and the second byte's high one, the
+/// errors each allows, and an error all three allow is one.
+namespace utf8_lookup {
+enum : std::uint8_t
+{
+    kTooShort = 1 << 0,   // a lead byte, then no continuation
+    kTooLong = 1 << 1,    // an ASCII byte, then a continuation
+    kOverlong3 = 1 << 2,  // E0, then below A0
+    kTooLarge = 1 << 3,   // F4, then 90 or more; F5 and above
+    kSurrogate = 1 << 4,  // ED, then A0 or more
+    kOverlong2 = 1 << 5,  // C0 or C1
+    kTooLarge1000 = 1 << 6,
+    kOverlong4 = 1 << 6,  // F0, then below 90
+    kTwoConts = 1 << 7,   // a continuation, then a continuation: right only as byte three or four
+    kCarry = kTooShort | kTooLong | kTwoConts
+};
+alignas(16) constexpr std::uint8_t kFirstHigh[16] = {kTooLong, kTooLong, kTooLong, kTooLong, kTooLong, kTooLong, kTooLong, kTooLong,
+                                                     kTwoConts, kTwoConts, kTwoConts, kTwoConts, kTooShort | kOverlong2, kTooShort,
+                                                     kTooShort | kOverlong3 | kSurrogate,
+                                                     kTooShort | kTooLarge | kTooLarge1000 | kOverlong4};
+alignas(16) constexpr std::uint8_t kFirstLow[16] = {kCarry | kOverlong3 | kOverlong2 | kOverlong4,
+                                                    kCarry | kOverlong2,
+                                                    kCarry,
+                                                    kCarry,
+                                                    kCarry | kTooLarge,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000 | kSurrogate,
+                                                    kCarry | kTooLarge | kTooLarge1000,
+                                                    kCarry | kTooLarge | kTooLarge1000};
+alignas(16) constexpr std::uint8_t kSecondHigh[16] = {kTooShort, kTooShort, kTooShort, kTooShort, kTooShort, kTooShort, kTooShort, kTooShort,
+                                                      kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge1000 | kOverlong4,
+                                                      kTooLong | kOverlong2 | kTwoConts | kOverlong3 | kTooLarge,
+                                                      kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge,
+                                                      kTooLong | kOverlong2 | kTwoConts | kSurrogate | kTooLarge,
+                                                      kTooShort, kTooShort, kTooShort, kTooShort};
+}  // namespace utf8_lookup
+
+/// Where the last character that begins before `at` begins, with its units taken off `count`: at most three
+/// continuations behind it are its own. False for four continuations in a row, or text that begins with one.
+inline bool lastUtf8Start(const unsigned char* p, std::size_t& at, std::size_t& count) noexcept
+{
+    if (!at)
+        return true;
+    --at;
+    for (int k = 0; k < 3 && at > 0 && (p[at] & 0xC0) == 0x80; ++k)
+        --at;
+    if ((p[at] & 0xC0) == 0x80)
+        return false;
+    count -= 1 + (p[at] >= 0xF0);
+    return true;
+}
+
+/// The whole blocks of 32 bytes of `p` checked as UTF-8, 32 bytes in a step: false when they are not valid. Else `done`
+/// is where the last character that begins in them begins, which the caller checks again with what follows it, `units`
+/// the UTF-16 units of the text before it, and `narrow` whether no byte is above 0xC3 (valid UTF-8 of such bytes has no
+/// character from U+0100 on).
+__attribute__((target("avx2,popcnt"))) bool validUtf8BlocksAvx2(const unsigned char* p, std::size_t n, std::size_t& done,
+                                                                std::size_t& units, bool& narrow)
+{
+    const __m256i firstHigh = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kFirstHigh)));
+    const __m256i firstLow = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kFirstLow)));
+    const __m256i secondHigh = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kSecondHigh)));
     const __m256i nibble = _mm256_set1_epi8(15);
     // A block that ends inside a character: its last byte a lead, or one of the two before a lead of a longer one.
     const __m256i mostAtEnd = _mm256_setr_epi8(-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                                                -1, -1, -1, -1, -1, -1, char(0xEF), char(0xDF), char(0xBF));
-    __m256i error = _mm256_setzero_si256(), before = _mm256_setzero_si256(), open = _mm256_setzero_si256();
+    __m256i error = _mm256_setzero_si256(), before = _mm256_setzero_si256(), open = _mm256_setzero_si256(), top = _mm256_setzero_si256();
     std::size_t i = 0, count = 0;
     for (; i + 32 <= n; i += 32) {
         const __m256i in = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
@@ -345,6 +384,7 @@ __attribute__((target("avx2,popcnt"))) bool validUtf8BlocksAvx2(const unsigned c
         error = _mm256_or_si256(error, _mm256_xor_si256(must, special));
         open = _mm256_subs_epu8(in, mostAtEnd);
         before = in;
+        top = _mm256_max_epu8(top, in);
         // A unit for each byte that begins a character, and one more for a lead of four.
         const std::uint32_t conts = high & ~std::uint32_t(_mm256_movemask_epi8(_mm256_cmpgt_epi8(in, _mm256_set1_epi8(char(0xBF)))));
         const std::uint32_t four =
@@ -353,16 +393,73 @@ __attribute__((target("avx2,popcnt"))) bool validUtf8BlocksAvx2(const unsigned c
     }
     if (!_mm256_testz_si256(error, error))
         return false;
-    // Back to where the last character begins: at most three continuations behind it are its own.
     std::size_t at = i;
-    if (at) {
-        --at;
-        for (int k = 0; k < 3 && at > 0 && (p[at] & 0xC0) == 0x80; ++k)
-            --at;
-        if ((p[at] & 0xC0) == 0x80)
-            return false;  // four continuations in a row, or text that begins with one
-        count -= 1 + (p[at] >= 0xF0);
+    if (!lastUtf8Start(p, at, count))
+        return false;
+    const __m256i over = _mm256_subs_epu8(top, _mm256_set1_epi8(char(0xC3)));
+    narrow = _mm256_testz_si256(over, over) != 0;
+    done = at;
+    units = count;
+    return true;
+}
+
+/// As `validUtf8BlocksAvx2`, 64 bytes in a step.
+__attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) bool validUtf8BlocksAvx512(const unsigned char* p, std::size_t n,
+                                                                                                  std::size_t& done, std::size_t& units,
+                                                                                                  bool& narrow)
+{
+    alignas(64) static constexpr auto kMostAtEnd = [] {
+        std::array<std::uint8_t, 64> t{};
+        for (auto& b : t)
+            b = 0xFF;
+        t[61] = 0xEF;
+        t[62] = 0xDF;
+        t[63] = 0xBF;
+        return t;
+    }();
+    const __m512i firstHigh = _mm512_broadcast_i32x4(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kFirstHigh)));
+    const __m512i firstLow = _mm512_broadcast_i32x4(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kFirstLow)));
+    const __m512i secondHigh = _mm512_broadcast_i32x4(_mm_load_si128(reinterpret_cast<const __m128i*>(utf8_lookup::kSecondHigh)));
+    const __m512i nibble = _mm512_set1_epi8(15);
+    const __m512i mostAtEnd = _mm512_load_si512(kMostAtEnd.data());
+    // The last 16 bytes of the block before, then the first 48 of this one.
+    const __m512i behind = _mm512_setr_epi64(6, 7, 8, 9, 10, 11, 12, 13);
+    __m512i error = _mm512_setzero_si512(), before = _mm512_setzero_si512(), open = _mm512_setzero_si512();
+    __mmask64 wide = 0;
+    std::size_t i = 0, count = 0;
+    for (; i + 64 <= n; i += 64) {
+        const __m512i in = _mm512_loadu_si512(p + i);
+        if (_mm512_movepi8_mask(in) == 0) {
+            error = _mm512_or_si512(error, open);
+            open = _mm512_setzero_si512();
+            before = in;
+            count += 64;
+            continue;
+        }
+        const __m512i joined = _mm512_permutex2var_epi64(before, behind, in);
+        const __m512i prev1 = _mm512_alignr_epi8(in, joined, 15), prev2 = _mm512_alignr_epi8(in, joined, 14),
+                      prev3 = _mm512_alignr_epi8(in, joined, 13);
+        const __m512i special = _mm512_and_si512(
+            _mm512_and_si512(_mm512_shuffle_epi8(firstHigh, _mm512_and_si512(_mm512_srli_epi16(prev1, 4), nibble)),
+                             _mm512_shuffle_epi8(firstLow, _mm512_and_si512(prev1, nibble))),
+            _mm512_shuffle_epi8(secondHigh, _mm512_and_si512(_mm512_srli_epi16(in, 4), nibble)));
+        const __m512i third = _mm512_subs_epu8(prev2, _mm512_set1_epi8(char(0xE0 - 0x80)));
+        const __m512i fourth = _mm512_subs_epu8(prev3, _mm512_set1_epi8(char(0xF0 - 0x80)));
+        const __m512i must = _mm512_and_si512(_mm512_or_si512(third, fourth), _mm512_set1_epi8(char(0x80)));
+        error = _mm512_or_si512(error, _mm512_xor_si512(must, special));
+        open = _mm512_subs_epu8(in, mostAtEnd);
+        before = in;
+        wide |= _mm512_cmpgt_epu8_mask(in, _mm512_set1_epi8(char(0xC3)));
+        const __mmask64 conts = _mm512_cmplt_epi8_mask(in, _mm512_set1_epi8(char(0xC0)));
+        const __mmask64 four = _mm512_cmpge_epu8_mask(in, _mm512_set1_epi8(char(0xF0)));
+        count += 64 - unsigned(__builtin_popcountll(conts)) + unsigned(__builtin_popcountll(four));
     }
+    if (_mm512_test_epi8_mask(error, error))
+        return false;
+    std::size_t at = i;
+    if (!lastUtf8Start(p, at, count))
+        return false;
+    narrow = wide == 0;
     done = at;
     units = count;
     return true;
@@ -472,16 +569,76 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
     }
     return i;
 }
+
+/// As `writeShortUtf8Avx2` with 32 bytes in a step, while 34 bytes are ahead and `o` has room for 32 units: a lane of
+/// 16 bits for each byte in one register, and the lanes that stay packed by one instruction.
+__attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::size_t writeShortUtf8Avx512(const unsigned char* p, std::size_t n,
+                                                                                                        char16_t*& o, const char16_t* end)
+{
+    const __m512i low6 = _mm512_set1_epi16(0x3F);
+    std::size_t i = 0;
+    std::uint32_t carry = 0;
+    while (i + 34 <= n && end - o >= 32) {
+        const __m256i in = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
+        const std::uint32_t high = std::uint32_t(_mm256_movemask_epi8(in));
+        const __m512i cur = _mm512_cvtepu8_epi16(in);
+        if (high == 0) {
+            _mm512_storeu_si512(o, cur);
+            o += 32;
+            i += 32;
+            continue;
+        }
+        const __mmask32 leads = _mm256_cmpge_epu8_mask(in, _mm256_set1_epi8(char(0xC0)));
+        const __m512i next = _mm512_and_si512(_mm512_cvtepu8_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + 1))), low6);
+        const __m512i two = _mm512_or_si512(_mm512_slli_epi16(_mm512_and_si512(cur, _mm512_set1_epi16(0x1F)), 6), next);
+        __m512i units = _mm512_mask_mov_epi16(cur, leads, two);
+        const __mmask32 lead3 = _mm256_cmpge_epu8_mask(in, _mm256_set1_epi8(char(0xE0)));  // (a lead of four too)
+        std::uint32_t keep = ~(high & ~std::uint32_t(leads));
+        if (std::uint32_t(lead3) | carry) {
+            const __m512i next2 = _mm512_and_si512(_mm512_cvtepu8_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i + 2))), low6);
+            const __m512i three = _mm512_or_si512(_mm512_or_si512(_mm512_slli_epi16(cur, 12), _mm512_slli_epi16(next, 6)), next2);
+            units = _mm512_mask_mov_epi16(units, lead3, three);
+            const std::uint32_t four = std::uint32_t(_mm256_cmpge_epu8_mask(in, _mm256_set1_epi8(char(0xF0))));
+            if (four | carry) {
+                // (The two halves of a character of four bytes: see writeShortUtf8Avx2.)
+                const __m512i top = _mm512_add_epi16(
+                    _mm512_or_si512(_mm512_or_si512(_mm512_slli_epi16(_mm512_and_si512(cur, _mm512_set1_epi16(7)), 8), _mm512_slli_epi16(next, 2)),
+                                    _mm512_srli_epi16(next2, 4)),
+                    _mm512_set1_epi16(short(0xD7C0)));
+                const __m512i low = _mm512_or_si512(
+                    _mm512_or_si512(_mm512_slli_epi16(_mm512_and_si512(next, _mm512_set1_epi16(0xF)), 6), next2), _mm512_set1_epi16(short(0xDC00)));
+                const std::uint32_t behind4 = (four << 1) | carry;
+                units = _mm512_mask_mov_epi16(units, __mmask32(four), top);
+                units = _mm512_mask_mov_epi16(units, __mmask32(behind4), low);
+                keep |= behind4;
+                carry = four >> 31;
+            }
+        }
+        _mm512_storeu_si512(o, _mm512_maskz_compress_epi16(__mmask32(keep), units));
+        o += __builtin_popcount(keep);
+        i += 32;
+    }
+    if (carry) {
+        *o++ = char16_t(0xDC00 | ((p[i + 1] & 0xF) << 6) | (p[i + 2] & 0x3F));
+        i += 3;
+    } else {
+        while (i < n && (p[i] & 0xC0) == 0x80)
+            ++i;
+    }
+    return i;
+}
 #endif
 
-/// True when `in` is valid UTF-8 (the WHATWG decoder would change nothing), with its length in UTF-16 units.
-bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
+/// True when `in` is valid UTF-8 (the WHATWG decoder would change nothing), with its length in UTF-16 units and, in
+/// `narrow`, whether it has no character from U+0100 on.
+bool validUtf8Units(std::string_view in, std::size_t& unitsOut, bool& narrow)
 {
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
     std::size_t i = 0, units = 0;
+    bool below = true;
 #if defined(__x86_64__)
-    if (n >= 64 && shuffleLevel() == 2 && !validUtf8BlocksAvx2(p, n, i, units))
+    if (n >= 64 && shuffleLevel() == 2 && !(wideText() ? validUtf8BlocksAvx512(p, n, i, units, below) : validUtf8BlocksAvx2(p, n, i, units, below)))
         return false;
 #endif
     while (i < n) {
@@ -501,6 +658,7 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
         } else if (c >= 0xC2 && c <= 0xDF) {
             if (i + 1 >= n || (p[i + 1] & 0xC0) != 0x80)
                 return false;
+            below &= c <= 0xC3;
             i += 2;
             ++units;
         } else if (c >= 0xE0 && c <= 0xEF) {
@@ -509,6 +667,7 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
             const unsigned b1 = p[i + 1];
             if (b1 < (c == 0xE0 ? 0xA0u : 0x80u) || b1 > (c == 0xED ? 0x9Fu : 0xBFu) || (p[i + 2] & 0xC0) != 0x80)
                 return false;
+            below = false;
             i += 3;
             ++units;
         } else if (c >= 0xF0 && c <= 0xF4) {
@@ -517,6 +676,7 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
             const unsigned b1 = p[i + 1];
             if (b1 < (c == 0xF0 ? 0x90u : 0x80u) || b1 > (c == 0xF4 ? 0x8Fu : 0xBFu) || (p[i + 2] & 0xC0) != 0x80 || (p[i + 3] & 0xC0) != 0x80)
                 return false;
+            below = false;
             i += 4;
             units += 2;
         } else {
@@ -524,26 +684,69 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut)
         }
     }
     unitsOut = units;
+    narrow = below;
     return true;
+}
+
+/// The most bytes `decodeShortUtf8` is given: a text this short is checked and decoded in one pass, into the stack.
+inline constexpr std::size_t kShortUtf8 = 1024;
+inline constexpr std::size_t kNotUtf8 = ~std::size_t(0);
+
+/// UTF-8 decoded into `o` (room for a unit a byte) as it is checked, in one pass: the units written, or kNotUtf8 when
+/// the text is not valid.
+std::size_t decodeShortUtf8(const unsigned char* p, std::size_t n, char16_t* o) noexcept
+{
+    const char16_t* const begin = o;
+    for (std::size_t i = 0; i < n;) {
+        if (i + 8 <= n) {
+            std::uint64_t w;
+            std::memcpy(&w, p + i, 8);
+            if (!(w & 0x8080808080808080ull)) {
+                for (int k = 0; k < 8; ++k)
+                    o[k] = char16_t(p[i + k]);
+                o += 8;
+                i += 8;
+                continue;
+            }
+        }
+        const unsigned c = p[i];
+        if (c < 0x80) {
+            *o++ = char16_t(c);
+            i += 1;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            if (i + 1 >= n || (p[i + 1] & 0xC0) != 0x80)
+                return kNotUtf8;
+            *o++ = char16_t(((c & 0x1F) << 6) | (p[i + 1] & 0x3F));
+            i += 2;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            if (i + 2 >= n)
+                return kNotUtf8;
+            const unsigned b1 = p[i + 1], b2 = p[i + 2];
+            const unsigned unit = ((c & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+            // Below U+0800 is a longer form than the character needs; U+D800 to U+DFFF are no characters.
+            if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || unit < 0x800 || unit - 0xD800 < 0x800)
+                return kNotUtf8;
+            *o++ = char16_t(unit);
+            i += 3;
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            if (i + 3 >= n)
+                return kNotUtf8;
+            const unsigned b1 = p[i + 1], b2 = p[i + 2], b3 = p[i + 3];
+            const std::uint32_t cp = (((c & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)) - 0x10000;
+            // (Less 0x10000: below it is a longer form than the character needs, above U+10FFFF there is none.)
+            if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 || cp >= 0x100000)
+                return kNotUtf8;
+            *o++ = char16_t(0xD800 + (cp >> 10));
+            *o++ = char16_t(0xDC00 + (cp & 0x3FF));
+            i += 4;
+        } else {
+            return kNotUtf8;
+        }
+    }
+    return std::size_t(o - begin);
 }
 
 #if defined(__x86_64__)
-/// Whether no byte of the text is above 0xC3: valid UTF-8 of such bytes has no character from U+0100 on.
-__attribute__((target("avx2"))) bool utf8BelowU100Avx2(const unsigned char* p, std::size_t n)
-{
-    const __m256i top = _mm256_set1_epi8(char(0xC3));
-    std::size_t i = 0;
-    for (; i + 32 <= n; i += 32) {
-        const __m256i over = _mm256_subs_epu8(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i)), top);
-        if (!_mm256_testz_si256(over, over))
-            return false;
-    }
-    for (; i < n; ++i)
-        if (p[i] > 0xC3)
-            return false;
-    return true;
-}
-
 /// For each 8 bits, one set for a byte to drop: where the bytes that stay come from, in order (the rest zero).
 constexpr auto kDropBytes = [] {
     std::array<std::array<std::uint8_t, 8>, 256> t{};
@@ -558,7 +761,7 @@ constexpr auto kDropBytes = [] {
     return t;
 }();
 
-/// Valid UTF-8 of characters below U+0100 (`utf8BelowU100Avx2`) written one byte a character: 16 bytes in a step, each
+/// Valid UTF-8 of characters below U+0100 written one byte a character: 16 bytes in a step, each
 /// second byte of a character joined with its first, and the first bytes taken out. Every step is 16 bytes whatever
 /// they are (a first byte at its end is joined in the next step, which reads the byte before its own), so no step waits
 /// for what the one before found.
@@ -610,11 +813,15 @@ void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size
 {
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
+    std::size_t from = 0;
 #if defined(__x86_64__)
     // The wide steps take all but the end of the text (the last 18 bytes, or the last 16 units), which is done below.
-    const std::size_t from = n >= 64 && shuffleLevel() == 2 ? writeShortUtf8Avx2(p, n, o, o + units) : 0;
-#else
-    const std::size_t from = 0;
+    if (n >= 64 && shuffleLevel() == 2) {
+        const char16_t* const end = o + units;
+        if (wideText())
+            from = writeShortUtf8Avx512(p, n, o, end);
+        from += writeShortUtf8Avx2(p + from, n - from, o, end);
+    }
 #endif
     for (std::size_t i = from; i < n;) {
         if (i + 8 <= n) {
@@ -647,16 +854,42 @@ void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size
     }
 }
 
-/// The string of valid UTF-8 of `units` UTF-16 units (`validUtf8Units`). Long text with no character from U+0100 on is
-/// kept one byte a character (x86-64 with AVX2): half the memory, and written faster.
-Value validUtf8Text(script::Context& ctx, std::string_view in, std::size_t units)
+/// The string of valid UTF-8 of `units` UTF-16 units (`validUtf8Units`). Long text with no character from U+0100 on
+/// (`narrow`) is kept one byte a character (x86-64 with AVX2): half the memory, and written faster.
+Value validUtf8Text(script::Context& ctx, std::string_view in, std::size_t units, [[maybe_unused]] bool narrow)
 {
 #if defined(__x86_64__)
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
-    if (in.size() >= 64 && shuffleLevel() == 2 && utf8BelowU100Avx2(p, in.size()))
+    if (narrow && in.size() >= 64 && shuffleLevel() == 2)
         return ctx.strFill8(units, [&](std::uint8_t* o) { writeUtf8AsLatin1Avx2(p, in.size(), o); });
 #endif
     return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o, units); });
+}
+
+/// `in` as a string when it is valid UTF-8 (the WHATWG decoder would change nothing): a short text in one pass, checked
+/// as it is decoded; a long one checked and counted by the wide steps, then decoded straight into the string.
+bool validUtf8Value(script::Context& ctx, std::string_view in, Value& out)
+{
+    const auto* p = reinterpret_cast<const unsigned char*>(in.data());
+#if defined(__x86_64__)
+    const bool wideSteps = in.size() >= 64 && shuffleLevel() == 2;
+#else
+    const bool wideSteps = false;
+#endif
+    if (!wideSteps && in.size() <= kShortUtf8) {
+        char16_t units[kShortUtf8];
+        const std::size_t count = decodeShortUtf8(p, in.size(), units);
+        if (count == kNotUtf8)
+            return false;
+        out = ctx.strFill(count, [&](char16_t* o) { std::memcpy(o, units, count * sizeof(char16_t)); });
+        return true;
+    }
+    std::size_t units = 0;
+    bool narrow = false;
+    if (!validUtf8Units(in, units, narrow))
+        return false;
+    out = validUtf8Text(ctx, in, units, narrow);
+    return true;
 }
 
 bool isAsciiUnits(std::u16string_view in)
@@ -858,9 +1091,12 @@ Value validUtf8String(script::Context& ctx, std::string_view in)
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
     std::size_t units = 0;
-    for (std::size_t i = 0; i < n; ++i)
+    unsigned top = 0;
+    for (std::size_t i = 0; i < n; ++i) {
         units += (p[i] & 0xC0) != 0x80 ? (p[i] >= 0xF0 ? 2 : 1) : 0;
-    return validUtf8Text(ctx, in, units);
+        top |= p[i] > 0xC3;
+    }
+    return validUtf8Text(ctx, in, units, !top);
 }
 
 Value asciiString(script::Context& ctx, std::string_view in)
@@ -1530,9 +1766,9 @@ script::Value utf8String(script::Context& ctx, std::string_view bytes)
 {
     if (isAscii(bytes))
         return asciiString(ctx, bytes);
-    std::size_t units = 0;
-    if (validUtf8Units(bytes, units))
-        return validUtf8Text(ctx, bytes, units);
+    Value text;
+    if (validUtf8Value(ctx, bytes, text))
+        return text;
     std::string out;
     sanitizeUtf8(bytes, out, false, false, nullptr);
     return validUtf8String(ctx, out);
@@ -1722,10 +1958,8 @@ void installTextNatives(Runtime& rt, Value& native)
         const bool fatal = ci.arg(3).toBool(), stream = ci.arg(4).toBool();
         if (!stream && isAscii(in))
             return asciiString(ctx, in);  // most text: no checked copy, widened straight into the string
-        // Valid text (nearly all of it): counted in one pass and decoded in the next, with no checked copy between.
-        std::size_t units = 0;
-        if (validUtf8Units(in, units)) {
-            Value text = validUtf8Text(ctx, in, units);
+        // Valid text (nearly all of it): decoded with no checked copy between.
+        if (Value text; validUtf8Value(ctx, in, text)) {
             if (!stream)
                 return text;
             return ctx.array({text, bytesValue(ctx, nullptr, 0)});
