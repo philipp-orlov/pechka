@@ -137,7 +137,6 @@ Buffer.byteLength = function byteLength(string, encoding) {
         default: return encodeString(string, enc).length;
     }
 };
-const kConcatNative = 3;  // pieces from which the two native calls cost less than a `set` for each
 Buffer.compare = function compare(a, b) {
     if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('buf1', 'Buffer or Uint8Array', a);
     return compareBytes(a, 0, a.length, b, 0, b.length);
@@ -160,16 +159,12 @@ Buffer.concat = function concat(list, totalLength) {
     if (!Array.isArray(list)) throw codes.ERR_INVALID_ARG_TYPE('list', 'Array', list);
     const count = list.length;
     if (count === 0) return new FastBuffer(0);
-    // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and copied by the
-    // natives, with no piece read here.
-    const size = count >= kConcatNative ? text.concatSize(list, count) : undefined;
-    if (size !== undefined) {
-        if (size < 0) throw codes.ERR_INVALID_ARG_TYPE(`list[${-size - 1}]`, 'Buffer or Uint8Array', list[-size - 1]);
-        if (totalLength === undefined) totalLength = size;
-        const out = Buffer.allocUnsafe(totalLength);
-        const pos = text.concatBytes(out, list, count);
-        if (pos < totalLength) out.fill(0, pos);
-        return out;
+    // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and joined by the
+    // native in one call, with no piece read here.
+    if (totalLength === undefined || ((totalLength | 0) === totalLength && totalLength >= 0)) {
+        const out = text.concat(list, count, totalLength, FastBuffer.prototype);
+        if (typeof out === 'object') return out;
+        if (out < 0) throw codes.ERR_INVALID_ARG_TYPE(`list[${-out - 1}]`, 'Buffer or Uint8Array', list[-out - 1]);
     }
     if (totalLength === undefined) {
         totalLength = 0;
@@ -202,7 +197,7 @@ Buffer.copyBytesFrom = function copyBytesFrom(view, offset = 0, length) {
 const proto = FastBuffer.prototype;
 
 proto.toString = function toString(encoding, start, end) {
-    if (arguments.length === 0) return text.decodeUtf8(this, 0, this.length, false, false);
+    if (encoding === undefined && start === undefined && end === undefined) return text.decodeUtf8(this, 0, this.length, false, false);
     const len = this.length;
     start = start === undefined || start < 0 ? 0 : start | 0;
     end = end === undefined || end > len ? len : end | 0;
@@ -240,6 +235,14 @@ proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
         target = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
     }
     const length = this.length;
+    // The usual call first, all of this buffer to a whole place with room for it: one `set`.
+    if (sourceStart === undefined && sourceEnd === undefined) {
+        if (targetStart === undefined) targetStart = 0;
+        if ((targetStart | 0) === targetStart && targetStart >= 0 && length <= target.length - targetStart) {
+            target.set(this, targetStart);
+            return length;
+        }
+    }
     // Node's rules: no place below zero, and no start of the source past its end.
     if (targetStart === undefined) targetStart = 0;
     else if ((targetStart = copyIndex(targetStart)) < 0) throw codes.ERR_OUT_OF_RANGE('targetStart', '>= 0', targetStart);

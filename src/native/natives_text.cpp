@@ -190,10 +190,11 @@ void eachCodePoint(std::string_view s, F&& f)
     }
 }
 
-/// A Uint8Array of `size` zero bytes; of the prototype `proto` when that is an object (node:buffer gives Buffer's).
+/// A Uint8Array of `size` bytes, not cleared: every caller writes all of them before it hands the array on. Of the
+/// prototype `proto` when that is an object (node:buffer gives Buffer's).
 Value newBytes(script::Context& ctx, std::size_t size, const Value& proto = Value())
 {
-    return proto.isObject() ? ctx.newUint8Array(size, proto) : ctx.newUint8Array(size);
+    return ctx.newUint8ArrayUncleared(size, proto);
 }
 
 Value bytesValue(script::Context& ctx, const void* data, std::size_t size, const Value& proto = Value())
@@ -393,13 +394,20 @@ const PackLanes& packLanes() noexcept
     return table;
 }
 
-/// Valid UTF-8 from `p + i` on (a character begins there) decoded into `o`, 16 bytes in a step, while a step's bytes
-/// begin with a character of one to three bytes and `o` has room for 16 units before `end`; where it stopped: at the
-/// beginning of a character (one of four bytes, or near the end).
-__attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsigned char* p, std::size_t i, std::size_t n, char16_t*& o,
-                                                                     const char16_t* end)
+/// Valid UTF-8 from `p` on decoded into `o`, 16 bytes in a step, while 18 bytes are ahead and `o` has room for 16 units
+/// before `end`; where it stopped, at the beginning of a character.
+///
+/// Each byte gets a 16-bit lane with the unit a character that begins there makes (the bytes behind it are read past
+/// the step's own 16), and the lanes of the other bytes are packed away. A character of four bytes makes two units:
+/// the first surrogate in the lane of its lead, the second in the lane of the byte behind it, which is kept for that.
+/// Every step is 16 bytes whatever they are, so no step waits for what the one before found: a character begun near
+/// the end of one has its other bytes dropped by the next, and only a lead of four in the last place hands something
+/// over (`carry`: the next step's first lane is its second surrogate).
+__attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsigned char* p, std::size_t n, char16_t*& o, const char16_t* end)
 {
     const PackLanes& pack = packLanes();
+    std::size_t i = 0;
+    unsigned carry = 0;
     while (i + 18 <= n && end - o >= 16) {
         const __m128i in = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
         const unsigned high = unsigned(_mm_movemask_epi8(in));
@@ -409,11 +417,6 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
             i += 16;
             continue;
         }
-        // A character of four bytes is the caller's: the step ends before the first one, with what is in front of it.
-        const unsigned four = unsigned(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xF0))), in)));
-        const unsigned take = four ? unsigned(__builtin_ctz(four)) : 16;
-        if (!take)
-            break;
         // Each byte with the one behind it (and the one behind that, for a lead of three) as the unit they would make;
         // kept where the byte is no continuation.
         const __m128i lead = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xC0))), in);
@@ -423,15 +426,32 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
                                               _mm256_set1_epi16(0x3F));
         const __m256i two = _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(cur, _mm256_set1_epi16(0x1F)), 6), next);
         __m256i units = _mm256_blendv_epi8(cur, two, _mm256_cvtepi8_epi16(lead));
-        const __m128i lead3 = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xE0))), in);
-        const unsigned leads3 = unsigned(_mm_movemask_epi8(lead3));
-        if (leads3) {
+        const __m128i lead3 = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xE0))), in);  // (a lead of four too)
+        unsigned keep = ~(high & ~leads) & 0xFFFF;
+        if (_mm_movemask_epi8(lead3) | carry) {
             const __m256i next2 = _mm256_and_si256(_mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + 2))),
                                                    _mm256_set1_epi16(0x3F));
             const __m256i three = _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi16(cur, 12), _mm256_slli_epi16(next, 6)), next2);
             units = _mm256_blendv_epi8(units, three, _mm256_cvtepi8_epi16(lead3));
+            const __m128i lead4 = _mm_cmpeq_epi8(_mm_max_epu8(in, _mm_set1_epi8(char(0xF0))), in);
+            const unsigned four = unsigned(_mm_movemask_epi8(lead4));
+            if (four | carry) {
+                // The code point less 0x10000 has its top ten bits in the lead and the two bytes behind it, and its
+                // low ten in the last two bytes: (cp >> 10) + 0xD800 - 0x40 in the lead's lane, and in the next lane,
+                // where "the byte behind" and "the one behind that" are the character's last two, the second half.
+                const __m256i top = _mm256_add_epi16(
+                    _mm256_or_si256(_mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(cur, _mm256_set1_epi16(7)), 8), _mm256_slli_epi16(next, 2)),
+                                    _mm256_srli_epi16(next2, 4)),
+                    _mm256_set1_epi16(short(0xD7C0)));
+                const __m256i low = _mm256_or_si256(
+                    _mm256_or_si256(_mm256_slli_epi16(_mm256_and_si256(next, _mm256_set1_epi16(0xF)), 6), next2), _mm256_set1_epi16(short(0xDC00)));
+                const __m128i behind4 = _mm_or_si128(_mm_slli_si128(lead4, 1), _mm_cvtsi32_si128(int(0u - carry) & 0xFF));
+                units = _mm256_blendv_epi8(units, top, _mm256_cvtepi8_epi16(lead4));
+                units = _mm256_blendv_epi8(units, low, _mm256_cvtepi8_epi16(behind4));
+                keep |= ((four << 1) | carry) & 0xFFFF;
+                carry = four >> 15;
+            }
         }
-        const unsigned keep = ~(high & ~leads) & ((1u << take) - 1);
         const unsigned first = keep & 0xFF, second = keep >> 8;
         _mm_storeu_si128(reinterpret_cast<__m128i*>(o),
                          _mm_shuffle_epi8(_mm256_castsi256_si128(units), _mm_load_si128(reinterpret_cast<const __m128i*>(pack.at[first]))));
@@ -439,13 +459,16 @@ __attribute__((target("avx2,popcnt"))) std::size_t writeShortUtf8Avx2(const unsi
         _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_shuffle_epi8(_mm256_extracti128_si256(units, 1),
                                                                          _mm_load_si128(reinterpret_cast<const __m128i*>(pack.at[second]))));
         o += __builtin_popcount(second);
-        // A lead near the end took the bytes behind the step: one for a lead in the last place, one more for a lead of
-        // three there, one for a lead of three in the place before.
-        if (take < 16) {
-            i += take;
-            break;
-        }
-        i += 16 + (leads >> 15) + (leads3 >> 15) + ((leads3 >> 14) & 1);
+        i += 16;
+    }
+    // The second half of a character of four bytes whose lead ended the last step, and the rest of a character begun
+    // in it: the caller goes on where the next one begins.
+    if (carry) {
+        *o++ = char16_t(0xDC00 | ((p[i + 1] & 0xF) << 6) | (p[i + 2] & 0x3F));
+        i += 3;
+    } else {
+        while (i < n && (p[i] & 0xC0) == 0x80)
+            ++i;
     }
     return i;
 }
@@ -588,20 +611,12 @@ void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     const std::size_t n = in.size();
 #if defined(__x86_64__)
-    const bool wide = n >= 64 && shuffleLevel() == 2;
-    const char16_t* const end = o + units;
-    std::size_t next = 0;  // where the wide steps are tried again
+    // The wide steps take all but the end of the text (the last 18 bytes, or the last 16 units), which is done below.
+    const std::size_t from = n >= 64 && shuffleLevel() == 2 ? writeShortUtf8Avx2(p, n, o, o + units) : 0;
+#else
+    const std::size_t from = 0;
 #endif
-    for (std::size_t i = 0; i < n;) {
-#if defined(__x86_64__)
-        if (wide && i >= next) {
-            i = writeShortUtf8Avx2(p, i, n, o, end);
-            if (i >= n)
-                break;
-            // It stopped at a character of four bytes (written below, and the steps go on behind it), or near the end.
-            next = i + 18 <= n && end - o >= 16 ? i + 1 : n;
-        }
-#endif
+    for (std::size_t i = from; i < n;) {
         if (i + 8 <= n) {
             std::uint64_t w;
             std::memcpy(&w, p + i, 8);
@@ -1874,17 +1889,21 @@ void installTextNatives(Runtime& rt, Value& native)
         const int c = n ? std::memcmp(a.data(), b.data(), n) : 0;
         return Value(std::int32_t(c < 0 ? -1 : c > 0 ? 1 : a.size() < b.size() ? -1 : a.size() > b.size() ? 1 : 0));
     }, 6);
-    // concatSize(list, count) -> the bytes in the `count` elements of the array `list` together, each a Uint8Array; below
-    // zero when one is not: -(its index) - 1. Undefined for a list that is no plain array of that length (the caller walks
-    // it itself). No element is made a value here.
-    def(ctx, text, "concatSize", [](CallInfo& ci) -> Value {
-        const Value list = ci.arg(0);
+    // concat(list, count, total, proto) -> a Uint8Array with the prototype `proto` that holds the bytes of the `count`
+    // elements of the array `list` one after the other, each a Uint8Array: `total` of them (cut there, or zeros after
+    // them), or all when `total` is undefined. A number below zero when an element is no Uint8Array: -(its index) - 1.
+    // Undefined for a list that is no plain array of that length, or a result past 2 GB (the caller does those itself).
+    // No element is made a value here, and the result's bytes are written once.
+    def(ctx, text, "concat", [&ctx](CallInfo& ci) -> Value {
+        const Value& list = ci.arg(0);
         const std::uint32_t count = std::uint32_t(ci.arg(1).toDouble());
-        alignas(Value::Bytes) unsigned char room[64 * sizeof(Value::Bytes)];  // (not cleared: written before it is read)
+        const Value& wanted = ci.arg(2);
+        constexpr std::uint32_t kRoom = 64;
+        alignas(Value::Bytes) unsigned char room[kRoom * sizeof(Value::Bytes)];  // (not cleared: written before it is read)
         auto* const part = reinterpret_cast<Value::Bytes*>(room);
         std::size_t total = 0;
         for (std::uint32_t from = 0; from < count;) {
-            const std::uint32_t want = std::min<std::uint32_t>(64, count - from);
+            const std::uint32_t want = std::min(kRoom, count - from);
             std::uint32_t length = 0;
             const std::uint32_t got = list.elementBytes(part, want, from, &length);
             if (length != count)
@@ -1895,32 +1914,33 @@ void installTextNatives(Runtime& rt, Value& native)
                 return Value(-double(from + got) - 1);
             from += got;
         }
-        return total <= 0x7FFFFFFFu ? Value(std::int32_t(total)) : Value(double(total));
-    }, 2);
-    // concatBytes(out, list, count) -> how many bytes of `out` the first `count` elements of `list` filled, one after the
-    // other; the last that fits only in part is cut. (`concatSize` has said that each is a Uint8Array.)
-    def(ctx, text, "concatBytes", [](CallInfo& ci) -> Value {
-        const Value::Bytes out = ci.arg(0).bytes();
-        const Value list = ci.arg(1);
-        const std::uint32_t count = std::uint32_t(ci.arg(2).toDouble());
-        alignas(Value::Bytes) unsigned char room[64 * sizeof(Value::Bytes)];
-        auto* const part = reinterpret_cast<Value::Bytes*>(room);
+        const std::size_t size = wanted.isUndefined() ? total : std::size_t(wanted.toDouble());
+        if (size > 0x7FFFFFFFu)
+            return Value();
+        Value out = ctx.newUint8ArrayUncleared(size, ci.arg(3));
+        auto* const to = static_cast<unsigned char*>(out.bytes().data);
         std::size_t pos = 0;
-        for (std::uint32_t from = 0; from < count && pos < out.size;) {
-            std::uint32_t length = 0;
-            const std::uint32_t got = list.elementBytes(part, std::min<std::uint32_t>(64, count - from), from, &length);
-            if (!got)
-                break;
-            for (std::uint32_t k = 0; k < got && pos < out.size; ++k) {
-                const std::size_t n = std::min(part[k].size, out.size - pos);
+        // A short list is still in `part` from the measuring; a longer one is walked again.
+        for (std::uint32_t from = 0; from < count && pos < size;) {
+            std::uint32_t got = count;
+            if (count > kRoom) {
+                std::uint32_t length = 0;
+                got = list.elementBytes(part, std::min(kRoom, count - from), from, &length);
+                if (!got)
+                    break;
+            }
+            for (std::uint32_t k = 0; k < got && pos < size; ++k) {
+                const std::size_t n = std::min(part[k].size, size - pos);
                 if (n)
-                    std::memmove(out.data + pos, part[k].data, n);  // (a piece may be a view of the result's own buffer)
+                    std::memcpy(to + pos, part[k].data, n);
                 pos += n;
             }
             from += got;
         }
-        return pos <= 0x7FFFFFFFu ? Value(std::int32_t(pos)) : Value(double(pos));
-    }, 3);
+        if (pos < size)
+            std::memset(to + pos, 0, size - pos);
+        return out;
+    }, 4);
     // indexOfBytes(view, needle, from, last) -> the first place at or after `from` where `needle` (a byte, or a view
     // that is not empty) is in `view`, or with `last` the last place at or before `from`; -1 when there is none.
     def(ctx, text, "indexOfBytes", [](CallInfo& ci) -> Value {

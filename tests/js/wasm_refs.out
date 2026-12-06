@@ -6,4 +6,6 @@ true true true
 externref churn 2550000 true
 linked instances 22000 true
 one table 840000 true
+kept 1400/1400
+cycles 980000 true
 exit 0

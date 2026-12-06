@@ -85,4 +85,30 @@ for (let cut = 0; cut < 40; cut++) {
 // A character from U+0100 on after a long run without one: the text is not kept as bytes.
 const late = 'é'.repeat(500) + 'Ā' + 'ÿ'.repeat(100);
 out.push('late ' + (dec.decode(enc.encode(late)) === late) + ' ' + dec.decode(enc.encode(late)).charCodeAt(500));
+// Characters of four bytes in every place of a 16-byte step, alone and in runs, between padding of each width: both
+// surrogates of each, whichever step its lead and its last bytes fall in. Compared with the units put together here.
+{
+    const fours = ['😀', '\u{10000}', '\u{10ffff}', '🎉', '\u{1f9d1}'];
+    const pads = ['x', 'é', '中'];
+    let good = 0, n = 0;
+    const sum = [];
+    for (const pad of pads) {
+        for (let at = 0; at < 40; at++) {
+            for (let run = 1; run <= 5; run++) {
+                let s = pad.repeat(at);
+                for (let k = 0; k < run; k++) s += fours[(at + k) % fours.length];
+                s += (pad + 'y').repeat(40) + fours[at % fours.length];   // (and one as the text's last character)
+                const bytes = enc.encode(s);
+                const t = dec.decode(bytes), u = Buffer.from(bytes).toString('utf8');
+                n++;
+                if (t === s && u === s && t.length === s.length) good++;
+                if (run === 3 && at % 13 === 0) sum.push(hash(Buffer.from(t, 'utf16le')));
+            }
+        }
+    }
+    out.push('four ' + good + '/' + n + ' ' + sum.join(' '));
+    const dense = '😀🎉🚀👍🏽❤️'.repeat(3000), mixed = 'ab😀cd🎉 text 中 '.repeat(3000);
+    out.push('dense ' + (dec.decode(enc.encode(dense)) === dense) + ' ' + dense.length + ' ' + enc.encode(dense).length + ' ' +
+        (Buffer.from(mixed).toString() === mixed) + ' ' + mixed.length + ' ' + hash(Buffer.from(Buffer.from(mixed).toString(), 'utf16le')));
+}
 console.log(out.join('\n'));

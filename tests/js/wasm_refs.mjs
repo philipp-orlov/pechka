@@ -1,5 +1,7 @@
 // References that WebAssembly holds: an externref in a table, a global, a parameter and a result is the value that went
-// in; a table lets go of what leaves it; instances that share a table go when nothing holds them. Memory stays level.
+// in; a table lets go of what leaves it; instances that share a table go when nothing holds them; a JavaScript function
+// that an instance imports lives while anything can still call it, and goes with the instance when the two only hold
+// each other. Memory stays level.
 import { readFileSync } from 'node:fs';
 const section = (id, body) => [id, body.length, ...body];
 const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -99,3 +101,113 @@ for (let i = 0; i < 20000; i++) {
 }
 settle();
 console.log('one table', calls, within(rss() - mid));
+
+// ---- JavaScript functions that WebAssembly imports.
+// Imports "env" "h" (() -> i32); "run" calls it, "val" returns 5; a memory of one page, "mem"; "h" is exported again.
+const importer = new Uint8Array([
+  ...header,
+  ...section(1, [0x01, 0x60, 0x00, 0x01, 0x7f]),
+  ...section(2, [0x01, ...name('env'), ...name('h'), 0x00, 0x00]),
+  ...section(3, [0x02, 0x00, 0x00]),
+  ...section(5, [0x01, 0x00, 0x01]),
+  ...section(7, [0x04, ...name('run'), 0x00, 0x01, ...name('val'), 0x00, 0x02, ...name('mem'), 0x02, 0x00, ...name('h'), 0x00, 0x00]),
+  ...section(10, [0x02, 0x04, 0x00, 0x10, 0x00, 0x0b, 0x04, 0x00, 0x41, 0x05, 0x0b]),
+]);
+// Imports "env" "h" (() -> i32) and the table "env" "t" (1 funcref), and puts its "f", which calls "h", in element 0;
+// "call0" calls element 0.
+const caller = new Uint8Array([
+  ...header,
+  ...section(1, [0x01, 0x60, 0x00, 0x01, 0x7f]),
+  ...section(2, [0x02, ...name('env'), ...name('h'), 0x00, 0x00, ...name('env'), ...name('t'), 0x01, 0x70, 0x00, 0x01]),
+  ...section(3, [0x02, 0x00, 0x00]),
+  ...section(7, [0x02, ...name('f'), 0x00, 0x01, ...name('call0'), 0x00, 0x02]),
+  ...section(9, [0x01, 0x00, 0x41, 0x00, 0x0b, 0x01, 0x01]),
+  ...section(10, [0x02, 0x04, 0x00, 0x10, 0x00, 0x0b, 0x07, 0x00, 0x41, 0x00, 0x11, 0x00, 0x00, 0x0b]),
+]);
+// A table of one funcref, "t"; "call0" calls element 0.
+const owner = new Uint8Array([
+  ...header,
+  ...section(1, [0x01, 0x60, 0x00, 0x01, 0x7f]),
+  ...section(3, [0x01, 0x00]),
+  ...section(4, [0x01, 0x70, 0x00, 0x01]),
+  ...section(7, [0x02, ...name('t'), 0x01, 0x00, ...name('call0'), 0x00, 0x00]),
+  ...section(10, [0x01, 0x07, 0x00, 0x41, 0x00, 0x11, 0x00, 0x00, 0x0b]),
+]);
+const mc = new WebAssembly.Module(importer), mcaller = new WebAssembly.Module(caller), mo = new WebAssembly.Module(owner);
+const junk = () => { const a = []; for (let i = 0; i < 20000; i++) a.push({ i, s: 'x' + i }); return a.length; };
+let ok = 0, n = 0;
+const check = (got, want) => { n++; if (got === want) ok++; else console.log('MISMATCH', n, got, want); };
+
+// A table of the host's keeps an instance whose only trace is its function there, and that instance its import.
+{
+  const t = new WebAssembly.Table({ element: 'anyfunc', initial: 1 });
+  for (let i = 0; i < 300; i++) {
+    (() => { new WebAssembly.Instance(mcaller, { env: { h: () => 100 + i, t } }); })();
+    if (i % 50 === 0) { settle(); junk(); settle(); }
+    check(t.get(0)(), 100 + i);
+  }
+}
+// The same through the table of another instance.
+{
+  const a = new WebAssembly.Instance(mo);
+  for (let i = 0; i < 300; i++) {
+    (() => { new WebAssembly.Instance(mcaller, { env: { h: () => 200 + i, t: a.exports.t } }); })();
+    if (i % 50 === 0) { settle(); junk(); settle(); }
+    check(a.exports.call0(), 200 + i);
+  }
+}
+// An import exported again and imported by another instance: the first instance is gone, the function is not.
+{
+  const later = [];
+  for (let i = 0; i < 200; i++) {
+    const h = (() => { const first = new WebAssembly.Instance(mc, { env: { h: () => 300 + i } }); return first.exports.h; })();
+    later.push(new WebAssembly.Instance(mc, { env: { h } }));
+  }
+  settle(); junk(); settle();
+  for (let i = 0; i < later.length; i++) check(later[i].exports.run(), 300 + i);
+}
+// A global that holds a function, and a table element set from JavaScript.
+{
+  const globals = [], tables = [];
+  for (let i = 0; i < 200; i++) {
+    const t0 = new WebAssembly.Table({ element: 'anyfunc', initial: 1 });
+    const f = (() => new WebAssembly.Instance(mcaller, { env: { h: () => 400 + i, t: t0 } }).exports.f)();
+    globals.push(new WebAssembly.Global({ value: 'anyfunc', mutable: true }, f));
+    const t = new WebAssembly.Table({ element: 'anyfunc', initial: 2 });
+    t.set(1, f);
+    tables.push(t);
+  }
+  settle(); junk(); settle();
+  for (let i = 0; i < globals.length; i++) { check(globals[i].value(), 400 + i); check(tables[i].get(1)(), 400 + i); }
+  // What a place lets go of is no longer kept by it; what it takes instead is.
+  const values = globals.map((g) => g.value);
+  for (let i = 0; i < globals.length; i++) { globals[i].value = values[(i + 1) % values.length]; tables[i].set(1, null); }
+  settle(); junk(); settle();
+  for (let i = 0; i < globals.length; i++) check(globals[i].value(), 400 + (i + 1) % globals.length);
+}
+console.log('kept', ok + '/' + n);
+
+// Cycles that only the collector can find, each through an import: the instance's own exports, the table the
+// instance's function is in, and a function of another instance that imports this one's.
+let hits = 0;
+const cycles = (count) => {
+  for (let i = 0; i < count; i++) {
+    const pad = new Array(64).fill(i);
+    let inst;
+    inst = new WebAssembly.Instance(mc, { env: { h: () => inst.exports.val() + pad.length } });
+    hits += inst.exports.run();
+    const t = new WebAssembly.Table({ element: 'anyfunc', initial: 1 });
+    const u = new WebAssembly.Instance(mcaller, { env: { h: () => t.length + pad.length, t } });
+    hits += u.exports.call0();
+    let second;
+    const first = new WebAssembly.Instance(mc, { env: { h: () => second.exports.val() + 1 } });
+    second = new WebAssembly.Instance(mc, { env: { h: first.exports.run } });
+    hits += second.exports.run();
+  }
+};
+cycles(1000);
+settle();
+const level = rss();
+cycles(6000);
+settle();
+console.log('cycles', hits, within(rss() - level));

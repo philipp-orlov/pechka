@@ -5,6 +5,14 @@
 // global and a function are native objects (handles); `key(handle)` is a number that is the same for the same thing.
 // The JavaScript object that stands for a function, memory, table or global is found again from any of its handles
 // while that object lives (`find`), and nothing here keeps it alive: its entry goes in the object's finalizer.
+//
+// No JavaScript value is held from C++ where it could reach a handle again, because such a value is a root: an imported
+// JavaScript function that closes over the exports of the instance it was given to would keep that instance, and
+// itself, for good. What libwasm keeps alive natively is shown to the collector instead (`Lives`): everything that
+// lives and dies as one there (an instance, a host function, a table or a global of the host's) has a life object,
+// each handle and each exported function holds the life object of what it stands for, a life object holds those of
+// what its instance, table or global refers to (libwasm says when that changes: wasm::LifeHooks), and the life object
+// of a host function holds the JavaScript function. The C++ side keeps only that function's identity.
 //   init(CompileError, LinkError, RuntimeError, memoryGrew): the error classes, and a function that is called with
 //     the WebAssembly.Memory object of a memory that grew
 //   adopt(handle, object): `object` stands for the handle's function, memory, table or global from now on (not for a
@@ -46,7 +54,7 @@ using wasm::ValType;
 
 /// The JavaScript object of each function, memory, table and global that has one (engine object -> its JavaScript object),
 /// holding none of them: an entry goes when its object does, in a finalizer of that object (an Anchor's destructor). The
-/// entry holds the object's handle, which holds the engine object, and nothing that holds the JavaScript object.
+/// object holds its handle (`Context::hold`), which holds the engine object; the entry has the handle's identity.
 struct Identities
 {
     struct Entry
@@ -54,7 +62,8 @@ struct Identities
         const void* cell;
         script::Type type;
         const void* anchor;
-        Value handle;
+        const void* handle;
+        script::Type handleType;
     };
     std::unordered_map<const void*, Entry> map;           // engine object -> entry
     std::unordered_map<const void*, const void*> byCell;  // JavaScript object -> engine object
@@ -71,16 +80,57 @@ struct Anchor
     Anchor& operator=(const Anchor&) = delete;
     ~Anchor()
     {
-        Value handle;  // let go of last, when the tables are as they should be (what it frees may come back here)
         const auto it = table->map.find(key);
         if (it != table->map.end() && it->second.anchor == this) {
-            handle = std::move(it->second.handle);
             table->byCell.erase(it->second.cell);
             table->map.erase(it);
         }
     }
 };
 const char Anchor::typeKey = 0;
+
+/// The life object of each thing of libwasm's that lives and dies as one (its `lifeKey()`), holding none of them: an
+/// entry goes when libwasm says the thing ended, or when the life object is collected.
+struct Lives
+{
+    struct Entry
+    {
+        const void* cell;
+        script::Type type;
+        const void* life;
+    };
+    std::unordered_map<const void*, Entry> map;
+};
+
+/// A JavaScript function that WebAssembly imports, as the host function made for it knows it: by identity. The
+/// function's life object holds the function itself, and says here when it lets go.
+struct Imported
+{
+    const void* cell;
+    script::Type type;
+    bool alive = true;
+};
+
+/// What a life object stands for. It holds the table, which may outlive the State.
+struct Life
+{
+    std::shared_ptr<Lives> table;
+    const void* key;
+    std::shared_ptr<Imported> imported;  ///< of a host function
+    static const char typeKey;
+    Life(std::shared_ptr<Lives> t, const void* k) : table(std::move(t)), key(k) {}
+    Life(const Life&) = delete;
+    Life& operator=(const Life&) = delete;
+    ~Life()
+    {
+        if (imported)
+            imported->alive = false;
+        const auto it = table->map.find(key);
+        if (it != table->map.end() && it->second.life == this)
+            table->map.erase(it);
+    }
+};
+const char Life::typeKey = 0;
 
 /// The JavaScript values that WebAssembly holds as externref. A value has a cell (one for each object, however often it
 /// goes in); the engine says how many tables and globals hold the cell (wasm::ExternRefHooks). A cell that none holds
@@ -191,24 +241,40 @@ struct Externs
     }
 };
 
+struct State;
+/// The State whose WebAssembly this thread works on: what libwasm's hooks, which get no context, speak to.
+thread_local State* tState = nullptr;
+
 struct State
 {
     script::Context& ctx;
     std::shared_ptr<Identities> ids = std::make_shared<Identities>();
+    std::shared_ptr<Lives> lives = std::make_shared<Lives>();
     Value compileError, linkError, runtimeError, memoryGrew;
     Value bigInt, asUintN, toText;
     Externs* externs = new Externs();
+    /// What must live until the outermost call into WebAssembly ends and nothing else holds yet, or any more: a life
+    /// object made for an instance that is still being linked, and a function handle whose bare reference went in.
+    std::vector<Value> transit;
     explicit State(script::Context& c) : ctx(c)
     {
         wasm::ExternRefHooks hooks;
         hooks.retain = &Externs::retain;
         hooks.release = &Externs::release;
-        wasm::setExternRefHooks(hooks);  // (the same two functions from every State)
+        wasm::setExternRefHooks(hooks);  // (the same functions from every State)
+        wasm::LifeHooks life;
+        life.hold = &State::lifeHold;
+        life.drop = &State::lifeDrop;
+        life.gone = &State::lifeGone;
+        wasm::setLifeHooks(life);
+        tState = this;
     }
     State(const State&) = delete;
     State& operator=(const State&) = delete;
     ~State()
     {
+        if (tState == this)
+            tState = nullptr;
         // No value outlives the context; a cell that a table or a global still holds stays, with nothing in it.
         externs->closed = true;
         for (Externs::Cell& c : externs->cells)
@@ -219,20 +285,93 @@ struct State
 
     /// The cell that stands for `v` as an externref.
     void* externCell(const Value& v) { return externs->cell(v); }
+
+    /// The life object of what has the key `key`, or undefined when there is none.
+    Value findLife(const void* key) const noexcept
+    {
+        const auto it = lives->map.find(key);
+        return it == lives->map.end() ? Value::undefined() : Value::fromIdentity(it->second.type, it->second.cell);
+    }
+    /// The same, made when there is none. One made while WebAssembly runs or links is kept until that ends: what will
+    /// hold it (the handles of an instance's exports) may not be there yet.
+    Value life(const void* key)
+    {
+        Value object = findLife(key);
+        if (object.isObject())
+            return object;
+        auto* made = new Life(lives, key);
+        try {
+            object = ctx.native(&Life::typeKey, made, [](void* l) { delete static_cast<Life*>(l); });
+        } catch (...) {
+            delete made;
+            throw;
+        }
+        lives->map.insert_or_assign(key, Lives::Entry{object.identity(), object.type(), made});
+        if (externs->depth)
+            transit.push_back(object);
+        return object;
+    }
+    /// A function handle whose bare reference goes into WebAssembly lives until the outermost call ends.
+    void inTransit(const Value& handle)
+    {
+        if (externs->depth && (transit.empty() || transit.back().identity() != handle.identity()))
+            transit.push_back(handle);
+    }
+
+    // libwasm's word on who refers to whom, mirrored between the life objects.
+    static void lifeHold(const void* from, const void* to) noexcept
+    {
+        State* const st = tState;
+        if (!st)
+            return;
+        try {
+            const Value a = st->life(from), b = st->life(to);
+            st->ctx.hold(a, b);
+        } catch (...) {
+            // No memory for it: a host function this reference alone kept says so when it is called (`Imported`).
+        }
+    }
+    static void lifeDrop(const void* from, const void* to) noexcept
+    {
+        State* const st = tState;
+        if (!st)
+            return;
+        const Value a = st->findLife(from), b = st->findLife(to);
+        if (a.isObject() && b.isObject())
+            st->ctx.unhold(a, b);
+    }
+    static void lifeGone(const void* key) noexcept
+    {
+        if (State* const st = tState)
+            st->lives->map.erase(key);
+    }
 };
 
 /// Around each way from JavaScript into WebAssembly, and around the making of a value and its store in a table or a
 /// global: the cells that nothing holds go when the outermost one ends.
 struct InWasm
 {
-    Externs& e;
-    explicit InWasm(State& st) : e(*st.externs) { ++e.depth; }
+    State& st;
+    State* const before;
+    explicit InWasm(State& s) : st(s), before(tState)
+    {
+        ++st.externs->depth;
+        tState = &st;
+    }
     InWasm(const InWasm&) = delete;
     InWasm& operator=(const InWasm&) = delete;
     ~InWasm()
     {
-        if (--e.depth == 0 && !e.loose.empty())
-            e.sweep();
+        Externs& e = *st.externs;
+        if (--e.depth == 0) {
+            if (!e.loose.empty())
+                e.sweep();
+            if (!st.transit.empty()) {
+                std::vector<Value> gone;  // (letting go of one may come back here)
+                gone.swap(st.transit);
+            }
+        }
+        tState = before;
     }
 };
 
@@ -250,6 +389,15 @@ Value wrap(State& st, std::shared_ptr<T> p)
 {
     auto* box = new Box<T>{std::move(p)};
     return st.ctx.native(&Box<T>::key, box, [](void* o) { delete static_cast<Box<T>*>(o); });
+}
+/// The handle of a function, a table or a global: it holds the life object of what it keeps alive.
+template <class T>
+Value handleFor(State& st, std::shared_ptr<T> p)
+{
+    const void* const key = p->lifeKey();
+    Value handle = wrap(st, std::move(p));
+    st.ctx.hold(handle, st.life(key));
+    return handle;
 }
 template <class T>
 std::shared_ptr<T> unwrap(const Value& v)
@@ -294,13 +442,11 @@ Value find(const State& st, const void* key)
 void remember(State& st, const void* key, const Value& object, const Value& handle, const Anchor* anchor)
 {
     Identities& ids = *st.ids;
-    Value had;  // let go of last, as in ~Anchor
+    st.ctx.hold(object, handle);  // (the collector sees it: a handle kept here would be a root)
     const auto it = ids.map.find(key);
-    if (it != ids.map.end()) {
-        had = std::move(it->second.handle);
+    if (it != ids.map.end())
         ids.byCell.erase(it->second.cell);  // (its object is not found from the key any more: its anchor leaves it be)
-    }
-    ids.map.insert_or_assign(key, Identities::Entry{object.identity(), object.type(), anchor, handle});
+    ids.map.insert_or_assign(key, Identities::Entry{object.identity(), object.type(), anchor, handle.identity(), handle.type()});
     ids.byCell.insert_or_assign(object.identity(), key);
 }
 
@@ -312,7 +458,7 @@ Value handleOf(const State& st, const Value& object)
     if (at == ids.byCell.end())
         return Value::undefined();
     const auto it = ids.map.find(at->second);
-    return it == ids.map.end() ? Value::undefined() : it->second.handle;
+    return it == ids.map.end() ? Value::undefined() : Value::fromIdentity(it->second.handleType, it->second.handle);
 }
 
 [[noreturn]] void raise(State& st, const Value& ctor, const std::string& message)
@@ -396,6 +542,7 @@ Val toWasm(State& st, ValType type, const Value& v)
             const std::shared_ptr<wasm::Function> f = unwrap<wasm::Function>(v);
             if (!f)
                 st.ctx.fail(ErrorCode::TypeError, "a funcref must be null or a function that WebAssembly exported");
+            st.inTransit(v);
             return Val::fromRef(f->ref());
         }
         default:
@@ -415,7 +562,7 @@ Value fromWasm(State& st, ValType type, Val v)
         case ValType::FuncRef:
             if (!v.ref)
                 return Value::null();
-            return wrap(st, wasm::Function::fromRef(v.ref));
+            return handleFor(st, wasm::Function::fromRef(v.ref));
         default: return v.ref ? static_cast<const Externs::Cell*>(v.ref)->value : Value::null();
     }
 }
@@ -530,6 +677,7 @@ Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Fun
             delete call;
             throw;
         }
+        st->ctx.hold(fn, st->life(f->lifeKey()));
         if (adopt)
             remember(*st, key, fn, handle, call->anchor.get());
         return fn;
@@ -563,16 +711,22 @@ Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Fun
             out.push(fromWasm(*st, type.results[i], slots[i]));
         return out;
     }, int(np));
+    st->ctx.hold(fn, st->life(f->lifeKey()));
     if (adopt)
         remember(*st, key, fn, handle, anchor.get());
     return fn;
 }
 
-/// A function of WebAssembly that calls the JavaScript function `fn`.
+/// A function of WebAssembly that calls the JavaScript function `fn`. It knows `fn` by identity; the function's life
+/// object holds `fn`, and lives while something that can call the function does.
 std::shared_ptr<wasm::Function> hostFunction(const std::shared_ptr<State>& st, const wasm::FuncType& type, const Value& fn)
 {
     const std::size_t np = type.params.size(), nr = type.results.size();
-    return wasm::Function::create(type, [st, fn, type, np, nr](Val* slots) {
+    const auto imported = std::make_shared<Imported>(Imported{fn.identity(), fn.type()});
+    std::shared_ptr<wasm::Function> made = wasm::Function::create(type, [st, imported, type, np, nr](Val* slots) {
+        if (!imported->alive)
+            st->ctx.fail(ErrorCode::InternalError, "WebAssembly called an imported function that was collected");
+        const Value fn = Value::fromIdentity(imported->type, imported->cell);
         Value small[8];
         std::vector<Value> large;
         Value* args = small;
@@ -590,6 +744,10 @@ std::shared_ptr<wasm::Function> hostFunction(const std::shared_ptr<State>& st, c
                 slots[i] = toWasm(*st, type.results[i], result.get(std::uint32_t(i)));
         }
     });
+    const Value life = st->life(made->lifeKey());
+    st->ctx.hold(life, fn);
+    static_cast<Life*>(life.nativeHandle(&Life::typeKey))->imported = imported;
+    return made;
 }
 
 wasm::Limits limits(CallInfo& ci, std::size_t at, double most)
@@ -742,11 +900,11 @@ void installWasmNatives(Runtime& rt, Value& native)
             switch (x.kind) {
                 case wasm::ExternKind::Function:
                     handle = same(x.kind, x.function->ref());
-                    out.push(handle.isUndefined() ? wrap(*st, x.function) : handle);
+                    out.push(handle.isUndefined() ? handleFor(*st, x.function) : handle);
                     break;
                 case wasm::ExternKind::Table:
                     handle = same(x.kind, x.table->data_ptr());
-                    out.push(handle.isUndefined() ? wrap(*st, x.table) : handle);
+                    out.push(handle.isUndefined() ? handleFor(*st, x.table) : handle);
                     break;
                 case wasm::ExternKind::Memory:
                     handle = same(x.kind, x.memory->data_ptr());
@@ -754,7 +912,7 @@ void installWasmNatives(Runtime& rt, Value& native)
                     break;
                 default:
                     handle = same(x.kind, x.global->data_ptr());
-                    out.push(handle.isUndefined() ? wrap(*st, x.global) : handle);
+                    out.push(handle.isUndefined() ? handleFor(*st, x.global) : handle);
             }
         }
         return out;
@@ -845,7 +1003,7 @@ void installWasmNatives(Runtime& rt, Value& native)
             ci.fail(ErrorCode::TypeError, "a table holds 'anyfunc' or 'externref'");
         type.limits = limits(ci, 1, 10000000);
         try {
-            return wrap(*st, wasm::Table::create(type, defaultValue(*st, type.element, ci.arg(3))));
+            return handleFor(*st, wasm::Table::create(type, defaultValue(*st, type.element, ci.arg(3))));
         } catch (const wasm::Error& e) {
             rethrow(*st, e);
         }
@@ -884,7 +1042,7 @@ void installWasmNatives(Runtime& rt, Value& native)
         wasm::GlobalType type;
         type.type = parseType(ci, ci.arg(0).toString());
         type.isMutable = ci.arg(1).toBool();
-        return wrap(*st, wasm::Global::create(type, defaultValue(*st, type.type, ci.arg(2))));
+        return handleFor(*st, wasm::Global::create(type, defaultValue(*st, type.type, ci.arg(2))));
     });
     def("globalGet", 1, [st](CallInfo& ci) -> Value {
         const auto g = need<wasm::Global>(ci, 0);
