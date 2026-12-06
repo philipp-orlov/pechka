@@ -137,6 +137,7 @@ Buffer.byteLength = function byteLength(string, encoding) {
         default: return encodeString(string, enc).length;
     }
 };
+const kConcatNative = 3;  // pieces from which the two native calls cost less than a `set` for each
 Buffer.compare = function compare(a, b) {
     if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('buf1', 'Buffer or Uint8Array', a);
     return compareBytes(a, 0, a.length, b, 0, b.length);
@@ -157,16 +158,29 @@ function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
 }
 Buffer.concat = function concat(list, totalLength) {
     if (!Array.isArray(list)) throw codes.ERR_INVALID_ARG_TYPE('list', 'Array', list);
-    if (list.length === 0) return new FastBuffer(0);
+    const count = list.length;
+    if (count === 0) return new FastBuffer(0);
+    // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and copied by the
+    // natives, with no piece read here.
+    const size = count >= kConcatNative ? text.concatSize(list, count) : undefined;
+    if (size !== undefined) {
+        if (size < 0) throw codes.ERR_INVALID_ARG_TYPE(`list[${-size - 1}]`, 'Buffer or Uint8Array', list[-size - 1]);
+        if (totalLength === undefined) totalLength = size;
+        const out = Buffer.allocUnsafe(totalLength);
+        const pos = text.concatBytes(out, list, count);
+        if (pos < totalLength) out.fill(0, pos);
+        return out;
+    }
     if (totalLength === undefined) {
         totalLength = 0;
-        for (let i = 0; i < list.length; i++) totalLength += list[i].length;
+        for (let i = 0; i < count; i++) totalLength += list[i].length;
     }
     const out = Buffer.allocUnsafe(totalLength);
     let pos = 0;
-    for (let i = 0; i < list.length; i++) {
+    for (let i = 0; i < list.length; i++)
+        if (!(list[i] instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE(`list[${i}]`, 'Buffer or Uint8Array', list[i]);
+    for (let i = 0; i < list.length && pos < totalLength; i++) {
         const b = list[i];
-        if (!(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('list[i]', 'Buffer or Uint8Array', b);
         if (pos + b.length > totalLength) {
             out.set(b.subarray(0, totalLength - pos), pos);
             pos = totalLength;
@@ -216,7 +230,9 @@ proto.copy = function copy(target, targetStart = 0, sourceStart = 0, sourceEnd =
     if (sourceEnd > this.length) sourceEnd = this.length;
     if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
     const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
-    target.set(this.subarray(sourceStart, sourceStart + n), targetStart);
+    // The whole of it goes as it is: no view of the part is made.
+    if (sourceStart === 0 && n === this.length) target.set(this, targetStart);
+    else target.set(this.subarray(sourceStart, sourceStart + n), targetStart);
     return n;
 };
 proto.slice = function slice(start, end) { return this.subarray(start, end); };

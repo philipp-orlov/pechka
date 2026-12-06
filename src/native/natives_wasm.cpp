@@ -82,32 +82,157 @@ struct Anchor
 };
 const char Anchor::typeKey = 0;
 
+/// The JavaScript values that WebAssembly holds as externref. A value has a cell (one for each object, however often it
+/// goes in); the engine says how many tables and globals hold the cell (wasm::ExternRefHooks). A cell that none holds
+/// may still be in a parameter, a local or a result of running code, so it stays until no WebAssembly runs (`depth`),
+/// and then it is free for the next value. The cells outlive the State while a table or a global still holds one.
+struct Externs
+{
+    struct Cell
+    {
+        Value value;
+        const void* id = nullptr;
+        Externs* owner = nullptr;
+        std::size_t held = 0;  ///< the tables and globals that hold it
+        bool loose = false;    ///< in `loose`
+    };
+    std::deque<Cell> cells;
+    std::vector<Cell*> spare;
+    std::vector<Cell*> loose;  ///< cells to look at when no WebAssembly runs: what none holds is let go of
+    std::unordered_map<const void*, Cell*> byId;
+    std::size_t heldCells = 0;
+    int depth = 0;        ///< calls from JavaScript that are in WebAssembly or between a value and its place
+    bool closed = false;  ///< the State went: the values are gone, the cells stay while they are held
+
+    Cell* cell(const Value& v)
+    {
+        const void* id = v.isUndefined() ? static_cast<const void*>(this) : v.identity();  // (one cell for undefined too)
+        if (id) {
+            const auto it = byId.find(id);
+            if (it != byId.end())
+                return it->second;
+        }
+        Cell* c;
+        if (!spare.empty()) {
+            c = spare.back();
+            spare.pop_back();
+        } else {
+            cells.emplace_back();
+            c = &cells.back();
+            c->owner = this;
+        }
+        try {
+            loose.push_back(c);
+            if (id)
+                byId.emplace(id, c);
+        } catch (...) {
+            if (!loose.empty() && loose.back() == c)
+                loose.pop_back();
+            spare.push_back(c);
+            throw;
+        }
+        c->loose = true;
+        c->value = v;
+        c->id = id;
+        return c;
+    }
+
+    void sweep() noexcept
+    {
+        // (Letting go of a value may run a finalizer that comes back here: the list is taken first.)
+        while (!loose.empty()) {
+            Cell* c = loose.back();
+            loose.pop_back();
+            c->loose = false;
+            if (c->held)
+                continue;
+            if (c->id) {
+                const auto it = byId.find(c->id);
+                if (it != byId.end() && it->second == c)
+                    byId.erase(it);
+                c->id = nullptr;
+            }
+            Value gone = std::move(c->value);
+            c->value = Value();
+            spare.push_back(c);
+        }
+    }
+
+    static void retain(void* ref, std::size_t count)
+    {
+        Cell* c = static_cast<Cell*>(ref);
+        if (!c->held)
+            ++c->owner->heldCells;
+        c->held += count;
+    }
+    static void release(void* ref, std::size_t count)
+    {
+        Cell* c = static_cast<Cell*>(ref);
+        Externs* e = c->owner;
+        c->held -= count;
+        if (c->held)
+            return;
+        --e->heldCells;
+        if (e->closed) {
+            if (!e->heldCells)
+                delete e;
+            return;
+        }
+        if (!c->loose) {
+            c->loose = true;
+            try {
+                e->loose.push_back(c);
+            } catch (...) {
+                c->loose = false;  // (it stays a cell until the State goes)
+            }
+        }
+        if (!e->depth)
+            e->sweep();
+    }
+};
+
 struct State
 {
     script::Context& ctx;
     std::shared_ptr<Identities> ids = std::make_shared<Identities>();
     Value compileError, linkError, runtimeError, memoryGrew;
     Value bigInt, asUintN, toText;
-    /// The JavaScript values that WebAssembly holds as externref: each has a cell here for as long as the runtime lives
-    /// (nothing says when WebAssembly lets go of one), one cell for each object however often it goes in.
-    std::deque<Value> externs;
-    std::unordered_map<const void*, Value*> externCells;  // object -> its cell in `externs`
-    explicit State(script::Context& c) : ctx(c) {}
+    Externs* externs = new Externs();
+    explicit State(script::Context& c) : ctx(c)
+    {
+        wasm::ExternRefHooks hooks;
+        hooks.retain = &Externs::retain;
+        hooks.release = &Externs::release;
+        wasm::setExternRefHooks(hooks);  // (the same two functions from every State)
+    }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    ~State()
+    {
+        // No value outlives the context; a cell that a table or a global still holds stays, with nothing in it.
+        externs->closed = true;
+        for (Externs::Cell& c : externs->cells)
+            c.value = Value();
+        if (!externs->heldCells)
+            delete externs;
+    }
 
     /// The cell that stands for `v` as an externref.
-    Value* externCell(const Value& v)
+    void* externCell(const Value& v) { return externs->cell(v); }
+};
+
+/// Around each way from JavaScript into WebAssembly, and around the making of a value and its store in a table or a
+/// global: the cells that nothing holds go when the outermost one ends.
+struct InWasm
+{
+    Externs& e;
+    explicit InWasm(State& st) : e(*st.externs) { ++e.depth; }
+    InWasm(const InWasm&) = delete;
+    InWasm& operator=(const InWasm&) = delete;
+    ~InWasm()
     {
-        const void* id = v.isUndefined() ? static_cast<const void*>(this) : v.identity();  // (one cell for undefined too)
-        if (id) {
-            const auto it = externCells.find(id);
-            if (it != externCells.end())
-                return it->second;
-        }
-        externs.push_back(v);
-        Value* cell = &externs.back();
-        if (id)
-            externCells.emplace(id, cell);
-        return cell;
+        if (--e.depth == 0 && !e.loose.empty())
+            e.sweep();
     }
 };
 
@@ -291,7 +416,7 @@ Value fromWasm(State& st, ValType type, Val v)
             if (!v.ref)
                 return Value::null();
             return wrap(st, wasm::Function::fromRef(v.ref));
-        default: return v.ref ? *static_cast<const Value*>(v.ref) : Value::null();
+        default: return v.ref ? static_cast<const Externs::Cell*>(v.ref)->value : Value::null();
     }
 }
 
@@ -368,10 +493,13 @@ double numberCall(void* data, const double* args, std::size_t)
             default: slots[i] = Val::fromF64(args[i]);
         }
     }
-    try {
-        c.f->callInPlace(slots);
-    } catch (const wasm::Error& e) {
-        rethrow(*c.st, e);
+    {
+        const InWasm in(*c.st);  // (the function may call one of the host's that hands it an externref)
+        try {
+            c.f->callInPlace(slots);
+        } catch (const wasm::Error& e) {
+            rethrow(*c.st, e);
+        }
     }
     if (c.type.results.empty())
         return 0;
@@ -418,6 +546,7 @@ Value callable(const std::shared_ptr<State>& st, const std::shared_ptr<wasm::Fun
         }
         const std::vector<Value>& args = ci.args();
         const std::size_t given = args.size();
+        const InWasm in(*st);
         for (std::size_t i = 0; i < np; ++i)
             slots[i] = toWasm(*st, type.params[i], i < given ? args[i] : Value::undefined());
         try {
@@ -538,6 +667,7 @@ void installWasmNatives(Runtime& rt, Value& native)
         return out;
     });
     def("instantiate", 2, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         const auto m = need<wasm::Module>(ci, 0);
         const Value given = ci.arg(1);
         const std::vector<wasm::ImportType>& wants = m->imports();
@@ -708,6 +838,7 @@ void installWasmNatives(Runtime& rt, Value& native)
     });
 
     def("tableNew", 4, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         wasm::TableType type;
         type.element = parseType(ci, ci.arg(0).toString());
         if (!wasm::isRef(type.element))
@@ -729,6 +860,7 @@ void installWasmNatives(Runtime& rt, Value& native)
         return fromWasm(*st, t->type().element, t->get(std::uint32_t(index)));
     });
     def("tableSet", 3, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         const auto t = need<wasm::Table>(ci, 0);
         const double index = ci.arg(1).toDouble();
         if (!(index >= 0 && index < t->size()))
@@ -737,6 +869,7 @@ void installWasmNatives(Runtime& rt, Value& native)
         return Value::undefined();
     });
     def("tableGrow", 3, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         const auto t = need<wasm::Table>(ci, 0);
         const double delta = ci.arg(1).toDouble();
         const std::int64_t before =
@@ -747,6 +880,7 @@ void installWasmNatives(Runtime& rt, Value& native)
     });
 
     def("globalNew", 3, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         wasm::GlobalType type;
         type.type = parseType(ci, ci.arg(0).toString());
         type.isMutable = ci.arg(1).toBool();
@@ -757,6 +891,7 @@ void installWasmNatives(Runtime& rt, Value& native)
         return fromWasm(*st, g->type().type, g->get());
     });
     def("globalSet", 2, [st](CallInfo& ci) -> Value {
+        const InWasm in(*st);
         const auto g = need<wasm::Global>(ci, 0);
         if (!g->type().isMutable)
             ci.fail(ErrorCode::TypeError, "WebAssembly.Global.value: the global cannot change");
