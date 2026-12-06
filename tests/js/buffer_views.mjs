@@ -75,3 +75,16 @@ for (const f of [() => new Uint8Array(g), () => new Uint8Array(g, 0, 0), () => n
   try { console.log(String(f())); } catch (e) { console.log(e.constructor.name); }
 let made = 0; for (let i = 0; i < 100000; i++) made += new Words(new ArrayBuffer(16), (i & 3) * 2, 2).byteOffset; console.log(made);
 }
+// views that die young, and views that live on while thousands more are made: every one is empty once the bytes go
+{
+  const base = Buffer.alloc(256, 7), kept = [];
+  let sum = 0;
+  for (let i = 0; i < 6000; i++) { const v = base.subarray(i & 63, 200); if (i % 11 === 0) kept.push(v); sum += v.length; }
+  const lens = () => kept.reduce((n, v) => n + v.length, 0);
+  const before = lens(), last = base.subarray(3, 9), inner = last.subarray(1), plain = new Uint8Array(base.buffer, base.byteOffset + 4, 8);
+  structuredClone(base.buffer, { transfer: [base.buffer] });
+  console.log(sum, before, lens(), last.length, inner.length, plain.length, base.length, kept.length);
+  const fresh = Buffer.alloc(64, 1); let again = 0;
+  for (let i = 0; i < 6000; i++) again += fresh.subarray(i & 31).length + new Uint8Array(fresh.buffer, fresh.byteOffset, 8).length;
+  console.log(again, fresh.subarray(60).length, Uint8Array.prototype.slice.call(fresh, 8, 40).length);
+}
