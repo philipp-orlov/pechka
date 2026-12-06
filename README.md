@@ -1,7 +1,7 @@
 # pechka
 
 **A drop-in replacement for Bun: the runtime, the package manager, the test runner, the bundler and the script
-runner in one 19 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
+runner in one 21 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
 server answers 2.5 to 5.5 times as many requests as Bun's, in half the memory or less.**
 
 <table>
