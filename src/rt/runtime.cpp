@@ -433,23 +433,36 @@ void Runtime::exit(int code)
     os::quickExit(code);
 }
 
+void wellFormUtf8InPlace(char* data, std::size_t size) noexcept
+{
+    for (char *p = data, *end = data + size; (p = static_cast<char*>(std::memchr(p, 0xED, std::size_t(end - p))));) {
+        if (end - p >= 3 && static_cast<unsigned char>(p[1]) >= 0xA0) {
+            p[0] = char(0xEF);
+            p[1] = char(0xBF);
+            p[2] = char(0xBD);
+            p += 3;
+        } else {
+            ++p;
+        }
+    }
+}
+
 std::string wellFormedUtf8(const script::Value& text)
 {
-    const std::u16string_view units = text.units();
-    std::size_t i = 0;
-    while (i < units.size() && (units[i] & 0xF800) != 0xD800)
-        ++i;
-    if (i == units.size())
-        return text.toString();  // no surrogates at all: the common case
-    std::u16string fixed(units);
-    for (; i < fixed.size(); ++i) {
-        if ((fixed[i] & 0xFC00) == 0xD800 && i + 1 < fixed.size() && (fixed[i + 1] & 0xFC00) == 0xDC00)
-            ++i;  // a pair
-        else if ((fixed[i] & 0xF800) == 0xD800)
-            fixed[i] = u'\uFFFD';
+    // Written straight from the string's cells (a rope a piece at a time; Latin-1 text not widened to UTF-16 first, which
+    // would keep twice its length beside it), into a buffer of the exact size.
+    if (const std::string_view bytes = text.latin1(); bytes.data()) {
+        std::string out(latin1Utf8Size(bytes), '\0');
+        latin1ToUtf8(bytes, out.data());
+        return out;  // (no surrogate in it)
     }
+    const std::size_t size = text.utf8Length();
+    if (size == ~std::size_t(0))
+        return text.toString();
     std::string out;
-    base::appendUtf8FromUtf16(fixed, out);
+    out.reserve(size);
+    text.writeUtf8([&out](const char* data, std::size_t n) { out.append(data, n); });
+    wellFormUtf8InPlace(out.data(), out.size());
     return out;
 }
 

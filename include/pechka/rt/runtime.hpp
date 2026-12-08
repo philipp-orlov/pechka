@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -170,5 +171,46 @@ void applyTimeZone(const char* tz);
 /// The text of a string value as UTF-8 that a peer accepts (a WebSocket text frame): a surrogate with no partner
 /// becomes U+FFFD, as in Bun. `Value::toString` writes such a unit as three bytes that are not UTF-8.
 std::string wellFormedUtf8(const script::Value& text);
+/// What `Value::writeUtf8` wrote made well formed in place: each surrogate with no partner (written as ED A0..BF xx, which
+/// UTF-8 never has) becomes U+FFFD, also three bytes, as TextEncoder makes it.
+void wellFormUtf8InPlace(char* data, std::size_t size) noexcept;
+/// The UTF-8 of text kept as Latin-1 (`Value::latin1`): its size, and the bytes written to `out`, which has room for it.
+inline std::size_t latin1Utf8Size(std::string_view text) noexcept
+{
+    // one more byte for each character of 128 and up: the top bits of eight summed by one multiply
+    const auto* p = reinterpret_cast<const unsigned char*>(text.data());
+    const std::size_t n = text.size();
+    std::size_t size = n, i = 0;
+    for (; i + 8 <= n; i += 8) {
+        std::uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        size += std::size_t((((w >> 7) & 0x0101010101010101ull) * 0x0101010101010101ull) >> 56);
+    }
+    for (; i < n; ++i)
+        size += p[i] >> 7;
+    return size;
+}
+
+/// (returns the end of what it wrote)
+inline char* latin1ToUtf8(std::string_view text, char* out) noexcept
+{
+    const auto* p = reinterpret_cast<const unsigned char*>(text.data());
+    const std::size_t n = text.size();
+    std::size_t i = 0;
+    while (i < n) {
+        std::size_t j = i;  // a run of ASCII, a word at a time
+        for (std::uint64_t w; j + 8 <= n && (std::memcpy(&w, p + j, 8), !(w & 0x8080808080808080ull));)
+            j += 8;
+        while (j < n && p[j] < 0x80)
+            ++j;
+        std::memcpy(out, p + i, j - i);
+        out += j - i;
+        for (i = j; i < n && p[i] >= 0x80; ++i) {
+            *out++ = char(0xC0 | (p[i] >> 6));
+            *out++ = char(0x80 | (p[i] & 0x3F));
+        }
+    }
+    return out;
+}
 
 }  // namespace pechka

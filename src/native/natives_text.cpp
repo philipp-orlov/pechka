@@ -991,6 +991,7 @@ bool validUtf8Value(script::Context& ctx, std::string_view in, Value& out)
     return true;
 }
 
+/// The ASCII characters at the front of `in` as bytes into `out`: the count, which stops at the first other character.
 bool isAsciiUnits(std::u16string_view in)
 {
     // In blocks, each a loop the compiler makes vector code of; the first block with another character ends it.
@@ -1009,7 +1010,6 @@ bool isAsciiUnits(std::u16string_view in)
     return any < 0x80;
 }
 
-/// The ASCII characters at the front of `in` as bytes into `out`: the count, which stops at the first other character.
 template <class C>
 std::size_t narrowAsciiPrefix(const C* in, std::size_t n, std::uint8_t* out)
 {
@@ -1887,10 +1887,29 @@ void installTextNatives(Runtime& rt, Value& native)
             const std::string s = utf8Of(arg);
             return bytesValue(ctx, s.data(), s.size(), proto);
         }
-        // From the string's own UTF-16 units straight into the result: one pass to size it, one to write it.
+        // Text kept as Latin-1 is written from its bytes (not widened to UTF-16 first, which would keep twice its length
+        // beside the string); a long string of units or a rope is written from its cells as they are (a rope not
+        // joined); a short one from its units.
+        if (const std::string_view bytes = arg.latin1(); bytes.data()) {
+            Value u8 = newBytes(ctx, latin1Utf8Size(bytes), proto);
+            if (!bytes.empty())
+                latin1ToUtf8(bytes, reinterpret_cast<char*>(u8.bytes().data));
+            return u8;
+        }
+        if (arg.stringLength() >= 256) {
+            const std::size_t size = arg.utf8Length();
+            Value u8 = newBytes(ctx, size, proto);
+            char* const start = reinterpret_cast<char*>(u8.bytes().data);
+            char* o = start;
+            arg.writeUtf8([&o](const char* data, std::size_t n) {
+                std::memcpy(o, data, n);
+                o += n;
+            });
+            wellFormUtf8InPlace(start, size);
+            return u8;
+        }
         const std::u16string_view in = arg.units();
-        // ASCII (the common case) narrows unit for unit.
-        if (isAsciiUnits(in)) {
+        if (isAsciiUnits(in)) {  // (the common case) narrowed unit for unit
             Value u8 = newBytes(ctx, in.size(), proto);
             if (!in.empty())
                 narrowAsciiPrefix(in.data(), in.size(), u8.bytes().data);
@@ -1924,12 +1943,16 @@ void installTextNatives(Runtime& rt, Value& native)
     // encodeUtf8Into(string, view, offset) -> [UTF-16 units read, bytes written]: whole characters only.
     // writeUtf8(string, view, at) -> bytes written: the caller leaves room for three bytes a unit.
     def(ctx, text, "writeUtf8", [](CallInfo& ci) -> Value {
-        const std::u16string_view in = ci.arg(0).units();
         const Value::Bytes b = ci.arg(1).bytes();
         const std::size_t at = std::size_t(ci.arg(2).toDouble());
-        if (at > b.size || b.size - at < in.size() * 3)
+        if (at > b.size || b.size - at < ci.arg(0).stringLength() * 3)
             ci.fail(script::ErrorCode::RangeError, "writeUtf8: no room");
         std::uint8_t* const start = b.data + at;
+        if (const std::string_view bytes = ci.arg(0).latin1(); bytes.data()) {
+            // kept as bytes: written from them, not widened to UTF-16 first
+            return Value(double(latin1ToUtf8(bytes, reinterpret_cast<char*>(start)) - reinterpret_cast<char*>(start)));
+        }
+        const std::u16string_view in = ci.arg(0).units();
         const std::size_t ascii = narrowAsciiPrefix(in.data(), in.size(), start);
         std::uint8_t* o = start + ascii;
         eachUnitCodePoint(in.substr(ascii), [&](std::uint32_t cp) {
