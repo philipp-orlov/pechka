@@ -460,9 +460,10 @@ std::string wellFormedUtf8(const script::Value& text)
     if (size == ~std::size_t(0))
         return text.toString();
     std::string out;
-    out.reserve(size);
-    text.writeUtf8([&out](const char* data, std::size_t n) { out.append(data, n); });
-    wellFormUtf8InPlace(out.data(), out.size());
+    out.resize(size);
+    text.putUtf8(out.data());
+    if (size != text.stringLength())  // (all ASCII otherwise: no surrogate to look for)
+        wellFormUtf8InPlace(out.data(), out.size());
     return out;
 }
 

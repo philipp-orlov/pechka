@@ -1900,12 +1900,9 @@ void installTextNatives(Runtime& rt, Value& native)
             const std::size_t size = arg.utf8Length();
             Value u8 = newBytes(ctx, size, proto);
             char* const start = reinterpret_cast<char*>(u8.bytes().data);
-            char* o = start;
-            arg.writeUtf8([&o](const char* data, std::size_t n) {
-                std::memcpy(o, data, n);
-                o += n;
-            });
-            wellFormUtf8InPlace(start, size);
+            arg.putUtf8(start);
+            if (size != arg.stringLength())  // (all ASCII otherwise: no surrogate to look for)
+                wellFormUtf8InPlace(start, size);
             return u8;
         }
         const std::u16string_view in = arg.units();

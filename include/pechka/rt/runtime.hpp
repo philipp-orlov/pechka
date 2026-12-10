@@ -11,6 +11,11 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#elif defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #include <functional>
 #include <memory>
 #include <string>
@@ -177,10 +182,32 @@ void wellFormUtf8InPlace(char* data, std::size_t size) noexcept;
 /// The UTF-8 of text kept as Latin-1 (`Value::latin1`): its size, and the bytes written to `out`, which has room for it.
 inline std::size_t latin1Utf8Size(std::string_view text) noexcept
 {
-    // one more byte for each character of 128 and up: the top bits of eight summed by one multiply
+    // one more byte for each character of 128 and up: sixteen top bits counted at a time
     const auto* p = reinterpret_cast<const unsigned char*>(text.data());
     const std::size_t n = text.size();
     std::size_t size = n, i = 0;
+#if defined(__aarch64__)
+    while (i + 16 <= n) {
+        // (a byte of the sum holds 255 at most: that many vectors, then the sum is taken out)
+        std::size_t blocks = (n - i) / 16;
+        if (blocks > 255)
+            blocks = 255;
+        uint8x16_t sum = vdupq_n_u8(0);
+        for (const std::size_t end = i + 16 * blocks; i < end; i += 16)
+            sum = vsubq_u8(sum, vcltzq_s8(vreinterpretq_s8_u8(vld1q_u8(p + i))));
+        size += vaddlvq_u8(sum);
+    }
+#elif defined(__x86_64__)
+    if (i + 16 <= n) {
+        const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi8(1);
+        __m128i sum = zero;
+        for (; i + 16 <= n; i += 16) {
+            const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            sum = _mm_add_epi64(sum, _mm_sad_epu8(_mm_and_si128(_mm_srli_epi16(v, 7), one), zero));
+        }
+        size += std::size_t(_mm_cvtsi128_si64(_mm_add_epi64(sum, _mm_unpackhi_epi64(sum, sum))));
+    }
+#endif
     for (; i + 8 <= n; i += 8) {
         std::uint64_t w;
         std::memcpy(&w, p + i, 8);
@@ -197,6 +224,42 @@ inline char* latin1ToUtf8(std::string_view text, char* out) noexcept
     const auto* p = reinterpret_cast<const unsigned char*>(text.data());
     const std::size_t n = text.size();
     std::size_t i = 0;
+#if defined(__aarch64__) || defined(__x86_64__)
+    // Sixteen characters copied as they are, then the place of the first one of 128 and up among them: what is before it
+    // stays, and it (with those that follow it) is written as two bytes each. The sixteen bytes written always fit:
+    // what is left to write is at least as long as what is left to read.
+    while (i + 16 <= n) {
+#if defined(__aarch64__)
+        const uint8x16_t v = vld1q_u8(p + i);
+        vst1q_u8(reinterpret_cast<std::uint8_t*>(out), v);
+        // (four bits of the mask to a byte)
+        const std::uint64_t high = vget_lane_u64(
+            vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vcltzq_s8(vreinterpretq_s8_u8(v))), 4)), 0);
+        if (high == 0) {
+            i += 16;
+            out += 16;
+            continue;
+        }
+        const std::size_t k = std::size_t(__builtin_ctzll(high)) >> 2;
+#else
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out), v);
+        const unsigned high = unsigned(_mm_movemask_epi8(v));
+        if (high == 0) {
+            i += 16;
+            out += 16;
+            continue;
+        }
+        const std::size_t k = std::size_t(__builtin_ctz(high));
+#endif
+        i += k;
+        out += k;
+        do {
+            *out++ = char(0xC0 | (p[i] >> 6));
+            *out++ = char(0x80 | (p[i] & 0x3F));
+        } while (++i < n && p[i] >= 0x80);
+    }
+#endif
     while (i < n) {
         std::size_t j = i;  // a run of ASCII, a word at a time
         for (std::uint64_t w; j + 8 <= n && (std::memcpy(&w, p + j, 8), !(w & 0x8080808080808080ull));)

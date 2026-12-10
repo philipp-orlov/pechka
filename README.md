@@ -1,7 +1,7 @@
 # pechka
 
 **A drop-in replacement for Bun: the runtime, the package manager, the test runner, the bundler and the script
-runner in one 21 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
+runner in one 22 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
 server answers 2.5 to 5.5 times as many requests as Bun's, in half the memory or less.**
 
 <table>
@@ -58,7 +58,7 @@ both on the same five fast cores). Rows with another date say so. The comparison
   and 24 MB (Bun 16.5 ms and 54 MB).
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22.6
   million requests at 754,000 requests/s: the resident size stays at 15.8 MB.
-- **One 21 MB executable (stripped) with nothing to install beside it** (Bun: 107 MB). OpenSSL, zlib, zstd, brotli,
+- **One 22 MB executable (stripped) with nothing to install beside it** (Bun: 107 MB). OpenSSL, zlib, zstd, brotli,
   the libsql engine and the C++ runtime are built in, as Bun has them. On Windows the system's CNG and SChannel do
   OpenSSL's work.
 - **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. The formats, messages
