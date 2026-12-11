@@ -1892,7 +1892,9 @@ void installTextNatives(Runtime& rt, Value& native)
         // joined); a short one from its units.
         if (const std::string_view bytes = arg.latin1(); bytes.data()) {
             Value u8 = newBytes(ctx, latin1Utf8Size(bytes), proto);
-            if (!bytes.empty())
+            if (bytes.size() >= kLatin1Short)
+                arg.putUtf8(reinterpret_cast<char*>(u8.bytes().data));
+            else if (!bytes.empty())
                 latin1ToUtf8(bytes, reinterpret_cast<char*>(u8.bytes().data));
             return u8;
         }
@@ -1947,7 +1949,8 @@ void installTextNatives(Runtime& rt, Value& native)
         std::uint8_t* const start = b.data + at;
         if (const std::string_view bytes = ci.arg(0).latin1(); bytes.data()) {
             // kept as bytes: written from them, not widened to UTF-16 first
-            return Value(double(latin1ToUtf8(bytes, reinterpret_cast<char*>(start)) - reinterpret_cast<char*>(start)));
+            char* const to = reinterpret_cast<char*>(start);
+            return Value(double((bytes.size() < kLatin1Short ? latin1ToUtf8(bytes, to) : ci.arg(0).putUtf8(to)) - to));
         }
         const std::u16string_view in = ci.arg(0).units();
         const std::size_t ascii = narrowAsciiPrefix(in.data(), in.size(), start);

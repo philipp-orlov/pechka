@@ -218,48 +218,14 @@ inline std::size_t latin1Utf8Size(std::string_view text) noexcept
     return size;
 }
 
-/// (returns the end of what it wrote)
+/// (returns the end of what it wrote). For text shorter than `kLatin1Short`: a longer string's `Value::putUtf8` packs
+/// sixteen characters at a time, however its accents lie.
+inline constexpr std::size_t kLatin1Short = 48;
 inline char* latin1ToUtf8(std::string_view text, char* out) noexcept
 {
     const auto* p = reinterpret_cast<const unsigned char*>(text.data());
     const std::size_t n = text.size();
     std::size_t i = 0;
-#if defined(__aarch64__) || defined(__x86_64__)
-    // Sixteen characters copied as they are, then the place of the first one of 128 and up among them: what is before it
-    // stays, and it (with those that follow it) is written as two bytes each. The sixteen bytes written always fit:
-    // what is left to write is at least as long as what is left to read.
-    while (i + 16 <= n) {
-#if defined(__aarch64__)
-        const uint8x16_t v = vld1q_u8(p + i);
-        vst1q_u8(reinterpret_cast<std::uint8_t*>(out), v);
-        // (four bits of the mask to a byte)
-        const std::uint64_t high = vget_lane_u64(
-            vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vcltzq_s8(vreinterpretq_s8_u8(v))), 4)), 0);
-        if (high == 0) {
-            i += 16;
-            out += 16;
-            continue;
-        }
-        const std::size_t k = std::size_t(__builtin_ctzll(high)) >> 2;
-#else
-        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(out), v);
-        const unsigned high = unsigned(_mm_movemask_epi8(v));
-        if (high == 0) {
-            i += 16;
-            out += 16;
-            continue;
-        }
-        const std::size_t k = std::size_t(__builtin_ctz(high));
-#endif
-        i += k;
-        out += k;
-        do {
-            *out++ = char(0xC0 | (p[i] >> 6));
-            *out++ = char(0x80 | (p[i] & 0x3F));
-        } while (++i < n && p[i] >= 0x80);
-    }
-#endif
     while (i < n) {
         std::size_t j = i;  // a run of ASCII, a word at a time
         for (std::uint64_t w; j + 8 <= n && (std::memcpy(&w, p + j, 8), !(w & 0x8080808080808080ull));)

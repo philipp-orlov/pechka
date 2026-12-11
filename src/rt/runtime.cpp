@@ -452,8 +452,12 @@ std::string wellFormedUtf8(const script::Value& text)
     // Written straight from the string's cells (a rope a piece at a time; Latin-1 text not widened to UTF-16 first, which
     // would keep twice its length beside it), into a buffer of the exact size.
     if (const std::string_view bytes = text.latin1(); bytes.data()) {
-        std::string out(latin1Utf8Size(bytes), '\0');
-        latin1ToUtf8(bytes, out.data());
+        std::string out;
+        out.resize(latin1Utf8Size(bytes));
+        if (bytes.size() < kLatin1Short)
+            latin1ToUtf8(bytes, out.data());
+        else
+            text.putUtf8(out.data());
         return out;  // (no surrogate in it)
     }
     const std::size_t size = text.utf8Length();
