@@ -58,7 +58,6 @@ script::Context::Options contextOptions()
     o.runtimeCode = true;
     o.stackLimit = 10000;
     o.language = script::Language::JavaScript;
-    o.core = script::Context::Options::Core::Vm;
     return o;
 }
 
