@@ -10,6 +10,7 @@
 
 #include "pechka/rt/embed.hpp"
 #include "pechka/rt/os.hpp"
+#include "script/zone.hpp"
 
 namespace pechka {
 
@@ -58,7 +59,9 @@ script::Context::Options contextOptions()
     o.runtimeCode = true;
     o.stackLimit = 10000;
     o.language = script::Language::JavaScript;
-    o.core = script::Context::Options::Core::Vm;
+    // An error's `stack` is a property of its own, as in Bun and Node (the engine's default is the accessor of the
+    // proposal): programs list it with getOwnPropertyNames and store values to it that are no strings.
+    o.ownErrorStack = true;
     return o;
 }
 
@@ -152,8 +155,16 @@ void Runtime::install()
     installWorkerNatives(*this, native);
     lazyGroup(*this, native, "channel", installChannelNatives);
     lazyGroup(*this, native, "wasm", installWasmNatives);
-    lazyGroup(*this, native, "intl", installIntlNatives);
-    installIntlZoneNames();
+    // Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from the ICU the engine's Intl
+    // is on; the offset stays the C library's (on Windows, applyTimeZone gives it when TZ names a zone). Once, by the
+    // first runtime.
+    static const bool zoneNamed = [] {
+        script::LocalZone zone;
+        zone.name = script::icuZoneName;
+        script::setLocalZone(zone);
+        return true;
+    }();
+    (void)zoneNamed;
 #if defined(_WIN32)
     installZoneNatives(*this, native);
     // A TZ from the start that names a zone (the C runtime knows none of them). Once, by the first runtime.

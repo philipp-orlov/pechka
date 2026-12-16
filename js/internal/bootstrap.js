@@ -85,8 +85,6 @@ for (const name of ['WebSocket', 'MessageEvent', 'CloseEvent', 'ErrorEvent'])
     lazyGlobal(name, () => internalRequire('web/websocket')[name]);
 lazyGlobal('Bun', () => internalRequire('bun/bun').Bun);
 lazyGlobal('Worker', () => internalRequire('web/worker').Worker);
-for (const name of ['DisposableStack', 'AsyncDisposableStack', 'SuppressedError'])
-    lazyGlobal(name, () => internalRequire('web/disposable')[name]);
 for (const name of ['MessageChannel', 'MessagePort', 'BroadcastChannel'])
     lazyGlobal(name, () => internalRequire('web/message')[name]);
 for (const name of ['CompressionStream', 'DecompressionStream'])
@@ -97,7 +95,6 @@ for (const name of ['performance', 'Performance', 'PerformanceEntry', 'Performan
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
 lazyGlobal('URLPattern', () => internalRequire('web/urlpattern').URLPattern);
 lazyGlobal('WebAssembly', () => internalRequire('web/webassembly').WebAssembly);
-lazyGlobal('Intl', () => internalRequire('web/intl').Intl);
 // (Bun lists HTMLRewriter among the global's own keys.)
 Object.defineProperty(globalThis, 'HTMLRewriter', {
     configurable: true,

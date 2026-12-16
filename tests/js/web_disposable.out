@@ -7,12 +7,12 @@ SuppressedError function 3 SuppressedError false
 Symbol(Symbol.dispose) Symbol(Symbol.asyncDispose)
 true true
 [object DisposableStack] false
-TypeError: Disposable value must be an object | TypeError: @@dispose must not be undefined or null | TypeError: @@dispose must be callable | TypeError: DisposableStack.prototype.adopt requires that onDispose argument be a callable | TypeError: DisposableStack.prototype.defer requires that onDispose argument be a callable | null undefined
+TypeError: The value of a 'using' declaration must be an object, null or undefined | TypeError: The value has no [Symbol.dispose] method | TypeError: [Symbol.dispose] is not a function | TypeError: The second argument of adopt must be a function | TypeError: The argument of defer must be a function | null undefined
 true v undefined
 true false true undefined 0
 fn,defer,adopt v,r true undefined
-ReferenceError: DisposableStack.prototype.use requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.move requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.defer requires that |this| be a pending DisposableStack object | ReferenceError: DisposableStack.prototype.adopt requires that |this| be a pending DisposableStack object
-TypeError: DisposableStack.prototype.dispose requires that |this| be a DisposableStack object | TypeError: DisposableStack.prototype.disposed getter requires that |this| be a DisposableStack object | TypeError: DisposableStack.prototype.use requires that |this| be a DisposableStack object
+ReferenceError: DisposableStack.prototype.use: the stack is disposed | ReferenceError: DisposableStack.prototype.move: the stack is disposed | ReferenceError: DisposableStack.prototype.defer: the stack is disposed | ReferenceError: DisposableStack.prototype.adopt: the stack is disposed
+TypeError: DisposableStack.prototype.dispose called on incompatible receiver | TypeError: DisposableStack.prototype.disposed called on incompatible receiver | TypeError: DisposableStack.prototype.use called on incompatible receiver
 true true "" a true b c false
 7
 1 2 m SuppressedError SuppressedError: m true true false true
@@ -23,15 +23,15 @@ undefined {
   configurable: true,
 } true string
 [object AsyncDisposableStack] false
-TypeError: Disposable value must be an object | TypeError: @@asyncDispose and @@dispose must not be undefined or null | TypeError: AsyncDisposableStack.prototype.adopt requires that onAsyncDispose argument be a callable | TypeError: AsyncDisposableStack.prototype.defer requires that onAsyncDispose argument be a callable | TypeError: @@asyncDispose must be callable
+TypeError: The value of a 'using' declaration must be an object, null or undefined | TypeError: The value has no [Symbol.asyncDispose] or [Symbol.dispose] method | TypeError: The second argument of adopt must be a function | TypeError: The argument of defer must be a function | TypeError: [Symbol.asyncDispose] is not a function
 def
 true true
 adopt 5
 async d
 sync d
 undefined undefined
-ReferenceError: AsyncDisposableStack.prototype.use requires that |this| be a pending AsyncDisposableStack object | ReferenceError: AsyncDisposableStack.prototype.move requires that |this| be a pending AsyncDisposableStack object | TypeError: AsyncDisposableStack.prototype.disposed getter requires that |this| be a DisposableStack object
-TypeError: AsyncDisposableStack.prototype.disposeAsync requires that |this| be a AsyncDisposableStack object
+ReferenceError: AsyncDisposableStack.prototype.use: the stack is disposed | ReferenceError: AsyncDisposableStack.prototype.move: the stack is disposed | TypeError: AsyncDisposableStack.prototype.disposed called on incompatible receiver
+TypeError: AsyncDisposableStack.prototype.disposeAsync called on incompatible receiver
 true true [ "SuppressedError", 1, 2, "" ]
 function function
 exit 0

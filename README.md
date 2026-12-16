@@ -389,16 +389,18 @@ executable, a command line tool, and a WebSocket chat.
   `fib(35)` and the machine code 0.016 s; Bun 0.026 s). Instances, tables and globals that refer to each other through JavaScript are
   freed when nothing else holds them (2026-12-06). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
   of a `.wasm` file as a module. Against Bun: see [Where Bun is ahead](#-where-bun-is-ahead), 12.
-- `Intl` on the system's ICU (2026-12-05): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
+- `Intl` on the system's ICU (2026-12-05; the engine's own since 2026-12-15, and `Temporal` with it): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
   `ListFormat`, `Locale` (with its week, hour cycle and time zone data), `NumberFormat`, `PluralRules`,
   `RelativeTimeFormat`, `Segmenter`, `getCanonicalLocales` and `supportedValuesOf`, and the locale methods of
   `Number`, `BigInt`, `Date`, `String`, `Array` and the typed arrays. `Date`'s `toString` shows the long zone name
-  ("Pacific Standard Time"), as Bun. pechka loads ICU when a program first uses it: `libicuuc` and `libicui18n` of
+  ("Pacific Standard Time"), as Bun. The engine loads ICU when a program first uses it: `libicuuc` and `libicui18n` of
   version 68 or later on Linux, `libicucore` on macOS (tested, see the macOS section), `icu.dll` on Windows (tested, see the Windows section). The
   text follows the system's ICU data: 74 on Ubuntu 24.04, where Bun has 78.3 built in. With no ICU, `Intl` is
   `undefined` and the locale methods give the engine's en-US text. test262 `intl402` without `Temporal`: 1,237 of
   1,282 pass (Bun 1,239). Of the 7 that only Bun passes, 6 need ICU 78 data and 1 is an engine limit (an array
-  length past 2^32 - 2). Error messages are JavaScriptCore's.
+  length past 2^32 - 2). Those figures and the timings of `Intl` in this document are of pechka's own `Intl`, before
+  the move to the engine's. The engine's tool passes 3,391 of the 3,421 tests of `intl402`, `Temporal` included.
+  The error messages of `Intl` and of `DisposableStack` are the engine's, not JavaScriptCore's.
   The six WebAssembly workloads of JetStream 3 against Node 22 (V8), ms for an iteration after the first: hashset
   7.1 (Node 9.0), zlib 29.9 (31.2), tsf 14.1 (14.1), quicksort 8.2 (7.2 to 8.1), gccloops 15.2 (13.8), richards
   53.0 (17.6). `node:wasi` runs preview 1 programs on it: arguments, the environment, clocks, random numbers, the

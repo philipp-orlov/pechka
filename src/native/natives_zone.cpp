@@ -41,7 +41,9 @@ struct Icu
 
     Icu()
     {
-        loadIntlIcu();
+        // The engine's Intl loads icu.dll first and sets ICU's default locale. Any other first use of icu.dll takes
+        // about 7 ms more.
+        (void)script::icuLoaded();
         const HMODULE dll = ::LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!dll)
             return;
@@ -147,9 +149,9 @@ void applyTimeZone(const char* tz)
     if (!name.empty() && name[0] == ':')
         name.erase(0, 1);
     ::_tzset();
-    // Date's text keeps the zone's long name (installIntlZoneNames).
+    // Date's text keeps the zone's long name (runtime.cpp).
     script::LocalZone zone;
-    zone.name = localZoneName;
+    zone.name = script::icuZoneName;
     if (name.empty() || !icu().loaded) {
         script::setLocalZone(zone);
         return;
