@@ -2,13 +2,15 @@
 // standard's StructuredSerialize: primitives (bigint too), wrapper objects, Date, RegExp, Array (holes kept), plain
 // objects (own enumerable string keys), Map, Set, ArrayBuffer, the typed arrays and DataView (sharing their buffer as
 // the original did), Error and its kinds. An object met twice is one object after (cycles too). A function or a symbol
-// is a DataCloneError.
+// is a DataCloneError. A SharedArrayBuffer is not copied: in a message between threads it is written as the id of its
+// memory (native.worker.share), and the reader makes a buffer on the same memory. In bytes that are no message
+// (node:v8's serialize) it is a DataCloneError.
 'use strict';
 
 const T = {
     undefined: 0, null: 1, true: 2, false: 3, int: 4, double: 5, string: 6, bigint: 7, array: 8, hole: 9, object: 10,
     ref: 11, date: 12, regexp: 13, map: 14, set: 15, arrayBuffer: 16, view: 17, error: 18, boolean: 19, number: 20,
-    stringObject: 21, bigintObject: 22, end: 23, port: 24,
+    stringObject: 21, bigintObject: 22, end: 23, port: 24, sharedBuffer: 25,
 };
 const kViews = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array,
     Float64Array, BigInt64Array, BigUint64Array, DataView];
@@ -32,6 +34,7 @@ class Writer {
         this.at = 0;
         this.seen = new Map();
         this.ports = null;  // the ports that move with the message: each is written as its index here
+        this.share = false;  // the bytes are a message between threads: a SharedArrayBuffer is written as its memory's id
     }
     room(n) {
         if (this.at + n <= this.buf.length) return;
@@ -122,6 +125,11 @@ class Writer {
             return;
         }
         if (v instanceof ArrayBuffer) { this.byte(T.arrayBuffer); return this.bytes(new Uint8Array(v)); }
+        if (v instanceof SharedArrayBuffer) {
+            if (!this.share) throw dataCloneError('the SharedArrayBuffer');
+            this.byte(T.sharedBuffer);
+            return this.uint(native.worker.share(v));
+        }
         if (ArrayBuffer.isView(v)) {
             const kind = kViews.findIndex((C) => v instanceof C);
             if (kind < 0) throw dataCloneError('the view');
@@ -256,6 +264,11 @@ class Reader {
             case T.stringObject: return this.keep(Object(this.string()));
             case T.bigintObject: return this.keep(Object(hexBigInt(this.string())));
             case T.port: return this.keep(this.ports[this.uint()]);
+            case T.sharedBuffer: {
+                const buffer = native.worker.shared(this.uint());
+                if (buffer === undefined) throw new Error('the memory of a SharedArrayBuffer in the message is gone');
+                return this.keep(buffer);
+            }
         }
         throw new Error(`the serialized data is damaged (tag ${tag})`);
     }
@@ -283,9 +296,11 @@ function readHead(r) {
 /// The ports that came with the message read last: a MessageEvent's `ports`.
 function lastPorts() { return received === null ? undefined : received; }
 
-/// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it.
-function serialize(value, ports) {
+/// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it. `share`: the bytes are a
+/// message between threads, which a SharedArrayBuffer may be in.
+function serialize(value, ports, share) {
     const w = new Writer();
+    w.share = share === true;
     writeHead(w, ports);
     w.value(value);
     return w.buf.slice(0, w.at);
@@ -307,10 +322,11 @@ let writing = false;
 function serializeFor(value, send, ports) {
     if (writing) {
         // A getter of `value` sends a message of its own.
-        const bytes = serialize(value, ports);
+        const bytes = serialize(value, ports, true);
         return send(bytes, bytes.length);
     }
     const w = sharedWriter || (sharedWriter = new Writer());
+    w.share = true;
     writing = true;
     try {
         w.at = 0;

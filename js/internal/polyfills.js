@@ -22,6 +22,22 @@
     } }.toLocaleString, writable: true, configurable: true, enumerable: false });
 }
 
+// Atomics.waitAsync: the engine settles the promises of the waits when its host asks (native.settleAsyncWaits). A
+// timer asks each millisecond while a wait is left, and holds the loop open that long.
+{
+    const waitAsync = Atomics.waitAsync;
+    let timer = null;
+    Object.defineProperty(Atomics, 'waitAsync', { value: { waitAsync(typedArray, index, value, timeout) {
+        const result = waitAsync(typedArray, index, value, timeout);
+        if (result.async && timer === null) {
+            timer = setInterval(() => {
+                if (native.settleAsyncWaits() < 0) { clearInterval(timer); timer = null; }
+            }, 1);
+        }
+        return result;
+    } }.waitAsync, writable: true, configurable: true, enumerable: false });
+}
+
 // Error.prepareStackTrace for Error.captureStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text;
 // its lines become V8-style CallSite objects for a program's prepareStackTrace (depd, callsites). `new Error().stack`
 // does not go through it yet (an engine card).

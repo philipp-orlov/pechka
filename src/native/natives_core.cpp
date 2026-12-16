@@ -1151,6 +1151,9 @@ void installCoreNatives(Runtime& rt, Value& native)
         Value copy;
         return ctx.cloneData(ci.arg(0), copy) ? copy : Value::undefined();
     }, 1);
+    // settleAsyncWaits(): the promises of the Atomics.waitAsync waits that ended (script::Context::settleAsyncWaits);
+    // a negative number when no wait is left.
+    def(ctx, native, "settleAsyncWaits", [&ctx](CallInfo&) -> Value { return Value(ctx.settleAsyncWaits()); }, 0);
 }
 
 }  // namespace pechka

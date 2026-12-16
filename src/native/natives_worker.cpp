@@ -7,9 +7,11 @@
 //            onEvent(kind, payload): 0 online, 1 message (Uint8Array), 2 error (Uint8Array), 3 exit (code),
 //            4 the worker could not start (a message)
 //   worker:  isWorker, threadId, data; post(bytes); error(bytes); onMessage(fn); keepAlive(on)
+//   both:    share(SharedArrayBuffer) -> id; shared(id) -> a SharedArrayBuffer on the same memory, or undefined
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -26,6 +28,56 @@ using script::CallInfo;
 using script::Value;
 
 namespace {
+
+/// The memory of the SharedArrayBuffers that are inside messages, for the whole process: a message is bytes, and it
+/// names a buffer's memory by an id of this table. The table holds the memory until a thread first reads the
+/// message, so that a sender may drop its buffer right after the send. After that the buffers hold it, and the entry
+/// stays for the other readers of the same bytes (a BroadcastChannel has many).
+/// (A message that no thread ever reads keeps its memory.)
+struct SharedMemories
+{
+    struct Entry
+    {
+        std::shared_ptr<void> held;
+        std::weak_ptr<void> memory;
+    };
+    std::mutex m;
+    std::map<double, Entry> entries;
+    double next = 1;
+    std::size_t sweepAt = 64;
+
+    double add(std::shared_ptr<void> memory)
+    {
+        std::lock_guard<std::mutex> g(m);
+        if (entries.size() >= sweepAt) {
+            // The entries whose memory no buffer has any more.
+            for (auto it = entries.begin(); it != entries.end();)
+                it = !it->second.held && it->second.memory.expired() ? entries.erase(it) : std::next(it);
+            sweepAt = std::max<std::size_t>(64, entries.size() * 2);
+        }
+        Entry e;
+        e.memory = memory;
+        e.held = std::move(memory);
+        entries.emplace(next, std::move(e));
+        return next++;
+    }
+    std::shared_ptr<void> take(double id)
+    {
+        std::lock_guard<std::mutex> g(m);
+        const auto it = entries.find(id);
+        if (it == entries.end())
+            return nullptr;
+        std::shared_ptr<void> memory = it->second.held ? std::move(it->second.held) : it->second.memory.lock();
+        it->second.held.reset();
+        return memory;
+    }
+};
+
+SharedMemories& sharedMemories()
+{
+    static SharedMemories table;
+    return table;
+}
 
 /// The worker's side, owned by its thread: what a message from the parent is given to.
 struct ChildState
@@ -355,6 +407,15 @@ void installWorkerNatives(Runtime& rt, Value& native)
         }
         return Value::undefined();
     }, 2));
+
+    // ---- both sides: a SharedArrayBuffer inside a message ----
+    w.set("share", ctx.function("share", [](CallInfo& ci) -> Value {
+        return Value(sharedMemories().add(ci.arg(0).shareBytes()));
+    }, 1));
+    w.set("shared", ctx.function("shared", [&ctx](CallInfo& ci) -> Value {
+        const std::shared_ptr<void> memory = sharedMemories().take(ci.arg(0).toDouble());
+        return memory ? ctx.newSharedArrayBuffer(memory) : Value::undefined();
+    }, 1));
 
     // ---- the worker's side ----
     w.set("isWorker", Value(rt.isWorker()));
