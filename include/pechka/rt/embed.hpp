@@ -28,6 +28,10 @@ struct Image
     std::size_t size;
 };
 extern const Image kImages[];
+/// The images of the engine's own JavaScript texts, `Intl` and `Temporal` (libscript `script::setBuiltinImage`); the
+/// size is 0 when there is none.
+extern const Image kIntlImage;
+extern const Image kTemporalImage;
 
 /// The name a source is compiled under.
 inline std::string moduleName(const char* file) { return std::string("pechka:") + file; }

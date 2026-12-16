@@ -8,7 +8,7 @@ server answers 2.5 to 5.5 times as many requests as Bun's, in half the memory or
 <tr>
 <td align="center" width="25%"><h2>2.5 to 5.5×</h2><b>the requests of Bun's server.</b><br><sub><code>Bun.serve</code>, static route:<br>948,000 requests/s against 171,000.</sub></td>
 <td align="center" width="25%"><h2>Up to 3.7× less memory</h2><b>and less in all ten benchmarks.</b><br><sub>A WebSocket echo: 14 MB against 52 MB.<br>A hello world: 11 MB against 20 MB.</sub></td>
-<td align="center" width="25%"><h2>3.5 to 4.4× smaller</h2><b>executables.</b><br><sub>pechka itself: 25.0 MB against 107 MB.<br>A compiled hello world: 25.0 MB against 109 MB.</sub></td>
+<td align="center" width="25%"><h2>3.5 to 4.3× smaller</h2><b>executables.</b><br><sub>pechka itself: 25.3 MB against 107 MB.<br>A compiled hello world: 25.3 MB against 109 MB.</sub></td>
 <td align="center" width="25%"><h2>0 growth</h2><b>over 22 million requests.</b><br><sub>At 754,000 requests/s the resident size<br>stays at 15.8 MB.</sub></td>
 </tr>
 </table>
@@ -50,7 +50,7 @@ four starts are of 2026-12-15, with libscript ce3bc07 (the engine's `Intl` and `
 - **Less memory in all ten.** A WebSocket echo: 15 MB against 52 MB. Eight workers: 73 MB against 194 MB. The shell: 119
   MB against 235 MB. A hello world: 11 MB against 20 MB.
 - **Executables 3.5 to 4.4 times smaller that start as fast or faster.** `pechka build --compile` makes a hello world
-  of 25.0 MB (Bun 109 MB) and TypeScript's compiler of 37.6 MB (Bun 130 MB with `--bytecode`). The compiled TypeScript
+  of 25.3 MB (Bun 109 MB) and TypeScript's compiler of 37.6 MB (Bun 130 MB with `--bytecode`). The compiled TypeScript
   compiler starts in 20.5 ms and 52 MB on one core (Bun with `--bytecode`: 31.3 ms and 67 MB). See
   [examples](examples/README.md).
 - **`Bun.sql` in half the CPU and memory.** 20,000 queries at once: 1.5 us a query, 0.12 s of CPU and 58 MB (Bun: 1.8
@@ -80,7 +80,7 @@ four starts are of 2026-12-15, with libscript ce3bc07 (the engine's `Intl` and `
 | shell (`Bun.$`, 100 commands, a 100 MB pipe) | **67 ms**, **119 MB** | 114 ms, 234 MB |
 | fetch_loop (`Bun.serve` and 6,000 fetches) | **98 ms**, **19 MB** | 115 ms, 49 MB |
 | websocket (50,000 round trips) | **238 ms**, **15 MB** | 248 ms, 52 MB |
-| workers (8 workers, 160,000 messages) | **308 ms**, **73 MB** | 450 ms, 194 MB |
+| workers (8 workers, 160,000 messages) | **302 ms**, **73 MB** | 450 ms, 194 MB |
 | `Bun.serve` fetch handler, 32 / 64 connections | **519,000 / 756,000 requests/s**, **15 MB** | 161,000 to 167,000 / 155,000 to 175,000 requests/s, 41 MB |
 | `Bun.serve` JSON handler, 32 / 64 connections | **407,000 / 507,000 requests/s**, **16 MB** | 155,000 to 169,000 / 147,000 to 157,000 requests/s, 43 MB |
 | `Bun.serve` static route, 32 / 64 connections | **918,000 / 948,000 requests/s**, **13 MB** | 178,000 to 180,000 / 171,000 to 174,000 requests/s, 25 MB |
@@ -95,8 +95,8 @@ four starts are of 2026-12-15, with libscript ce3bc07 (the engine's `Intl` and `
 
 | | pechka | Bun 1.4.5 |
 |---|---|---|
-| Executable | **25.0 MB** (21.6 MB stripped; OpenSSL, zlib, zstd, brotli, libdeflate, the libsql engine, the C++ runtime and the images of its own modules built in) | 107 MB |
-| `build --compile` of hello world, of TypeScript's compiler | **25.0 MB**, **37.6 MB** | 109 MB, 118 MB (130 MB with `--bytecode`) |
+| Executable | **25.3 MB** (21.9 MB stripped; OpenSSL, zlib, zstd, brotli, libdeflate, the libsql engine, the C++ runtime and the images of its own modules built in) | 107 MB |
+| `build --compile` of hello world, of TypeScript's compiler | **25.3 MB**, **37.6 MB** | 109 MB, 118 MB (130 MB with `--bytecode`) |
 | Shared libraries it needs | the C runtime only: libc, libm, libresolv (with `-DPECHKA_STATIC_DEPS=OFF`: also the system's OpenSSL, zlib and zstd) | the C runtime only: libc, libm, libpthread, libdl |
 
 `taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of seven runs and its peak resident
@@ -169,7 +169,7 @@ are git submodules in `deps/`: you need no other checkout.
    cmake --build build -j
    ```
 
-4. Find the executable at `build/pechka` (25.0 MB). Run `strip build/pechka` to make it 21.2 MB.
+4. Find the executable at `build/pechka` (25.3 MB). Run `strip build/pechka` to make it 21.9 MB.
 5. Run the tests:
 
    ```
@@ -780,11 +780,11 @@ pechka states what it has not reached. Each item has the measured figure of both
     arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
     and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. Windows x86-64 runs machine code (2026-12-04); the macOS and Windows arm64
     parts of libwasm are written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.
-13. `Intl` loads the system's ICU at its first use; Bun has ICU built in. Since 2026-12-15 `Intl` is the engine's,
-    and its first use costs more: the engine compiles the text of its `Intl` then, where pechka's own `Intl` was a
-    built-in image. A whole process that makes one `Intl.NumberFormat` takes 12.1 ms (4.5 ms before; Bun 2.6 ms), one
-    `Intl.DateTimeFormat` 13.9 ms (6.6 ms before; Bun 5.3 ms), and `String(new Date())` 4.9 ms (Bun 4.3 ms); medians of
-    300 runs. One `Intl.NumberFormat`: 96 M instructions, 26 M before. `-e 1`: 9.5 M instructions, 8.2 M before. The text follows the system's ICU, not Bun's 78.3: with ICU 74, 207 of 3,514 lines
+13. `Intl` loads the system's ICU at its first use; Bun has ICU built in. Since 2026-12-15 `Intl` is the engine's.
+    The executable holds the image of the engine's `Intl` and `Temporal` text (`Context::builtinImage`, 0.3 MB), so
+    the first use does not parse and does not compile it. A whole process that makes one `Intl.NumberFormat` takes
+    4.2 ms (Bun 2.6 ms), one `Intl.DateTimeFormat` 6.3 ms (Bun 5.3 ms), and `String(new Date())` 4.8 ms (Bun 4.3 ms);
+    medians of 300 runs. One `Intl.NumberFormat`: 20 M instructions. The text follows the system's ICU, not Bun's 78.3: with ICU 74, 207 of 3,514 lines
     of a comparison differ from Bun, all from the ICU data (Arabic digits, the day periods, Japanese zone names,
     `Monday 15 January 2024` for en-GB). Four differences are JavaScriptCore's own and are not copied: the tag
     "Segment String Iterator" (the specification says "Segmenter"), `new Intl.Locale("iw").language` ("iw"; pechka

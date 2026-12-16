@@ -157,7 +157,7 @@ add_custom_command(
 # run: its table is empty, and pechka compiles each source when it is first used.
 set(PECHKA_IMAGES_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_images.cpp")
 if(CMAKE_CROSSCOMPILING)
-    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"pechka/rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\n}\n}\n")
+    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"pechka/rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\nextern const Image kIntlImage = {};\nextern const Image kTemporalImage = {};\n}\n}\n")
 else()
     add_executable(pechka_mkimage tools/mkimage.cpp ${PECHKA_EMBED_CPP})
     target_include_directories(pechka_mkimage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

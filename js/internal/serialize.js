@@ -162,7 +162,8 @@ class Writer {
     /// An object's own enumerable string keys and values (an array's beyond its elements), closed by `end`.
     extraKeys(v, wanted) {
         if (!Array.isArray(v)) {
-            for (const k of Object.keys(v)) { this.string(k); this.value(v[k]); }
+            const keys = Object.keys(v);
+            for (let i = 0; i < keys.length; i++) { const k = keys[i]; this.string(k); this.value(v[k]); }
             return this.uint(0), this.byte(T.end);
         }
         const keys = Object.keys(v).filter(wanted);

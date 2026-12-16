@@ -162,6 +162,11 @@ void Runtime::install()
         script::LocalZone zone;
         zone.name = script::icuZoneName;
         script::setLocalZone(zone);
+        // The engine's Intl and Temporal start from their images, with no parse (tools/mkimage.cpp).
+        if (embed::kIntlImage.size != 0)
+            script::setBuiltinImage("intl", embed::kIntlImage.data, embed::kIntlImage.size);
+        if (embed::kTemporalImage.size != 0)
+            script::setBuiltinImage("temporal", embed::kTemporalImage.data, embed::kTemporalImage.size);
         return true;
     }();
     (void)zoneNamed;
