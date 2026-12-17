@@ -84,8 +84,8 @@ function sendWith(value, t, send) {
 /// `value` as bytes of its own, with what `transfer` lists.
 function pack(value, transfer) {
     const t = moving(transfer, null);
-    if (t === null) return ser.serialize(value);
-    const bytes = ser.serialize(value, t.ports);
+    if (t === null) return ser.serialize(value, undefined, true);
+    const bytes = ser.serialize(value, t.ports, true);
     moved(t);
     return bytes;
 }

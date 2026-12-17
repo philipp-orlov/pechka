@@ -1,0 +1,11 @@
+added 80000 80000
+worker saw true Int32Array 2
+waitAsync true
+woken ok 42
+worker made true 7
+worker reads 9
+port true 77
+structuredClone true true 5
+v8 DataCloneError
+timeout timed-out
+exit 0

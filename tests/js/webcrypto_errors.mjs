@@ -23,7 +23,9 @@ await T('cbc iv len', () => s.encrypt({name:'AES-CBC', iv:u8(15)}, aes, u8(1)));
 await T('cbc no iv', () => s.encrypt({name:'AES-CBC'}, aes, u8(1)));
 await T('cbc str', () => s.encrypt('AES-CBC', aes, u8(1)));
 await T('cbc dec bad', () => s.decrypt({name:'AES-CBC', iv:u8(16)}, aes, u8(15)));
-await T('cbc dec bad2', () => s.decrypt({name:'AES-CBC', iv:u8(16)}, aes, u8(16)));
+// A fixed key: the zero block decrypts to a last byte of 0x3a, never valid padding (a random key passes 1 time in 256).
+const aes0 = await s.importKey('raw', u8(16), 'AES-CBC', false, ['decrypt']);
+await T('cbc dec bad2', () => s.decrypt({name:'AES-CBC', iv:u8(16)}, aes0, u8(16)));
 await T('ctr no len', () => s.encrypt({name:'AES-CTR', counter:u8(16)}, ctr, u8(1)));
 await T('ctr len 0', () => s.encrypt({name:'AES-CTR', counter:u8(16), length:0}, ctr, u8(1)));
 await T('ctr len 129', () => s.encrypt({name:'AES-CTR', counter:u8(16), length:129}, ctr, u8(1)));

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Build tool: compiles every embedded JavaScript source and writes the images of the compiled code as a C++ file
-// (`embed::kImages`). pechka then starts without parsing its own modules.
+// (`embed::kImages`). pechka then starts without parsing its own modules. It also writes the images of the engine's own
+// JavaScript texts, `Intl` and `Temporal` (`embed::kIntlImage`, `embed::kTemporalImage`).
 // usage: pechka_mkimage OUT.cpp
 #include <cstdio>
 #include <exception>
@@ -24,6 +25,18 @@ int main(int argc, char** argv)
     std::string table;
     std::size_t made = 0, total = 0;
     script::Context ctx;
+    // The array `name` with the bytes of `image`.
+    const auto bytes = [&out](const std::string& name, const std::vector<std::uint8_t>& image) {
+        out += "alignas(8) const unsigned char " + name + "[] = {";
+        char digits[8];
+        for (std::size_t k = 0; k < image.size(); ++k) {
+            if (k % 32 == 0)
+                out += "\n   ";
+            std::snprintf(digits, sizeof digits, " %u,", unsigned(image[k]));
+            out += digits;
+        }
+        out += "\n};\n";
+    };
     for (std::size_t i = 0; i < embed::kSourceCount; ++i) {
         const embed::Source& s = embed::kSources[i];
         std::vector<std::uint8_t> image;
@@ -45,18 +58,24 @@ int main(int argc, char** argv)
         }
         ++made;
         total += image.size();
-        out += "alignas(8) const unsigned char i" + std::to_string(i) + "[] = {";
-        char digits[8];
-        for (std::size_t k = 0; k < image.size(); ++k) {
-            if (k % 32 == 0)
-                out += "\n   ";
-            std::snprintf(digits, sizeof digits, " %u,", unsigned(image[k]));
-            out += digits;
-        }
-        out += "\n};\n";
+        bytes("i" + std::to_string(i), image);
         table += "    {i" + std::to_string(i) + ", sizeof(i" + std::to_string(i) + ")},\n";
     }
-    out += "}  // namespace\n\nextern const Image kImages[] = {\n" + table + "};\n\n}  // namespace embed\n}  // namespace pechka\n";
+    out += "}  // namespace\n\nextern const Image kImages[] = {\n" + table + "};\n";
+    // The engine's texts (libscript `Context::builtinImage`); empty in a build of the engine without them.
+    for (const char* name : {"intl", "temporal"}) {
+        const std::vector<std::uint8_t> image = ctx.builtinImage(name);
+        const std::string symbol = std::string(name) == "intl" ? "kIntlImage" : "kTemporalImage";
+        if (image.empty()) {
+            out += "extern const Image " + symbol + " = {nullptr, 0};\n";
+            continue;
+        }
+        total += image.size();
+        out += "namespace {\n";
+        bytes(std::string("engine_") + name, image);
+        out += "}  // namespace\nextern const Image " + symbol + " = {engine_" + name + ", sizeof(engine_" + name + ")};\n";
+    }
+    out += "\n}  // namespace embed\n}  // namespace pechka\n";
     std::FILE* f = std::fopen(argv[1], "wb");
     if (!f || std::fwrite(out.data(), 1, out.size(), f) != out.size() || std::fclose(f) != 0) {
         std::fprintf(stderr, "pechka_mkimage: cannot write %s\n", argv[1]);

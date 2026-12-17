@@ -10,6 +10,12 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#elif defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #include <functional>
 #include <memory>
 #include <string>
@@ -152,15 +158,7 @@ void installHashNatives(Runtime& rt, script::Value& native);
 void installProtoNatives(Runtime& rt, script::Value& native);
 void installFfiNatives(Runtime& rt, script::Value& native);
 void installSecretsNatives(Runtime& rt, script::Value& native);
-void installIntlNatives(Runtime& rt, script::Value& native);
-/// Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from ICU at the first use.
-void installIntlZoneNames();
-/// That name at the instant `utc` (milliseconds since 1970), as a script::LocalZone::name; empty with no ICU.
-std::string localZoneName(double utc, const void* data);
 #if defined(_WIN32)
-/// Loads icu.dll for Intl, which first sets ICU's default locale (natives_intl.cpp). Any other first use of icu.dll
-/// takes about 7 ms more.
-void loadIntlIcu();
 void installZoneNatives(Runtime& rt, script::Value& native);
 /// The zone of every date from TZ's value (null: none): a zone that ICU names, else the C runtime's reading of it.
 void applyTimeZone(const char* tz);
@@ -169,5 +167,70 @@ void applyTimeZone(const char* tz);
 /// The text of a string value as UTF-8 that a peer accepts (a WebSocket text frame): a surrogate with no partner
 /// becomes U+FFFD, as in Bun. `Value::toString` writes such a unit as three bytes that are not UTF-8.
 std::string wellFormedUtf8(const script::Value& text);
+/// What `Value::writeUtf8` wrote made well formed in place: each surrogate with no partner (written as ED A0..BF xx, which
+/// UTF-8 never has) becomes U+FFFD, also three bytes, as TextEncoder makes it.
+void wellFormUtf8InPlace(char* data, std::size_t size) noexcept;
+/// The UTF-8 of text kept as Latin-1 (`Value::latin1`): its size, and the bytes written to `out`, which has room for it.
+inline std::size_t latin1Utf8Size(std::string_view text) noexcept
+{
+    // one more byte for each character of 128 and up: sixteen top bits counted at a time
+    const auto* p = reinterpret_cast<const unsigned char*>(text.data());
+    const std::size_t n = text.size();
+    std::size_t size = n, i = 0;
+#if defined(__aarch64__)
+    while (i + 16 <= n) {
+        // (a byte of the sum holds 255 at most: that many vectors, then the sum is taken out)
+        std::size_t blocks = (n - i) / 16;
+        if (blocks > 255)
+            blocks = 255;
+        uint8x16_t sum = vdupq_n_u8(0);
+        for (const std::size_t end = i + 16 * blocks; i < end; i += 16)
+            sum = vsubq_u8(sum, vcltzq_s8(vreinterpretq_s8_u8(vld1q_u8(p + i))));
+        size += vaddlvq_u8(sum);
+    }
+#elif defined(__x86_64__)
+    if (i + 16 <= n) {
+        const __m128i zero = _mm_setzero_si128(), one = _mm_set1_epi8(1);
+        __m128i sum = zero;
+        for (; i + 16 <= n; i += 16) {
+            const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
+            sum = _mm_add_epi64(sum, _mm_sad_epu8(_mm_and_si128(_mm_srli_epi16(v, 7), one), zero));
+        }
+        size += std::size_t(_mm_cvtsi128_si64(_mm_add_epi64(sum, _mm_unpackhi_epi64(sum, sum))));
+    }
+#endif
+    for (; i + 8 <= n; i += 8) {
+        std::uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        size += std::size_t((((w >> 7) & 0x0101010101010101ull) * 0x0101010101010101ull) >> 56);
+    }
+    for (; i < n; ++i)
+        size += p[i] >> 7;
+    return size;
+}
+
+/// (returns the end of what it wrote). For text shorter than `kLatin1Short`: a longer string's `Value::putUtf8` packs
+/// sixteen characters at a time, however its accents lie.
+inline constexpr std::size_t kLatin1Short = 48;
+inline char* latin1ToUtf8(std::string_view text, char* out) noexcept
+{
+    const auto* p = reinterpret_cast<const unsigned char*>(text.data());
+    const std::size_t n = text.size();
+    std::size_t i = 0;
+    while (i < n) {
+        std::size_t j = i;  // a run of ASCII, a word at a time
+        for (std::uint64_t w; j + 8 <= n && (std::memcpy(&w, p + j, 8), !(w & 0x8080808080808080ull));)
+            j += 8;
+        while (j < n && p[j] < 0x80)
+            ++j;
+        std::memcpy(out, p + i, j - i);
+        out += j - i;
+        for (i = j; i < n && p[i] >= 0x80; ++i) {
+            *out++ = char(0xC0 | (p[i] >> 6));
+            *out++ = char(0x80 | (p[i] & 0x3F));
+        }
+    }
+    return out;
+}
 
 }  // namespace pechka

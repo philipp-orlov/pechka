@@ -114,7 +114,7 @@ const extras = () => require('bun/extras');
 
 const Bun = {
     version: '1.4.5',
-    revision: 'pechka-0.1.0',
+    revision: 'pechka-1.0.26.1205',
     get env() { return process.env; },
     get argv() { return process.argv; },
     get main() { return process.argv[1]; },

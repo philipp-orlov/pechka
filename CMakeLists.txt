@@ -3,7 +3,7 @@
 # The engine, the loop, the file system and the rest are libraries of their own (git submodules in deps/); pechka binds them to JavaScript
 # ("thin native, thick JavaScript"): include/ holds the headers, src/ the bindings, js/ the modules a program sees.
 cmake_minimum_required(VERSION 3.16...3.28)
-project(pechka VERSION 0.1.0 LANGUAGES CXX)
+project(pechka VERSION 1.0.26.1205 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
@@ -161,7 +161,7 @@ add_custom_command(
 # run: its table is empty, and pechka compiles each source when it is first used.
 set(PECHKA_IMAGES_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_images.cpp")
 if(CMAKE_CROSSCOMPILING)
-    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"pechka/rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\n}\n}\n")
+    file(WRITE "${PECHKA_IMAGES_CPP}" "#include \"pechka/rt/embed.hpp\"\nnamespace pechka {\nnamespace embed {\nextern const Image kImages[1024] = {};\nextern const Image kIntlImage = {};\nextern const Image kTemporalImage = {};\n}\n}\n")
 else()
     add_executable(pechka_mkimage tools/mkimage.cpp ${PECHKA_EMBED_CPP})
     target_include_directories(pechka_mkimage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -200,7 +200,6 @@ add_library(pechka_rt STATIC
     src/native/image_ops.cpp
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
-    src/native/natives_intl.cpp
     src/native/natives_proto.cpp
     src/native/natives_ffi.cpp
     src/native/natives_secrets.cpp

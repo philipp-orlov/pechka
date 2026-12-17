@@ -57,6 +57,9 @@ function Buffer(arg, encodingOrOffset, length) {
     return Buffer.from(arg, encodingOrOffset, length);
 }
 Object.setPrototypeOf(Buffer, Uint8Array);
+// What a method of Uint8Array makes for a Buffer (`slice`, `map`, `filter` called on one): the class, which makes the
+// typed array at once, where `Buffer(n)` would go through `Buffer.alloc`. (A getter in Node; the value is the same.)
+Object.defineProperty(Buffer, Symbol.species, { value: FastBuffer, configurable: true });
 Buffer.prototype = FastBuffer.prototype;
 Object.defineProperty(FastBuffer.prototype, 'constructor', { value: Buffer, writable: true, configurable: true });
 Buffer.poolSize = 8192;
@@ -142,6 +145,11 @@ Buffer.compare = function compare(a, b) {
     return compareBytes(a, 0, a.length, b, 0, b.length);
 };
 function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
+    // Whole ranges inside two byte arrays are compared by the native at once; short ones, and anything else, here.
+    if (aEnd - aStart >= 32 && bEnd - bStart >= 32 && aStart >>> 0 === aStart && aEnd >>> 0 === aEnd && bStart >>> 0 === bStart &&
+        bEnd >>> 0 === bEnd && a instanceof Uint8Array && b instanceof Uint8Array && aEnd <= a.length && bEnd <= b.length) {
+        return text.compareBytes(a, aStart, aEnd, b, bStart, bEnd);
+    }
     const n = Math.min(aEnd - aStart, bEnd - bStart);
     for (let i = 0; i < n; i++) {
         const x = a[aStart + i], y = b[bStart + i];
@@ -152,16 +160,38 @@ function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
 }
 Buffer.concat = function concat(list, totalLength) {
     if (!Array.isArray(list)) throw codes.ERR_INVALID_ARG_TYPE('list', 'Array', list);
-    if (list.length === 0) return new FastBuffer(0);
+    const count = list.length;
+    if (count === 0) return new FastBuffer(0);
+    // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and joined by the
+    // native in one call, with no piece read here.
+    if (totalLength === undefined || ((totalLength | 0) === totalLength && totalLength >= 0)) {
+        if (count === 1 && totalLength === undefined) {
+            // One short piece (what a stream with a single chunk gives): its copy, made and filled here in compiled
+            // code, with no call out. (A long one goes on to the native, which writes the bytes once.)
+            const b = list[0];
+            if (b instanceof Uint8Array) {
+                const n = b.length;
+                if (n > 0 && n <= 4096) {
+                    const one = new FastBuffer(n);
+                    one.set(b);
+                    return one;
+                }
+            }
+        }
+        const out = text.concat(list, count, totalLength, FastBuffer.prototype);
+        if (typeof out === 'object') return out;
+        if (out < 0) throw codes.ERR_INVALID_ARG_TYPE(`list[${-out - 1}]`, 'Buffer or Uint8Array', list[-out - 1]);
+    }
     if (totalLength === undefined) {
         totalLength = 0;
-        for (let i = 0; i < list.length; i++) totalLength += list[i].length;
+        for (let i = 0; i < count; i++) totalLength += list[i].length;
     }
     const out = Buffer.allocUnsafe(totalLength);
     let pos = 0;
-    for (let i = 0; i < list.length; i++) {
+    for (let i = 0; i < list.length; i++)
+        if (!(list[i] instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE(`list[${i}]`, 'Buffer or Uint8Array', list[i]);
+    for (let i = 0; i < list.length && pos < totalLength; i++) {
         const b = list[i];
-        if (!(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('list[i]', 'Buffer or Uint8Array', b);
         if (pos + b.length > totalLength) {
             out.set(b.subarray(0, totalLength - pos), pos);
             pos = totalLength;
@@ -183,11 +213,15 @@ Buffer.copyBytesFrom = function copyBytesFrom(view, offset = 0, length) {
 const proto = FastBuffer.prototype;
 
 proto.toString = function toString(encoding, start, end) {
-    if (arguments.length === 0) return text.decodeUtf8(this, 0, this.length, false, false);
+    if (encoding === undefined && start === undefined && end === undefined) return text.decodeUtf8(this, 0, this.length, false, false);
     const len = this.length;
     start = start === undefined || start < 0 ? 0 : start | 0;
     end = end === undefined || end > len ? len : end | 0;
     if (end <= start) return '';
+    // The usual names as they are usually spelled, before any is looked up.
+    if (encoding === 'utf8' || encoding === undefined) return text.decodeUtf8(this, start, end, false, false);
+    if (encoding === 'hex') return text.encodeHex(this, start, end);
+    if (encoding === 'base64') return text.encodeBase64(this, start, end, false);
     const enc = encodingOrThrow(encoding);
     switch (enc) {
         case 'utf8': return text.decodeUtf8(this, start, end, false, false);
@@ -202,25 +236,73 @@ proto.toString = function toString(encoding, start, end) {
 proto.toLocaleString = proto.toString;
 proto.equals = function equals(other) {
     if (!(other instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('otherBuffer', 'Buffer or Uint8Array', other);
-    return this === other || compareBytes(this, 0, this.length, other, 0, other.length) === 0;
+    return this === other || (this.length === other.length && compareBytes(this, 0, this.length, other, 0, other.length) === 0);
 };
 proto.compare = function compare(target, targetStart = 0, targetEnd = target.length, sourceStart = 0, sourceEnd = this.length) {
     return compareBytes(this, sourceStart, sourceEnd, target, targetStart, targetEnd);
 };
-proto.copy = function copy(target, targetStart = 0, sourceStart = 0, sourceEnd = this.length) {
-    if (sourceEnd > this.length) sourceEnd = this.length;
+// An argument of `copy` as an integer, by Node's rule: a whole number as it is, a fraction rounded down, and 0 for what
+// is no number or past the integers a double holds exactly.
+function copyIndex(v) {
+    if (Number.isInteger(v)) return v;
+    v = +v;
+    return v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Math.floor(v) : 0;
+}
+// `copy` when places of the source are given, the place in the target is no whole number or leaves no room for all
+// of the source, or the target is another kind of view.
+function copyRest(self, target, targetStart, sourceStart, sourceEnd) {
+    if (!(target instanceof Uint8Array)) {
+        // Another view takes the bytes as they are, into its own bytes.
+        if (!ArrayBuffer.isView(target)) throw codes.ERR_INVALID_ARG_TYPE('target', 'Buffer or Uint8Array', target);
+        target = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
+    }
+    const length = self.length;
+    // Node's rules: no place below zero, and no start of the source past its end.
+    if (targetStart === undefined) targetStart = 0;
+    else if ((targetStart = copyIndex(targetStart)) < 0) throw codes.ERR_OUT_OF_RANGE('targetStart', '>= 0', targetStart);
+    if (sourceStart === undefined) sourceStart = 0;
+    else if ((sourceStart = copyIndex(sourceStart)) < 0 || sourceStart > length) throw codes.ERR_OUT_OF_RANGE('sourceStart', `>= 0 && <= ${length}`, sourceStart);
+    if (sourceEnd === undefined) sourceEnd = length;
+    else if ((sourceEnd = copyIndex(sourceEnd)) < 0) throw codes.ERR_OUT_OF_RANGE('sourceEnd', '>= 0', sourceEnd);
+    if (sourceEnd > length) sourceEnd = length;
     if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
     const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
-    target.set(this.subarray(sourceStart, sourceStart + n), targetStart);
+    // The whole of it goes as it is: no view of the part is made.
+    if (sourceStart === 0 && n === length) target.set(self, targetStart);
+    else target.set(self.subarray(sourceStart, sourceStart + n), targetStart);
     return n;
+}
+proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
+    // The usual call, all of this buffer to a whole place with room for it: one `set`. (This function assigns to none
+    // of its parameters and leaves the rest to another: compiled, it is a third faster than with the rest in it.)
+    if (target instanceof Uint8Array && sourceStart === undefined && sourceEnd === undefined) {
+        const length = this.length, at = targetStart === undefined ? 0 : targetStart;
+        if ((at | 0) === at && at >= 0 && length <= target.length - at) {
+            target.set(this, at);
+            return length;
+        }
+    }
+    return copyRest(this, target, targetStart, sourceStart, sourceEnd);
 };
 proto.slice = function slice(start, end) { return this.subarray(start, end); };
+// An index as Node reads it: cut to a whole number (so 1.9 is 1, and what is not a number is 0), counted from the end
+// when negative, and held to the length.
+function adjustOffset(offset, length) {
+    offset = Math.trunc(offset);
+    if (offset === 0 || offset !== offset) return 0;
+    if (offset < 0) { offset += length; return offset > 0 ? offset : 0; }
+    return offset < length ? offset : length;
+}
 proto.subarray = function subarray(start, end) {
     const len = this.length;
-    start = start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
-    end = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
-    if (end < start) end = start;
-    return new FastBuffer(this.buffer, this.byteOffset + start, end - start);
+    if ((start | 0) !== start) start = adjustOffset(start, len);
+    else if (start < 0) { start += len; if (start < 0) start = 0; }
+    else if (start > len) start = len;
+    if (end === undefined) end = len;
+    else if ((end | 0) !== end) end = adjustOffset(end, len);
+    else if (end < 0) { end += len; if (end < 0) end = 0; }
+    else if (end > len) end = len;
+    return new FastBuffer(this.buffer, this.byteOffset + start, end > start ? end - start : 0);
 };
 proto.write = function write(string, offset, length, encoding) {
     if (typeof string !== 'string') throw codes.ERR_INVALID_ARG_TYPE('argument', 'string', string);
@@ -253,24 +335,43 @@ proto.fill = function fill(value, offset = 0, end = this.length, encoding) {
         Uint8Array.prototype.fill.call(this, 0, offset, end);
         return this;
     }
-    for (let i = offset, j = 0; i < end; i++, j = (j + 1) % bytes.length) this[i] = bytes[j];
+    // The pattern once, then what is filled copied behind itself, twice as much each time.
+    let filled = Math.min(bytes.length, end - offset);
+    for (let j = 0; j < filled; j++) this[offset + j] = bytes[j];
+    while (filled > 0 && offset + filled < end) {
+        const more = Math.min(filled, end - offset - filled);
+        this.copyWithin(offset + filled, offset, offset + more);
+        filled += more;
+    }
     return this;
 };
 function indexOfImpl(buf, value, byteOffset, encoding, last) {
     if (typeof byteOffset === 'string') { encoding = byteOffset; byteOffset = undefined; }
     const len = buf.length;
-    let from = byteOffset === undefined ? (last ? len - 1 : 0) : Number(byteOffset);
-    if (Number.isNaN(from)) from = last ? len - 1 : 0;
+    let from = byteOffset === undefined ? NaN : Number(byteOffset);
+    const whole = Number.isNaN(from);  // no place given: all of it
+    if (whole) from = last ? len - 1 : 0;
+    from = Math.trunc(from);
     if (from < 0) from = len + from;
+    // A few bytes are looked at here; the native takes the rest of a byte array at once.
+    const bytes = buf instanceof Uint8Array;
     if (typeof value === 'number') {
         value &= 255;
-        if (last) { for (let i = Math.min(from, len - 1); i >= 0; i--) if (buf[i] === value) return i; }
-        else { for (let i = Math.max(from, 0); i < len; i++) if (buf[i] === value) return i; }
-        return -1;
+        if (last) {
+            let i = Math.min(from, len - 1);
+            const near = bytes ? Math.max(i - 16, -1) : -1;
+            for (; i > near; i--) if (buf[i] === value) return i;
+            return i >= 0 ? text.indexOfBytes(buf, value, i, true) : -1;
+        }
+        let i = Math.max(from, 0);
+        const near = bytes ? Math.min(i + 16, len) : len;
+        for (; i < near; i++) if (buf[i] === value) return i;
+        return i < len ? text.indexOfBytes(buf, value, i, false) : -1;
     }
     const needle = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
     const n = needle.length;
-    if (n === 0) return last ? Math.min(from, len) : Math.min(Math.max(from, 0), len);
+    if (n === 0) return whole && last ? len : Math.min(Math.max(from, 0), len);  // nothing is found at the place itself
+    if (bytes && len >= 64 && needle instanceof Uint8Array) return text.indexOfBytes(buf, needle, from, last);
     if (last) {
         for (let i = Math.min(from, len - n); i >= 0; i--) {
             let j = 0;

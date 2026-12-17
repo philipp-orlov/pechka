@@ -67,6 +67,9 @@ function structuredClone(value, options) {
         else if (v instanceof ArrayBuffer) {
             if (v.detached) throw dataCloneError();
             out = v.slice(0);
+        } else if (v instanceof SharedArrayBuffer) {
+            // Not copied: another buffer on the same memory.
+            out = native.worker.shared(native.worker.share(v));
         } else if (ArrayBuffer.isView(v)) {
             const buf = clone(v.buffer);
             // (The kind of the view, not its class: a Buffer comes out a Uint8Array.)

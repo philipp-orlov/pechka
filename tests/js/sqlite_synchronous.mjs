@@ -1,0 +1,28 @@
+// PRAGMA synchronous on a database file: read, set, set inside a batch, and the data after a close.
+import { Database } from 'bun:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const dir = mkdtempSync(join(tmpdir(), 'sync-'));
+const path = join(dir, 'app.db');
+let db = new Database(path);
+db.run('PRAGMA journal_mode = WAL');
+console.log(db.query('PRAGMA synchronous').get());
+db.run('PRAGMA synchronous = NORMAL');
+console.log(db.query('PRAGMA synchronous').get());
+db.run('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
+const insert = db.prepare('INSERT INTO t (v) VALUES (?)');
+for (let i = 0; i < 100; i++) insert.run('v' + i);
+db.run('PRAGMA wal_checkpoint');
+db.run('PRAGMA synchronous = FULL');
+console.log(db.query('PRAGMA synchronous').get());
+insert.run('last');
+db.run('PRAGMA synchronous = 1');
+insert.run('after');
+console.log(db.query('SELECT count(*) AS n FROM t').get());
+db.close();
+db = new Database(path);
+console.log(db.query('SELECT count(*) AS n, max(id) AS top FROM t').get());
+console.log(db.query('PRAGMA synchronous').get());
+db.close();
+rmSync(dir, { recursive: true, force: true });

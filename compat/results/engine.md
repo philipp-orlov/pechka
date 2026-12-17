@@ -18,15 +18,15 @@ work's engine changes; "pechka" is the runtime, with its polyfills (`js/internal
 | array_buffer_resizable, array_buffer_transfer | PASS | PASS | |
 | hashbang2 (`#!` line) | PASS (added 2026-11-27) | PASS | |
 | deep_recursion (5,000 frames) | FAIL at the tool's default of 512 frames | PASS (10,000 frames, T0-05) | |
-| array_fromAsync | FAIL | PASS (polyfill) | engine card later; polyfill meanwhile |
-| set_methods | FAIL | PASS (polyfill) | engine card later; polyfill meanwhile |
+| array_fromAsync | PASS (2026-12-15) | PASS (the engine's; the polyfill is removed) | |
+| set_methods | PASS (2026-12-15) | PASS (the engine's; the polyfill is removed) | |
 | structuredClone | FAIL (not defined, although the docs say it is) | PASS (`js/web/misc.js`) | T4-09 |
-| symbol_dispose | FAIL | PASS (polyfill: the symbols only) | |
-| using | FAIL (syntax) | FAIL | new card T0-17: `using` and `await using` in the parser |
-| toLocaleString | FAIL | PASS (en-US polyfill) | T4-12 |
-| localeCompare | FAIL (code unit order) | FAIL | T4-12 (Intl.Collator) |
-| normalize | FAIL (no change) | FAIL | new card T0-18: `String.prototype.normalize` tables |
-| intl_datetime, intl_number | FAIL (no `Intl`) | FAIL | T4-12 |
+| symbol_dispose | PASS (2026-12-15) | PASS (the engine's, with `DisposableStack`; the polyfill is removed) | |
+| using | PASS (2026-12-15) | PASS | |
+| toLocaleString | PASS (2026-12-15, the engine's `Intl`) | PASS (with no ICU: the en-US polyfill for numbers) | |
+| localeCompare | PASS (2026-12-15) | PASS | |
+| normalize | PASS (2026-12-15) | PASS | |
+| intl_datetime, intl_number | PASS (2026-12-15, on the system's ICU) | PASS | |
 | prepareStackTrace | FAIL | PASS through `Error.captureStackTrace` (polyfill, for depd) | T0-06 step 4 |
 | with_statement | PASS (added 2026-11-27, d6d70d0) | PASS | |
 | jsx (`.jsx`, `.tsx`) | PASS (added 2026-11-27, T0-11) | PASS | |

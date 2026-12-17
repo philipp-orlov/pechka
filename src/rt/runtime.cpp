@@ -10,6 +10,7 @@
 
 #include "pechka/rt/embed.hpp"
 #include "pechka/rt/os.hpp"
+#include "script/zone.hpp"
 #include "wasm/js.hpp"
 
 namespace pechka {
@@ -59,7 +60,9 @@ script::Context::Options contextOptions()
     o.runtimeCode = true;
     o.stackLimit = 10000;
     o.language = script::Language::JavaScript;
-    o.core = script::Context::Options::Core::Vm;
+    // An error's `stack` is a property of its own, as in Bun and Node (the engine's default is the accessor of the
+    // proposal): programs list it with getOwnPropertyNames and store values to it that are no strings.
+    o.ownErrorStack = true;
     return o;
 }
 
@@ -156,8 +159,21 @@ void Runtime::install()
     lazyGroup(*this, native, "wasm", [](Runtime& rt, script::Value& holder) {
         holder.set("wasm", wasm::js::natives(rt.context()));
     });
-    lazyGroup(*this, native, "intl", installIntlNatives);
-    installIntlZoneNames();
+    // Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from the ICU the engine's Intl
+    // is on; the offset stays the C library's (on Windows, applyTimeZone gives it when TZ names a zone). Once, by the
+    // first runtime.
+    static const bool zoneNamed = [] {
+        script::LocalZone zone;
+        zone.name = script::icuZoneName;
+        script::setLocalZone(zone);
+        // The engine's Intl and Temporal start from their images, with no parse (tools/mkimage.cpp).
+        if (embed::kIntlImage.size != 0)
+            script::setBuiltinImage("intl", embed::kIntlImage.data, embed::kIntlImage.size);
+        if (embed::kTemporalImage.size != 0)
+            script::setBuiltinImage("temporal", embed::kTemporalImage.data, embed::kTemporalImage.size);
+        return true;
+    }();
+    (void)zoneNamed;
 #if defined(_WIN32)
     installZoneNatives(*this, native);
     // A TZ from the start that names a zone (the C runtime knows none of them). Once, by the first runtime.
@@ -437,23 +453,41 @@ void Runtime::exit(int code)
     os::quickExit(code);
 }
 
+void wellFormUtf8InPlace(char* data, std::size_t size) noexcept
+{
+    for (char *p = data, *end = data + size; (p = static_cast<char*>(std::memchr(p, 0xED, std::size_t(end - p))));) {
+        if (end - p >= 3 && static_cast<unsigned char>(p[1]) >= 0xA0) {
+            p[0] = char(0xEF);
+            p[1] = char(0xBF);
+            p[2] = char(0xBD);
+            p += 3;
+        } else {
+            ++p;
+        }
+    }
+}
+
 std::string wellFormedUtf8(const script::Value& text)
 {
-    const std::u16string_view units = text.units();
-    std::size_t i = 0;
-    while (i < units.size() && (units[i] & 0xF800) != 0xD800)
-        ++i;
-    if (i == units.size())
-        return text.toString();  // no surrogates at all: the common case
-    std::u16string fixed(units);
-    for (; i < fixed.size(); ++i) {
-        if ((fixed[i] & 0xFC00) == 0xD800 && i + 1 < fixed.size() && (fixed[i + 1] & 0xFC00) == 0xDC00)
-            ++i;  // a pair
-        else if ((fixed[i] & 0xF800) == 0xD800)
-            fixed[i] = u'\uFFFD';
+    // Written straight from the string's cells (a rope a piece at a time; Latin-1 text not widened to UTF-16 first, which
+    // would keep twice its length beside it), into a buffer of the exact size.
+    if (const std::string_view bytes = text.latin1(); bytes.data()) {
+        std::string out;
+        out.resize(latin1Utf8Size(bytes));
+        if (bytes.size() < kLatin1Short)
+            latin1ToUtf8(bytes, out.data());
+        else
+            text.putUtf8(out.data());
+        return out;  // (no surrogate in it)
     }
+    const std::size_t size = text.utf8Length();
+    if (size == ~std::size_t(0))
+        return text.toString();
     std::string out;
-    base::appendUtf8FromUtf16(fixed, out);
+    out.resize(size);
+    text.putUtf8(out.data());
+    if (size != text.stringLength())  // (all ASCII otherwise: no surrogate to look for)
+        wellFormUtf8InPlace(out.data(), out.size());
     return out;
 }
 

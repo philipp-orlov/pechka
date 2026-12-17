@@ -36,10 +36,10 @@ function startWorker(target, options, handlers) {
     if (options.eval) spec.eval = String(target);
     else spec.file = scriptPath(target);
     if (options.transferList) spec.data = require('web/message').pack(options.workerData, options.transferList);
-    else if (options.workerData !== undefined) spec.data = serialize(options.workerData);
+    else if (options.workerData !== undefined) spec.data = serialize(options.workerData, undefined, true);
     if (environment.size !== 0) {
         // A first byte of 0 (no version of the format): the environment data follows, then the workerData.
-        const env = serialize(environment), data = spec.data || serialize(undefined);
+        const env = serialize(environment, undefined, true), data = spec.data || serialize(undefined);
         const all = new Uint8Array(5 + env.length + data.length);
         new DataView(all.buffer).setUint32(1, env.length);
         all.set(env, 5);
