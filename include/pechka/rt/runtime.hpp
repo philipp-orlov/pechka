@@ -152,7 +152,6 @@ void installHashNatives(Runtime& rt, script::Value& native);
 void installProtoNatives(Runtime& rt, script::Value& native);
 void installFfiNatives(Runtime& rt, script::Value& native);
 void installSecretsNatives(Runtime& rt, script::Value& native);
-void installWasmNatives(Runtime& rt, script::Value& native);
 void installIntlNatives(Runtime& rt, script::Value& native);
 /// Date's text names the local zone as JavaScriptCore does ("Pacific Standard Time"), from ICU at the first use.
 void installIntlZoneNames();

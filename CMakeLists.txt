@@ -136,7 +136,7 @@ if(NOT TARGET sql)
     add_subdirectory("${PECHKA_SQL_DIR}" libsql)
 endif()
 
-# WebAssembly on libwasm: the engine only.
+# WebAssembly on libwasm: the engine and its JavaScript API (wasm::js, made since libscript is there).
 if(NOT TARGET wasm)
     set(WASM_LIBCORE_DIR "${PECHKA_CORE_DIR}" CACHE PATH "" FORCE)
     set(WASM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -146,11 +146,15 @@ endif()
 
 # --- the JavaScript side, embedded -------------------------------------------------------------------------
 file(GLOB_RECURSE PECHKA_JS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/js/*.js")
+# libwasm's JavaScript API (its src/js/webassembly.js) goes in as wasm/webassembly.js; js/web/webassembly.js runs it.
+get_target_property(PECHKA_WASM_SOURCE_DIR wasm SOURCE_DIR)
+set(PECHKA_JS_EXTRA "wasm/webassembly.js=${PECHKA_WASM_SOURCE_DIR}/src/js/webassembly.js")
 set(PECHKA_EMBED_CPP "${CMAKE_CURRENT_BINARY_DIR}/embed/js_sources.cpp")
 add_custom_command(
     OUTPUT "${PECHKA_EMBED_CPP}"
-    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/js -DOUT=${PECHKA_EMBED_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${PECHKA_JS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}/js -DOUT=${PECHKA_EMBED_CPP} "-DEXTRA=${PECHKA_JS_EXTRA}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${PECHKA_JS} ${PECHKA_WASM_SOURCE_DIR}/src/js/webassembly.js ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
     COMMENT "Embedding the JavaScript sources")
 
 # The image of each source's compiled code, made by a tool that runs on the build machine. A cross build has no tool to
@@ -196,7 +200,6 @@ add_library(pechka_rt STATIC
     src/native/image_ops.cpp
     src/native/natives_sqlite.cpp
     src/native/natives_hash.cpp
-    src/native/natives_wasm.cpp
     src/native/natives_intl.cpp
     src/native/natives_proto.cpp
     src/native/natives_ffi.cpp
@@ -206,7 +209,7 @@ add_library(pechka_rt STATIC
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::wasm)
+target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::js)
 if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
     target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

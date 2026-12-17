@@ -10,6 +10,7 @@
 
 #include "pechka/rt/embed.hpp"
 #include "pechka/rt/os.hpp"
+#include "wasm/js.hpp"
 
 namespace pechka {
 
@@ -151,7 +152,10 @@ void Runtime::install()
     installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
     lazyGroup(*this, native, "channel", installChannelNatives);
-    lazyGroup(*this, native, "wasm", installWasmNatives);
+    // native.wasm: the natives of libwasm's JavaScript API (wasm::js), for js/web/webassembly.js.
+    lazyGroup(*this, native, "wasm", [](Runtime& rt, script::Value& holder) {
+        holder.set("wasm", wasm::js::natives(rt.context()));
+    });
     lazyGroup(*this, native, "intl", installIntlNatives);
     installIntlZoneNames();
 #if defined(_WIN32)
