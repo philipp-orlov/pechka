@@ -364,7 +364,7 @@ bool signInit(EVP_MD_CTX* m, Key* k, const Value& digest, int padding, const Val
     return true;
 }
 
-Value nameValue(script::Context& ctx, X509_NAME* name)
+Value nameValue(script::Context& ctx, const X509_NAME* name)
 {
     BIO* bio = BIO_new(BIO_s_mem());
     // One attribute on each line, as Node prints a name.
@@ -1013,14 +1013,22 @@ void installPkeyNatives(Runtime& rt, Value& native)
         const unsigned flags = unsigned(ci.arg(3).toInt());
         if (!c)
             return Value::undefined();
+        // The subject when the certificate has no alternative name of the kind asked for (DNS, email), as Node does:
+        // OpenSSL 4 checks the subject only with 0x1.
+        GENERAL_NAMES* names = static_cast<GENERAL_NAMES*>(X509_get_ext_d2i(c->x, NID_subject_alt_name, nullptr, nullptr));
+        bool alternative = false;
+        for (int i = 0; i < sk_GENERAL_NAME_num(names); ++i)
+            alternative = alternative || sk_GENERAL_NAME_value(names, i)->type == (kind == 0 ? GEN_DNS : GEN_EMAIL);
+        GENERAL_NAMES_free(names);
+        const unsigned subjectFlags = alternative || (flags & X509_CHECK_FLAG_NEVER_CHECK_SUBJECT) ? flags : flags | X509_CHECK_FLAG_ALWAYS_CHECK_SUBJECT;
         if (kind == 0) {
             char* peer = nullptr;
-            const int r = X509_check_host(c->x, name.data(), name.size(), flags, &peer);
+            const int r = X509_check_host(c->x, name.data(), name.size(), subjectFlags, &peer);
             Value out = r == 1 ? ctx.str(peer ? peer : name) : Value::undefined();
             OPENSSL_free(peer);
             return out;
         }
-        const int r = kind == 1 ? X509_check_email(c->x, name.data(), name.size(), flags) : X509_check_ip_asc(c->x, name.c_str(), flags);
+        const int r = kind == 1 ? X509_check_email(c->x, name.data(), name.size(), subjectFlags) : X509_check_ip_asc(c->x, name.c_str(), flags);
         return r == 1 ? ctx.str(name) : Value::undefined();
     }, 4);
     def(ctx, n, "x509Verify", [](CallInfo& ci) -> Value {

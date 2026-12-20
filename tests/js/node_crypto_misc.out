@@ -71,6 +71,7 @@ true 3153600000000 c24fde34be828f60a3c33f9ba6ac6b9892bad7df 987 public rsa {
   namedCurve: "prime256v1",
 } true
 example.com *.example.org undefined undefined example.com undefined admin@example.com undefined 127.0.0.1 undefined leaf.example.com undefined
+user@example.com undefined undefined mail.example.com
 true true false true false true true false
 true true [] [object X509Certificate] true
 subject,issuer,subjectaltname,infoAccess,modulus,exponent,bits,pubkey,valid_from,valid_to,fingerprint,fingerprint256,fingerprint512,ext_key_usage,serialNumber,raw,ca [Object: null prototype] {
