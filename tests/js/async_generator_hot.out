@@ -1,0 +1,15 @@
+4339500
+count: t0, t1, x0, t2, t3, x1, t4, t5, x2, t6, done, t7, t8, t9, t10, t11, t12, t13
+count: t0, t1, x0, t2, t3, x1, t4, t5, x2, t6, done, t7, t8, t9, t10, t11, t12, t13
+count: t0, t1, x0, t2, t3, x1, t4, t5, x2, t6, done, t7, t8, t9, t10, t11, t12, t13
+through: t0, t1, t2, x0, t3, t4, t5, x1, t6, t7, t8, x2, t9, inner returned , t10, t11, done, t12, t13
+waits: a0, t0, b0, t1, t2, x0, c0, a1, t3, b1, t4, t5, x1, c1, t6, done, t7, t8, t9, t10, t11, t12, t13
+queues: m0, got0, after0, n0, m1, got1, after1, n1, m2, got2, after2, n2, z0, z1, z2
+values: vp, then, vthenable, vlate, caught no, v1, RangeError out
+batch: a0, asked, b0, c0, a1, b1, [{"value":0,"done":false},{"value":1,"done":false},{"value":"r","done":true},{"done":true}]
+own: own, {"value":1,"done":false}, "stuck"
+indirect: [{"value":0,"done":false},{"value":1,"done":false}] {"value":2,"done":false}, {"done":true} {"done":true}
+echo: first 1 Number, threw T, finally, {"value":"over","done":true} {"done":true}, first, finally, threw U, finally, outer finally, first in {"done":true} {"done":true}
+result: true value,done true, 2 1
+replaced: mine, 0, mine, 1, mine
+exit 0
