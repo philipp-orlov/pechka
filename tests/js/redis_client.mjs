@@ -60,6 +60,7 @@ client.close();
 for (const s of sockets) s.destroy();
 await lost;
 await again;
+while (!seen.some((c, i) => i > 1 && c.startsWith('SUBSCRIBE'))) await new Promise((ok) => setTimeout(ok, 1));  // the server has read it
 await push('two', 'second');
 console.log(got, seen.splice(0));
 sub.close();

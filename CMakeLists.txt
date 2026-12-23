@@ -222,6 +222,9 @@ else()
     target_link_libraries(pechka_rt PUBLIC Iconv::Iconv)
 endif()
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+if(SCRIPT_PGO STREQUAL "generate")
+    target_compile_definitions(pechka_rt PRIVATE PECHKA_PROFILE)  # the training build of tests/scripts/release_pgo.sh
+endif()
 
 add_executable(pechka src/main.cpp)
 target_link_libraries(pechka PRIVATE pechka_rt)

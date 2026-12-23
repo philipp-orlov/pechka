@@ -263,7 +263,16 @@ std::size_t usableCores()
 }
 #endif
 
+#if defined(PECHKA_PROFILE)
+extern "C" void __gcov_dump(void);
+void quickExit(int code)
+{
+    __gcov_dump();  // `_exit` leaves the profile unwritten
+    ::_exit(code);
+}
+#else
 void quickExit(int code) { ::_exit(code); }
+#endif
 
 #endif
 

@@ -222,6 +222,9 @@ are git submodules in `deps/`: you need no other checkout.
    ```
 
 4. Find the executable at `build/pechka` (36.4 MB). Run `strip build/pechka` to make it 31.8 MB.
+   For a release with GCC, run `tests/scripts/release_pgo.sh build` in place of steps 2 and 3. It builds two times (about 2
+   minutes) and uses what the training programs show. The executable is 34.3 MB. Whole programs take 1% less time on
+   average; the range is 13% less to 15% more.
 5. Run the tests:
 
    ```
@@ -711,12 +714,12 @@ How these got here, and what is left:
 pechka states what it has not reached. The figures are of 2026-12-23, against Bun 1.5.0, on the machine of
 [the numbers](#against-bun-15-and-tsc).
 
-**Whole programs of pure JavaScript.** Over 49 programs of JetStream 3, Bun is 2.8 times as fast in later iterations, 2.35
-times in the first iteration and 2.6 times over the whole run (geometric means; best of three rounds, mostly 20
-iterations each; "later" is the median of the second half). In later iterations pechka is ahead in one
-(stanford-crypto-aes, 0.51 of Bun's time). In the first iteration it is ahead in two (gaussian-blur, navier-stokes).
-Nearest after these: navier-stokes 1.5, gaussian-blur 1.5, crypto 1.9, richards 2.0. Furthest: splay 5.3, async-fs 4.9,
-FlightPlanner 4.3, UniPoker 4.3, Air 4.2, delta-blue 4.2, doxbee-async 4.2, proxy-mobx 4.0. Some work is left in compiled
+**Whole programs of pure JavaScript.** Over 49 programs of JetStream 3, Bun is 2.8 times as fast in later iterations, 2.3
+times in the first iteration and 2.5 times over the whole run (geometric means; best of four rounds; "later" is the
+median of the second half; pechka built with `tests/scripts/release_pgo.sh`, 2.8, 2.35 and 2.6 without it). In later
+iterations pechka is ahead in one (stanford-crypto-aes, 0.59 of Bun's time). In the first iteration it is ahead in two
+(gaussian-blur, stanford-crypto-aes). Nearest after these: navier-stokes 1.5, gaussian-blur 1.5, crypto 1.9, richards 2.0.
+Furthest: splay 5.4, async-fs 4.8, FlightPlanner 4.4, UniPoker 4.3, Air 4.2, raytrace-private-class-fields 4.0. Some work is left in compiled
 code (a read that does not change stays in its loop), some in objects (each one is counted and freed alone; JSC frees in
 bulk). The programs that load binary resources, and those of WebAssembly, are not among the 49.
 Bun's JavaScriptCore is faster than the one of Linux packages: against `jsc` 2.52.6 of Ubuntu's WebKitGTK, with both on one
