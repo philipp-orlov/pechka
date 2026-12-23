@@ -1,0 +1,73 @@
+empty [] [ "end", "close" ] true true
+there [ "a", "b" ] [ "end", "close" ] true
+objects [ "o1", "o2", "o3" ] [ "end", "close" ]
+slow [ "x", "y" ] [ "end", "close" ]
+error [ "threw bad" ] [ "error bad", "close" ] bad
+error, no listener [ "x", "threw bad" ] true
+premature [ "x", "threw ERR_STREAM_PREMATURE_CLOSE" ] [ "close" ]
+break [ "x" ] true
+[ "error The operation was aborted", "close" ] 1
+throw [ "x", "threw mine" ] true
+[ "error The operation was aborted", "close" ]
+again []
+destroyed before [ "threw ERR_STREAM_PREMATURE_CLOSE" ]
+errored before [ "threw before" ]
+errored long before [ "threw before" ]
+read throws [ "threw in read" ]
+no autoDestroy [ "a" ] false
+[ "end" ]
+no emitClose [ "a" ] [ "end" ] true
+encoding [ "€" ]
+duplex [ "p", "q" ] [ "finish", "end", "close" ]
+duplex, other side open [] true
+events [ "a", "b" ] [ "end", "close" ]
+with data listener [ "a" ] [ "a" ]
+true function function function [object AsyncGenerator]
+{
+  value: "a",
+  done: false,
+}
+{
+  value: "b",
+  done: false,
+}
+{
+  value: undefined,
+  done: true,
+}
+{
+  value: undefined,
+  done: true,
+}
+a {
+  value: "r",
+  done: true,
+} {
+  value: undefined,
+  done: true,
+} true
+rejected t true {
+  value: undefined,
+  done: true,
+}
+return first {
+  value: 5,
+  done: true,
+} false 0
+false
+kept false 0 0
+[ "b" ]
+two wait late {
+  value: undefined,
+  done: true,
+}
+two wait, error gone {
+  value: undefined,
+  done: true,
+}
+order a tick end close after
+slow destroy destroy destroyed after
+own emit [ "end", "close" ]
+[ "a!" ] [ "q" ]
+exit
+exit 0

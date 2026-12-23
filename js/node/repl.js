@@ -80,7 +80,7 @@ function declarationsAsAssignments(code) {
 }
 
 function isValidSyntax(code) {
-    try { new Function(code); return true; } catch { return false; }
+    try { require('internal/code_strings').allowed(() => new Function(code)); return true; } catch { return false; }
 }
 
 const kBuiltins = ['assert', 'async_hooks', 'buffer', 'child_process', 'cluster', 'constants', 'crypto', 'dgram', 'diagnostics_channel', 'dns',
@@ -95,6 +95,7 @@ writer.options = {
 
 class REPLServer extends Interface {
     constructor(prompt, stream, eval_, useGlobal, ignoreUndefined, replMode) {
+        require('internal/code_strings').refuse();
         const options = prompt !== null && typeof prompt === 'object' ? Object.assign({}, prompt)
             : { prompt, stream, eval: eval_, useGlobal, ignoreUndefined, replMode };
         const input = options.input || (options.stream && options.stream.stdin) || process.stdin;

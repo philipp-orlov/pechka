@@ -37,8 +37,19 @@ public:
     {
         std::vector<std::string> argv;  ///< process.argv: the runtime's path, the script, its arguments
         std::string evalSource;         ///< `-e`: run this instead of a file
+        std::string evalName = "[eval]";  ///< its name in messages: "[stdin]" for a program from standard input
         bool printResult = false;       ///< `-p`: print the value of `evalSource`
         std::string command;            ///< "test" for `pechka test`; empty to run a file
+        bool check = false;             ///< `--check`: type check first, and do nothing else after an error
+        bool checkRunsExternalCode = false;  ///< `--runExternalCode`: the check may start the content mappers of the project
+        bool watch = false;                  ///< `--watch`: run it again when a file of it changes
+        /// `--disallow-code-generation-from-strings`: 1 refuses eval and new Function, 2 (`=strict`) every string that
+        /// would become code. A worker has the level of the process.
+        int refuseStrings = 0;
+        /// The other options, for js/internal/options.js: name, value, name, value... (one without a value has "").
+        std::vector<std::string> runOptions;
+        std::vector<std::string> execArgv;     ///< process.execArgv: the options before the script, as written
+        std::vector<std::string> commandLine;  ///< all arguments, for the process that `--watch` starts
         /// A worker's: its tie to the runtime that started it (natives_worker.cpp); null on the main thread.
         std::shared_ptr<WorkerLink> worker;
         int threadId = 0;
@@ -66,8 +77,9 @@ public:
     /// Call a JavaScript function from the loop, then run what it queued (`afterCallback`). An exception goes to the
     /// program's `uncaughtException` handling.
     void callback(const script::Value& fn, const std::vector<script::Value>& args = {});
-    /// The same with `count` arguments at `args` (no vector made: for what runs for every request).
-    void callback(const script::Value& fn, const script::Value* args, std::size_t count);
+    /// The same with `count` arguments at `args` (no vector made: for what runs for every request). Gives what `fn` gave
+    /// (undefined after an exception).
+    script::Value callback(const script::Value& fn, const script::Value* args, std::size_t count);
     void afterCallback();
 
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
@@ -121,9 +133,10 @@ private:
     bool inAfterCallback_ = false;  ///< afterCallback runs: a callback inside it leaves its jobs to it
     bool immediateRef_ = false;
     std::int64_t startNs_ = 0;
-    std::vector<script::Value> rejections_;
+    std::vector<std::pair<script::Value, script::Value>> rejections_;  ///< the reason and the promise
     std::vector<script::Value> jobErrors_;
     script::Value flagsArray_;
+    script::Value runTicks_;  ///< of `hooks`: called too often to be looked up by name
     bool stopping_ = false;
     bool exiting_ = false;
     int exitCode_ = 0;
@@ -155,6 +168,7 @@ void installFsMoreNatives(Runtime& rt, script::Value& native);
 void installImageNatives(Runtime& rt, script::Value& native);
 void installSqliteNatives(Runtime& rt, script::Value& native);
 void installHashNatives(Runtime& rt, script::Value& native);
+void installCheckNatives(Runtime& rt, script::Value& native);
 void installProtoNatives(Runtime& rt, script::Value& native);
 void installFfiNatives(Runtime& rt, script::Value& native);
 void installSecretsNatives(Runtime& rt, script::Value& native);

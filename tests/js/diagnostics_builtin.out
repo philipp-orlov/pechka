@@ -1,0 +1,100 @@
+new 1
+i
+d
+w
+e
+c: 1
+Assertion failed: a
+# console
+log ["old",1]
+info ["i"]
+debug ["d"]
+warn ["w"]
+error ["e"]
+log ["c: 1"]
+warn ["Assertion failed: a"]
+# modules
+tracing:module.require:start: node:os string false 
+tracing:module.require:end: node:os string true 
+tracing:module.require:start: ./no_such_file.cjs string false 
+tracing:module.require:error: ./no_such_file.cjs string false MODULE_NOT_FOUND
+tracing:module.require:end: ./no_such_file.cjs string false MODULE_NOT_FOUND
+tracing:module.import:start: node:path string false 
+tracing:module.import:end: node:path string false 
+tracing:module.import:asyncStart: node:path string true 
+tracing:module.import:asyncEnd: node:path string true 
+tracing:module.import:start: ./no_such_file.mjs string false 
+tracing:module.import:end: ./no_such_file.mjs string false 
+tracing:module.import:error: ./no_such_file.mjs string false ERR_MODULE_NOT_FOUND
+tracing:module.import:asyncStart: ./no_such_file.mjs string false ERR_MODULE_NOT_FOUND
+tracing:module.import:asyncEnd: ./no_such_file.mjs string false ERR_MODULE_NOT_FOUND
+# child_process
+child_process: process=ChildProcess
+tracing:child_process.spawn:start: false true,x 
+tracing:child_process.spawn:end: false  
+child_process: process=ChildProcess
+tracing:child_process.spawn:start: false /no/such/program 
+tracing:child_process.spawn:error: false  ENOENT
+child_process: process=ChildProcess
+tracing:child_process.spawn:start: false sh,-c,echo $0 $ADDED 
+tracing:child_process.spawn:end: false  
+added yes
+# worker_threads
+worker_threads: worker=Worker
+# sqlite
+sqlite.db.query: "create table t(a unique, b);" true number
+sqlite.db.query: "insert into t values (1, ';');" true number
+sqlite.db.query: "-- comment\n select 1;" true number
+sqlite.db.query: "create trigger tr after insert on t begin select 1; select 2; end;" true number
+sqlite.db.query: "select 3" true number
+sqlite.db.query: "select 1.0" true number
+sqlite.db.query: "select 0.0" true number
+sqlite.db.query: "select 1.5" true number
+sqlite.db.query: "select 0.1" true number
+sqlite.db.query: "select 100000000000000.0" true number
+sqlite.db.query: "select 1.0e+15" true number
+sqlite.db.query: "select 1.0e+21" true number
+sqlite.db.query: "select 1.5e+300" true number
+sqlite.db.query: "select 1.0e-07" true number
+sqlite.db.query: "select 0.333333333333333" true number
+sqlite.db.query: "select NULL" true number
+sqlite.db.query: "select -Inf" true number
+sqlite.db.query: "select 5" true number
+sqlite.db.query: "select NULL" true number
+sqlite.db.query: "select 'it''s'" true number
+sqlite.db.query: "select x'01ab'" true number
+sqlite.db.query: "select * from t" true number
+sqlite.db.query: "insert into t values ('x', 2.0)" true number
+sqlite.db.query: "insert into t values ('x', 2.0)" true number
+UNIQUE constraint failed: t.a
+no such table: nope
+# net
+tracing:net.server.listen:asyncStart: server=Server options=Object
+tracing:net.server.listen:asyncEnd: server=Server
+listening
+net.client.socket: socket=Socket
+connection
+net.server.socket: socket=Socket
+tracing:net.server.listen:asyncStart: server=Server options=Object
+tracing:net.server.listen:error: server=Server error=Error EADDRINUSE
+# http
+http.client.request.created: request=ClientRequest
+http.client.request.start: request=ClientRequest
+http.server.response.created: request=IncomingMessage response=ServerResponse
+http.server.request.start: request=IncomingMessage response=ServerResponse socket=Socket server=Server
+request
+http.server.response.finish: request=IncomingMessage response=ServerResponse socket=Socket server=Server
+http.client.response.finish: request=ClientRequest response=IncomingMessage
+response
+http.client.request.created: request=ClientRequest
+http.client.request.start: request=ClientRequest
+http.server.response.created: request=IncomingMessage response=ServerResponse
+http.server.request.start: request=IncomingMessage response=ServerResponse socket=Socket server=Server
+request
+http.server.response.finish: request=IncomingMessage response=ServerResponse socket=Socket server=Server
+http.client.response.finish: request=ClientRequest response=IncomingMessage
+response
+http.client.request.created: request=ClientRequest
+http.client.request.start: request=ClientRequest
+http.client.request.error: request=ClientRequest error=Error ECONNREFUSED
+exit 0

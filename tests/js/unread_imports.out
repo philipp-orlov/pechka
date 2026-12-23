@@ -1,0 +1,19 @@
+unread_script is loaded
+empty is loaded
+star is loaded
+passed_on is loaded
+default_export is loaded
+shorthand is loaded
+{
+  U: 2,
+}
+in_a_function is loaded
+2
+in_an_enum is loaded
+2
+in_a_class is loaded
+[ "2" ]
+a,b,c true
+b,c false
+false
+exit 0

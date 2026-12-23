@@ -1,0 +1,14 @@
+good done
+[ "BEGIN", "one", "COMMIT" ]
+thrown -> undefined mine
+[ "BEGIN", "one", "ROLLBACK" ]
+failed -> ERR_POSTGRES_SERVER_ERROR division by zero
+[ "BEGIN", "fail", "ROLLBACK" ]
+division by zero
+failed, and caught -> ERR_POSTGRES_COMMIT_ROLLED_BACK COMMIT was rolled back by the server because the transaction was already aborted
+[ "BEGIN", "fail", "COMMIT" ]
+kept undefined
+[ "BEGIN", "COMMIT" ]
+late ERR_POSTGRES_INVALID_TRANSACTION_STATE cannot run a query after its transaction or savepoint ended
+[]
+exit 0

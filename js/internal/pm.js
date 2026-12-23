@@ -109,6 +109,7 @@ async function pm(args) {
     const root = process.cwd();
     switch (args[0]) {
         case 'ls': return ls(args.slice(1));
+        case 'why': case 'pkg': case 'version': case 'pack': return require('internal/package_tools').cli(args[0], args.slice(1));
         case 'bin': out(path.join(root, 'node_modules', '.bin') + '\n'); return 0;
         case 'cache':
             if (args[1] === 'rm' || args[1] === 'clean') {
@@ -119,7 +120,7 @@ async function pm(args) {
             out(cacheDir(root) + '\n');
             return 0;
         default:
-            process.stderr.write(`pechka pm: ${args[0] ? 'unknown command ' + args[0] : 'a command is needed'} (ls [--all], bin, cache [rm])\n`);
+            process.stderr.write(`pechka pm: ${args[0] ? 'unknown command ' + args[0] : 'a command is needed'} (ls [--all], bin, cache [rm], why <package>, pack, version [increment], pkg get|set|delete|fix)\n`);
             return 1;
     }
 }

@@ -1,0 +1,58 @@
+iterate together HTTP/1.1 200 OK | <hello Buffer>
+iterate after HTTP/1.1 200 OK | <hello Buffer>
+iterate chunked HTTP/1.1 200 OK | <hello Buffer>
+iterate none HTTP/1.1 200 OK | < >
+late together HTTP/1.1 200 OK | <hello Buffer>
+late after HTTP/1.1 200 OK | <hello Buffer>
+late chunked HTTP/1.1 200 OK | <hello Buffer>
+late none HTTP/1.1 200 OK | < >
+microtask together HTTP/1.1 200 OK | <hello Buffer>
+microtask after HTTP/1.1 200 OK | <hello Buffer>
+microtask chunked HTTP/1.1 200 OK | <hello Buffer>
+microtask none HTTP/1.1 200 OK | < >
+encoding together HTTP/1.1 200 OK | <hello string>
+encoding after HTTP/1.1 200 OK | <hello string>
+encoding chunked HTTP/1.1 200 OK | <hello string>
+encoding none HTTP/1.1 200 OK | < >
+twice together HTTP/1.1 200 OK | <hello Buffer| >
+twice after HTTP/1.1 200 OK | <hello Buffer| >
+twice chunked HTTP/1.1 200 OK | <hello Buffer| >
+twice none HTTP/1.1 200 OK | < | >
+events together HTTP/1.1 200 OK | <hello true>
+events after HTTP/1.1 200 OK | <hello true>
+events chunked HTTP/1.1 200 OK | <hello true>
+events none HTTP/1.1 200 OK | < false>
+readable together HTTP/1.1 200 OK | <hello>
+readable after HTTP/1.1 200 OK | <hello>
+readable chunked HTTP/1.1 200 OK | <hello>
+readable none HTTP/1.1 200 OK | <>
+stops together HTTP/1.1 200 OK | <hello false>
+stops after HTTP/1.1 200 OK | <hello false>
+stops chunked HTTP/1.1 200 OK | <hello false>
+stops none HTTP/1.1 200 OK | <empty>
+states together HTTP/1.1 200 OK | <hello Buffer false,,true,true,false>
+states after HTTP/1.1 200 OK | <hello Buffer false,,true,true,false>
+states chunked HTTP/1.1 200 OK | <hello Buffer false,,true,true,false>
+states none HTTP/1.1 200 OK | <  false,,true,true,false>
+iterator together HTTP/1.1 200 OK | <hello,{"done":true}>
+iterator after HTTP/1.1 200 OK | <hello,{"done":true}>
+iterator chunked HTTP/1.1 200 OK | <hello,{"done":true}>
+iterator none HTTP/1.1 200 OK | <{"done":true}>
+pipes together HTTP/1.1 200 OK | <hello>
+pipes after HTTP/1.1 200 OK | <hello>
+pipes chunked HTTP/1.1 200 OK | <hello>
+pipes none HTTP/1.1 200 OK | <>
+toArray together HTTP/1.1 200 OK | <hello>
+toArray after HTTP/1.1 200 OK | <hello>
+toArray chunked HTTP/1.1 200 OK | <hello>
+toArray none HTTP/1.1 200 OK | <>
+ignored together HTTP/1.1 200 OK | <not read>
+ignored after HTTP/1.1 200 OK | <not read>
+ignored chunked HTTP/1.1 200 OK | <not read>
+ignored none HTTP/1.1 200 OK | <not read>
+headers together HTTP/1.1 201 Made | x-one: last | x-Two: a | x-Two: b | x-Two: c | X-Head: h | first <again; a+b+c; false; x-one,x-two; {"x-one":"again","x-two":["a","b","c"]}; ERR_INVALID_HTTP_TOKEN; ERR_INVALID_CHAR; ERR_HTTP_INVALID_HEADER_VALUE; ERR_HTTP_HEADERS_SENT>
+headers after HTTP/1.1 201 Made | x-one: last | x-Two: a | x-Two: b | x-Two: c | X-Head: h | first <again; a+b+c; false; x-one,x-two; {"x-one":"again","x-two":["a","b","c"]}; ERR_INVALID_HTTP_TOKEN; ERR_INVALID_CHAR; ERR_HTTP_INVALID_HEADER_VALUE; ERR_HTTP_HEADERS_SENT>
+headers chunked HTTP/1.1 201 Made | x-one: last | x-Two: a | x-Two: b | x-Two: c | X-Head: h | first <again; a+b+c; false; x-one,x-two; {"x-one":"again","x-two":["a","b","c"]}; ERR_INVALID_HTTP_TOKEN; ERR_INVALID_CHAR; ERR_HTTP_INVALID_HEADER_VALUE; ERR_HTTP_HEADERS_SENT>
+headers none HTTP/1.1 201 Made | x-one: last | x-Two: a | x-Two: b | x-Two: c | X-Head: h | first <again; a+b+c; false; x-one,x-two; {"x-one":"again","x-two":["a","b","c"]}; ERR_INVALID_HTTP_TOKEN; ERR_INVALID_CHAR; ERR_HTTP_INVALID_HEADER_VALUE; ERR_HTTP_HEADERS_SENT>
+<one Buffer> <two Buffer>
+exit 0

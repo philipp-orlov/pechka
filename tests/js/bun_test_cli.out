@@ -1,0 +1,347 @@
+--- flags: pechka test 
+pechka test
+
+a.test.js:
+(pass) own global
+(pass) block > nested
+(skip) block > skipped
+(todo) block > to do
+
+b.test.js:
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+                                             ^
+error: expect(received).toBe(expected)
+
+Expected: 1
+Received: 2
+
+      at <anonymous> (<root>/flags/b.test.js:2:42)
+(fail) own global
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+(pass) flaky (attempt 2)
+
+ 3 pass
+ 1 skip
+ 1 todo
+ 1 fail
+ 2 expect() calls
+Ran 6 tests across 2 files.
+exit 1
+--- flags: pechka test --isolate
+pechka test
+
+a.test.js:
+(pass) own global
+(pass) block > nested
+(skip) block > skipped
+(todo) block > to do
+
+b.test.js:
+(pass) own global
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+(pass) flaky (attempt 2)
+
+ 4 pass
+ 1 skip
+ 1 todo
+ 0 fail
+ 2 expect() calls
+Ran 6 tests across 2 files.
+exit 0
+--- flags: pechka test --isolate=modules ./a.test.js ./b.test.js
+pechka test
+
+a.test.js:
+(pass) own global
+(pass) block > nested
+(skip) block > skipped
+(todo) block > to do
+
+b.test.js:
+(pass) own global
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+(pass) flaky (attempt 2)
+
+ 4 pass
+ 1 skip
+ 1 todo
+ 0 fail
+ 2 expect() calls
+Ran 6 tests across 2 files.
+exit 0
+--- flags: pechka test --parallel=2 --no-isolate -t nested
+pechka test 2x PARALLEL
+
+b.test.js:
+
+a.test.js:
+(pass) block > nested
+
+ 1 pass
+ 5 filtered out
+ 0 fail
+Ran 1 test across 2 files.
+exit 0
+--- flags: pechka test --files-from=list.txt --only-failures
+pechka test
+
+b.test.js:
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+
+ 2 pass
+ 0 fail
+ 1 expect() calls
+Ran 2 tests across 1 file.
+exit 0
+--- flags: pechka test --shard=2/2
+pechka test
+
+b.test.js:
+(pass) own global
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+(pass) flaky (attempt 2)
+
+ 2 pass
+ 0 fail
+ 1 expect() calls
+Ran 2 tests across 1 file.
+exit 0
+--- flags: pechka test --dots a.test
+pechka test
+..
+
+ 2 pass
+ 1 skip
+ 1 todo
+ 0 fail
+ 1 expect() calls
+Ran 4 tests across 1 file.
+exit 0
+--- flags: pechka test --bail --rerun-each=2 a.test
+pechka test
+
+a.test.js:
+(pass) own global
+(pass) block > nested
+(skip) block > skipped
+(todo) block > to do
+
+a.test.js:
+1 | import { test, expect, describe } from 'bun:test';
+2 | globalThis.count = (globalThis.count || 0) + 1;
+3 | test('own global', () => { expect(count).toBe(1); });
+                                             ^
+error: expect(received).toBe(expected)
+
+Expected: 1
+Received: 2
+
+      at <anonymous> (<root>/flags/a.test.js:3:42)
+(fail) own global
+
+ 2 pass
+ 1 skip
+ 1 todo
+ 1 fail
+ 2 expect() calls
+Ran 5 tests across 1 file.
+Bailed out after 1 failure
+exit 1
+--- flags: pechka test -t nothing
+pechka test
+
+a.test.js:
+
+b.test.js:
+
+error: regex "nothing" matched 0 tests. Searched 2 files (skipping 6 tests)
+exit 1
+--- flags: pechka test nothing
+pechka test
+The following filters did not match any test files:
+ nothing
+2 files were searched
+
+note: Tests need ".test", "_test_", ".spec" or "_spec_" in the filename (ex: "MyApp.test.ts")
+
+Learn more about bun test: https://bun.com/docs/cli/test
+exit 1
+--- flags: pechka test --reporter=junit --reporter-outfile=out/r.xml --reporter-junit-suites=flat --isolate -t flaky|nested
+pechka test
+
+a.test.js:
+(pass) block > nested
+
+b.test.js:
+1 | globalThis.count = (globalThis.count || 0) + 1;
+2 | test('own global', () => { expect(count).toBe(1); });
+3 | let n = 0;
+4 | test('flaky', () => { if (n++ < 1) throw new Error('first time'); }, { retry: 1 });
+                                                 ^
+error: first time
+      at <anonymous> (<root>/flags/b.test.js:4:46)
+(pass) flaky (attempt 2)
+
+ 2 pass
+ 4 filtered out
+ 0 fail
+Ran 2 tests across 2 files.
+exit 0
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="2" assertions="0" failures="0" skipped="0" time="">
+  <testsuite name="a.test.js" file="a.test.js" tests="1" assertions="0" failures="0" skipped="0" time="" timestamp="" hostname="">
+    <testcase name="block &gt; nested" classname="a.test.js" time="" file="a.test.js" line="4" assertions="0" />
+  </testsuite>
+  <testsuite name="b.test.js" file="b.test.js" tests="1" assertions="0" failures="0" skipped="0" time="" timestamp="" hostname="">
+    <testcase name="flaky" classname="b.test.js" time="" file="b.test.js" line="4" assertions="0">
+      <flakyFailure type="Error" message="first time">Error: first time&#10;      at b.test.js:4:46&#10;</flakyFailure>
+    </testcase>
+  </testsuite>
+</testsuites>
+
+--- config: pechka test 
+before all files
+after all files
+pechka test
+
+a.test.js:
+(pass) preloaded
+(pass) spy
+(pass) no spy
+(pass) environment
+(fail) slow
+  ^ this test timed out after 300ms.
+
+b.test.js:
+(pass) still mocked
+
+c.test.js:
+
+# Unhandled error between tests
+-------------------------------
+error: "<root>/config/c.test.js" never finished loading
+note: the event loop is empty, so nothing can settle it anymore
+note: unsettled top-level await in "<root>/config/c.test.js"
+-------------------------------
+
+
+ 5 pass
+ 2 fail
+ 1 error
+ 6 expect() calls
+Ran 7 tests across 3 files.
+exit 1
+--- mocks: pechka test 
+pechka test
+
+a.test.js:
+(pass) vi mocks a package for the program only
+(pass) a module that does not exist
+(pass) lines stay
+(pass) a factory that fails
+
+b.test.cjs:
+(pass) jest mocks it for all
+
+ 5 pass
+ 0 fail
+ 5 expect() calls
+Ran 5 tests across 2 files.
+exit 0
+--- dom: pechka test 
+pechka test
+
+a.test.js:
+(pass) a window
+
+b.test.js:
+(pass) no window
+
+c.test.js:
+warn: The test environment "jsdom" needs the package jsdom. Run "bun add -d jsdom". The file runs without a DOM.
+(pass) without the package
+
+ 3 pass
+ 0 fail
+ 5 expect() calls
+Ran 3 tests across 3 files.
+exit 0
+--- dom: pechka test --environment=jsdom b.test
+pechka test
+
+b.test.js:
+
+# Unhandled error between tests
+-------------------------------
+error: The test environment "jsdom" needs the package jsdom. Run "bun add -d jsdom".
+-------------------------------
+
+
+ 0 pass
+ 1 fail
+ 1 error
+Ran 1 test across 1 file.
+exit 1
+--- crash: pechka test --isolate
+pechka test
+
+a.test.js:
+error: the worker process ended with signal SIGKILL before its tests did
+(fail) (worker crashed)
+
+b.test.js:
+(pass) goes on
+
+c.test.js:
+1 | test('late error', async () => { setTimeout(() => { throw new Error('late'); }, 1); await Bun.sleep(1e4); });
+                                                                  ^
+error: late
+      at <anonymous> (<root>/crash/c.test.js:1:63)
+(fail) late error
+1 | test('late error', async () => { setTimeout(() => { throw new Error('late'); }, 1); await Bun.sleep(1e4); });
+2 | test('rejection', () => { Promise.reject(new Error('lost')); });
+                                                 ^
+error: lost
+      at <anonymous> (<root>/crash/c.test.js:2:46)
+(fail) rejection
+(pass) after it
+
+ 2 pass
+ 3 fail
+Ran 5 tests across 3 files.
+exit 1
+--- crash: pechka test --nope
+error: pechka test: unknown option --nope
+exit 1
+exit 0

@@ -7,12 +7,17 @@
 //   getgroups() -> [id, ...]
 //   usage() -> the fields of getrusage after the CPU times and the peak size, in Node's order
 //   execve(file, [arg, ...], ["NAME=value", ...]) -> -errno (it returns only when it fails)
+//   signal(number, on, onSignal(number)) -> 0 | -errno: the signal calls the function (the one given first), or does
+//     again what it does by itself. A listener does not hold the loop open.
 // Windows has none of these: each gives -ENOSYS, usage() and getgroups() an empty array.
 #include <cerrno>
+#include <csignal>
+#include <memory>
 #include <string>
 #include <vector>
 
 #if !defined(_WIN32)
+#include <fcntl.h>
 #include <grp.h>
 #include <pwd.h>
 #include <sys/resource.h>
@@ -37,6 +42,18 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 #if !defined(_WIN32)
 constexpr int kUnknownName = -1000;
 
+int signalPipe[2] = {-1, -1};  ///< a handler writes the signal's number, the loop reads it
+
+void onSignal(int number)
+{
+    const int saved = errno;
+    const unsigned char byte = static_cast<unsigned char>(number);
+    if (::write(signalPipe[1], &byte, 1) < 0) {
+        // (The pipe is full of signals that nobody read yet.)
+    }
+    errno = saved;
+}
+
 /// A user (or group) as its number: a number as it is, a name looked up; kUnknownName when there is none.
 long idOf(const Value& v, bool group)
 {
@@ -60,7 +77,7 @@ void installProcessNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("proc", n);
 #if defined(_WIN32)
-    for (const char* name : {"setid", "setgroups", "initgroups", "execve"})
+    for (const char* name : {"setid", "setgroups", "initgroups", "execve", "signal"})
         def(ctx, n, name, [](CallInfo&) -> Value { return Value(-ENOSYS); }, 0);
     for (const char* name : {"getgroups", "usage"})
         def(ctx, n, name, [&ctx](CallInfo&) -> Value { return ctx.array(); }, 0);
@@ -79,6 +96,33 @@ void installProcessNatives(Runtime& rt, Value& native)
         }
         return Value(r == 0 ? 0 : -errno);
     }, 2);
+    auto watcher = std::make_shared<std::unique_ptr<net::FdWatcher>>();
+    rt.atShutdown([watcher] { watcher->reset(); });
+    def(ctx, n, "signal", [&rt, watcher](CallInfo& ci) -> Value {
+        if (rt.isWorker())
+            return Value(0);  // (signals go to the main thread)
+        if (!*watcher) {
+            if (signalPipe[0] < 0) {
+                if (::pipe(signalPipe) != 0)
+                    return Value(-errno);
+                for (const int fd : signalPipe) {
+                    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+                    ::fcntl(fd, F_SETFL, O_NONBLOCK);
+                }
+            }
+            *watcher = std::make_unique<net::FdWatcher>(rt.loop(), signalPipe[0]);
+            (*watcher)->start(net::FdWatcher::Readable, [&rt, callback = ci.arg(2)](std::uint32_t) {
+                unsigned char number;
+                while (::read(signalPipe[0], &number, 1) == 1)
+                    rt.callback(callback, {Value(int(number))});
+            });
+        }
+        struct sigaction action = {};
+        action.sa_handler = ci.arg(1).toBool() ? onSignal : SIG_DFL;
+        action.sa_flags = SA_RESTART;
+        sigemptyset(&action.sa_mask);
+        return Value(::sigaction(ci.arg(0).toInt(), &action, nullptr) == 0 ? 0 : -errno);
+    }, 3);
     def(ctx, n, "setgroups", [](CallInfo& ci) -> Value {
         std::vector<gid_t> groups;
         const Value list = ci.arg(0);
@@ -104,6 +148,11 @@ void installProcessNatives(Runtime& rt, Value& native)
             return Value(kUnknownName);
         return Value(::initgroups(user.c_str(), gid_t(gid)) == 0 ? 0 : -errno);
     }, 2);
+    // user() -> [name, home directory, shell] of this process in the user database, or null
+    def(ctx, n, "user", [&ctx](CallInfo&) -> Value {
+        const struct passwd* p = ::getpwuid(::geteuid());
+        return p ? ctx.array({ctx.str(p->pw_name), ctx.str(p->pw_dir), ctx.str(p->pw_shell)}) : Value::null();
+    }, 0);
     def(ctx, n, "getgroups", [&ctx](CallInfo&) -> Value {
         Value out = ctx.array();
         const int count = ::getgroups(0, nullptr);

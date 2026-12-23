@@ -701,11 +701,104 @@ void* thunkOf(int slot, std::uint8_t ret)
     return vector ? reinterpret_cast<void*>(kThunksVector[slot]) : reinterpret_cast<void*>(kThunksInteger[slot]);
 }
 
+std::atomic<int> gOpenCallbacks{0};
 void freeCallback(Callback& cb)
 {
+    gOpenCallbacks.fetch_sub(1);
     cb.rt.store(nullptr, std::memory_order_release);
     cb.fn = Value();
     cb.generation++;
+}
+
+// ---- the call from compiled JavaScript ----
+
+/// A function of a library, with what `invoke` needs to call it.
+struct Bound
+{
+    Signature sig;
+    void* fn;
+};
+
+/// `invoke` for arguments that are numbers (`Context::NumberEntry`). It makes no value and runs no script: while a
+/// JSCallback is open C might call one, so the call is left to `invoke` then.
+int callNumbers(void* target, std::uint64_t* slots) noexcept
+{
+    const Bound& b = *static_cast<const Bound*>(target);
+    if (gOpenCallbacks.load(std::memory_order_relaxed) != 0)
+        return 1;
+    U g[8] = {};
+    D f[8] = {};
+    const std::uint64_t* in = slots;
+    for (const Place& p : b.sig.args) {
+        const U bits = *in++;
+        switch (p.kind) {
+            case kChar: case kI8: g[p.at] = U(std::int64_t(std::int8_t(bits))); break;
+            case kU8: g[p.at] = std::uint8_t(bits); break;
+            case kI16: g[p.at] = U(std::int64_t(std::int16_t(bits))); break;
+            case kU16: g[p.at] = std::uint16_t(bits); break;
+            case kI32: g[p.at] = U(std::int64_t(std::int32_t(bits))); break;
+            case kU32: g[p.at] = std::uint32_t(bits); break;
+            case kF64: case kF32: f[p.at] = doubleOf(bits); break;
+            case kPtr: g[p.at] = address(doubleOf(bits)); break;
+            default: g[p.at] = wrap64(doubleOf(bits)); break;
+        }
+    }
+    const std::uint8_t ret = b.sig.ret;
+    const U r = ret == kF64 || ret == kF32 ? bitsOf(call<D>(b.sig, b.fn, g, f, nullptr)) : call<U>(b.sig, b.fn, g, f, nullptr);
+    switch (ret) {
+        case kChar: case kI8: slots[0] = std::uint32_t(std::int8_t(r)); break;
+        case kU8: slots[0] = std::uint8_t(r); break;
+        case kI16: slots[0] = std::uint32_t(std::int16_t(r)); break;
+        case kU16: slots[0] = std::uint16_t(r); break;
+        case kU32: slots[0] = bitsOf(double(std::uint32_t(r))); break;
+        case kBool: slots[0] = (r & 0xff) != 0; break;
+        default: slots[0] = r;
+    }
+    return 0;
+}
+
+bool numberEntry(void* data, script::Context::NumberEntry& out)
+{
+    using Entry = script::Context::NumberEntry;
+    const Bound& b = *static_cast<const Bound*>(data);
+    if (b.sig.stackBytes || b.sig.args.size() > Entry::kMost)
+        return false;
+    for (const Place& p : b.sig.args) {
+        Entry::Kind kind;
+        switch (p.kind) {
+            case kChar: case kI8: case kU8: case kI16: case kU16: case kI32: case kU32: kind = Entry::Int32; break;
+            case kF32: kind = Entry::Float; break;
+            case kF64: case kPtr: case kI64: case kU64: case kI64Fast: case kU64Fast: kind = Entry::Double; break;
+            default: return false;
+        }
+        out.params[out.count++] = kind;
+    }
+    switch (b.sig.ret) {
+        case kChar: case kI8: case kU8: case kI16: case kU16: case kI32: out.result = Entry::Int32; break;
+        case kU32: case kF64: out.result = Entry::Double; break;
+        case kF32: out.result = Entry::Float; break;
+        case kBool: out.result = Entry::Bool; break;
+        case kVoid: out.result = Entry::None; break;
+        default: return false;
+    }
+    out.call = &callNumbers;
+    out.target = data;
+    // Every type one that the engine passes itself: it calls the C function.
+    unsigned whole = 0;
+    bool plain = b.sig.ret == kI32 || b.sig.ret == kF64 || b.sig.ret == kF32 || b.sig.ret == kBool || b.sig.ret == kVoid;
+    for (const Place& p : b.sig.args) {
+        plain = plain && (p.kind == kI32 || p.kind == kPtr || p.kind == kF64 || p.kind == kF32);
+        whole += p.where == 0;
+    }
+    if (plain && whole <= Entry::kMostWhole) {
+        for (std::size_t i = 0; i < b.sig.args.size(); i++)
+            if (b.sig.args[i].kind == kPtr)
+                out.params[i] = Entry::Address;
+        static_assert(sizeof gOpenCallbacks == sizeof(int));
+        out.function = b.fn;
+        out.busy = reinterpret_cast<const int*>(&gOpenCallbacks);
+    }
+    return true;
 }
 
 // ---- memory at an address ----
@@ -772,12 +865,14 @@ Value ffiObject(Runtime& rt)
     }, 1);
 
     def(ctx, n, "bind", [&ctx, st](CallInfo& ci) -> Value {
-        auto sig = std::make_shared<const Signature>(layout(ci.arg(2), std::uint8_t(ci.arg(3).toInt())));
-        if (sig->stackBytes > kCallStackWords * 8)
+        auto b = std::make_shared<Bound>(Bound{layout(ci.arg(2), std::uint8_t(ci.arg(3).toInt())), nullptr});
+        if (b->sig.stackBytes > kCallStackWords * 8)
             st->fail("bun:ffi: too many arguments");
-        void* fn = reinterpret_cast<void*>(std::uintptr_t(st->pointer(kPtr, ci.arg(1), nullptr)));
-        return ctx.function(ci.arg(0).toString(), [st, sig, fn](CallInfo& call) -> Value { return invoke(*st, *sig, fn, call); },
-                            int(sig->args.size()));
+        b->fn = reinterpret_cast<void*>(std::uintptr_t(st->pointer(kPtr, ci.arg(1), nullptr)));
+        Value f = ctx.function(ci.arg(0).toString(), [st, b](CallInfo& call) -> Value { return invoke(*st, b->sig, b->fn, call); },
+                               int(b->sig.args.size()));
+        ctx.numberEntry(f, b.get(), &numberEntry);
+        return f;
     }, 4);
 
     def(ctx, n, "ptr", [&ctx](CallInfo& ci) -> Value {
@@ -915,6 +1010,7 @@ Value ffiObject(Runtime& rt)
             cb.sig = std::move(sig);
             cb.threadsafe = ci.arg(3).toBool();
             cb.rt.store(&st->rt, std::memory_order_release);
+            gOpenCallbacks.fetch_add(1);
             return Value(double(reinterpret_cast<std::uintptr_t>(thunkOf(slot, cb.sig.ret))));
         }
         st->fail("bun:ffi: too many open JSCallbacks (" + std::to_string(to - from) + "): close the ones that are done");

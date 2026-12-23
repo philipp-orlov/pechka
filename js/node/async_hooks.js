@@ -50,6 +50,18 @@ class AsyncLocalStorage {
         this._enabled = true;
         context.set(withStore(storesNow(), this, store === undefined ? null : store));
     }
+    /// Enters the store until the object it returns is disposed of.
+    withScope(store) {
+        const m = context.get(), before = this._enabled && m !== undefined ? m.get(this) : undefined;
+        this.enterWith(store);
+        let entered = true;
+        return {
+            [Symbol.dispose]: () => {
+                if (entered) context.set(withStore(storesNow(), this, before));
+                entered = false;
+            },
+        };
+    }
     disable() {
         this._enabled = false;
         const m = context.get();

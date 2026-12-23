@@ -1,26 +1,26 @@
 # pechka
 
 **A drop-in replacement for Bun: the runtime, the package manager, the test runner, the bundler and the script
-runner in one 22 MB executable (stripped). Link it as `bun`, and your projects, scripts and CI keep working. Its
-server answers 2.5 to 5.5 times as many requests as Bun's, in half the memory or less.**
+runner in one executable. Link it as `bun`, and your projects, scripts and CI keep working. It is 4.2 times smaller
+than Bun 1.5, and a `node:http` server needs about a third of the memory.**
 
 <table>
 <tr>
-<td align="center" width="25%"><h2>2.5 to 5.5×</h2><b>the requests of Bun's server.</b><br><sub><code>Bun.serve</code>, static route:<br>948,000 requests/s against 171,000.</sub></td>
-<td align="center" width="25%"><h2>Up to 3.7× less memory</h2><b>and less in all ten benchmarks.</b><br><sub>A WebSocket echo: 14 MB against 52 MB.<br>A hello world: 11 MB against 20 MB.</sub></td>
-<td align="center" width="25%"><h2>3.5 to 4.3× smaller</h2><b>executables.</b><br><sub>pechka itself: 25.3 MB against 107 MB.<br>A compiled hello world: 25.3 MB against 109 MB.</sub></td>
-<td align="center" width="25%"><h2>0 growth</h2><b>over 22 million requests.</b><br><sub>At 754,000 requests/s the resident size<br>stays at 15.8 MB.</sub></td>
+<td align="center" width="25%"><h2>4.2× smaller</h2><b>executables.</b><br><sub>pechka itself: 33 MB against 139 MB.<br>A compiled hello world: 33 MB against 139 MB.</sub></td>
+<td align="center" width="25%"><h2>3 to 3.5× less memory</h2><b>for a <code>node:http</code> server.</b><br><sub>20 to 21 MB against 63 to 73 MB<br>after 3 s of load.</sub></td>
+<td align="center" width="25%"><h2>1.4 to 2× faster</h2><b>to start.</b><br><sub><code>console.log</code>: 4.4 ms against 6.8 ms.<br>A worker: 6.8 ms against 14.2 ms.</sub></td>
+<td align="center" width="25%"><h2>0 growth</h2><b>over 22 million requests.</b><br><sub>At 754,000 requests/s the resident size<br>stays at 15.8 MB (Linux arm64).</sub></td>
 </tr>
 </table>
 
-<sub>Measured against Bun 1.4.5 on the same machine (Linux arm64). Every figure, its method and the script that
-makes it are <a href="#-the-numbers">below</a>. Where Bun is ahead is <a href="#-where-bun-is-ahead">listed too</a>.</sub>
+<sub>Measured against Bun 1.5.0 on the same Mac, 2026-12-22. Every figure, its method and the script that makes it are
+<a href="#-the-numbers">below</a>. Bun is faster in gzip of small data, unpacking, buffers, eight workers at once and other places:
+<a href="#-where-bun-is-ahead">the list</a>.</sub>
 
 Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
 
 pechka runs your `Bun.serve` servers, your `bun:test` suites, Express, Koa and React on the server. It has every
-name of Bun 1.4.5's `Bun` object (`Bun.Terminal`, `Bun.WebView`, `Bun.Image`, `bun:ffi` and `Bun.secrets` since
-2026-12-03), 153 of Bun's 157 globals, and all 76 of its built-in modules. It installs from
+name of Bun 1.5.0's `Bun` object (118), all 157 of its globals, and all 76 of its built-in modules. It installs from
 your `package.json` and writes your `bun.lock` as Bun does, runs your `package.json` scripts, bundles, and compiles
 programs to one executable. It is built on the [libscript](https://github.com/philipp-orlov/libscript) engine, which
 is made to hold its memory flat for months of uptime. On JetStream 3, libscript gives the first result 1.7 times
@@ -33,77 +33,180 @@ faster than JavaScriptCore (Bun's engine) and has 5.5 times less memory at its p
 
 ## 🏁 The numbers
 
-Measured against Bun 1.4.5 on the same machine (Linux arm64, 2026-12-06, with libscript 83a9ce0 and libsql fd70468;
-both on the same five fast cores). Rows with another date say so. pechka's figures of the ten benchmarks and of the
-four starts are of 2026-12-15, with libscript ce3bc07 (the engine's `Intl` and `Temporal`); Bun's are of 2026-12-06. The comparison with Bun 1.3.0 of 2026-11-29 is in
-`PROGRESS.md`. Against Bun 1.4.5, pechka is ahead or level in the ten benchmarks, the servers, `Bun.sql`,
-`bun:sqlite`, the bundler and compiled executables. Bun is ahead by 0.2 to 0.3 ms at the start, in `then` chains and
-`Promise.all`, in `install` from the cache, and in the single calls listed under
-[Where Bun is ahead](#-where-bun-is-ahead).
+### Against Bun 1.5 and tsc (macOS)
 
-- **pechka's `Bun.serve` answers 2.5 to 5.5 times as many requests as Bun's.** A fetch handler: 519,000 to 756,000
-  requests/s, Bun 155,000 to 175,000. A JSON handler: 407,000 to 507,000, Bun 147,000 to 169,000. A static route:
-  918,000 to 948,000, Bun 171,000 to 180,000. In a third to a half of the memory: 13 to 16 MB, Bun 25 to 44 MB.
-- **Faster in eight of ten benchmarks, level in two.** File I/O 2.5 times, buffers 2.3 times, shell 1.7 times,
-  workers 1.5 times, fetch_loop 1.2 times, hashing 1.2 times; spawn and websocket 4 to 6%; compression is level. The
-  start is 2.0 ms against 1.9 ms.
-- **Less memory in all ten.** A WebSocket echo: 15 MB against 52 MB. Eight workers: 73 MB against 194 MB. The shell: 119
-  MB against 235 MB. A hello world: 11 MB against 20 MB.
-- **Executables 3.5 to 4.4 times smaller that start as fast or faster.** `pechka build --compile` makes a hello world
-  of 25.3 MB (Bun 109 MB) and TypeScript's compiler of 37.6 MB (Bun 130 MB with `--bytecode`). The compiled TypeScript
-  compiler starts in 20.5 ms and 52 MB on one core (Bun with `--bytecode`: 31.3 ms and 67 MB). See
-  [examples](examples/README.md).
-- **`Bun.sql` in half the CPU and memory.** 20,000 queries at once: 1.5 us a query, 0.12 s of CPU and 58 MB (Bun: 1.8
-  us, 0.22 s, 129 MB).
-- **The bundler: faster, in less memory.** TypeScript, Babel and chalk in 126 ms (Bun 135 ms); six libraries in 15.9 ms
-  and 24 MB (Bun 16.5 ms and 54 MB).
+Measured 2026-12-22 on one machine (an M4 Pro with 12 cores, macOS 26.6), with Bun 1.5.0, `tsc` 7.1.2 (the native
+compiler) and Node 26.14. "Last commit" is pechka 7eb64d6, measured in the same way on the same day. Bold: the better
+of pechka and Bun, where they differ by more than 3%.
+
+**The ten benchmarks.** Best of 7 runs, time and peak memory. The runtimes take turns (`bench/vs_bun/run.sh`;
+`bench/vs_bun/startup.py` for the starts, best of 30).
+
+| Benchmark | pechka | Bun 1.5.0 | pechka, last commit |
+|---|--:|--:|--:|
+| start (`console.log`) | **4.4 ms**, 10 MB | 6.8 ms, **9 MB** | 9 MB |
+| start (`Bun.serve` and one fetch) | **5.6 ms** | 7.8 ms | |
+| start (a WebSocket round trip) | **5.6 ms** | 8.1 ms | |
+| start (a worker round trip) | **6.8 ms** | 14.2 ms | |
+| shell | **140 ms**, **118 MB** | 187 ms, 219 MB | 138 ms, 118 MB |
+| spawn (400 processes) | 320 ms, **14 MB** | 329 ms, 18 MB | 320 ms, 13 MB |
+| file_io | 208 ms, **145 MB** | 212 ms, 210 MB | 206 ms, 144 MB |
+| websocket | 825 ms, **15 MB** | **800 ms**, 28 MB | 822 ms, 15 MB |
+| fetch_loop | 176 ms, **20 MB** | **169 ms**, 30 MB | 179 ms, 19 MB |
+| hashing | 128 ms, **80 MB** | **122 ms**, 115 MB | 127 ms, 79 MB |
+| workers (8) | 494 ms, **77 MB** | **414 ms**, 101 MB | 542 ms, 70 MB |
+| buffers | 50 ms, 270 MB | **42 ms**, **221 MB** | 65 ms, 257 MB |
+| compression | 30 ms, 141 MB | **21 ms**, 142 MB | 71 ms, 110 MB |
+
+**Messages between a program and its workers, and gzip.** `bench/extra/worker_counts.mjs` and
+`bench/extra/gzip_files.mjs`.
+
+| Task | pechka | Bun 1.5.0 | pechka, last commit |
+|---|--:|--:|--:|
+| a round trip, 1 worker | **2.8 us** | 8.3 us | 8.9 us |
+| a round trip, 2 workers at once | **1.6 us** | 4.9 us | 6.0 us |
+| a round trip, 4 workers at once | **2.2 us** | 3.5 us | 4.3 us |
+| a round trip, 8 workers at once | 2.8 us | **2.5 us** | 3.2 us |
+| gzip of 32 MB of one repeated line | 2.0 ms | **1.5 ms** | 40.2 ms |
+| gzip of 1 MB that does not compress | **0.53 ms** | 0.61 ms | 7.1 ms |
+| gzip of TypeScript's `lib.dom.d.ts` (2.4 MB) | **1.9 ms**, 371 KB | 3.7 ms, 367 KB | 10.9 ms, 366 KB |
+| gzip of a program file (4.2 MB) | **5.2 ms**, **1.98 MB** | 8.1 ms, 2.07 MB | 34.6 ms, 1.97 MB |
+| gzip of 200 KB of the same text | 258 us, 32.5 KB | 255 us, **30.5 KB** | 739 us, 30.4 KB |
+| gzip of 64 KB of the same text | 142 us, 10.8 KB | **93 us**, 10.8 KB | 208 us, 10.8 KB |
+| gzip of 4 KB of the same text | 7.9 us, 1,009 bytes | **5.8 us**, 1,003 bytes | 19.7 us, 1,010 bytes |
+| gzip of 1 KB of the same text | 3.8 us, 404 bytes | **2.2 us**, 404 bytes | 11.1 us, 405 bytes |
+
+- pechka needs less memory in seven of the ten. Bun needs less in buffers and at the start. Compression is level.
+- Three times are better than in the last commit: compression, buffers and workers. The others are level. Three sizes
+  grew: compression by 31 MB, buffers by 13 MB and workers by 7 MB.
+- From 128 KB on, gzip and deflate work in parts on all cores. This takes 2.5 to 4 times the CPU time of Bun, and
+  makes the output 1 to 2% larger (up to 7% between 128 KB and 1 MB). Smaller data is packed on one thread. Up to 64 KB
+  pechka uses its own encoder there, not libdeflate: the output is as small, and Bun is 1.3 to 1.7 times as fast.
+- An earlier version of this table gave Bun 25.7 ms for the repeated line. That was wrong.
+
+**The servers.** 32 connections, requests/s and memory at the end, the better of two runs of 3 s
+(`THREADS=1 bench/serve/run.sh`; the last commit: the best of three runs of 0.8 s).
+
+| Server | pechka | Bun 1.5.0 | Node 26.14 | pechka, last commit |
+|---|--:|--:|--:|--:|
+| `Bun.serve`, text | **309,000**, **16 MB** | 290,000, 24 MB | | 189,000 |
+| `Bun.serve`, JSON | **275,000**, **16 MB** | 259,000, 26 MB | | 189,000 |
+| `Bun.serve`, static route | **341,000**, 12 MB | 331,000, 12 MB | | 210,000 |
+| `node:http`, text | **253,000**, **20 MB** | 212,000, 64 MB | 209,000, 75 MB | 101,000 |
+| `node:http`, a header and JSON | **228,000**, **21 MB** | 207,000, 66 MB | 199,000, 75 MB | 95,000 |
+| `node:http`, two writes | **229,000**, **21 MB** | 200,000, 67 MB | 177,000, 75 MB | 94,000 |
+| `node:http`, a listener on the request's events | 200,000, **21 MB** | **207,000**, 64 MB | 189,000, 75 MB | 81,000 |
+| `node:http`, `for await` on the request, two writes | **183,000**, **21 MB** | 173,000, 73 MB | 153,000, 77 MB | 58,000 |
+| a listener, and a body of 100 bytes | 181,000, **21 MB** | **191,000**, 63 MB | 177,000, 76 MB | 74,000 |
+| `for await`, two writes, and a body of 100 bytes | **168,000**, **21 MB** | 155,000, 73 MB | 129,000, 77 MB | 56,000 |
+
+- The load generator uses one thread here. With a thread for each connection (the default of the script, and the figures
+  before) it takes the CPU from the server, and all servers show 150,000 to 200,000 (`bench/serve.md` has both tables).
+- `Bun.serve` answers on one thread on macOS now, as Bun does. It uses the same CPU time as Bun: 3.0 s in a run of 3 s.
+  Before, its helper threads took 6.1 to 8.8 s and made it slower.
+- Helper threads still pay when a handler works for some microseconds. With a handler of 5 us pechka answers 121,000
+  requests/s, Bun 115,000, and pechka with `PECHKA_SERVE_THREADS=4` 137,000 for more than twice the CPU time.
+- A `node:http` server needs 2 MB more than in the version before, and 2 to 4 MB less than in the last commit.
+
+**The type check.** Best of 15 runs of the whole process (the real project: 30). All three tools report the same errors.
+`bench/check/run.py path/to/pechka path/to/bun path/to/tsc` makes the first two projects and measures them. The last
+commit has no `check`.
+
+| Project | | `pechka check` | `bun check` | `tsc` |
+|---|---|--:|--:|--:|
+| One line | time | **11.9 ms** | 41 ms | 65 ms |
+| | peak memory | **44 MB** | 69 MB | 73 MB |
+| 1,000 modules, 20 errors | time | **72 ms** | 87 ms | 239 ms |
+| | CPU time | **660 ms** | 770 ms | 1,280 ms |
+| | peak memory | 202 MB | **194 MB** | 372 MB |
+| A real project, 113 files and the types of Node | time | **34.6 ms** | 36.2 ms | 80 ms |
+| | CPU time | 260 ms | **210 ms** | 370 ms |
+| | peak memory | 147 MB | **117 MB** | 152 MB |
+
+- pechka is faster than Bun and `tsc` on all three. On the real project it is ahead of Bun by 4% (in the median 36.3
+  against 37.4 ms), with more CPU time and more memory.
+- The one line is fast because pechka does not check TypeScript's own library files when the program adds nothing to
+  them: they cannot have an error then. `deps/libscript/tests/typescript/library_errors.py` tests this for 261
+  combinations of options. Bun and `tsc` check them each time, unless `skipLibCheck` is on.
+- **Correctness.** The 13,336 test cases of TypeScript 7.1, against the output of `tsc`:
+
+  | | `pechka check` | `bun check` |
+  |---|--:|--:|
+  | the same output | **13,336 (100%)** | 13,153 (98.6%) |
+  | other output, only for an option that `tsc` does not know | 0 | 129 |
+  | other output, only `bun add` in place of `npm i` | 0 | about 30 |
+  | other errors, or another text | **0** | about 24 |
+  | passes where `tsc` fails, or fails where it passes | **0** | 9 |
+
+  These are the test cases of TypeScript itself, and pechka's checker was corrected against them: code outside them can
+  still show a difference. The comparison evens out paths, the order of the errors in library files, and the exit codes 1
+  and 2. It leaves out some options and runs one setting for each case. In 139 cases `tsc` stops at an
+  option it does not know, so these test no types.
+
+**Databases and promises.** `bench/extra/README.md` has the programs.
+
+| Task | pechka | Bun 1.5.0 |
+|---|--:|--:|
+| `bun:sqlite` in memory: 100,000 inserts in a transaction | **23.3 ms** | 28.5 ms |
+| `bun:sqlite` in memory: select 100,000 rows | **5.9 ms** | 8.1 ms |
+| `bun:sqlite` in memory: 50,000 point queries | **13.7 ms** | 21.1 ms |
+| `bun:sqlite` in memory: a GROUP BY over 100 groups | **4.5 ms** | 11.0 ms |
+| `bun:sqlite` on a file: 50,000 point queries | **19.6 ms** | 201 ms |
+| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 1,000 inserts, a commit each | **1.9 ms** | 10.6 ms |
+| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 50,000 point queries | **14.0 ms** | 103 ms |
+| `bun:sqlite` on a file, default settings: 1,000 inserts, a commit each | **72 ms** | 164 ms |
+| `bun:sqlite` on a file, only `journal_mode = WAL`: 1,000 inserts, a commit each | 71 ms | **11.5 ms** |
+| `await` of a value; `new Promise` + resolve + `await` | **4**, **19 ns** | 11, 21 ns |
+| async call chain (2 deep), a `then` chain of three | 52, 191 ns | **33, 60 ns** |
+| `Promise.all` (1,000), `queueMicrotask`, `new Promise` alone | 38, 23, 17 ns | **17, 11, 9 ns** |
+
+- **What a commit survives.** On macOS a commit ends with a write barrier (`F_BARRIERFSYNC`). A crash of the process or
+  of the system loses nothing. A power loss can lose the newest commits, and the file still opens on a whole commit.
+  Bun's SQLite calls `fsync`, which can also lose them.
+- `PRAGMA fullfsync = ON` makes each commit empty the drive's own cache (`F_FULLFSYNC`): it then survives a power loss
+  and takes 2.7 ms. This was the default before 2026-12-22, and 1,000 commits took 2,990 ms. `PRAGMA wal_checkpoint`
+  empties that cache one time, for every commit so far.
+- With `journal_mode = WAL` alone, SQLite in Bun on macOS does not flush at a commit. pechka still makes the barrier.
+  `PRAGMA synchronous = NORMAL` stops it, but then a crash of the process can lose the commits of the last second.
+
+### On Linux arm64
+
+pechka's own figures (2026-12-06; the benchmarks and the starts 2026-12-15), on five fast cores of a 20-core machine.
+They are from before the type checker and the changes of Bun 1.5. Bun 1.5 was not measured there yet.
+
+| Benchmark | time | memory |
+|---|--:|--:|
+| start: `console.log`; `Bun.serve` and one fetch; a WebSocket; a worker | 2.0, 3.1, 3.2, 3.9 ms | 11 MB |
+| file_io (64 MB file, 2,000 small files) | 63 ms | 144 MB |
+| buffers (base64, hex, UTF-8 of 32 MB) | 51 ms | 254 MB |
+| spawn (400 processes) | 89 ms | 14 MB |
+| compression (gzip and zstd of 32 MB) | 71 ms | 110 MB |
+| hashing (64 MB, 200,000 short keys) | 138 ms | 80 MB |
+| shell (`Bun.$`, 100 commands, a 100 MB pipe) | 67 ms | 119 MB |
+| fetch_loop (`Bun.serve` and 6,000 fetches) | 98 ms | 19 MB |
+| websocket (50,000 round trips) | 238 ms | 15 MB |
+| workers (8 workers, 160,000 messages) | 302 ms | 73 MB |
+| `Bun.serve` fetch handler, 32 / 64 connections | 519,000 / 756,000 requests/s | 15 MB |
+| `Bun.serve` JSON handler, 32 / 64 connections | 407,000 / 507,000 requests/s | 16 MB |
+| `Bun.serve` static route, 32 / 64 connections | 918,000 / 948,000 requests/s | 13 MB |
+| `Bun.sql` (PostgreSQL 15), 20,000 queries at once; one at a time | 1.5 us; 15.3 to 15.7 us a query | 58; 23 MB |
+| `Bun.redis` (Redis 7), 100,000 pipelined commands; one at a time | 0.39 us; 11.7 to 12.0 us a command | 52; 17 MB |
+| `build --compile`, start on one core: hello, lodash, TypeScript `transpileModule` | 1.4, 3.3, 20.5 ms | 20, 24, 52 MB |
+
 - **Memory that does not grow.** 3.6 million requests in a soak test: the heap stays at 1.8 MB from start to end. 22.6
   million requests at 754,000 requests/s: the resident size stays at 15.8 MB.
-- **One 22 MB executable (stripped) with nothing to install beside it** (Bun: 107 MB). OpenSSL, zlib, zstd, brotli,
-  the libsql engine and the C++ runtime are built in, as Bun has them. On Windows the system's CNG and SChannel do
-  OpenSSL's work.
-- **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. The formats, messages
-  and error codes are those of Bun 1.4.5 (`compat/BUN_VERSION`): the expected output of each test in `tests/js` is
-  Bun 1.4.5's own output. What works today is listed below.
+- **Nothing to install beside it.** The executable needs the C runtime only: libc, libm, libresolv (with
+  `-DPECHKA_STATIC_DEPS=OFF`: also the system's OpenSSL, zlib and zstd). OpenSSL, zlib, zstd, brotli, libdeflate, the
+  libsql engine and the C++ runtime are built in. On Windows the system's CNG and SChannel do OpenSSL's work.
+- **Bun's interface.** Bun's APIs, Node's modules, `bun:test` with Bun's output, `bun.lock` byte for byte. The changes of
+  Bun 1.5 are made from its release notes (`compat/BUN_VERSION` is 1.5.0). Of these, only `check` and the ways to read a
+  request's body were compared with the output of the Bun 1.5.0 executable. The expected output of most tests in
+  `tests/js` is an earlier Bun's own output.
 
-| Benchmark | pechka: time, memory | Bun 1.4.5: time, memory |
-|---|---|---|
-| startup (`console.log("hi")`, best of 60) | 2.0 ms, **11 MB** | **1.9 ms**, 20 MB |
-| startup (`Bun.serve` and one fetch) | 3.1 ms | **2.7 ms** |
-| startup (a WebSocket round trip) | 3.2 ms | **2.9 ms** |
-| startup (a worker round trip) | **3.9 ms** | 13.4 ms |
-| file_io (64 MB file, 2,000 small files) | **63 ms**, **144 MB** | 161 ms, 161 MB |
-| buffers (base64, hex, UTF-8 of 32 MB) | **51 ms**, **254 MB** | 115 ms, 279 MB |
-| spawn (400 processes) | **89 ms**, **14 MB** | 95 ms, 31 MB |
-| compression (gzip and zstd of 32 MB) | 71 ms, **110 MB** | 71 ms, 203 MB |
-| hashing (64 MB, 200,000 short keys) | **138 ms**, **80 MB** | 160 ms, 130 MB |
-| shell (`Bun.$`, 100 commands, a 100 MB pipe) | **67 ms**, **119 MB** | 114 ms, 234 MB |
-| fetch_loop (`Bun.serve` and 6,000 fetches) | **98 ms**, **19 MB** | 115 ms, 49 MB |
-| websocket (50,000 round trips) | **238 ms**, **15 MB** | 248 ms, 52 MB |
-| workers (8 workers, 160,000 messages) | **302 ms**, **73 MB** | 450 ms, 194 MB |
-| `Bun.serve` fetch handler, 32 / 64 connections | **519,000 / 756,000 requests/s**, **15 MB** | 161,000 to 167,000 / 155,000 to 175,000 requests/s, 41 MB |
-| `Bun.serve` JSON handler, 32 / 64 connections | **407,000 / 507,000 requests/s**, **16 MB** | 155,000 to 169,000 / 147,000 to 157,000 requests/s, 43 MB |
-| `Bun.serve` static route, 32 / 64 connections | **918,000 / 948,000 requests/s**, **13 MB** | 178,000 to 180,000 / 171,000 to 174,000 requests/s, 25 MB |
-| `Bun.sql` (PostgreSQL 15), 20,000 queries at once | **1.5 us** a query, **0.12 s** CPU, **58 MB** | 1.8 us, 0.22 s CPU, 129 MB |
-| `Bun.sql`, one query at a time (five runs) | 15.3 to 15.7 us on average (median 15, p99 16 us), **23 MB** | 15.1 to 25.9 us (median 13 to 25, p99 30 to 184 us), 61 MB |
-| `Bun.redis` (Redis 7), 100,000 pipelined commands | 0.39 us a command, 0.12 s CPU, **52 MB** | 0.39 us, 0.13 s CPU, 64 MB |
-| `Bun.redis`, one command at a time (five runs) | 11.7 to 12.0 us (median), **17 MB** | **11.4 to 11.8 us**, 36 MB |
-| Promises: `await` of a value, async call chain (2 deep), `new Promise` + resolve + `await` | **5**, 57, **23 ns** | 17, **51**, 27 ns |
-| Promises: `queueMicrotask`, `Promise.all` (1,000), `then` chains, `new Promise` alone | 23, 55, 257, 19 ns | **18, 26, 83, 9 ns** |
-| Memory of promises (2026-12-01): 1,000,000 kept; 300,000 async calls that wait | 140 MB; **112 MB** | 131 to 139 MB; 139 MB |
-| `build --compile` executable, start on one core: hello, lodash, TypeScript `transpileModule` (best of 60) | 1.4, 3.3, **20.5 ms**; 20, **24**, **52 MB** | with `--bytecode`: 1.4, **3.1**, 31.3 ms; 20, 31, 67 MB |
-
-| | pechka | Bun 1.4.5 |
-|---|---|---|
-| Executable | **25.3 MB** (21.9 MB stripped; OpenSSL, zlib, zstd, brotli, libdeflate, the libsql engine, the C++ runtime and the images of its own modules built in) | 107 MB |
-| `build --compile` of hello world, of TypeScript's compiler | **25.3 MB**, **37.6 MB** | 109 MB, 118 MB (130 MB with `--bytecode`) |
-| Shared libraries it needs | the C runtime only: libc, libm, libresolv (with `-DPECHKA_STATIC_DEPS=OFF`: also the system's OpenSSL, zlib and zstd) | the C runtime only: libc, libm, libpthread, libdl |
-
-`taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks: the best wall time of seven runs and its peak resident
-memory. Without `taskset`, a run can land on the machine's slow cores, and the times then vary by up to 40%.
-`bench/vs_bun/startup.py` times the start. `bench/serve/run.sh` loads the servers (`bench/serve.md`). The `Bun.sql` and
+`taskset -c 15-19 bench/vs_bun/run.sh` runs the ten benchmarks on the fast cores. Without `taskset`, a run can land on
+the slow cores, and the times then vary by up to 40%. `bench/serve.md` has the servers. The `Bun.sql` and
 `Bun.redis` rows run against the Docker containers of `tests/services/run.sh` on the containers' own addresses: through
-Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has the four client programs and
+Docker's port proxy (127.0.0.1) a client waits longer. `bench/clients/` has the four client programs and
 `bench/extra/` the others (`bench/extra/README.md`). Run them on your machine.
 
 ## 🔁 Use it in place of Bun
@@ -117,16 +220,18 @@ Docker's port proxy (127.0.0.1) both runtimes wait longer. `bench/clients/` has 
 |---|---|---|
 | `bun file.ts`, `bun run file.ts` | the same | done: JavaScript, TypeScript, JSX, ES modules and CommonJS |
 | `bun run <script>`, `bun <script>` | the same | done: pre and post scripts, arguments, `node_modules/.bin` on PATH, Bun's messages |
-| `bun install`, `bun add`, `bun remove` | the same | done: `bun.lock` of Bun 1.4.5 (version 2, byte for byte; version 1 is read), workspaces, overrides, `file:` and `link:` |
+| `bun install`, `bun add`, `bun remove` | the same | done: Bun's `bun.lock` (version 2, byte for byte; version 1 is read), workspaces, overrides, `file:` and `link:` |
 | `bun test` | the same | done: `bun:test` with Bun's output, snapshots, mocks |
 | `bun build`, `bun build --compile` | the same | done: one entry point for `--compile`, with the files it imports `with { type: "file" }` inside |
+| `bun check` | the same | done: the errors of `tsc` 7.1 (all of its own 13,336 test cases give the same output) on all cores, `-p`, files and directories, `-b`, `--incremental`, `--watch`, content mappers; `--check` before a run, `bun test` and `bun build` |
 | `bunx <bin>`, `bun x <bin>` | the same | done: a binary of `node_modules/.bin`, else the package installed into the cache |
-| `bun --version` | `1.4.5` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
+| `bun --version` | `1.5.0` when called as `bun` | the Bun version whose behavior pechka matches (`compat/BUN_VERSION`) |
 | `bun -e`, `bun -p` | the same | done |
-| `bun init` | the same | done: Bun 1.3.0's files byte for byte (`CLAUDE.md` when Claude Code is in use), then `install` |
+| `bun init` | the same | done: Bun's files (`CLAUDE.md` when Claude Code is in use), then `install` |
 | `bun update`, `bun outdated` | the same | done: `update` resolves again within the ranges of package.json; `outdated` lists Current, Update and Latest |
 | `bun pm ls [--all]`, `bun pm bin`, `bun pm cache [rm]` | the same | done |
-| `bun create`, `bun link`, `bun publish`, `bun upgrade`, `bun pm pack`, `bun pm why`, `bun pm version` | | not yet |
+| `bun why`, `bun link`, `bun unlink`, `bun pm pack`, `bun pm version`, `bun pm pkg` | the same | done |
+| `bun create`, `bun publish`, `bun upgrade`, `bun audit`, `bun patch`, `bun info`, `bun dedupe`, `bun prune` | | not yet |
 
 What a program can use (the `Bun` object, `bun:sqlite`, `bun:test` and Node's modules) is listed under
 [What works](#-what-works-m1-in-progress).
@@ -173,7 +278,7 @@ are git submodules in `deps/`: you need no other checkout.
 5. Run the tests:
 
    ```
-   tests/run_js_tests.sh build/pechka        # 128 programs; the expected output of each is Bun 1.4.5's
+   tests/run_js_tests.sh build/pechka        # each program's output against the expected one
    tests/run_serve_test.sh build/pechka
    bash tests/run_compile_test.sh build/pechka
    ```
@@ -226,9 +331,9 @@ The scripts build into `../build`.
 3. Run `tests/scripts/mac_deps.sh`. It gets zlib, zstd, brotli and libdeflate and builds them as static libraries into
    `../build/macprefix`.
 4. Run `tests/scripts/mac_cfg_release.sh`, and then `tests/scripts/mac_build_release.sh`. Find the executable at
-   `../build/pechka-mac/pechka` (20.7 MB).
+   `../build/pechka-mac/pechka` (32.7 MB).
 5. Run `tests/scripts/mac_test.sh < /dev/null`. It runs the three test scripts, with a stand-in for GNU `timeout`,
-   which macOS does not have. Expect the 118 tests to pass.
+   which macOS does not have. Expect all tests to pass.
 
 `mac_cfg_release.sh` passes its arguments to CMake: to build against another checkout of a library, give it a
 `-DPECHKA_*_DIR` option. Without the scripts, configure with
@@ -278,6 +383,7 @@ pechka run dev [args...]        # a script of package.json (also: pechka dev)
 pechka x prettier --check .     # a package's binary (as bunx)
 pechka -e 'console.log(1 + 1)'
 pechka -p '[1, 2].map((x) => x * 2)'
+pechka check                    # type check the project (also: -p <dir>, files, -b, --watch); --check file.ts before a run
 pechka test                     # *.test.ts and the others, with bun:test
 pechka build src/index.ts --outdir out [--minify] [--target bun|node|browser] [--format esm|cjs|iife]
 pechka build --compile src/server.ts --outfile server   # one executable, see examples/
@@ -294,33 +400,41 @@ executable, a command line tool, and a WebSocket chat.
 - ES modules and CommonJS in one loader: `import`/`export` with live bindings, top-level `await`, `import()`,
   `import.meta`, `require` of an ES module and `require` inside one (as Bun), JSON modules, named imports from
   CommonJS, package `exports`/`imports` maps, Bun's extension order, `./x.js` written for `./x.ts`.
-- TypeScript, erased and not checked.
+- TypeScript, erased and not checked when it runs. `pechka check` type checks a project, `pechka --check file.ts` a
+  program before it runs (libscript's `script/typecheck.hpp`, a port of TypeScript 7.1's checker). Not yet: `--aot` and
+  `--explain`.
+- The command line's options, `.env` files, `bunfig.toml`, and `pechka run` with `--filter`, `--workspaces`, `--parallel`
+  and `--sequential`. `--inspect`, `--cpu-prof` and `--heap-prof` print a note and do nothing.
+- CSS modules at run time: `import styles from "./a.module.css"` gives the class names, with Bun's hashes.
 - JSX in `.jsx` and `.tsx` files: the automatic runtime (React, Preact, Hono) or the classic one, set by pragmas or by
   `tsconfig.json` (`jsx`, `jsxFactory`, `jsxFragmentFactory`, `jsxImportSource`). React renders to a string.
 - The event loop in Node's order: `process.nextTick`, promise jobs, timers, `setImmediate`.
 - `console`, `process`, and the modules `fs` (sync, callback, promises, streams), `path`, `events`, `buffer`, `util`,
   `os`, `url`, `stream` (and `stream/promises`, `stream/web`), `child_process`, `timers`, `timers/promises`,
   `string_decoder`, `querystring`, `module`, `net` (TCP sockets and servers), `http` and `https` (servers with
-  `upgrade`, and clients), `tls` (clients, STARTTLS, servers), `crypto` (hashes, HMAC, random, ciphers, keys and
+  `upgrade`, and clients), `tls` (clients, STARTTLS, servers, client certificates, a certificate for each server name,
+  sessions, `ca`, `ciphers` and the version limits; also in `fetch`, `WebSocket`, `Bun.serve`, `Bun.connect` and
+  `Bun.listen`; on Windows without client certificates and server names), `crypto` (hashes, HMAC, random, ciphers, keys and
   certificates; on OpenSSL, and on CNG on Windows),
   `zlib` (deflate, gzip, brotli and zstd), `assert`, `tty`, `diagnostics_channel`, `v8`, `readline`, `perf_hooks`,
   `punycode`, `dns`, `dgram`, `vm` (contexts share the program's built-ins), `worker_threads` (and the
   Web `Worker`; a `SharedArrayBuffer` in a message or in `workerData` is the same memory in both threads, for
   `Atomics`, 2026-12-15), `async_hooks` (`AsyncLocalStorage` follows `await`, timers and ticks). Express, Koa and ws run.
-- `pechka test`: `bun:test` with `describe`, `test`, the hooks, `expect` and its matchers, `mock`, `spyOn`,
-  `mock.module`, snapshots (`toMatchSnapshot` in files of Bun's format, `toMatchInlineSnapshot` written into the test
-  as Bun writes it); its output is Bun's.
-- `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, `tls`, `websocket` with
-  `server.upgrade` and pub/sub topics), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
+- `pechka test`: `bun:test`, and `vitest` and `@jest/globals` without a package: `test`, `test.extend`, the hooks,
+  `expect` with `soft` and `poll`, snapshots, `mock`, `jest` and `vi` with module mocks (hoisted, `__mocks__`) and fake
+  timers. `--isolate`, `--parallel`, `--shard`, JUnit reports, the `[test]` section of `bunfig.toml`, happy-dom and jsdom
+  when installed. Its output is Bun's. Not yet: code coverage.
+- `Bun.serve` (fetch, routes with params and methods, static responses answered in C++, streamed bodies, byte ranges of
+  files, `tls`, `websocket` with `server.upgrade`, pub/sub topics, `ping`, `pong` and `terminate`), the `WebSocket` client (ws and wss), `fetch` (http and https with the system's
   roots, gzip, deflate, brotli and zstd bodies, data:, file:, blob:), `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.spawnSync`,
   `Bun.$` (the shell), `Bun.password`, `Bun.hash`, `Bun.CryptoHasher`, `Bun.zstdCompress`, `Bun.gzipSync`,
   `Bun.sleep`, `Bun.which`, `Bun.semver`, `Bun.Glob`, `Bun.TOML` and `Bun.YAML` (parse and stringify), `Bun.XML`,
-  `Bun.JSONC`, `Bun.JSON5`, `Bun.JSONL`, `Bun.markdown` (html, render, react), `Bun.Archive` (tar and tar.gz),
+  `Bun.JSONC`, `Bun.JSON5`, `Bun.JSONL`, `Bun.markdown` (html, render, react), `Bun.Archive` (tar, tar.gz and zip),
   `Bun.cron` (in-process jobs and `cron.parse`), `Bun.CSRF`, `Bun.FileSystemRouter`, `Bun.color`, `Bun.sliceAnsi`,
-  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve` for path specifiers),
+  `Bun.wrapAnsi`, `Bun.stringWidth`, `Bun.plugin` (run time: `module`, `onLoad`, `onResolve`),
   `Bun.Cookie`, `Bun.CookieMap`,
   `Bun.listen`, `Bun.connect`, `Bun.udpSocket`, `Bun.dns`, the `readableStreamTo*` readers and other members. Every
-  name of Bun 1.4.5's `Bun` object is there.
+  name of Bun 1.5.0's `Bun` object is there.
 - `Bun.Terminal` and the `terminal` option of `Bun.spawn`: a child on a pseudo-terminal, with `write`, `resize`,
   `setRawMode`, the mode flags and the `data`, `exit` and `drain` callbacks. On Windows the terminal is a pseudo
   console (ConPTY).
@@ -340,13 +454,14 @@ executable, a command line tool, and a WebSocket chat.
   (`with { type: "macro" }`, at load time), `Bun.generateHeapSnapshot` (the form only: the engine has no heap walk),
   the `Bun.unsafe` members, `Bun.cron(path, schedule, title)` in the user's crontab (Linux), `bun:jsc`.
 - `Bun.redis` and `RedisClient`: Redis and Valkey over RESP3, Bun's 170 command methods, `send`, pub/sub,
-  pipelining of the commands of one turn, `rediss://`; Bun's replies and errors.
+  pipelining of the commands of one turn, `rediss://`; Bun's replies and errors. `{ buffer: true }` as the last argument
+  gives Buffers. A subscriber that loses its connection connects again and subscribes to its channels.
 - `Bun.sql`, `SQL` and `Bun.postgres`: PostgreSQL with SCRAM-SHA-256, TLS, tagged-template queries, `sql(object)` and
   the other helpers, `sql.array`, `sql.json`, `unsafe`, `file`, `simple`, `values`, `raw`, `cancel`, transactions with
   savepoints and distributed transactions, `reserve`, `listen` and `notify`, prepared statements and pipelining on
   a pool of connections; the options `idleTimeout`, `maxLifetime`, `prepare`, `bigint` and `transform` (`SQL.camel`,
-  `pascal`, `kebab`); Bun's `SQLResultArray`, parameter types and `PostgresError` (`tests/services/postgres.out` is
-  Bun 1.4.5's output).
+  `pascal`, `kebab`). Not yet: COPY streams, the other URL parameters of libpq. Bun's `SQLResultArray`, parameter types and `PostgresError` (`tests/services/postgres.out` is
+  an earlier Bun's output).
 - `Bun.s3`, `S3Client`, `S3File` and `Bun.file("s3://...")`: AWS, MinIO, R2 and other S3 stores, signed requests and
   presigned URLs, ranges, `stat`, `list`, multipart writers.
 - HTML imports and the dev server: `import page from "./index.html"` in `Bun.serve` routes serves the page with its
@@ -371,8 +486,8 @@ executable, a command line tool, and a WebSocket chat.
   (each reads the other's), `--frozen-lockfile`, `--production`, sha512 integrity, a cache of tarballs and manifests,
   `bin` links, lifecycle scripts for the root and `trustedDependencies`, workspaces (`workspace:` ranges, links to their
   directories, Bun's hoisted layout), `overrides` and `resolutions`, `file:` directories (copied) and `link:` paths
-  (linked). Not yet: Bun's isolated layout (its default for workspaces since 1.3), git and tarball-URL dependencies,
-  `update`, `outdated`.
+  (linked, also `link:<name>` of a package that `pechka link` registered). Not yet: Bun's isolated layout (its default
+  for workspaces since 1.3), git and tarball-URL dependencies.
 - `console.log` and `Bun.inspect` format as Bun does; `util.inspect` as node does. An uncaught error shows the source
   line with a caret, as Bun.
 - Web APIs: `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `Event`, `EventTarget`,
@@ -381,14 +496,13 @@ executable, a command line tool, and a WebSocket chat.
   `Request`, `Response`, `crypto.subtle` with `CryptoKey` (digests, HMAC, AES, RSA, ECDSA, ECDH, Ed25519, X25519,
   HKDF, PBKDF2), `MessageChannel`, `MessagePort`, `BroadcastChannel`, `CompressionStream`, `DecompressionStream`,
   the `Performance` classes, `URLPattern`, `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, `alert`,
-  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. Of Bun 1.4.5's 157 global names, one is not there:
-  `ShadowRealm` (the engine has none). `Temporal` is the engine's (2026-12-15).
+  `confirm`, `prompt`, `BuildMessage`, `ResolveMessage`. All of Bun 1.5.0's 157 global names are there. `Temporal` is the engine's (2026-12-15).
 - `WebAssembly` on [libwasm](deps/libwasm) (2026-12-04): `validate`, `compile`, `instantiate` and their streaming
   forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
   `CompileError`, `LinkError`, `RuntimeError`. WebAssembly 2.0 without vectors: 33,777 of the specification's test
   commands pass, and the 19 that fail use features that are not there. On arm64 and x86-64 (Linux, macOS, Windows)
   each function is compiled to machine code at its first call, with the bodies of small functions built into their callers; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
-  `fib(35)` and the machine code 0.016 s; Bun 0.026 s). Instances, tables and globals that refer to each other through JavaScript are
+  `fib(35)` and the machine code 0.016 s). Instances, tables and globals that refer to each other through JavaScript are
   freed when nothing else holds them (2026-12-06). Not there: SIMD, threads, exceptions, tail calls, garbage-collected types, 64-bit memories, and the import
   of a `.wasm` file as a module. Against Bun: see [Where Bun is ahead](#-where-bun-is-ahead), 12.
 - `Intl` on the system's ICU (2026-12-05; the engine's own since 2026-12-15, and `Temporal` with it): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
@@ -399,7 +513,7 @@ executable, a command line tool, and a WebSocket chat.
   version 68 or later on Linux, `libicucore` on macOS (tested, see the macOS section), `icu.dll` on Windows (tested, see the Windows section). The
   text follows the system's ICU data: 74 on Ubuntu 24.04, where Bun has 78.3 built in. With no ICU, `Intl` is
   `undefined` and the locale methods give the engine's en-US text. test262 `intl402` without `Temporal`: 1,237 of
-  1,282 pass (Bun 1,239). Of the 7 that only Bun passes, 6 need ICU 78 data and 1 is an engine limit (an array
+  1,282 pass. Of the others, 6 need ICU 78 data and 1 is an engine limit (an array
   length past 2^32 - 2). Those figures, and the timings of `Intl` in the Windows and macOS sections, are of pechka's
   own `Intl`, before the move to the engine's. The engine's tool passes 3,391 of the 3,421 tests of `intl402`, `Temporal` included.
   The error messages of `Intl` and of `DisposableStack` are the engine's, not JavaScriptCore's.
@@ -460,8 +574,8 @@ the event loop is IOCP.
   has its UCRT name: `_strtoui64`, not `strtoul`, for a number of 64 bits.
 - **Unix sockets.** `net.listen` and `net.connect` take a path (`C:\x\y.sock`) on an `AF_UNIX` socket (Windows 10
   1803 and later), and `fs.stat` shows the socket as a socket.
-- **Archives.** `Bun.Archive` keeps only the read-only bit of a file mode. It makes symbolic links only with Developer
-  Mode. Windows removes a dot at the end of a name, so extraction of an entry named `...` fails.
+- **Archives.** `Bun.Archive` keeps only the read-only bit of a file mode. It makes no symbolic links, as Bun. It
+  replaces the characters that a Windows name cannot have, and a dot at the end of a name, with `_`.
 - **`fs.watch`.** A watcher is a thread that waits on `ReadDirectoryChangesW`. A recursive watcher gets the names below
   the directory with `\`, as Node gives them on Windows. A file is watched through its directory.
 - **`Bun.Terminal`.** The terminal is a pseudo console (ConPTY, Windows 10 1809 and later). A child on it gets the
@@ -482,7 +596,8 @@ the event loop is IOCP.
   - `node_fs_more`: file modes, `\` in the paths of directory entries, and the POSIX constants.
   - `node_more_exports`: Windows paths in `url` and `path`, and the error numbers of Windows.
   - `node_process`: no `setuid` and its group, and `umask`.
-- `archive.win32.out` is correct for an account without Developer Mode.
+- `archive.win32.out` is from before the `Bun.Archive` of Bun 1.5, and `archive_zip` has no Windows output yet. Both must
+  be made again on Windows.
 
 Speed against Linux x64 on the same machine (an i7-1165G7 laptop, Linux in WSL 2):
 
@@ -520,13 +635,13 @@ event loop is kqueue.
   (`bangla`, `gujarati`, `kannada`, `marathi`, `odia`, `tamil`, `telugu`, `vikram`) that Bun does not have. Two more
   calendars of Apple's, `malayalam` and `vietnamese`, are left out: a tag cannot name them. After a change of
   `process.env.TZ`, `toLocaleString` uses the new zone; Bun keeps the first one. A process that makes one
-  `Intl.NumberFormat` takes 5.8 ms (Bun 5.4 ms), one `Intl.DateTimeFormat` 6.2 ms (Bun 6.9 ms).
+  `Intl.NumberFormat` takes 5.3 ms (Bun 1.5.0: 7.3 ms), one `Intl.DateTimeFormat` 5.8 ms (Bun 9.0 ms).
 - **Not written for macOS.** `Bun.cron` with launchd, the `webkit` backend of `Bun.WebView`, and
   `screenshot({ encoding: "shmem" })`.
 - **Tests.** 121 of the 121 JavaScript tests, and the serve and compile tests (2026-12-05). `tests/ffi/run.sh` passes.
   `tests/webview/run.sh` with Chrome gives the expected output without its `shmem` line. `tests/secrets/roundtrip.mjs`
   on the Keychain gives the expected output. Five tests have their macOS output in `<name>.darwin.out`. It is the
-  output of Bun 1.4.5 on macOS:
+  output of an earlier Bun on macOS:
   - `bun_terminal`: the numbers of the terminal flags.
   - `ffi`: the value that the system's `isdigit` returns, and the `snprintf` line, which the test prints without a call.
   - `node_fs_more`: `lchmod` is there, `O_DIRECT` and `O_NOATIME` are not. The `watch` line is the Linux one: Bun
@@ -535,26 +650,11 @@ event loop is kqueue.
   - `node_process`: the text of a `dlopen` failure, and the `umask` of the test machine.
 - **The libraries.** Their own tests pass too: libscript 56, libcore 54, libhttp 37.
 
-Speed against Bun 1.4.5 on the same machine (an M4 Pro, macOS 26.6, 2026-12-02; best of 7 runs, ms):
-
-| | pechka | Bun 1.4.5 |
-|---|--:|--:|
-| start (`console.log`) | **4.1** | 5.1 |
-| shell | **144** | 192 |
-| spawn (400 processes) | 332 | 334 |
-| file_io | 209 | 213 |
-| fetch_loop | 182 | 183 |
-| websocket | 846 | 835 |
-| hashing | 133 | 124 |
-| buffers | 69 | **50.5** |
-| compression | 67.5 | **38.6** |
-| workers | 551 | **473** |
-| `Bun.serve`, 32 connections (requests/s) | 164,000 | 164,000 |
+Speed against Bun 1.5.0 and `tsc`: [the numbers](#against-bun-15-and-tsc-macos).
 
 The macOS loopback holds every server at about 165,000 requests/s: a C program with a thread for each connection
-gets 171,000. The engine's kernels take the same time as on Linux arm64 on this machine. Two gaps are not in
-pechka's code: libdeflate's gzip takes 38 ms from Apple clang and 27 ms from GCC, and the first write to 64 MB of new
-memory takes 4.3 ms, because macOS has no huge pages for it.
+gets 171,000. The engine's kernels take the same time as on Linux arm64 on this machine. One gap is not in pechka's
+code: the first write to 64 MB of new memory takes 4.3 ms, because macOS has no huge pages for it.
 
 ## 🧱 How it is made
 
@@ -571,8 +671,7 @@ the executable as code images. The plan is `../match-bun.md`; what is done is in
 
 1. Large buffers that are freed go back to the OS. `tests/soak/soak_large_buffers.mjs` makes and frees 7 GB of gzip
    and zstd outputs of 1 to 30 MB and reads of a 20 MB file. After it pechka's resident size is 18.1 MB, 3.4 MB more
-   than before (25.5 MB on 2026-11-30); Bun 1.4.5's is 32.2 MB, 17.9 MB less than before (Bun 1.3.0 kept 346 to 380
-   MB). Measured 2026-12-06.
+   than before (25.5 MB on 2026-11-30). Measured 2026-12-06.
 2. `tests/soak/soak_serve.mjs` runs `Bun.serve`, fetch, a WebSocket and a worker in rounds. Over 600 rounds (3.6
    million requests, 900,000 WebSocket messages, 900,000 worker messages) the engine's heap stays at 1.8 MB, the C++
    allocator's bytes in use at 4.6 to 5.2 MB, and the resident size without compiled code at 25.3 to 26.3 MB (35.4 MB
@@ -602,49 +701,37 @@ the executable as code images. The plan is `../match-bun.md`; what is done is in
    sent as that string.
 7. A WebSocket message makes three system calls and no more (one `send`, one `recv`, one `epoll`), on the client
    side too: a frame goes to the socket at once, with no queue and no callback.
-8. MD5 is pechka's own (libcore's libhash): 820 MB/s, where OpenSSL 3.0 gives 647 MB/s and Bun 770 MB/s.
+8. MD5 is pechka's own (libcore's libhash): 820 MB/s, where OpenSSL 3.0 gives 647 MB/s.
 9. The engine learned three things from these benchmarks: stores by a symbol key are cached, a number joins a
    string with no table lookup, and BigInt operators on 64-bit values work on one machine word.
 
 ### What made the difference (2026-11-29)
 
-1. `Bun.serve` puts connections past the first four on helper threads (libhttp `Server::attach` with helpers). A helper
+1. On Linux `Bun.serve` puts connections past the first four on helper threads (libhttp `Server::attach` with helpers). A helper
    does the kernel's part of a request, which is most of its cost, and the program's thread runs only the JavaScript
    handler. Bun does all of it on one thread (`bench/serve.md`).
 2. A worker's loop waits 20 us for the next message after work before it sleeps (libnet `IoLoop::setSpin`): no
    system call wakes either thread while messages flow. The mailboxes hold no counted pointers.
 3. `JSON.stringify` keeps the names of each object shape from call to call: 397 ns to 85 ns for a small object.
    `Response.json` makes no `Headers` object. `new URL` reads character codes and keeps its last parse: 509 ns to
-   85 ns (Bun 235 ns).
+   85 ns.
 
-The package manager, `bun:sqlite` and the bundler, on the same machine (2026-12-06, against Bun 1.4.5; best of nine
-on the fast cores for `install` and `build`; the install with an empty cache is the range of three runs against the
-registry). The `bun:sqlite` rows: best of five on one fast core in memory, and the range of two runs on a file on an
-NVMe disk (ext4). The fixtures and the method are in `bench/extra/README.md`:
+The package manager, `bun:sqlite` on a file and the bundler on Linux arm64 (2026-12-06; best of nine on the fast cores for
+`install` and `build`; the install with an empty cache is the range of three runs against the registry). The `bun:sqlite`
+rows: the range of two runs on an NVMe disk (ext4). The fixtures and the method are in `bench/extra/README.md`. For
+`bun:sqlite` against Bun 1.5: [the numbers](#against-bun-15-and-tsc-macos).
 
-| Task | pechka | Bun 1.4.5 |
-|---|---|---|
-| `install`: nothing to do (213 packages: express, react, eslint, webpack) | **2.4 ms**, **10 MB** | 2.8 ms, 13 MB |
-| `install`: lockfile and cache, no node_modules | 21.3 ms, 18 MB | **15.0 ms**, **14 MB** |
-| `install`: from the cache, no lockfile | 38.8 ms, 30 MB | **18.6 ms**, **26 MB** |
-| `install`: empty cache | 0.73 to 0.86 s | **0.61 to 0.74 s** |
-| `bun:sqlite` in memory: select 100,000 rows | **6.5 ms** | 10.4 ms |
-| `bun:sqlite` in memory: a GROUP BY over 100 groups | **6.6 ms** | 13.0 ms |
-| `bun:sqlite` in memory: 50,000 point queries | **16.1 ms** | 16.8 ms |
-| `bun:sqlite` in memory: 100,000 inserts in a transaction | **26.4 ms** | 27.0 ms |
-| `bun:sqlite` in memory: peak memory of the whole run | **43 MB** | 85 MB |
-| `bun:sqlite` on a file, each commit flushed: 1,000 inserts, a commit each | **1.34 to 1.41 s** | 13.9 to 14.3 s; 4.9 to 5.0 s with WAL |
-| `bun:sqlite` on a file, each commit flushed: 1,000 updates, a commit each | **1.37 to 1.39 s** | 14.1 to 14.3 s; 4.8 to 4.9 s with WAL |
-| `bun:sqlite` on a file, each commit flushed: 50,000 point queries | **18.5 to 19.3 ms** | 154 to 155 ms; 76 ms with WAL |
-| `bun:sqlite` on a file, each commit flushed: 100,000 inserts in a transaction | 34.9 to 36.2 ms | 57.3 to 57.5 ms; 34.9 to 35.8 ms with WAL |
-| `bun:sqlite` on a file: select 100,000 rows | **7.7 ms** | 9.5 to 10.9 ms |
-| `bun:sqlite` on a file: a GROUP BY over 100 groups | **6.9 to 7.0 ms** | 13.8 to 14.0 ms |
-| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 1,000 inserts, a commit each | **2.4 ms** | 24.4 to 27.3 ms |
-| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 1,000 updates, a commit each | **2.6 ms** | 20.8 to 22.4 ms |
-| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 50,000 point queries | **17.2 ms** | 75 to 76 ms |
-| `bun:sqlite` on a file, WAL and `synchronous = NORMAL`: 100,000 inserts in a transaction | **26.6 to 26.8 ms** | 30.3 ms |
-| `build`: ajv, rxjs, immutable, htmlparser2, yaml, date-fns (695 modules) | **15.9 ms**, **24 MB**, 0.68 MB out | 16.5 ms, 54 MB, 0.65 MB out |
-| `build`: TypeScript, Babel and chalk (257 modules) | **126 ms**, 173 MB, **10.6 MB out** | 135 ms, 172 MB, 11.2 MB out |
+| Task | pechka |
+|---|---|
+| `install`: nothing to do (213 packages: express, react, eslint, webpack) | 2.4 ms, 10 MB |
+| `install`: lockfile and cache, no node_modules | 21.3 ms, 18 MB |
+| `install`: from the cache, no lockfile | 38.8 ms, 30 MB |
+| `install`: empty cache | 0.73 to 0.86 s |
+| `bun:sqlite` on a file, each commit flushed: 1,000 inserts, a commit each | 1.34 to 1.41 s |
+| `bun:sqlite` on a file, each commit flushed: 50,000 point queries | 18.5 to 19.3 ms |
+| `bun:sqlite` on a file, `synchronous = NORMAL`: 1,000 inserts, a commit each | 2.4 ms |
+| `build`: ajv, rxjs, immutable, htmlparser2, yaml, date-fns (695 modules) | 15.9 ms, 24 MB, 0.68 MB out |
+| `build`: TypeScript, Babel and chalk (257 modules) | 126 ms, 173 MB, 10.6 MB out |
 
 How these got here, and what is left:
 
@@ -661,18 +748,16 @@ How these got here, and what is left:
    100,000 rows 10.4 to 6.8 ms, point queries 20.2 to 17.1 ms. `tests/soak/soak_sqlite.mjs` holds the resident size at
    24 MB over 24 rounds.
 
-   2026-12-05, with libsql 1.0.26.1205. In memory, pechka and Bun are level on the point queries and the inserts,
-   and the cause is not libsql's speed against SQLite. The same work in C++ with no JavaScript: the point queries
+   2026-12-05, with libsql 1.0.26.1205. The same work in C++ with no JavaScript, in memory: the point queries
    take libsql 9.5 ms and SQLite 3.45.1 13.4 ms, the select 2.7 and 3.4 ms, the GROUP BY 6.5 and 12.5 ms, the inserts
    19.3 and 17.6 ms.
-   - One point query is 190 ns in libsql and 120 ns in pechka's call from JavaScript; Bun has 268 ns in SQLite and
-     60 ns in its call. libsql now reads one row by its whole key with no cursor (204 to 190 ns), which is what moved
+   - One point query is 190 ns in libsql and 120 ns in pechka's call from JavaScript. libsql now reads one row by its whole key with no cursor (204 to 190 ns), which is what moved
      the row from 17.1 to 16.0 ms. The 120 ns have no one large part: the engine's call of a native function with its
      conversion of the arguments 25 ns, the row object and its string 24 ns, their collection 11 ns, the compiled
      JavaScript of the loop and of `get` 24 ns, the native 23 ns, and smaller ones. A shorter `get` in JavaScript
      saved 3 ns and was not kept. The next step is in the engine: a call of a native function that makes no vector of
      arguments.
-   - One insert is 193 ns in libsql and 84 ns in the call; Bun has 176 ns in SQLite and 96 ns in its call. Memory is
+   - One insert is 193 ns in libsql and 84 ns in the call. Memory is
      SQLite's best case: it has no journal there, and libsql writes checked copy-on-write pages to a file that is not
      flushed. The time in libsql is spread over many small parts of its insert path.
 
@@ -683,7 +768,7 @@ How these got here, and what is left:
 
    `PRAGMA synchronous` now sets the durability (libnosql `Env::setDurability`). `FULL` flushes each commit.
    `NORMAL` and `OFF` flush the commits together, one time each second, from a thread of the store: 1,000 commits
-   take 2.4 ms (1.39 s before; Bun 24 to 27 ms). The difference from SQLite: with `NORMAL` in WAL mode SQLite loses commits
+   take 2.4 ms (1.39 s before). The difference from SQLite: with `NORMAL` in WAL mode SQLite loses commits
    only when the machine loses power; libsql loses the commits of the last second also when the process is killed.
    The file opens on a complete commit in both. `PRAGMA wal_checkpoint` puts every commit on the disk at once.
 3. The bundler walks the module graph in native code since 2026-11-29: each file is read, printed and its imports
@@ -693,99 +778,88 @@ How these got here, and what is left:
    178 MB); modules and top-level statements that nothing reads are left out (`"sideEffects": false`, namespace reads,
    `/* @__PURE__ */` calls; the small bundle: 1.4 MB to 0.68 MB); the native side numbers the modules and writes the
    bundle from its pieces (the small bundle: 19.5 to 15.1 ms). Builds again and again in one process stay at 45 to 49
-   MB after each (83 to 119 MB before; Bun 54 to 57 MB). What is left: Bun joins the modules' scopes (0.65 MB out),
+   MB after each (83 to 119 MB before). What is left: Bun joins the modules' scopes,
    and the walk's CPU time is in the lexer, parser and printer (`../match-bun.md` T14-30).
 4. A `require()` that does not resolve inside a `try` or `catch` block is left for the run, as Bun does (2026-11-30).
    Before, the bundle of Babel stopped at its optional packages.
 
 ## 🔍 Where Bun is ahead
 
-pechka states what it has not reached. Each item has the measured figure of both.
+pechka states what it has not reached. The figures are of 2026-12-22, macOS, against Bun 1.5.0, unless an item says
+something else.
 
-1. The start: 1.9 ms for `console.log("hi")`, pechka 2.1 ms (2026-12-06; 2.0 ms on 2026-12-03, 1.8 ms on 2026-11-30,
-   and 3.2 ms before that: the dynamic linker resolved 26,000 relocations, and the memory pools made 136 mappings where
-   they now make 34). `Bun.serve` and one fetch: 2.7 ms, pechka 3.0 ms. The start of a file is 9.2 M instructions (8.2 M
-   before the rest of Bun's names went in; Bun 3.4 M for `-e`). The 1.0 M more: larger images of `process`, `fs`
-   and the loader to read (0.6 M in the reader and the string table), and about 60 properties that load their module
-   at the first read (5,000 instructions for each `Object.defineProperty` with a getter and a setter). Natives of
-   seldom used groups are made at their first read. A hello world takes 10.8 MB (9.5 MB before): 1.15 MB of that is
-   pages of the larger executable, 0.14 MB is the program's own memory. Eight workers under load take 71 MB (60 MB
-   before) and a worker round trip starts in 3.9 ms (3.3 ms before); the cause is not found yet. What is left of pechka's start: the
-   engine's built-in objects, the dynamic linker and pechka's own modules.
-2. Promises that are kept: a `then` chain of three 83 ns (pechka 257 ns), `Promise.all` 26 ns an element (55 ns),
-   `queueMicrotask` 18 ns (23 ns), `new Promise` alone 9 ns (19 ns). libscript makes each promise as a cell from a
-   free list and frees it by count (about 95 and 100 instructions); JSC makes it in line and frees in bulk
-   (`../ls-progress.md`). The cost is spread over the call of `then`, the new promise, the job and the free: no one
-   place holds it. A promise is a cell of 96 bytes since 2026-12-01 (144 before): 1,000,000 kept promises take 140
-   MB (in libscript's own tool 181 MB before and 138 MB now; Bun 131 to 139 MB). An `await` is the other way: 5 ns against 17 ns for a value, and a chain
-   of async calls is near level (57 against 51 ns), because an `await` whose job would run next goes on in place.
-3. `install` from the cache: 15.0 ms with a lockfile, pechka 21.3 ms; 18.6 ms without one, pechka 38.8 ms (table below).
-   With an empty cache: 0.61 to 0.74 s, pechka 0.73 to 0.86 s.
-   With a lockfile most of pechka's time is the 6,230 hard links of the tree (about 10 ms; Bun's tree has 5,752).
-4. The bundler's output: 0.65 MB for the six libraries, pechka 0.68 MB (1.4 MB before). pechka leaves out modules and
-   top-level statements that nothing reads; Bun also joins the modules' scopes, which saves a wrapper for each module.
-   pechka is ahead in time on both bundles (15.9 against 16.5 ms, 126 against 135 ms).
-5. `Bun.gzipSync` of 32 MB of one repeated line: 7.6 ms (196 KB out), pechka 43 ms (99.7 KB out): libdeflate against
-   Bun's zlib on input this regular. The whole compression benchmark is pechka's (69 ms against 71 ms).
-6. `Bun.redis` one command at a time: 11.4 to 11.8 us (median of five runs), pechka 11.7 to 12.0 us (in 17 MB
-   against 36 MB; the CPU time is equal, and a bare `node:net` loop takes 11.6 us). Pipelined commands are level, in
-   52 MB against 64 MB. `Bun.sql` one query at a time: Bun's median is 13 us in three runs of five and 25 us in the
-   others; pechka's is 15 us in each (2026-12-06; Bun was 22 us on 2026-11-30).
-7. Fetches against a server in another process, ten at a time: 8.6 to 8.8 us a fetch, pechka 9.0 to 9.4 us
-   (`bench/extra/fetch_remote.mjs`). One at a time pechka is faster (30 to 35 us, Bun 47 to 96 us); fifty at a time
-   it is level (8.5 to 8.6 us, Bun 8.4 to 8.5 us).
-8. `Bun.serve` on one core: level (fetch handler 162,000 requests/s against 168,000, JSON 156,000 against 151,000;
-   static route 180,000 against 177,000). pechka is ahead when it can use a second core for the kernel's part of each
-   request. A `Bun.serve` with a `websocket` option stays on one thread.
-9. Single calls into the engine, ns for each (pechka before this work, now, Bun; `../ls-progress.md` has the causes):
-   `new Uint8Array(32)` 97, 25, 2.3; `subarray` 120, 22, 18; `Buffer.alloc(32)` 137, 43, 14; `str.slice` 30, 28,
-   2.7; `JSON.parse` of a small object 183, 130, 96; a regular expression `exec` with one group 75, 66, 26;
-   `matchAll` 921, 412, 143; `replace` with `/g` 116, 100, 57; `crypto.randomUUID` 62, 63, 31. What they share: a
-   native call from compiled code is about 5 ns (8 ns before 2026-12-01; JSC 0.5) and a new cell about 12 ns (JSC
-   allocates in line). Most of the 6 ns is compiled code around the call (the callee and the arguments go through
-   the frame), not the native. `str.slice` keeps a short result once (it looks it up in the table of short
-   strings): slower than a new string for each call, and less memory when results repeat. Level
-   or ahead now: `JSON.stringify` of a small object 144, 87, 81; `byteLength` 18, 1.0, 0.7; `Buffer.from` of a short
-   string 162, 58, 77; `structuredClone` of a small object 1,112, 114, 1,068; `Bun.escapeHTML` of 1 KB 105 (Bun 159).
-    Built-in functions by profile (2026-12-01; `bench/extra/builtins.mjs` has 82 calls; ns in the engine's own tool
-    before, pechka now, Bun): `toFixed(2)` 4,567, 119, 43; `new Error` 666, 264, 95; `Array.from` of 16 elements 196,
-    46, 15; `Object.assign({}, o)` 192, 56, 35; `{...o}` 107, 42, 9; `Object.keys` 92, 33; `parseInt` 32, 12;
-    `arr.slice` 59, 37, 5; `isNaN` 6.8, 5.4 (pechka's figures measured again 2026-12-06). Array callbacks (`bench/extra/array_callbacks.mjs`): a loop written in JavaScript takes an array of 8
-    elements or more once the program is warm, and a hot caller runs that loop and the callback in place; 16 elements,
-    ns before, now, Bun: `map` 291, 72, 12; `filter` 274, 92, 13; `reduce` 240, 38, 7; `findIndex` 242, 31, 5;
-    `forEach` with a captured variable 232, 127, 33; 4096 elements, ns for each element: `findIndex` 1.05, `reduce`
-    1.7, `map` 2.3 (Bun 0.27 to 0.65). A method read on a number keeps its cache: `n.valueOf()` 18, 6.0, 9.9;
-    `n.toString()` 40, 24, 2.2; `n.toFixed(0)` 56, 42, 34; a template of one number 48, 30, 0.5. Still far: the
-    text of a number (Bun keeps small ones), `str.slice` 28 (1.7; short strings are not kept, by choice, for memory). Ahead: `try` with `throw` 13 (69), `Symbol()` 29 (40). Where Bun shows under 1 ns (`Object.keys`,
-    `parseInt`, `isNaN`) it has folded the call away.
-10. Every name of Bun 1.4.5's `Bun` object is there (2026-12-03). What is there in part: `Bun.Image` has no WebP,
-    AVIF, HEIC or TIFF codec, and its JPEG paths take 1.4 to 1.8 times Bun's time (20 against 36 ms for a 2000x2000
-    JPEG to half size; scalar inverse DCT) in less memory (21 against 29 MB); a PNG encode is faster (272 against
-    400 ms). `HTMLRewriter` is JavaScript: 18.5 ms for 1 MB of HTML with 5,000 matches, Bun 3.8 ms (lol-html);
-    a 51 MB stream peaks at 24 MB (Bun 49 MB). An FFI call of `abs` takes 19 ns, Bun 4 ns (Bun compiles a stub
-    for each function), and `cc` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` on Windows
+1. Buffers (base64, hex and UTF-8 of 32 MB, and 100,000 short Buffers): 42 ms and 221 MB, pechka 49 ms and 270 MB. The
+   short `Buffer.from` calls take most of the difference: 4.3 ms, pechka 10.2 ms.
+2. gzip of data below 128 KB: 64 KB of text 93 us, pechka 142 us; 4 KB 5.8 us, pechka 7.9 us; 1 KB 2.2 us, pechka 3.8 us. Unpacking: gzip of 32 MB
+   of one repeated line 2.2 ms, pechka 4.2 ms; the same in zstd 1.9 ms, pechka 4.7 ms. Packing with zstd: 2.4 MB of text
+   1.7 ms, pechka 3.2 ms. The compression benchmark: 21 ms, pechka 30 ms.
+3. Messages with eight workers at once: 160,000 messages in 414 ms, pechka 494 ms. 40% of the time of the program's thread
+   is the call that wakes a sleeping worker, 1.3 us each. With one, two and four workers pechka is ahead.
+4. The type check's memory and CPU time on a real project of 113 files: 116 MB and 200 ms, pechka 150 MB and 250 ms. Each
+   checker makes its own types. The table is [here](#against-bun-15-and-tsc-macos).
+5. `node:http` with a listener on the request's events: 207,000 requests/s, pechka 200,000. With a body of 100 bytes:
+   191,000, pechka 181,000. (`for await` on the request is the other way.)
+6. A `Bun.serve` with a `websocket` option stays on one thread on Linux too.
+7. Promises that are kept: a `then` chain of three 60 ns (pechka 191 ns), `Promise.all` 17 ns an element (38 ns),
+   `queueMicrotask` 11 ns (23 ns), `new Promise` alone 9 ns (17 ns), an async call chain 33 ns (52 ns). libscript makes
+   each promise as a cell from a free list and frees it by count; JSC makes it in line and frees in bulk
+   (`../ls-progress.md`). No one place holds the cost. An `await` of a value is the other way: 4 ns against 11 ns.
+8. Fetches against a server in another process, ten at a time: 5.0 us a fetch, pechka 5.7 to 6.4 us
+   (`bench/extra/fetch_remote.mjs`). One at a time pechka is ahead (28 against 30 us); fifty at a time it is level (4.9
+   to 5.5 us against 4.9 to 5.0 us).
+9. Single calls into the engine, ns for each, pechka and Bun (`bench/extra/builtins.mjs` has 82 calls; Bun is ahead in 80
+   or 81 of them): `str.slice` 8.2, 0.2; `str.charAt` 2.6, 0.9; `str + str` 21, 2.1; `String(n)` 5.5, 0.5; `str.split`
+   52, 22; `arr.includes` 8.4, 4.3; `arr.slice` 27, 5.5; `[...arr]` 29, 8.4; `arr.reduce` 15, 5.4; `Object.keys` 23, 0.2;
+   `Object.entries` 59, 48; `Object.assign` 40, 30; `JSON.stringify` 44, 34; `JSON.parse` 74, 71; `map.get` 10, 7.2;
+   `n.toFixed(2)` 93, 33; `new Date()` 14, 6.1; `new Uint8Array(32)` 18, 3.6; `re.exec` 38, 4.8; `new Error` 143, 61; a new
+   object of a class 9.9, 3.2. `try` with `throw` is the other way: 13, 42. Array callbacks over
+   16 elements (`bench/extra/array_callbacks.mjs`): `map` 55, 16; `filter` 71, 13; `reduce` 18, 5.5. What they share: a
+   native call from compiled code is about 5 ns, and a new cell about 12 ns (JSC allocates in line). Where Bun shows
+   under 1 ns it has folded the call away.
+
+   Small things a program does in its loops (`bench/extra/small_ops.mjs`), ns for each:
+
+   | Operation | pechka | Bun 1.5.0 | pechka, last commit |
+   |---|--:|--:|--:|
+   | `[a, b] = [b, a]` | **0.6** | 5.3 | 9.2 |
+   | `x % 1.5` | **1.0** | 10.2 | 10.2 |
+   | `f({ c = 3 } = {})` | 0.2 | 0.2 | 4.0 |
+   | `x ** 2` | 0.7 | 0.6 | 6.8 |
+   | `map.get(string)` | 2.2 | **1.8** | 5.7 |
+   | `map.set(string)` | 8.9 | **3.1** | 9.3 |
+   | a getter of the object | 1.7 | **0.1** | 4.2 |
+   | `for...of` over an iterator of the program | 6.0 | **2.0** | 44 |
+   | `Array.from({ length }, f)`, an element | 15 | **1.1** | 37 |
+   | `delete o.b` of a new object | 30 | **0.2** | 103 |
+   | `String(i * 1.1)` | 34 | **21** | 1,027 |
+   | `x.toPrecision(5)` | 217 | **49** | 3,329 |
+   | `date.getHours()` | 16 | **0.2** | 100 |
+   | `new Date(ms).getHours()` | 57 | **13** | 143 |
+
+   Of 113 small kernels, pechka is ahead in 10 (last commit 7) and within 1.5 times of Bun in 35 (30). At the median Bun is
+   2.2 times as fast (2.5). `Proxy`, `Reflect`, `trim` and `replace` with a constant text, and `BigInt` are the furthest behind.
+10. `structuredClone`: 100 objects with a Date and a Map 7.1 us, pechka 9.1 us; a small object 52 ns, pechka 99 ns.
+11. `HTMLRewriter` is JavaScript: 1 MB of HTML with 5,000 matches 1.4 ms, pechka 5.9 ms. An FFI call of `abs` takes 3.7
+    ns, pechka 4.6 ns (15.4 ns in the last commit).
+12. WebAssembly (`bench/extra/wasm.mjs`): a call of an export from JavaScript takes 1.0 ns, pechka 5.7 ns: Bun compiles the
+    call into the caller. The compiled code itself is level or ahead: `fib(35)` 12.2 ms (Bun 13.7), a loop of 10^8 turns
+    25.3 ms (Bun 24.5). (The last commit took 13.6 ns for a call.) Machine code is made for arm64 and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter.
+13. `Intl` loads the system's ICU at its first use; Bun has ICU built in. The text follows the system's ICU, not Bun's.
+    With ICU 74, 207 of 3,514 lines of a comparison differed, all from the ICU data (Arabic digits, the day periods, Japanese
+    zone names, `Monday 15 January 2024` for en-GB). Four differences are JavaScriptCore's own and are not copied: the tag
+    "Segment String Iterator" (the specification says "Segmenter"), `new Intl.Locale("iw").language` ("iw"; pechka
+    "he"), the variant of `en-US-posix`, and the source of one part of a currency range. The start with `Intl` is
+    pechka's: one `Intl.NumberFormat` 5.3 against 7.3 ms, one `Intl.DateTimeFormat` 5.8 against 9.0 ms.
+14. What is there in part. `Bun.Image` has no WebP, AVIF, HEIC or TIFF codec, and its inverse DCT is scalar. `cc` of
+    `bun:ffi` is not there. `Bun.WebView` has the Chrome backend only. `Bun.Terminal` on Windows
     has no termios flags. `Bun.generateHeapSnapshot` gives the form with the heap's size and no objects. Macros run when a file
     loads, with literal arguments; `pechka build` does not expand them. `Bun.cron` registers with crontab on Linux
-    only. `ShadowRealm` waits for the engine. TOML dates are strings. A `Bun.plugin` callback cannot wait for the event loop while a module loads
+    only. TOML dates are strings. A `Bun.plugin` callback cannot wait for the event loop while a module loads
     (`await Bun.file(path).text()`); it can read with `node:fs` and be `async`.
-11. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL through `Bun.sql`,
+15. The dev server reloads the page on a change; Bun's hot module replacement keeps it. MySQL through `Bun.sql`,
     Redis Cluster, HTTP/2 (`node:http2` sessions) and ML-KEM and ML-DSA keys (OpenSSL 3.5) are not there yet.
-    `structuredClone` of a graph with a Date or a Map takes a slower way (125 us for 100 objects, Bun 35 us).
-12. WebAssembly (`bench/extra/wasm.mjs`, 2026-12-06): a call of an export from JavaScript takes 17.9 ns (Bun 2.4 ns,
-    Node 22 1.9 ns: they compile the call into the caller). The compiled code itself is level or ahead: `fib(35)`
-    15.7 ms (Bun 25.9, Node 42.7), a loop of 10^8 turns 25.7 ms (Bun 25.7, Node 27.5). Measured 2026-12-04 against
-    Node only: a call of an export took 17 ns (Node 1.9 ns), so the richards workload, which
-    is such calls and little else, takes 53 ms an iteration (Node 17.6 ms). Of about 490 instructions for one call,
-    130 are in the compiled loop and the engine's call of a native function, 95 in the engine's conversion of the
-    arguments, 90 in pechka's and 110 in libwasm's entry (`../ls-progress.md`). Machine code is made for arm64
-    and x86-64 (SSE4.1 and POPCNT); other machines run the interpreter. Windows x86-64 runs machine code (2026-12-04); the macOS and Windows arm64
-    parts of libwasm are written and were not run. The start of a file: 13,400 instructions more (9.098 to 9.111 M) for the lazy global.
-13. `Intl` loads the system's ICU at its first use; Bun has ICU built in. Since 2026-12-15 `Intl` is the engine's.
-    The executable holds the image of the engine's `Intl` and `Temporal` text (`Context::builtinImage`, 0.3 MB), so
-    the first use does not parse and does not compile it. A whole process that makes one `Intl.NumberFormat` takes
-    4.2 ms (Bun 2.6 ms), one `Intl.DateTimeFormat` 6.3 ms (Bun 5.3 ms), and `String(new Date())` 4.8 ms (Bun 4.3 ms);
-    medians of 300 runs. One `Intl.NumberFormat`: 20 M instructions. The text follows the system's ICU, not Bun's 78.3: with ICU 74, 207 of 3,514 lines
-    of a comparison differ from Bun, all from the ICU data (Arabic digits, the day periods, Japanese zone names,
-    `Monday 15 January 2024` for en-GB). Four differences are JavaScriptCore's own and are not copied: the tag
-    "Segment String Iterator" (the specification says "Segmenter"), `new Intl.Locale("iw").language` ("iw"; pechka
-    "he"), the variant of `en-US-posix`, and the source of one part of a currency range.
+16. The bundler leaves out modules and top-level statements that nothing reads; Bun also joins the modules' scopes, which
+    saves a wrapper for each module.
+17. Not measured against Bun 1.5 yet: `install`, the speed of the bundler, `Bun.sql`, `Bun.redis`, `Bun.Image`, and all of
+    Linux. In earlier measurements Bun was ahead in `install` from the cache, and by a little in single `Bun.redis`
+    commands, single `Bun.sql` queries, and the start on Linux.

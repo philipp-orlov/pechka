@@ -143,7 +143,9 @@ bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, st
 
 /// `source` of the file `path` with `prefix` in front (a pragma; after a `#!` line), printed as `transpile` does. False,
 /// with `error`, when the file cannot be read or printed.
+/// `text`: the source, when it is not the file's own. A file with calls of import.meta.glob fails with the error
+/// "import.meta.glob": the bundler replaces them and gives the source.
 bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,
-                   script::TranspileResult& result, std::string& error);
+                   script::TranspileResult& result, std::string& error, const std::string* text = nullptr);
 
 }  // namespace pechka

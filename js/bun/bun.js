@@ -9,7 +9,7 @@ const path = require('node/path');
 
 function sleep(ms) {
     if (ms instanceof Date) ms = ms.getTime() - Date.now();
-    return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
+    return new Promise((resolve) => (internal.fakeTimers || { setTimeout }).setTimeout(resolve, Math.max(0, Number(ms) || 0)));
 }
 
 /// A file that may be run: native.fs.access gives a negative errno when it may not, nothing when it may.
@@ -113,7 +113,7 @@ function zstd(compress, data, options) {
 const extras = () => require('bun/extras');
 
 const Bun = {
-    version: '1.4.5',
+    version: '1.5.0',
     revision: 'pechka-1.0.26.1205',
     get env() { return process.env; },
     get argv() { return process.argv; },
@@ -217,6 +217,7 @@ const Bun = {
     get redis() { return require('bun/redis').redis; },
     get FileSystemRouter() { return require('bun/fs_router').FileSystemRouter; },
     get Archive() { return require('bun/archive').Archive; },
+    get diff() { return require('bun/diff').diff; },
     get FetchSession() { return require('bun/fetch_session').FetchSession; },
     get ModuleGraph() { return require('bun/module_graph').ModuleGraph; },
     get Terminal() { return require('bun/terminal').Terminal; },

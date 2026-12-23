@@ -1,0 +1,161 @@
+$ check -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 3 files [time]
+$ check good.ts -> 0
+✓ No type errors in 2 files [time]
+$ check --target es1 -> 1
+error TS6046: Argument for '--target' option must be: 'es6', 'es2015', 'es2016', 'es2017', 'es2018', 'es2019', 'es2020', 'es2021', 'es2022', 'es2023', 'es2024', 'es2025', 'es2026', 'esnext'.
+$ check bad.ts --pretty -> 1
+1 | import { greet } from "./greet.ts";
+2 | console.log(greet({ age: "36" }));
+                        ^
+error: TS2322: Type 'string' is not assignable to type 'number'.
+    at bad.ts:2:21
+
+1 | export function greet(user: { name?: string; age: number }) { return user.age; }
+                                                 ^
+note: The expected type comes from property 'age' which is declared here on type '{ name?: string | undefined; age: number; }'
+   at greet.ts:1:46
+Found 1 error in 1 file, checked 2 files [time]
+$ check bad.ts -> 1
+<error file="bad.ts" line="2" column="21" code="TS2322">
+Type 'string' is not assignable to type 'number'.
+<source>
+1 | import { greet } from "./greet.ts";
+2 | console.log(greet({ age: "36" }));
+                        ^^^
+</source>
+<related file="greet.ts" line="1" column="46">The expected type comes from property 'age' which is declared here on type '{ name?: string | undefined; age: number; }'</related>
+</error>
+Found 1 error in 1 file, checked 2 files [time]
+$ check bad.ts -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+::error file=bad.ts,line=2,col=21,endLine=2,endColumn=24,title=TS2322::Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 2 files [time]
+$ --check good.ts -> 0
+36
+$ --check bad.ts -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 2 files [time]
+$ --check run good.ts -> 0
+36
+$ --check script -> 0
+script 1
+$ --check page.html -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 2 files [time]
+$ --check run hello -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 3 files [time]
+$ run --check bad.ts -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 1 error in 1 file, checked 2 files [time]
+$ --check -e const n: string = 1; console.log(n) -> 1
+[eval](1,7): error TS2322: Type 'number' is not assignable to type 'string'.
+Found 1 error in 1 file, checked 1 file [time]
+$ --check -p const n: number = 1; n -> 0
+1
+$ --check - -> 1
+[stdin](1,7): error TS2322: Type 'number' is not assignable to type 'string'.
+Found 1 error in 1 file, checked 1 file [time]
+$ - -> 0
+1
+$ test --check x.test.js -> 1
+bad.ts(2,21): error TS2322: Type 'string' is not assignable to type 'number'.
+pechka test v1.0.26.1205 (bun:test)
+Found 1 error in 1 file, checked 2 files [time]
+$ build --check bad.ts --outdir out -> 1
+2 | console.log(greet({ age: "36" }));
+                        ^
+error: TS2322: Type 'string' is not assignable to type 'number'.
+    at <dir>/a/bad.ts:2:21
+
+1 | export function greet(user: { name?: string; age: number }) { return user.age; }
+                                                 ^
+note: TS6500: The expected type comes from property 'age' which is declared here on type '{ name?: string | undefined; age: number; }'
+   at <dir>/a/greet.ts:1:46
+false
+$ check -> 1
+index.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.
+$ pechka check --pretty false
+Found 1 error in 1 file, checked 1 file [time]
+error: script "check" exited with code 1
+$ run check -> 1
+index.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.
+$ pechka check --pretty false
+Found 1 error in 1 file, checked 1 file [time]
+error: script "check" exited with code 1
+$ check --no-script index.ts -> 1
+index.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.
+Found 1 error in 1 file, checked 1 file [time]
+$ check -> 1
+error: No tsconfig.json in '<dir>/c' or above it. Below it:
+  web/tsconfig.json
+To check one: pechka check -p web/tsconfig.json
+To check everything below this directory: pechka check .
+$ check -> 1
+<error file="many.ts" line="2" column="3" code="TS2352" times="51">
+Conversion of type 'number' to type 'string' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+<source>
+1 | export const n = [
+2 |   1 as string,
+      ^^^^^^^^^^^
+3 |   1 as string,
+4 |   1 as string,
+</source>
+<also>many.ts:3:3 many.ts:4:3 many.ts:5:3 many.ts:6:3 many.ts:7:3 many.ts:8:3 many.ts:9:3 many.ts:10:3 many.ts:11:3 many.ts:12:3 and 40 more</also>
+</error>
+<error file="one.ts" line="5" column="14" code="TS2322">
+Type 'number' is not assignable to type 'string'.
+<source>
+2 | // two
+3 | 
+4 | // four
+5 | export const s: string = 1;
+                 ^
+6 | 
+7 | // seven
+</source>
+</error>
+Found 52 errors in 2 files, checked 2 files [time]
+
+  51  many.ts:2
+   1  one.ts:5
+$ check --pretty -> 1
+1 | export const n = [
+2 |   1 as string,
+      ^
+error: TS2352: Conversion of type 'number' to type 'string' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+    at many.ts:2:3
+    51 times in 1 file
+      51  many.ts:2
+
+4 | // four
+5 | export const s: string = 1;
+                 ^
+error: TS2322: Type 'number' is not assignable to type 'string'.
+    at one.ts:5:14
+Found 52 errors in 2 files, checked 2 files [time]
+
+  51  many.ts:2
+   1  one.ts:5
+$ check --pretty one.ts -> 1
+4 | // four
+5 | export const s: string = 1;
+                 ^
+error: TS2322: Type 'number' is not assignable to type 'string'.
+    at one.ts:5:14
+Found 1 error in 1 file, checked 1 file [time]
+$ check --types @scope/names index.ts --typeRoots node_modules -> 1
+index.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.
+Found 1 error in 1 file, checked 1 file [time]
+$ check --types @scope/names @args -> 1
+index.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.
+Found 1 error in 1 file, checked 1 file [time]
+false 0
+BuildMessage error <dir>/a/bad.ts 2 21 TS2322: Type 'string' is not assignable to type 'number'. [
+  "note TS6500: The expected type comes from property 'age' which is declared here on type '{ name?: string | undefined; age: number; }'"
+]
+AggregateError Bundle failed 1
+true 7.1.2
+exit 0

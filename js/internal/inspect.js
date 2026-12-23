@@ -497,7 +497,7 @@ function formatWithOptions(opts, ...args) {
             switch (c) {
                 case 's': {
                     const a = args[i];
-                    s = typeof a === 'string' ? a : typeof a === 'bigint' ? `${a}n` :
+                    s = typeof a === 'string' ? a : typeof a === 'bigint' ? `${a}n` : Buffer.isBuffer(a) ? a.toString() :
                         typeof a === 'object' && a !== null ? inspect(a, Object.assign({}, opts, { depth: 0 })) : String(a);
                     break;
                 }

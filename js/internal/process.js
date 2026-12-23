@@ -12,12 +12,12 @@ const process = new EventEmitter();
 Object.defineProperty(process, Symbol.toStringTag, { value: 'process', configurable: true });
 
 // ---- fields ----
-const kVersion = 'v26.3.0';  // the Node version Bun 1.4.5 reports
+const kVersion = 'v26.12.1';  // the Node version Bun 1.5.0 reports
 process.title = 'pechka';
 process.version = kVersion;
 process.versions = {
-    node: kVersion.slice(1), bun: '1.4.5', pechka: '1.0.26.1205', libscript: '0.1.0',
-    uv: '1.48.0', modules: '137', napi: '10',
+    node: kVersion.slice(1), bun: '1.5.0', pechka: '1.0.26.1205', libscript: '0.1.0',
+    uv: '1.48.0', modules: '147', napi: '10', typescript: '7.1.2',
 };
 process.arch = native.arch;
 process.platform = native.platform;
@@ -27,7 +27,7 @@ process.features = { inspector: false, debug: false, uv: true, ipv6: true, tls_a
 process.pid = native.pid;
 process.ppid = native.ppid;
 process.execPath = native.execPath;
-process.execArgv = [];
+process.execArgv = native.execArgv;
 process.argv0 = native.argv[0];
 // A standalone executable's argv starts as Bun's: "bun", then the program's name under /$bunfs/root/.
 process.argv = [native.standalone ? 'bun' : native.execPath, ...native.argv.slice(1)];
@@ -134,18 +134,32 @@ process.kill = function kill(pid, signal) {
     return true;
 };
 process.binding = function binding(name) { throw new Error(`No such module: ${name}`); };
+const kWarnings = { silent: false, trace: false, file: undefined, disabled: new Set() };  // (internal/options may set others)
+let hinted = false;
 process.emitWarning = function emitWarning(warning) {
     let type = arguments[1], code = arguments[2];
     let detail;
     if (typeof type === 'object' && type) { code = type.code; detail = type.detail; type = type.type; }
     const w = typeof warning === 'string' ? new Error(warning) : warning;
-    w.name = type || w.name || 'Warning';
+    w.name = type || (typeof warning === 'string' ? 'Warning' : w.name);
     if (code) w.code = code;
     if (detail) w.detail = detail;
-    if (w.name === 'DeprecationWarning' && process.noDeprecation) return;
+    const deprecation = w.name === 'DeprecationWarning', how = internal.warnings || kWarnings;
+    if (deprecation && process.noDeprecation) return;
+    if (deprecation && process.throwDeprecation) return process.nextTick(() => { throw w; });
     // As Node: the warning is written, and the 'warning' listeners get it, after the code that made it.
     process.nextTick(() => {
-        native.write(2, `(pechka:${process.pid}) ${code ? `[${code}] ` : ''}${w.name}: ${w.message}\n${detail ? detail + '\n' : ''}`);
+        if (!how.silent && !how.disabled.has(w.name) && !how.disabled.has(w.code) && native.getenv('NODE_NO_WARNINGS') !== '1') {
+            const traced = how.trace || (deprecation && process.traceDeprecation);
+            let text = `(node:${process.pid}) ${w.code ? `[${w.code}] ` : ''}`;
+            text += `${w.name}: ${w.message}`;
+            if (traced) text += String(w.stack).split('\n').filter((l) => /^\s+at /.test(l) && !l.includes('pechka:')).map((l) => '\n' + l).join('');
+            if (w.detail) text += '\n' + w.detail;
+            if (!traced && !hinted) text += `\n(Use \`bun --trace-${deprecation ? 'deprecation' : 'warnings'} ...\` to show where the warning was created)`;
+            hinted = true;
+            if (how.file === undefined) native.write(2, text + '\n');
+            else require('node/fs').appendFileSync(how.file, text + '\n');
+        }
         process.emit('warning', w);
     });
 };
@@ -227,36 +241,46 @@ Object.defineProperty(process, 'stdin', {
 });
 
 // ---- nextTick ----
+// (The array keeps its size from turn to turn: the ticks that wait are those from tickHead to tickEnd.)
 let ticks = [];
-let tickHead = 0;
+let tickHead = 0, tickEnd = 0;
 process.nextTick = function nextTick(callback, ...args) {
     if (typeof callback !== 'function') {
         throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('callback', 'function', callback);
     }
     // A bare function when there is nothing else to keep: most ticks.
     const context = asyncContext.used ? native.getAsyncContext() : undefined;
-    ticks.push(args.length || context !== undefined ? { callback, args, context } : callback);
+    ticks[tickEnd++] = args.length || context !== undefined ? { callback, args, context } : callback;
+    flags[0] = 1;
+};
+const ownNextTick = process.nextTick;
+/// nextTick for the modules of node: with up to two arguments (the callback always gets two), and no array made for them.
+internal.tick = function tick(callback, a, b) {
+    if (process.nextTick !== ownNextTick) { process.nextTick(callback, a, b); return; }  // (a test's own)
+    ticks[tickEnd++] = { callback, args: undefined, context: asyncContext.used ? native.getAsyncContext() : undefined, a, b };
     flags[0] = 1;
 };
 function runTicks() {
-    while (tickHead < ticks.length) {
+    while (tickHead < tickEnd) {
         const t = ticks[tickHead];
         ticks[tickHead++] = undefined;
         const around = asyncContext.used ? asyncContext.enter(typeof t === 'function' ? undefined : t.context) : undefined;
         try {
             if (typeof t === 'function') t();
+            else if (t.args === undefined) t.callback(t.a, t.b);
             else t.callback(...t.args);
         } catch (e) {
             onUncaught(e);
         }
         if (asyncContext.used) native.setAsyncContext(around);
-        if (tickHead > 1024 && tickHead * 2 > ticks.length) {
-            ticks = ticks.slice(tickHead);
+        if (tickHead > 1024 && tickHead * 2 > tickEnd) {
+            ticks = ticks.slice(tickHead, tickEnd);
+            tickEnd -= tickHead;
             tickHead = 0;
         }
     }
-    ticks = [];
-    tickHead = 0;
+    if (ticks.length > 1024) ticks = [];
+    tickHead = tickEnd = 0;
     flags[0] = 0;
 }
 timers.setMicrotaskRunner(() => native.drainJobs());
@@ -266,10 +290,10 @@ function reportError(e) {
     const { formatError } = require('internal/inspect');
     native.write(2, formatError(e) + '\n');
 }
-function onUncaught(e) {
+function onUncaught(e, origin = 'uncaughtException') {
     if (internal.uncaughtCapture) return void internal.uncaughtCapture(e);
     if (process.listenerCount('uncaughtException') > 0) {
-        process.emit('uncaughtException', e, 'uncaughtException');
+        process.emit('uncaughtException', e, origin);
         return;
     }
     if (native.worker.isWorker) {
@@ -286,13 +310,33 @@ function onUncaught(e) {
     process.exit(1);
 }
 internal.onUncaught = onUncaught;
-function onUnhandledRejection(reason) {
-    const p = undefined;
-    if (process.listenerCount('unhandledRejection') > 0) {
-        process.emit('unhandledRejection', reason, p);
-        return;
-    }
-    onUncaught(reason);
+function onUnhandledRejection(reason, p) {
+    const mode = internal.unhandledRejections, heard = () => process.emit('unhandledRejection', reason, p);
+    const error = () => {
+        if (mode === undefined || reason instanceof Error) return reason;
+        return Object.assign(require('internal/errors').makeError(Error, 'ERR_UNHANDLED_REJECTION', `This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "${require('internal/inspect').inspect(reason)}".`), { name: 'UnhandledPromiseRejection' });
+    };
+    if (mode === undefined || mode === 'throw') {
+        if (!heard()) onUncaught(error(), 'unhandledRejection');
+    } else if (mode === 'strict') {
+        onUncaught(error(), 'unhandledRejection');
+        if (!heard()) warnOfRejection(reason);
+    } else if (mode === 'warn') {
+        heard();
+        warnOfRejection(reason);
+    } else if (mode === 'warn-with-error-code') {
+        if (heard()) return;
+        warnOfRejection(reason);
+        process.exitCode = 1;
+    } else heard();
+}
+/// The two warnings of a rejection that nobody handles, with --unhandled-rejections.
+function warnOfRejection(reason) {
+    const kName = 'UnhandledPromiseRejectionWarning';
+    const isError = reason instanceof Error;
+    const first = new Error(isError ? reason.stack || String(reason) : require('internal/inspect').inspect(reason));
+    process.emitWarning(first, kName);
+    process.emitWarning('Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the bun process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict`.', kName);
 }
 function beforeExit() {
     if (process.listenerCount('beforeExit')) process.emit('beforeExit', process.exitCode | 0);
@@ -305,5 +349,17 @@ function onExit() {
     return process.exitCode | 0;
 }
 
-// Signals are not delivered to JavaScript yet: listening for one is accepted.
+// ---- signals: one that has a listener calls it, in place of what it does by itself ----
+function watchSignal(name, on) {
+    if (typeof name !== 'string' || !name.startsWith('SIG') || process.listenerCount(name) !== 0) return;
+    const { signals } = require('node/os').constants;
+    if (signals[name] === undefined) return;
+    const r = native.proc.signal(signals[name], on, (number) => {
+        for (const n of Object.keys(signals)) if (signals[n] === number) process.emit(n, n, number);
+    });
+    if (r === -22) throw require('internal/errors').uvException(r, 'uv_signal_start');
+}
+process.on('newListener', (name) => watchSignal(name, true));
+process.on('removeListener', (name) => watchSignal(name, false));
+
 module.exports = { process, runTicks, onUncaught, onUnhandledRejection, beforeExit, onExit, reportError };

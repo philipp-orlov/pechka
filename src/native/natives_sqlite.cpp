@@ -13,6 +13,12 @@
 //   stepArgs(stmt, mode + 8 * safeIntegers, ...values) -> as step, with the positional parameters as the arguments
 //     of the call that follow
 //   counts() -> the Uint8Array of 16 bytes that step's mode 0 writes
+//   defineFunction(id, name, argCount, flags, fn): a SQL function; flags: 1 deterministic, 2 direct only, 4 integers as
+//     BigInt; argCount -1: any number
+//   defineAggregate(id, name, argCount, flags, start, step, inverse, result): inverse null: no window function
+//   setHook(id, fn, safeIntegers): fn(change, table, rowid, schema) for each row written, change 0 insert, 1 update,
+//     2 delete; fn null: none
+// What a function of these throws is not kept here: bun:sqlite's wrappers keep it, and throw it from the call.
 // A statement that only reads, outside a transaction, runs in a read transaction that is kept for the reads that
 // follow in the same turn (`readTxn` below): a point query costs a third of one that opens its own.
 // params: an array (by position) or an object (by name, its keys with or without `$`, `:`, `@`).
@@ -73,8 +79,19 @@ OpenFiles& openFiles()
     return all;
 }
 
+/// The JavaScript functions of one SQL function. The engine's values go at shutdown, before libsql's copies of the
+/// callbacks do.
+struct Callbacks
+{
+    Value fn;  ///< of a scalar function; of an aggregate its step
+    Value start, inverse, result;
+    void clear() { fn = start = inverse = result = Value(); }
+};
+
 struct Db
 {
+    std::map<std::string, std::shared_ptr<Callbacks>> functions;  ///< by "name/argCount"
+    std::shared_ptr<Value> hook;  ///< the update hook
     sql::Database db;
     std::string file;  ///< its key in `openFiles`
     std::string temp;  ///< the file of an in-memory database, removed on close
@@ -169,6 +186,11 @@ const char* codeName(const sql::Error& e)
     }
 }
 
+/// A value that SQLite has no type for.
+struct BindError
+{
+};
+
 /// Runs `f`; a libsql error becomes a throw whose message carries SQLite's code (bun:sqlite makes the SQLiteError).
 template <class F>
 Value guarded(CallInfo& ci, F&& f)
@@ -176,6 +198,8 @@ Value guarded(CallInfo& ci, F&& f)
     std::string message;
     try {
         return f();
+    } catch (const BindError&) {
+        ci.fail(script::ErrorCode::TypeError, "Binding expected string, TypedArray, boolean, number, bigint or null");
     } catch (const sql::Error& e) {
         message = std::string(codeName(e)) + "\x01" + e.what();
     } catch (const std::exception& e) {
@@ -185,6 +209,9 @@ Value guarded(CallInfo& ci, F&& f)
     return Value::undefined();
 }
 
+/// A double as SQLite stores it: an integer when it is one (-0 is not), and NaN is NULL.
+bool isSqlInteger(double d) { return std::floor(d) == d && std::fabs(d) <= 9007199254740991.0 && !(d == 0 && std::signbit(d)); }
+
 sql::Value toSql(const Value& v)
 {
     if (v.isNullish())
@@ -193,20 +220,29 @@ sql::Value toSql(const Value& v)
         return sql::Value(std::int64_t(v.toBool() ? 1 : 0));
     if (v.isNumber()) {
         const double d = v.toDouble();
-        if (std::floor(d) == d && std::fabs(d) <= 9007199254740991.0)
+        if (isSqlInteger(d))
             return sql::Value(std::int64_t(d));
-        return sql::Value(d);
+        return std::isnan(d) ? sql::Value() : sql::Value(d);
     }
-    if (v.isBigInt())
-        return sql::Value(std::int64_t(std::strtoll(v.toString().c_str(), nullptr, 10)));
+    if (v.isBigInt()) {
+        // The low 64 bits, as Bun takes them.
+        std::uint64_t u = 0;
+        const std::string digits = v.toString();
+        for (const char c : digits)
+            if (c != '-')
+                u = u * 10 + std::uint64_t(c - '0');
+        return sql::Value(std::int64_t(digits[0] == '-' ? 0 - u : u));
+    }
     if (v.isString())
         return sql::Value(v.toString());
     if (v.isObject()) {
-        const Value::Bytes b = v.bytes();
-        if (b.data || b.size == 0)
+        try {
+            const Value::Bytes b = v.bytes();
             return sql::Value::blob(b.data, b.size);
+        } catch (const script::Error&) {
+        }
     }
-    return sql::Value(v.toString());
+    throw BindError();
 }
 
 Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
@@ -233,6 +269,45 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
     return Value::null();
 }
 
+/// Calls a JavaScript function of a SQL function with the arguments, after the accumulator when there is one. What it
+/// throws ends the statement.
+Value callJs(script::Context& ctx, const Value& fn, const Value* accumulator, const sql::Value* const* args, int count, bool safe)
+{
+    std::vector<Value> values;
+    values.reserve(std::size_t(count) + 1);
+    if (accumulator)
+        values.push_back(*accumulator);
+    for (int i = 0; i < count; ++i)
+        values.push_back(toJs(ctx, *args[i], safe));
+    try {
+        return fn.call(values);
+    } catch (const script::Exception& e) {
+        throw sql::Error(sql::ErrorCode::Runtime, e.what());
+    }
+}
+
+/// One group of an aggregate function of the program's.
+class JsAggregate : public sql::Aggregate
+{
+public:
+    JsAggregate(script::Context& ctx, std::shared_ptr<Callbacks> f, bool safe) : ctx_(ctx), f_(std::move(f)), safe_(safe)
+    {
+        accumulator_ = callJs(ctx_, f_->start, nullptr, nullptr, 0, safe_);
+    }
+    void step(const sql::Value* const* args, int count) override { accumulator_ = callJs(ctx_, f_->fn, &accumulator_, args, count, safe_); }
+    void inverse(const sql::Value* const* args, int count) override
+    {
+        accumulator_ = callJs(ctx_, f_->inverse, &accumulator_, args, count, safe_);
+    }
+    void result(sql::Value& out) override { out = toSql(callJs(ctx_, f_->result, &accumulator_, nullptr, 0, safe_)); }
+
+private:
+    script::Context& ctx_;
+    std::shared_ptr<Callbacks> f_;
+    Value accumulator_;
+    bool safe_;
+};
+
 /// Binds positional parameter `i` (0-based) in its cell: a number or a short ASCII string goes in with no value made
 /// on the way.
 void bindArg(sql::Statement& st, std::size_t i, const Value& v)
@@ -240,8 +315,10 @@ void bindArg(sql::Statement& st, std::size_t i, const Value& v)
     if (v.isNumber()) {
         sql::Value& cell = st.parameter(i + 1);
         const double d = v.toDouble();
-        if (std::floor(d) == d && std::fabs(d) <= 9007199254740991.0)
+        if (isSqlInteger(d))
             cell.setInteger(std::int64_t(d));
+        else if (std::isnan(d))
+            cell = sql::Value();
         else
             cell.setReal(d);
         return;
@@ -341,6 +418,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
             auto options = sql::Database::configure();
             if (!d->temp.empty())
                 options.durable(false);  // an in-memory database is gone at close: nothing to flush at a commit
+            options.flushDriveCache(false);  // as SQLite: `PRAGMA fullfsync = ON` asks for it
             options.readOnly(ci.arg(1).toBool());
             options.createIfMissing(ci.arg(2).isUndefined() ? true : ci.arg(2).toBool());
             try {
@@ -476,7 +554,82 @@ void installSqliteNatives(Runtime& rt, Value& native)
         }
         return st->counts;
     }, 0);
+    /// Keeps the callbacks of a SQL function; those of the one it replaces go.
+    auto keep = [](Db& d, const std::string& name, int argc, std::shared_ptr<Callbacks> f) {
+        std::string key = name + "/" + std::to_string(argc);
+        for (char& c : key)
+            c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+        std::shared_ptr<Callbacks>& slot = d.functions[key];
+        if (slot)
+            slot->clear();
+        slot = std::move(f);
+    };
+    auto optionsFrom = [](int flags) {
+        sql::FunctionOptions o;
+        o.deterministic = (flags & 1) != 0;
+        o.directOnly = (flags & 2) != 0;
+        return o;
+    };
+    def(ctx, n, "defineFunction", [&ctx, dbOf, keep, optionsFrom](CallInfo& ci) -> Value {
+        auto d = dbOf(ci);
+        dropRead(*d);
+        return guarded(ci, [&]() -> Value {
+            const std::string name = ci.arg(1).toString();
+            const int argc = ci.arg(2).toInt(), flags = ci.arg(3).toInt();
+            const bool safe = (flags & 4) != 0;
+            auto f = std::make_shared<Callbacks>();
+            f->fn = ci.arg(4);
+            d->db.createFunction(name, argc, [&ctx, f, safe](const sql::Value* const* args, int count, sql::Value& out) {
+                out = toSql(callJs(ctx, f->fn, nullptr, args, count, safe));
+            }, optionsFrom(flags));
+            keep(*d, name, argc, f);
+            return Value::undefined();
+        });
+    }, 5);
+    def(ctx, n, "defineAggregate", [&ctx, dbOf, keep, optionsFrom](CallInfo& ci) -> Value {
+        auto d = dbOf(ci);
+        dropRead(*d);
+        return guarded(ci, [&]() -> Value {
+            const std::string name = ci.arg(1).toString();
+            const int argc = ci.arg(2).toInt(), flags = ci.arg(3).toInt();
+            const bool safe = (flags & 4) != 0;
+            auto f = std::make_shared<Callbacks>();
+            f->start = ci.arg(4);
+            f->fn = ci.arg(5);
+            f->inverse = ci.arg(6);
+            f->result = ci.arg(7);
+            sql::FunctionOptions o = optionsFrom(flags);
+            o.window = f->inverse.isFunction();
+            d->db.createAggregate(name, argc, [&ctx, f, safe] { return std::make_unique<JsAggregate>(ctx, f, safe); }, o);
+            keep(*d, name, argc, f);
+            return Value::undefined();
+        });
+    }, 8);
+    def(ctx, n, "setHook", [&ctx, dbOf](CallInfo& ci) -> Value {
+        auto d = dbOf(ci);
+        return guarded(ci, [&]() -> Value {
+            if (d->hook)
+                *d->hook = Value();
+            d->hook.reset();
+            if (!ci.arg(1).isFunction()) {
+                d->db.setUpdateHook(nullptr);
+                return Value::undefined();
+            }
+            auto fn = d->hook = std::make_shared<Value>(ci.arg(1));
+            const bool safe = ci.arg(2).toBool();
+            d->db.setUpdateHook([&ctx, fn, safe](sql::RowChange change, std::string_view schema, std::string_view table, std::int64_t rowid) {
+                fn->call({Value(int(change)), ctx.text(table), safe ? ctx.bigInt64(rowid) : Value(double(rowid)), ctx.text(schema)});
+            });
+            return Value::undefined();
+        });
+    }, 3);
     rt.atShutdown([st] {
+        for (auto& [id, d] : st->dbs) {
+            for (auto& [name, f] : d->functions)
+                f->clear();
+            if (d->hook)
+                *d->hook = Value();
+        }
         st->counts = Value();
         st->countsData = nullptr;
         st->cells.clear();

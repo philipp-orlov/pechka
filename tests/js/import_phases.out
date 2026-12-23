@@ -1,0 +1,18 @@
+true 3 string
+true
+bad.mjs SyntaxError ERR_SOURCE_PHASE_NOT_DEFINED Source phase import object is not defined for module 'other.mjs'
+unused is removed
+cjs runs
+waits runs
+start [object Deferred Module] undefined
+leaf runs
+heavy runs
+4 3 5 [ "default", "h", "w" ] true 6
+true
+at the first use
+at the first use
+b 7
+c 7
+a
+ERR_SOURCE_PHASE_NOT_DEFINED
+exit 0

@@ -39,53 +39,75 @@ for (const [name, value] of [['eventLoopUtilization', eventLoopUtilization], ['t
     Object.defineProperty(web.Performance.prototype, name, { value, writable: true, configurable: true });
 }
 
+/// Counts values in the buckets of an HDR histogram, as node: a bucket's values have their first `figures` digits in common.
 class RecordableHistogram {
-    constructor() { this.reset(); }
-    reset() { this._values = []; this.min = 9223372036854776000; this.max = 0; this.mean = NaN; this.stddev = NaN; this.count = 0; this.exceeds = 0; }
+    constructor({ figures = 3 } = {}) {
+        this._bits = Math.ceil(Math.log2(2 * 10 ** figures)) - 1;
+        this.reset();
+    }
+    reset() { this._counts = new Map(); this.count = 0; this.exceeds = 0; }  // the lowest value of a bucket -> how many
+    _size(v) { return 2 ** Math.max(0, Math.floor(Math.log2(v)) - this._bits); }
+    _add(v, count) {
+        const low = v - v % this._size(v);
+        this._counts.set(low, (this._counts.get(low) || 0) + count);
+        this.count += count;
+    }
     record(v) {
         const n = Number(v);
         if (!(n >= 1)) throw new RangeError('The value of "val" is out of range. It must be >= 1 && <= 9007199254740991.');
-        this._values.push(n);
-        this.count = this._values.length;
-        if (n < this.min) this.min = n;
-        if (n > this.max) this.max = n;
-        const sum = this._values.reduce((a, b) => a + b, 0);
-        this.mean = sum / this.count;
-        this.stddev = Math.sqrt(this._values.reduce((a, b) => a + (b - this.mean) ** 2, 0) / this.count);
+        this._add(Math.floor(n), 1);
     }
     recordDelta() {
         const now = process.hrtime.bigint();
         if (this._last !== undefined) this.record(Number(now - this._last) || 1);
         this._last = now;
     }
+    _sorted() { return [...this._counts].sort((a, b) => a[0] - b[0]); }
+    _high(low) { return low + this._size(low) - 1; }
+    get min() { return this.count ? Math.min(...this._counts.keys()) : 9223372036854776000; }
+    get max() { return this.count ? this._high(Math.max(...this._counts.keys())) : 0; }
+    /// The sum of f(the middle of a bucket) over the values.
+    _sum(f) {
+        let sum = 0;
+        for (const [low, count] of this._counts) sum += count * f(low + Math.floor(this._size(low) / 2));
+        return sum;
+    }
+    get mean() { return this._sum((v) => v) / this.count; }
+    get stddev() {
+        const mean = this.mean;
+        return Math.sqrt(this._sum((v) => (v - mean) ** 2) / this.count);
+    }
     percentile(p) {
-        if (!this._values.length) return 0;
-        const sorted = this._values.slice().sort((a, b) => a - b);
-        return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
+        let left = Math.max(1, Math.floor((p / 100) * this.count + 0.5));
+        for (const [low, count] of this._sorted()) if ((left -= count) <= 0) return this._high(low);
+        return 0;
     }
+    /// The percentiles 0, 50, 75, 87.5, ... until the last bucket, and 100.
     get percentiles() {
-        const m = new Map();
-        for (const p of [0, 50, 75, 87.5, 93.75, 96.875, 98.4375, 99.21875, 100]) if (this.count) m.set(p, this.percentile(p || 0.0001));
-        return m;
+        const out = new Map(), buckets = this._sorted();
+        let p = 0, at = 0, low = 0, seen = 0;
+        while (seen < this.count) {
+            while (at === 0 || (100 * seen) / this.count < p) {
+                low = buckets[at][0];
+                seen += buckets[at++][1];
+            }
+            out.set(p, low);
+            p += 100 / 2 ** (Math.floor(Math.log2(100 / (100 - p))) + 1);
+        }
+        return out.set(100, low);
     }
-    get minBigInt() { return BigInt(Math.round(this.min)); }
-    get maxBigInt() { return BigInt(Math.round(this.max)); }
+    get minBigInt() { return BigInt(this.min); }
+    get maxBigInt() { return BigInt(this.max); }
     get countBigInt() { return BigInt(this.count); }
-    add(other) { for (const v of other._values) this.record(v); }
+    add(other) { for (const [low, count] of other._counts) this._add(low, count); }
 }
-const createHistogram = () => new RecordableHistogram();
+const createHistogram = (options) => new RecordableHistogram(options);
 
 class IntervalHistogram extends RecordableHistogram {
     constructor(resolution) { super(); this._resolution = resolution; this._timer = null; }
     enable() {
         if (this._timer) return false;
-        let last = process.hrtime.bigint();
-        this._timer = setInterval(() => {
-            const now = process.hrtime.bigint();
-            const late = Number(now - last) - this._resolution * 1e6;
-            last = now;
-            this.record(Math.max(1, late));
-        }, this._resolution);
+        this._timer = setInterval(() => this.recordDelta(), this._resolution);  // the time between two samples
         if (this._timer.unref) this._timer.unref();
         return true;
     }

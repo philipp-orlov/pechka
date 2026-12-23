@@ -945,7 +945,8 @@ function parseOptions(url, options) {
     };
     if (!o.database) o.database = o.username;
     // tls: undefined, or the options of the TLS connection with the server's name.
-    o.tls = tls ? Object.assign(Object.create(null), { serverName: o.hostname }, typeof tls === 'object' ? tls : null) : undefined;
+    o.tls = tls ? Object.assign(Object.create(null), { serverName: o.hostname },
+        tls instanceof Blob ? { ca: tls } : typeof tls === 'object' ? tls : null) : undefined;  // (a file: the authorities)
     o.prepare = options.prepare !== false;
     o.allowPublicKeyRetrieval = false;
     o.foundRows = false;
@@ -1181,8 +1182,12 @@ function beginArguments(opts, fn) {
 
 /// A transaction on a held connection: fn(tx), then COMMIT, or ROLLBACK when it throws.
 async function transact(conn, pool, opts, fn, prepared) {
-    const tx = makeSql(held(conn), pool, {});
-    let n = 0;
+    const inner = held(conn);
+    let n = 0, lost, over = false;
+    // A query of the transaction awaited after its end would run on a connection that others have.
+    const run = (q) => (over ? q._reject(clientError('cannot run a query after its transaction or savepoint ended', 'ERR_POSTGRES_INVALID_TRANSACTION_STATE')) : inner(q));
+    run.cancel = inner.cancel;
+    const tx = makeSql(run, pool, {});
     tx.savepoint = async (name, body) => {
         if (typeof name === 'function') { body = name; name = ''; }
         const id = 's' + ++n + (name ? '_' + name : '');
@@ -1206,11 +1211,18 @@ async function transact(conn, pool, opts, fn, prepared) {
         let r = await fn(tx);
         if (Array.isArray(r)) r = await Promise.all(r);
         // A distributed transaction is prepared under its name, for commitDistributed or rollbackDistributed.
-        await tx.unsafe(prepared === undefined ? 'COMMIT' : 'PREPARE TRANSACTION ' + distributedName(prepared));
+        const end = await tx.unsafe(prepared === undefined ? 'COMMIT' : 'PREPARE TRANSACTION ' + distributedName(prepared));
+        if (end.command === 'ROLLBACK') {
+            // A query failed and the program went on: the server ends such a transaction with a rollback.
+            lost = clientError('COMMIT was rolled back by the server because the transaction was already aborted', 'ERR_POSTGRES_COMMIT_ROLLED_BACK');
+            throw lost;
+        }
         return r;
     } catch (e) {
-        if (!conn.closed) await tx.unsafe('ROLLBACK').catch(() => {});
+        if (!conn.closed && e !== lost) await tx.unsafe('ROLLBACK').catch(() => {});
         throw e;
+    } finally {
+        over = true;
     }
 }
 /// The name of a distributed transaction as a literal; as Bun, one with a quote is refused.

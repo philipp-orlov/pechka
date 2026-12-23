@@ -23,6 +23,8 @@ function isPathSpecifier(s) {
     return s.startsWith('/');
 }
 /// An absolute path as its file: URL.
+const diagnostics = require('internal/diagnostics');
+
 function fileUrlOf(p) {
     if (kWindows) return require('node/url').pathToFileURL(p).href;
     return 'file://' + encodeURI(p).replace(/[?#]/g, encodeURIComponent);
@@ -54,7 +56,7 @@ const nodeBuiltins = {
     _stream_readable: 'node/_stream_readable', _stream_transform: 'node/_stream_transform', _stream_wrap: 'node/_stream_wrap',
     _stream_writable: 'node/_stream_writable', _tls_common: 'node/_tls_common', _tls_wrap: 'node/_tls_wrap',
 };
-const bunBuiltins = { bun: 'bun/bun_module', 'bun:test': 'bun/test', 'bun:sqlite': 'bun/sqlite', 'bun:ffi': 'bun/ffi', 'bun:jsc': 'bun/jsc' };
+const bunBuiltins = { bun: 'bun/bun_module', 'bun:bundle': 'bun/bundle', 'bun:test': 'bun/test', 'bun:sqlite': 'bun/sqlite', 'bun:ffi': 'bun/ffi', 'bun:jsc': 'bun/jsc' };
 // Packages Bun answers from inside: ws and undici always, detect-libc when none is installed.
 bunBuiltins.ws = 'node/ws';
 bunBuiltins.undici = 'node/undici';
@@ -82,39 +84,11 @@ function builtinId(specifier) {
     return null;
 }
 
-// ---- mock.module (bun:test): a module replaced by what a factory gives ----
-const mocks = new Map();  // id (a path or a builtin's name) -> the mock's module record
+// ---- the module mocks of `pechka test` (internal/module_mocks) ----
+let mocking = null;  // what it does at each step of a module; null outside a test run
 
-/// A record whose exports are `value`; ES importers see `value.default` as the default when it has one.
-function mockRecord(id, value) {
-    const m = new Module(id, null);
-    m.kind = 'cjs';
-    m.exports = value;
-    m.state = kEvaluated;
-    m.loaded = true;
-    m.mock = true;
-    return m;
-}
-
-function mockModule(specifier, factory, fromFile) {
-    if (typeof factory !== 'function') throw new TypeError('mock.module(specifier, factory): factory must be a function');
-    let id;
-    try { id = resolve(String(specifier), fromFile, true); } catch { id = path.resolve(path.dirname(fromFile), String(specifier)); }
-    const value = factory();
-    if (value && typeof value.then === 'function') throw new TypeError('mock.module: the factory must return the module, not a promise');
-    const loaded = registry.get(id) || builtinCache.get(id);
-    if (loaded && !loaded.mock) {
-        // Loaded already: its exports and namespace change in place, so that earlier imports see the mock.
-        if (loaded.exports && typeof loaded.exports === 'object') Object.assign(loaded.exports, value);
-        if (loaded.ns) {
-            for (const k of Object.keys(value)) Object.defineProperty(loaded.ns, k, { get: () => value[k], enumerable: true, configurable: true });
-        }
-    }
-    mocks.set(id, mockRecord(id, value));
-}
-
-function loadBuiltin(id) {
-    const mocked = mocks.get(id);
+function loadBuiltin(id, parent) {
+    const mocked = mocking !== null && mocking.find(id, parent);
     if (mocked) return mocked;
     let m = builtinCache.get(id);
     if (m) return m;
@@ -135,7 +109,7 @@ function loadBuiltin(id) {
 }
 
 // ---- resolution ----
-const kExtensions = ['.tsx', '.jsx', '.ts', '.mjs', '.js', '.cjs', '.json'];
+let kExtensions = ['.tsx', '.jsx', '.ts', '.mjs', '.js', '.cjs', '.json'];
 const kindCache = new Map();
 const packageJsonCache = new Map();
 
@@ -241,8 +215,13 @@ function tryExtensions(p) {
 function tryDirectory(dir, conditions) {
     const pj = readPackageJson(dir);
     if (pj) {
-        for (const field of conditions.has('import') ? ['module', 'main'] : ['main']) {
+        // As Bun: "main", then the index file, then "module".
+        for (const field of mainFields || (conditions.has('browser') && conditions.has('import') ? ['module', 'main'] : ['main', 'module'])) {
             const main = pj[field];
+            if (field === 'module' && mainFields === null && typeof pj.main !== 'string') {
+                const f = tryIndex(dir);
+                if (f) return f;
+            }
             if (typeof main === 'string' && main) {
                 const p = path.resolve(dir, main);
                 const f = tryFile(p) || tryExtensions(p) || (kind(p) === 2 && tryIndex(p));
@@ -349,13 +328,143 @@ function notFound(specifier, from, esm, kind) {
 }
 
 function conditionsFor(esm) { return esm ? kImportConditions : kRequireConditions; }
-const kImportConditions = new Set(['bun', 'import', 'node', 'module', 'default']);
-const kRequireConditions = new Set(['bun', 'require', 'node', 'module', 'default']);
+const kImportConditions = new Set(['bun', 'import', 'node', 'node-addons', 'module', 'default']);
+const kRequireConditions = new Set(['bun', 'require', 'node', 'node-addons', 'module', 'default']);
 
-/// specifier -> builtin id, or an absolute file path. `conds`: other conditions than the runtime's (the bundler's for a
-/// browser).
+// ---- tsconfig.json's "paths" and "baseUrl" ----
+const aliasCache = new Map();  // directory -> { paths: [[before *, after *, targets]], pathsBase, baseUrl }, or null
+
+/// A config with those it extends under it: { paths, pathsBase, baseUrl, oldDecorators, metadata }.
+function readAliases(file, seen) {
+    const config = seen.has(file) ? null : readConfigJson(file);
+    if (config === null || typeof config !== 'object') return null;
+    seen.add(file);
+    const dir = path.dirname(file);
+    let out = { paths: undefined, pathsBase: undefined, baseUrl: undefined, oldDecorators: undefined, metadata: undefined };
+    for (const parent of config.extends === undefined ? [] : [].concat(config.extends)) {
+        let p = String(parent);
+        if (isPathSpecifier(p)) p = path.resolve(dir, p);
+        else {
+            for (let d = dir; ; d = path.dirname(d)) {
+                const at = path.join(d, 'node_modules', p);
+                if (kind(at) !== 0 || kind(at + '.json') === 1) { p = at; break; }
+                if (isRoot(d)) break;
+            }
+        }
+        if (kind(p) === 2) p = path.join(p, 'tsconfig.json');
+        else if (kind(p) !== 1) p += '.json';
+        const from = readAliases(p, seen);
+        if (from !== null) for (const k of Object.keys(out)) if (from[k] !== undefined) out[k] = from[k];
+    }
+    const o = config.compilerOptions || {};
+    if (typeof o.baseUrl === 'string') out.baseUrl = path.resolve(dir, o.baseUrl);
+    if (o.paths && typeof o.paths === 'object') {
+        out.paths = o.paths;
+        out.pathsBase = dir;
+    }
+    if (o.experimentalDecorators !== undefined) out.oldDecorators = o.experimentalDecorators === true;
+    if (o.emitDecoratorMetadata !== undefined) out.metadata = o.emitDecoratorMetadata === true;
+    return out;
+}
+
+/// The aliases of the nearest tsconfig.json (or jsconfig.json) above `dir`, or null. A package has none.
+function aliasesFor(dir) {
+    let found = aliasCache.get(dir);
+    if (found !== undefined) return found;
+    found = null;
+    if (path.basename(dir) !== 'node_modules') {
+        const file = tsconfig !== null ? tsconfig : [dir + kSep + 'tsconfig.json', dir + kSep + 'jsconfig.json'].find((f) => kind(f) === 1);
+        if (file !== undefined) {
+            const r = readAliases(file, new Set());
+            if (r !== null && (r.paths !== undefined || r.baseUrl !== undefined)) {
+                const paths = Object.keys(r.paths || {}).filter((k) => Array.isArray(r.paths[k])).map((k) => {
+                    const star = k.indexOf('*');
+                    return [star < 0 ? k : k.slice(0, star), star < 0 ? null : k.slice(star + 1), r.paths[k].map(String)];
+                });
+                // The exact names first, then the longest beginning.
+                paths.sort((a, b) => (a[1] === null ? 0 : 1) - (b[1] === null ? 0 : 1) || b[0].length - a[0].length);
+                found = { paths, base: r.baseUrl || r.pathsBase, baseUrl: r.baseUrl };
+            }
+        } else if (!isRoot(dir)) found = aliasesFor(path.dirname(dir));
+    }
+    aliasCache.set(dir, found);
+    return found;
+}
+
+/// The targets of `specifier` in "paths", with what its * stands for in them; null when it has none.
+function pathTargets(aliases, specifier) {
+    for (const [before, after, targets] of aliases.paths) {
+        if (after === null ? specifier !== before : !(specifier.startsWith(before) && specifier.endsWith(after) && specifier.length >= before.length + after.length)) continue;
+        const star = after === null ? '' : specifier.slice(before.length, specifier.length - after.length);
+        return targets.map((t) => t.replace('*', () => star));
+    }
+    return null;
+}
+
+function resolveAlias(aliases, specifier, conditions) {
+    for (const target of pathTargets(aliases, specifier) || []) {
+        const f = resolvePath(path.resolve(aliases.base, target), conditions) || (isPathSpecifier(target) ? null : builtinId(target));
+        if (f) return f;
+    }
+    return aliases.baseUrl === undefined ? null : resolvePath(path.resolve(aliases.baseUrl, specifier), conditions);
+}
+
+/// For import.meta.glob: the pattern that an alias (tsconfig.json's, or "imports" of package.json) stands for, as
+/// [directory, pattern], or null.
+function aliasOf(pattern, dir) {
+    if (pattern[0] === '#') {
+        const scope = packageScope(dir);
+        const target = scope && scope[1].imports ? resolveMap(scope[1].imports, pattern, kImportConditions) : undefined;
+        if (typeof target === 'string') return [scope[0], target];
+    }
+    const aliases = aliasesFor(dir);
+    if (aliases === null) return null;
+    const targets = pathTargets(aliases, pattern);
+    if (targets !== null && targets.length !== 0) return [aliases.base, targets[0]];
+    return aliases.baseUrl === undefined ? null : [aliases.baseUrl, pattern];
+}
+
+/// A specifier's path and its query ("?x#y", or '').
+function splitQuery(specifier) {
+    const q = specifier.indexOf('?');
+    if (q <= 0 || (path.isAbsolute(specifier) && kind(specifier) === 1)) return [specifier, ''];
+    return [specifier.slice(0, q), specifier.slice(q)];
+}
+
+/// specifier -> builtin id, or an absolute file path with the specifier's query. `conds`: other conditions than the
+/// runtime's (the bundler's for a browser).
 function resolve(specifier, fromFile, esm, conds) {
     if (typeof specifier !== 'string') throw new TypeError('The module specifier must be a string');
+    const [id, query] = resolveParts(specifier, fromFile, esm, conds);
+    return path.isAbsolute(id) ? id + query : id;
+}
+
+const realFiles = new Map();
+/// The file that `id` leads to over symbolic links: a module is known by that name, and finds its own imports from there.
+function realOf(id) {
+    if (preserveSymlinks || !path.isAbsolute(id)) return id;
+    let real = realFiles.get(id);
+    if (real === undefined) {
+        real = fsn.realpath(id);
+        if (typeof real !== 'string') real = id;
+        realFiles.set(id, real);
+    }
+    return real;
+}
+
+/// What a specifier names, and its query.
+function resolveParts(specifier, fromFile, esm, conds) {
+    const [name, query] = splitQuery(String(specifier));
+    if (query === '') return [realOf(resolveName(name, fromFile, esm, conds)), ''];
+    try {
+        return [realOf(resolveName(name, fromFile, esm, conds)), query];
+    } catch (e) {
+        if (e instanceof internal.require('internal/messages').ResolveMessage) throw notFound(String(specifier), fromFile || process.cwd(), esm);
+        throw e;
+    }
+}
+
+function resolveName(specifier, fromFile, esm, conds) {
     const b = builtinId(specifier);
     if (b) return b;
     const fromDir = fromFile ? path.dirname(fromFile) : process.cwd();
@@ -368,6 +477,11 @@ function resolve(specifier, fromFile, esm, conds) {
         if (f) return f;
         throw notFound(specifier, fromFile || fromDir, esm);
     }
+    const aliases = aliasesFor(fromDir);
+    if (aliases !== null) {
+        const f = resolveAlias(aliases, specifier, conditions);
+        if (f) return f;
+    }
     if (specifier.startsWith('#')) {
         const scope = packageScope(fromDir);
         if (scope && scope[1].imports) {
@@ -377,7 +491,7 @@ function resolve(specifier, fromFile, esm, conds) {
                     const f = resolvePath(path.resolve(scope[0], target), conditions);
                     if (f) return f;
                 } else {
-                    return resolve(target, scope[0] + kSep + 'package.json', esm, conds);
+                    return resolveName(target, scope[0] + kSep + 'package.json', esm, conds);
                 }
             }
         }
@@ -442,9 +556,9 @@ function resolvePackage(dir, pj, subpath, conditions) {
 const kNew = 0, kLinked = 1, kEvaluating = 2, kEvaluated = 3, kErrored = 4;
 
 class Module {
-    constructor(id, parent) {
-        this.id = id;
-        this.filename = id;
+    constructor(id, parent, query = '') {
+        this.id = id + query;
+        this.filename = id + query;
         this.path = id ? path.dirname(id) : '.';
         this.exports = {};
         this.parent = parent;
@@ -459,11 +573,13 @@ class Module {
         this.promise = null;
         this.error = undefined;
         this.isMain = false;
+        if (query !== '') Object.defineProperty(this, '_query', { value: query });
         // The Bun.ModuleGraph a module is of (bun/module_graph); the program's own modules have none.
         this.graph = parent ? parent.graph : undefined;
     }
     require(id) { return makeRequire(this)(id); }
     _compile(content, filename) {
+        require('internal/code_strings').refuse();
         compileInto(this, content, filename);
         evaluate(this);
     }
@@ -488,6 +604,9 @@ Module.syncBuiltinESMExports = () => {};
 Module.findSourceMap = () => undefined;
 Module.Module = Module;
 
+/// The file of a module: its filename without the query of the import.
+function fileOf(m) { return m._query === undefined ? m.filename : m.filename.slice(0, -m._query.length); }
+
 function nodeModulePaths(from) {
     const out = [];
     from = path.resolve(from);
@@ -499,17 +618,52 @@ function nodeModulePaths(from) {
 }
 
 const kTsExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
+const kJsExtensions = new Set(['.js', '.mjs', '.cjs']);
+
+let onRead = null;  // `--watch`: takes each file that is loaded
 
 function readSource(filename) {
+    if (onRead !== null) onRead(filename);
     const text = fsn.readFile(filename, true);
     if (typeof text === 'number') throw require('internal/errors').uvException(text, 'open', filename);
     return text;
+}
+
+/// A script without an extension, or the code of `-e`, is TSX, as in Bun: what is no JavaScript is made JavaScript.
+function compileBare(source, filename, dir) {
+    try {
+        return [native.compile(source, filename, false, kScriptParams), source];
+    } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        const pragma = (source.includes('@jsx') ? '' : jsxPragmaFor(dir)) + (process.env.NODE_ENV !== 'production' ? '/* @jsxDev */' : '');
+        try {
+            source = native.transpile(source.startsWith('#!') ? source.replace(/^.*/, () => pragma) : pragma + source, filename + '.tsx', true, false, false, null).code;
+        } catch (e) {
+            e.message = e.message.replace(filename + '.tsx', () => filename);
+            throw e;
+        }
+        return [native.compile(source, filename, false, kScriptParams), source];
+    }
+}
+
+/// The engine reads the JSX settings from pragmas; those of the nearest tsconfig.json go in front, on line 1, and, as Bun
+/// outside production, the development form (jsxDEV from jsx-dev-runtime).
+function withJsx(source, filename) {
+    let pragma = source.includes('@jsx') ? '' : jsxPragmaFor(path.dirname(filename));
+    if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
+    return pragma === '' ? source : source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
 }
 
 /// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs. `as`: the extension
 /// to read it by, when it is not the file's (a plugin names a loader).
 function compileInto(m, source, filename, as) {
     const ext = as || path.extname(filename);
+    const glob = require('internal/import_glob');
+    if (glob.mayCall(source)) {
+        const r = glob.expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || native.compile(source, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        source = r.source;
+        m.globs = r.replaced;
+    }
     if (ext === '.json' || ext === '.toml' || ext === '.yaml' || ext === '.yml' || ext === '.html') {
         // Data files, as Bun imports them: the parsed value is the default export (and module.exports).
         m.kind = 'json';
@@ -517,15 +671,17 @@ function compileInto(m, source, filename, as) {
         m.dataFormat = ext;
         return;
     }
-    if (ext === '.jsx' || ext === '.tsx') {
-        // The engine reads the JSX settings from pragmas; those of the nearest tsconfig.json go in front, on line 1,
-        // and, as Bun outside production, the development form (jsxDEV from jsx-dev-runtime).
-        let pragma = source.includes('@jsx') ? '' : jsxPragmaFor(path.dirname(filename));
-        if (process.env.NODE_ENV !== 'production') pragma += '/* @jsxDev */';
-        if (pragma) source = source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
+    if (mocking !== null) {
+        const r = mocking.hoist(source, filename, (text) => ext === '.mjs' || ext === '.mts' || native.compile(text, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        if (r !== null) { source = r.source; m.lazy = r.lazy; }
+    }
+    if (ext === '.jsx' || ext === '.tsx') source = withJsx(source, filename);
+    if (kTsExtensions.has(ext) && source.includes('@')) {
+        const pragma = decoratorPragmaFor(path.dirname(filename));
+        if (pragma) source = source.startsWith('#!') ? source.replace('\n', () => '\n' + pragma) : pragma + source;
     }
     // A file with macro imports: their calls are run now (internal/macros).
-    if (source.includes('macro') && /\bwith\s*\{\s*type\s*:\s*["']macro["']/.test(source)) {
+    if (!noMacros && source.includes('macro') && /\bwith\s*\{\s*type\s*:\s*["']macro["']/.test(source)) {
         source = require('internal/macros').expand(source, (specifier) => {
             const dep = moduleFor(specifier, m, true);
             if (evaluate(dep)) native.drainJobs();
@@ -534,10 +690,20 @@ function compileInto(m, source, filename, as) {
     }
     // (A graph's `globals` are more names of the module's scope.)
     const params = m.graph ? m.graph.params : kScriptParams;
-    let compiled = native.compile(source, filename, kTsExtensions.has(ext), params);
+    let compiled, jsx = ext === '.jsx' || ext === '.tsx';
+    try {
+        compiled = ext === '' && !m.graph ? compileBare(source, filename, path.dirname(filename))[0]
+            : native.compile(source, filename, kTsExtensions.has(ext), params, jsx);
+    } catch (e) {
+        // JSX in a .js file, as Bun reads it. (The error of code that is wrong in another way is the first one.)
+        if (!(e instanceof SyntaxError) || !kJsExtensions.has(ext) || !source.includes('<')) throw e;
+        const pragma = withJsx(source, filename);
+        try { compiled = native.compile(pragma, filename, false, params, true); } catch { throw e; }
+        [source, jsx] = [pragma, true];
+    }
     // A .mjs or .mts file is an ES module (strict) with no import or export in it too.
     if (!compiled.isModule && (ext === '.mjs' || ext === '.mts'))
-        compiled = native.compile(source + '\nexport {};', filename, kTsExtensions.has(ext), params);
+        compiled = native.compile(source + '\nexport {};', filename, kTsExtensions.has(ext), params, jsx);
     m.info = compiled;
     m.kind = compiled.isModule ? 'esm' : 'cjs';
     if (m.kind === 'esm') link(m);
@@ -571,9 +737,17 @@ const jsxPragmas = new Map();
 /// The JSX settings of the nearest tsconfig.json (or jsconfig.json) above `dir`, as a pragma comment; '' for the
 /// engine's default (the automatic runtime from react, as Bun).
 function jsxPragmaFor(dir) {
+    if (jsxOptions !== null) {
+        const { runtime, factory, fragment, importSource } = jsxOptions;
+        const words = [`@jsxRuntime ${runtime === 'classic' || runtime === 'react' || (runtime === undefined && factory) ? 'classic' : 'automatic'}`];
+        if (factory) words.push('@jsx ' + factory);
+        if (fragment) words.push('@jsxFrag ' + fragment);
+        if (importSource) words.push('@jsxImportSource ' + importSource);
+        return `/* ${words.join(' ')} */`;
+    }
     if (jsxPragmas.has(dir)) return jsxPragmas.get(dir);
     let pragma = '';
-    const config = readConfigJson(path.join(dir, 'tsconfig.json')) || readConfigJson(path.join(dir, 'jsconfig.json'));
+    const config = tsconfig !== null ? readConfigJson(tsconfig) : readConfigJson(path.join(dir, 'tsconfig.json')) || readConfigJson(path.join(dir, 'jsconfig.json'));
     if (config) {
         const o = config.compilerOptions || {};
         const words = [];
@@ -594,11 +768,28 @@ function jsxPragmaFor(dir) {
     return pragma;
 }
 
+const decoratorPragmas = new Map();
+/// "experimentalDecorators" and "emitDecoratorMetadata" of the nearest tsconfig.json above a TypeScript file, as the
+/// comment that the engine reads; '' for standard decorators.
+function decoratorPragmaFor(dir) {
+    let pragma = decoratorPragmas.get(dir);
+    if (pragma === undefined) {
+        const file = [dir + kSep + 'tsconfig.json', dir + kSep + 'jsconfig.json'].find((f) => kind(f) === 1);
+        if (file !== undefined) pragma = decoratorPragma(readAliases(file, new Set()) || {});
+        else pragma = isRoot(dir) ? '' : decoratorPragmaFor(path.dirname(dir));
+        decoratorPragmas.set(dir, pragma);
+    }
+    return pragma;
+}
+function decoratorPragma({ oldDecorators, metadata }) {
+    return !oldDecorators ? '' : metadata ? '/* @experimentalDecorators @emitDecoratorMetadata */' : '/* @experimentalDecorators */';
+}
+
 /// The record for `filename`, compiled and (ES) linked; made on first use.
 // ---- Bun.plugin (run time): modules by name, files loaded by a callback, path specifiers resolved by one ----
 const pluginModules = new Map();  // specifier -> callback
-const pluginLoads = [];           // [filter, callback]: files
-const pluginResolves = [];        // [filter, callback]: specifiers that are paths
+const pluginLoads = [];           // [filter, callback, namespace]: files, and modules of a namespace of the plugin's
+const pluginResolves = [];        // [filter, callback]: specifiers
 const kPluginExtensions = { js: '.js', jsx: '.jsx', ts: '.ts', tsx: '.tsx', json: '.json', toml: '.toml', yaml: '.yaml' };
 
 /// What a plugin's callback gave, now: a promise is run to its end here (the jobs it waits for run now). A module is
@@ -623,18 +814,47 @@ function pluginRecord(id, result, parent) {
     const loader = result.loader === undefined ? 'js' : result.loader;
     let m;
     if (loader === 'object') {
-        m = mockRecord(id, result.exports);
-        m.mock = false;
+        m = new Module(id, null);
+        m.exports = result.exports;
+        m.state = kEvaluated;
+        m.loaded = true;
         m.objectLoader = true;  // its `default` key is the default export
     } else {
         if (!Object.prototype.hasOwnProperty.call(kPluginExtensions, loader))
             throw new Error('Expected loader to be one of "js", "jsx", "object", "ts", "tsx", "toml", "yaml", "json", "xml", or "md"');
+        require('internal/code_strings').refuse();
         const contents = result.contents;
         m = new Module(id, parent || null);
         compileInto(m, typeof contents === 'string' ? contents : Buffer.from(contents.buffer || contents, contents.byteOffset, contents.byteLength).toString(), id, kPluginExtensions[loader]);
     }
     registry.set(id, m);
     return m;
+}
+
+/// The module that a plugin's onLoad makes of `path`, or undefined when none takes it: one that gives undefined lets the
+/// next have the file. `id` is the module's name.
+function pluginLoaded(namespace, path, id, parent) {
+    for (let i = 0; i < pluginLoads.length; i++) {
+        const [filter, callback, of] = pluginLoads[i];
+        if (of !== namespace || !filter.test(path)) continue;
+        const result = pluginResult(callback(namespace === 'file' ? { path } : { path, namespace }));
+        if (result !== undefined) return pluginRecord(id, result, parent);
+    }
+    return undefined;
+}
+
+/// What the plugins make of a specifier: the module of a namespace of theirs, or the specifier to go on with.
+function pluginResolved(specifier, parent) {
+    for (let i = 0; i < pluginResolves.length; i++) {
+        if (!pluginResolves[i][0].test(specifier)) continue;
+        const r = pluginResult(pluginResolves[i][1]({ path: specifier, importer: parent ? parent.filename : '' }));
+        if (r === null || typeof r !== 'object' || typeof r.path !== 'string') continue;
+        specifier = r.namespace === undefined || r.namespace === 'file' ? r.path : r.namespace + ':' + r.path;
+        break;
+    }
+    const colon = specifier.indexOf(':');
+    if (colon <= 0) return specifier;
+    return registry.get(specifier) || pluginLoaded(specifier.slice(0, colon), specifier.slice(colon + 1), specifier, parent) || specifier;
 }
 
 function plugin(options) {
@@ -655,7 +875,7 @@ function plugin(options) {
         onLoad(constraints, callback) {
             const filter = filterOf('onLoad', constraints);
             if (typeof callback !== 'function') throw new TypeError('onLoad() expects second argument to be a function');
-            if (constraints.namespace === undefined || constraints.namespace === 'file') pluginLoads.push([filter, callback]);
+            pluginLoads.push([filter, callback, constraints.namespace === undefined ? 'file' : String(constraints.namespace)]);
             return this;
         },
         onResolve(constraints, callback) {
@@ -674,27 +894,133 @@ plugin.clearAll = function clearAll() {
     pluginResolves.length = 0;
 };
 
-function load(filename, parent) {
-    const mocked = mocks.get(filename);
+// ---- how a file is read ----
+/// By its extension; a file of another one is its path.
+const kLoaders = { '.js': '.js', '.cjs': '.cjs', '.mjs': '.mjs', '.jsx': '.jsx', '.ts': '.ts', '.tsx': '.tsx', '.mts': '.mts', '.cts': '.cts', '.node': '.node',
+    '.json': '.json', '.jsonc': 'jsonc', '.json5': 'json5', '.toml': '.toml', '.yaml': '.yaml', '.yml': '.yml', '.xml': 'xml', '.html': '.html',
+    '.txt': 'text', '.text': 'text', '.md': 'md', '.markdown': 'md', '.css': 'css', '.module.css': 'cssModule' };
+/// By the `type` attribute of the import.
+const kTypes = { js: '.js', jsx: '.jsx', ts: '.ts', tsx: '.tsx', json: '.json', jsonc: 'jsonc', json5: 'json5', toml: '.toml', yaml: '.yaml', xml: 'xml', html: '.html',
+    text: 'text', md: 'md', css: 'css', file: 'file', base64: 'file', dataurl: 'file', wasm: 'file', bytes: 'bytes', sqlite: 'sqlite', empty: 'css' };
+/// By the query of the import.
+const kQueries = { '?raw': 'text', '?url': 'file', '?inline': 'dataurl', '?init': 'init', '?worker': 'worker' };
+
+function loaderOf(filename, query, type, esm) {
+    if (type !== undefined && Object.hasOwn(kTypes, type)) return kTypes[type];
+    if (query !== '' && Object.hasOwn(kQueries, query)) return kQueries[query];
+    const ext = path.extname(filename);
+    // The longest extension that has a loader: ".module.css" before ".css".
+    const base = path.basename(filename);
+    for (let at = base.indexOf('.', 1); at >= 0 && at < base.length - ext.length; at = base.indexOf('.', at + 1))
+        if (Object.hasOwn(kLoaders, base.slice(at))) return kLoaders[base.slice(at)];
+    if (Object.hasOwn(kLoaders, ext)) return kLoaders[ext];
+    // require() of a package's file without an extension is code, as in Node.
+    return ext === '' && !esm && filename.includes(kSep + 'node_modules' + kSep) ? '.js' : 'file';
+}
+
+/// The value of a file that is no code, by its loader. A loader in `kNamed` gives an object's keys as exports too.
+const kValues = {
+    text: (file) => readSource(file),
+    file: (file) => file,
+    css: () => ({}),
+    cssModule: (file) => require('internal/css_modules').readModule(file),
+    jsonc: (file) => require('bun/json_formats').JSONC.parse(readSource(file)),
+    json5: (file) => require('bun/json_formats').JSON5.parse(readSource(file)),
+    xml: (file) => require('bun/xml').XML.parse(readSource(file)),
+    '.toml': (file) => require('bun/toml').parse(readSource(file)),
+    '.yaml': (file) => require('bun/yaml').parse(readSource(file)),
+    md: (file) => require('bun/markdown').markdown.html(readSource(file)),
+    bytes: (file) => new Uint8Array(require('node/fs').readFileSync(file)),
+    sqlite: (file) => new (require('bun/sqlite').Database)(file),
+    dataurl(file) {
+        const bytes = require('node/fs').readFileSync(file);
+        const start = 'data:' + require('bun/mime').mimeOf(file).replace(/;charset=utf-8$/, '');
+        const base64 = ';base64,' + bytes.toString('base64');
+        const text = bytes.toString();
+        if (!Buffer.from(text).equals(bytes)) return start + base64;
+        const plain = ',' + text.replace(/[%#"\x00-\x20\x7f-\u{10ffff}]/gu, encodeURIComponent);
+        return start + (plain.length <= base64.length ? plain : base64);
+    },
+    init(file) {
+        return async (imports) => (await WebAssembly.instantiate(require('node/fs').readFileSync(file), imports || {})).instance;
+    },
+    worker(file) {
+        return function (options) { return new Worker(file, options); };
+    },
+};
+kValues['.yml'] = kValues['.yaml'];
+
+// ---- what the options of the command line change (internal/options) ----
+let mainFields = null, tsconfig = null, preserveSymlinks = false, noMacros = false, replacing = false, jsxOptions = null;
+/// `o`: { replace, loaders, conditions, extensions, mainFields, tsconfig, noAddons, preserveSymlinks, noMacros, jsx }. The text
+/// of what is wrong with it, if something is.
+function configure(o) {
+    if (o.replace) { native.setReplacements(o.replace[0], o.replace[1]); replacing = true; }
+    for (const [ext, name] of o.loaders || []) {
+        if (!Object.hasOwn(kTypes, name)) return `invalid loader "${name}", expected one of:\n${Object.keys(kTypes).map((k) => '-  ' + k).join('\n')}`;
+        kLoaders[ext] = kTypes[name];
+    }
+    for (const set of [kImportConditions, kRequireConditions]) {
+        if (o.noAddons) set.delete('node-addons');
+        for (const c of o.conditions || []) set.add(c);
+    }
+    if (o.extensions) kExtensions = o.extensions;
+    if (o.mainFields) mainFields = o.mainFields;
+    if (o.tsconfig) tsconfig = o.tsconfig;
+    if (o.jsx) jsxOptions = o.jsx;
+    preserveSymlinks = o.preserveSymlinks;
+    noMacros = o.noMacros;
+    return undefined;
+}
+
+const kNamed = new Set(['cssModule', 'jsonc', 'json5', 'xml', '.toml', '.yaml', '.yml']);
+
+/// The module of a file that is no code.
+function readValue(m, how, file) {
+    let value;
+    try { value = kValues[how](file); } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        throw internal.require('internal/messages').buildMessage(e.message.replace(/^\w+ Parse error: /, ''), 'error', { file });
+    }
+    m.kind = 'json';
+    m.exports = value;
+    m.state = kEvaluated;
+    m.loaded = true;
+    const ns = m.ns = emptyNamespace();
+    const named = kNamed.has(how) && value !== null && typeof value === 'object';
+    if (!named && how !== 'text' && how !== 'md' && how !== 'bytes') Object.defineProperty(ns, '__esModule', { value: true, enumerable: true });
+    if (how === 'sqlite') Object.defineProperty(ns, 'db', { value, enumerable: true });
+    Object.defineProperty(ns, 'default', { value, enumerable: true });
+    if (named && !Array.isArray(value))
+        for (const k of Object.keys(value)) if (k !== 'default') Object.defineProperty(ns, k, { value: value[k], enumerable: true });
+    m.isValue = true;  // require() gives the namespace
+}
+
+/// The record for `filename` as an import with `query` and the attribute `type` sees it.
+function load(filename, parent, query = '', type = undefined, esm = true) {
+    const mocked = mocking !== null && mocking.find(filename, parent);
     if (mocked) return mocked;
     if (parent && parent.graph) return loadInGraph(filename, parent);
-    let m = registry.get(filename);
+    const how = loaderOf(filename, query, type, esm), id = filename + query;
+    // (An import that a `type` has read in another way is a module of its own.)
+    const typed = type !== undefined && how !== loaderOf(filename, query, undefined, esm);
+    const key = typed ? id + '\0' + how : id;
+    let m = registry.get(key);
     if (m) return m;
-    for (let i = 0; i < pluginLoads.length; i++) {
-        if (!pluginLoads[i][0].test(filename)) continue;
-        m = pluginRecord(filename, pluginResult(pluginLoads[i][1]({ path: filename })), parent);
-        Module._cache[filename] = m;
+    if (!typed && pluginLoads.length !== 0 && (m = pluginLoaded('file', filename, id, parent)) !== undefined) {
+        Module._cache[id] = m;
         return m;
     }
-    m = new Module(filename, parent);
-    registry.set(filename, m);
-    Module._cache[filename] = m;
+    m = new Module(filename, parent, query);
+    registry.set(key, m);
+    if (!typed) Module._cache[id] = m;
     if (parent && parent.children) parent.children.push(m);
     try {
-        compileInto(m, readSource(filename), filename);
+        if (Object.hasOwn(kValues, how)) readValue(m, how, filename);
+        else compileInto(m, readSource(filename), filename, how);
     } catch (e) {
-        registry.delete(filename);
-        delete Module._cache[filename];
+        registry.delete(key);
+        if (!typed) delete Module._cache[id];
         throw e;
     }
     return m;
@@ -725,26 +1051,112 @@ function importInGraph(graph, specifier) {
     return p ? p.then(() => namespaceOf(m)) : Promise.resolve(namespaceOf(m));
 }
 
-function moduleFor(specifier, parent, esm) {
+function moduleFor(specifier, parent, esm, type) {
     if (pluginModules.size !== 0 && pluginModules.has(specifier))
         return registry.get(specifier) || pluginRecord(specifier, pluginResult(pluginModules.get(specifier)()), parent);
-    if (pluginResolves.length !== 0 && isPathSpecifier(specifier)) {
-        // A specifier that is a path may be sent elsewhere (Bun asks its run time plugins about these only).
-        for (let i = 0; i < pluginResolves.length; i++) {
-            if (!pluginResolves[i][0].test(specifier)) continue;
-            const r = pluginResult(pluginResolves[i][1]({ path: specifier, importer: parent ? parent.filename : '' }));
-            if (r !== null && typeof r === 'object' && typeof r.path === 'string') {
-                specifier = r.path;
-                break;
-            }
-        }
+    if (typeof specifier !== 'string') throw new TypeError('The module specifier must be a string');
+    if (pluginResolves.length !== 0 || pluginLoads.length !== 0) {
+        const r = pluginResolved(specifier, parent);
+        if (typeof r !== 'string') return r;
+        specifier = r;
     }
-    const id = resolve(specifier, parent && parent.filename, esm);
-    if (!path.isAbsolute(id)) return loadBuiltin(id);
-    return load(id, parent);
+    let id, query;
+    try { [id, query] = resolveParts(specifier, parent && fileOf(parent), esm); } catch (e) {
+        const mocked = mocking !== null && parent ? mocking.virtual(specifier, parent) : undefined;
+        if (mocked === undefined) throw e;
+        return mocked;
+    }
+    const m = path.isAbsolute(id) ? load(id, parent, query, type || undefined, esm) : loadBuiltin(id, parent);
+    if (mocking !== null) mocking.used(parent, m);
+    return m;
 }
 
 // ---- ES modules ----
+function importFrom(from, specifier, options, phase) {
+    const tracing = diagnostics.tracing('module.import');
+    if (tracing === null) return importNow(from, specifier, options, phase);
+    return tracing.tracePromise(importNow, { __proto__: null, parentURL: fileUrlOf(fileOf(from)), url: specifier }, undefined, from, specifier, options, phase);
+}
+function importNow(from, specifier, options, phase) {
+    return new Promise((resolve, reject) => {
+        try {
+            const attributes = options === undefined || options === null ? undefined : options.with;
+            const dep = moduleInPhase(String(specifier), from, attributes ? attributes.type : undefined, phase);
+            const p = evaluate(dep);
+            if (p && mocking !== null) mocking.importing(p);
+            if (p) p.then(() => resolve(seenBy(dep)), reject);
+            else resolve(seenBy(dep));
+        } catch (e) {
+            reject(e);
+        }
+    });
+}
+
+/// The module of an import: `import source` and `import defer` get a record of their own, whose `ns` is what they give.
+function moduleInPhase(specifier, from, type, phase) {
+    if (phase === 'source') return sourceOf(specifier, from);
+    const m = moduleFor(specifier, from, true, type);
+    return phase === 'defer' ? deferredOf(m) : m;
+}
+
+const sources = new Map();  // file -> the record of its `import source`
+/// `import source`: the WebAssembly.Module of a .wasm file. No other module has a source.
+function sourceOf(specifier, from) {
+    const id = resolveParts(specifier, fileOf(from), true)[0];
+    let m = sources.get(id);
+    if (m) return m;
+    if (path.extname(id) !== '.wasm') {
+        const e = new SyntaxError(`Source phase import object is not defined for module '${path.isAbsolute(id) ? fileUrlOf(id) : id}'`);
+        e.code = 'ERR_SOURCE_PHASE_NOT_DEFINED';
+        throw e;
+    }
+    m = new Module(id, null);
+    m.kind = 'phase';
+    m.ns = new WebAssembly.Module(require('node/fs').readFileSync(id));
+    m.state = kEvaluated;
+    sources.set(id, m);
+    return m;
+}
+
+/// `import defer`: a namespace whose first use runs the module. What cannot wait (`eagerOf`) runs with the import.
+function deferredOf(target) {
+    if (target.deferred) return target.deferred;
+    const m = target.deferred = new Module(target.id, null);
+    m.kind = 'phase';
+    m.deps = [target];
+    const now = () => {
+        if (target.state === kEvaluating) throw new TypeError(`${target.filename}: the deferred module cannot be evaluated now`);
+        evaluate(target);
+        return namespaceOf(target);
+    };
+    // (Not for a symbol, and not for `then`, so that a promise can be resolved with the namespace.)
+    const asks = (key) => typeof key === 'string' && key !== 'then';
+    m.ns = new Proxy(Object.defineProperty(Object.create(null), Symbol.toStringTag, { value: 'Deferred Module' }), {
+        get: (t, key) => (asks(key) ? now()[key] : t[key]),
+        set: () => false,
+        has: (t, key) => (asks(key) ? key in now() : key in t),
+        deleteProperty: (t, key) => !(asks(key) && key in now()),
+        defineProperty: () => false,
+        ownKeys: () => [...Object.keys(now()).filter((key) => key !== 'then').sort(), Symbol.toStringTag],
+        getOwnPropertyDescriptor(t, key) {
+            if (!asks(key)) return Reflect.getOwnPropertyDescriptor(t, key);
+            const ns = now();
+            return key in ns ? { value: ns[key], writable: true, enumerable: true, configurable: true } : undefined;
+        },
+    });
+    return m;
+}
+
+/// The modules of `m` that `import defer` runs at once: a module with top-level await, and all that is not an ES module.
+function eagerOf(m, seen, out) {
+    if (seen.has(m)) return out;
+    seen.add(m);
+    if (m.state === kEvaluated) return out;
+    if (m.state === kErrored || m.kind !== 'esm' || m.info.isAsync) out.push(m);
+    else if (m.state !== kEvaluating) for (const dep of m.deps) eagerOf(dep, seen, out);
+    return out;
+}
+
 class ModuleHost {
     constructor(m) { this.m = m; }
     export(list) {
@@ -752,34 +1164,24 @@ class ModuleHost {
         for (let i = 0; i < list.length; i += 2)
             Object.defineProperty(ns, list[i], { get: list[i + 1], enumerable: true, configurable: true });
     }
-    import(specifier, options) {
-        const from = this.m;
-        return new Promise((resolve, reject) => {
-            try {
-                const dep = moduleFor(String(specifier), from, true);
-                const p = evaluate(dep);
-                if (p) p.then(() => resolve(namespaceOf(dep)), reject);
-                else resolve(namespaceOf(dep));
-            } catch (e) {
-                reject(e);
-            }
-        });
-    }
+    import(specifier, options) { return importFrom(this.m, specifier, options); }
+    importDefer(specifier, options) { return importFrom(this.m, specifier, options, 'defer'); }
+    importSource(specifier, options) { return importFrom(this.m, specifier, options, 'source'); }
     get meta() {
-        const m = this.m;
+        const m = this.m, file = fileOf(m);
         const meta = {
-            url: fileUrlOf(m.filename),
-            path: m.filename,
+            url: fileUrlOf(file) + (m._query || ''),
+            path: file,
             dir: m.path,
-            file: path.basename(m.filename),
+            file: path.basename(file),
             dirname: m.path,
-            filename: m.filename,
+            filename: file,
             main: m.isMain,
             resolve: (s) => {
                 s = String(s);
                 let r;
                 try {
-                    r = resolve(s, m.filename, true);
+                    r = resolve(s, file, true);
                 } catch (e) {
                     // A path that names no file is still a URL, as in Bun.
                     if (s.startsWith('node:') || s.startsWith('bun:')) return s;
@@ -789,8 +1191,10 @@ class ModuleHost {
                 return path.isAbsolute(r) ? (kWindows ? fileUrlOf(r) : 'file://' + r) : r;
             },
             require: makeRequire(m),
-            env: process.env,
+            env: mocking !== null ? mocking.metaEnv() : process.env,
         };
+        if (m.hoistedImports) Object.defineProperty(meta, 'hoistedImports', { value: m.hoistedImports });
+        if (m.globs) meta.glob = require('internal/import_glob').glob;
         Object.defineProperty(this, 'meta', { value: meta });
         return meta;
     }
@@ -814,14 +1218,9 @@ function link(m) {
     m.ns = emptyNamespace();
     m.state = kLinked;
     const info = m.info;
-    m.deps = info.requests.map((r) => {
-        const dep = moduleFor(r.specifier, m, true);
-        if (r.type === 'json' && dep.kind !== 'json') {
-            const e = new TypeError(`Module "${dep.id}" is not of type "json"`);
-            throw e;
-        }
-        return dep;
-    });
+    const depOf = (r) => moduleInPhase(r.specifier, m, r.type, r.phase);
+    if (m.lazy) mocking.lazyDeps(m, depOf);
+    else m.deps = info.requests.map(depOf);
     for (const e of info.exports) {
         if (e.request < 0) continue;
         const dep = m.deps[e.request];
@@ -850,6 +1249,7 @@ function exportNames(m, seen) {
         for (const s of m.info.stars) for (const n of exportNames(m.deps[s], seen)) if (n !== 'default') out.push(n);
         return out;
     }
+    if (m.kind === 'mock') return mocking.namesOf(m.mock);
     if (m.kind === 'builtin' || m.kind === 'cjs') {
         if (m.state !== kEvaluated) evaluate(m);
         const ex = m.exports;
@@ -857,6 +1257,9 @@ function exportNames(m, seen) {
     }
     return [];
 }
+
+/// The namespace that a module importing `m` gets: a mock's says which name its factory left out.
+function seenBy(m) { return m.kind === 'mock' ? m.seen : namespaceOf(m); }
 
 /// The namespace object an import of `m` sees.
 function namespaceOf(m) {
@@ -876,7 +1279,7 @@ function namespaceOf(m) {
     if (m.state !== kEvaluated && m.state !== kEvaluating) evaluate(m);
     const ns = emptyNamespace();
     const ex = m.exports;
-    const interop = ex && (ex.__esModule || m.mock || m.objectLoader) && Object.prototype.hasOwnProperty.call(ex, 'default') && (m.kind !== 'builtin' || ex.__esModule);
+    const interop = ex && (ex.__esModule || m.objectLoader) && Object.prototype.hasOwnProperty.call(ex, 'default') && (m.kind !== 'builtin' || ex.__esModule);
     Object.defineProperty(ns, 'default', { get: () => (interop ? m.exports.default : m.exports), enumerable: true });
     if (ex !== null && (typeof ex === 'object' || typeof ex === 'function')) {
         for (const k of Object.keys(ex)) {
@@ -905,9 +1308,10 @@ function namespaceOf(m) {
 /// Run `m` and what it imports, depth first. Undefined when everything ran now; a promise when a module awaits at its
 /// top level.
 function evaluate(m) {
-    if (m.state === kEvaluated) return m.promise || undefined;
+    if (m.state === kEvaluated) return undefined;
     if (m.state === kErrored) throw m.error;
-    if (m.state === kEvaluating) return undefined;  // a cycle: it is further up this chain
+    if (m.state === kEvaluating) return m.promise || undefined;  // it awaits, or it is further up this chain (a cycle)
+    if (m.kind === 'mock') return m.run();
     m.state = kEvaluating;
     try {
         if (m.kind === 'json') {
@@ -929,6 +1333,11 @@ function evaluate(m) {
             finish(m);
             return undefined;
         }
+        if (m.kind === 'phase') {  // (`import defer`)
+            const waits = eagerOf(m.deps[0], new Set(), []).map(evaluate).filter((p) => p !== undefined);
+            if (waits.length === 0) return finish(m);
+            return m.promise = Promise.all(waits).then(() => finish(m), (e) => { fail(m, e); throw e; });
+        }
         let pending = null;
         for (const dep of m.deps) {
             const p = evaluate(dep);
@@ -939,7 +1348,7 @@ function evaluate(m) {
             const args = [m.graph ? Object.assign(new ModuleHost(m), m.graph.globals) : new ModuleHost(m)];
             for (const i of m.info.imports) {
                 const dep = m.deps[i.request];
-                args.push(namespaceOf(dep));
+                args.push(seenBy(dep));
             }
             const r = fn.apply(undefined, args);
             if (m.info.isAsync) return r.then(() => finish(m), (e) => fail(m, e));
@@ -980,8 +1389,10 @@ function runCommonJS(m) {
 }
 
 function makeRequire(m) {
-    const require = function require(specifier) {
+    const load = (specifier) => {
         const dep = moduleFor(specifier, m, false);
+        if (dep.kind === 'mock') return mocking.required(dep.mock);
+        if (dep.isValue || (dep.kind === 'json' && dep._query !== undefined)) return namespaceOf(dep);
         if (dep.kind === 'builtin') return dep.exports;
         if (dep.kind === 'esm') {
             const p = evaluate(dep);
@@ -995,6 +1406,10 @@ function makeRequire(m) {
         if (dep.state !== kEvaluated && dep.state !== kEvaluating) evaluate(dep);
         return dep.exports;
     };
+    const require = function require(specifier) {
+        const tracing = diagnostics.tracing('module.require');
+        return tracing === null ? load(specifier) : tracing.traceSync(load, { __proto__: null, parentFilename: m.filename, id: specifier }, undefined, specifier);
+    };
     require.resolve = function resolveFn(specifier, options) {
         if (options && options.paths) {
             for (const p of options.paths) {
@@ -1002,7 +1417,7 @@ function makeRequire(m) {
             }
         }
         try {
-            return resolve(specifier, m.filename, false);
+            return resolve(specifier, fileOf(m), false);
         } catch (e) {
             if (e instanceof internal.require('internal/messages').ResolveMessage) throw notFound(String(specifier), m.filename, false, 'require-resolve');
             throw e;
@@ -1033,6 +1448,7 @@ function runMain(file) {
         e.code = 'ERR_MODULE_NOT_FOUND';
         throw e;
     }
+    filename = realOf(filename);
     process.argv[1] = filename;
     const m = new Module(filename, null);
     m.isMain = true;
@@ -1079,19 +1495,45 @@ function loadFile(filename) {
     return evaluate(m);
 }
 
-function runEval(source) {
-    const filename = path.join(process.cwd(), '[eval]');
+/// Loads the modules of --preload, one after the other: a promise when one of them awaits.
+function preload(list) {
+    const from = path.join(process.cwd(), '[preload]');
+    const next = (i) => {
+        for (; i < list.length; i++) {
+            let m;
+            const spec = !isPathSpecifier(list[i]) && kind(path.resolve(list[i])) === 1 ? './' + list[i] : list[i];
+            try { m = moduleFor(spec, new Module(from, null), true); } catch (e) {
+                if (!(e instanceof internal.require('internal/messages').ResolveMessage) || e.specifier !== spec) throw e;
+                internal.require('internal/options').wrong(`preload not found "${list[i]}"`);
+            }
+            const r = evaluate(m);
+            if (r) return r.then(() => next(i + 1));
+        }
+        return undefined;
+    };
+    return next(0);
+}
+
+/// `print`: the value of the code is asked for (-p).
+function runEval(source, name = '[eval]', print = false) {
+    const filename = path.join(process.cwd(), name);
     const m = new Module(filename, null);
     m.isMain = true;
     mainModule = m;
-    const compiled = native.compile(source, '[eval]', false, kScriptParams);
+    const glob = require('internal/import_glob');
+    if (glob.mayCall(source)) {
+        const r = glob.expand(source, filename, module.exports, () => compileBare(source, name, process.cwd())[0].isModule);
+        source = r.source;
+        m.globs = r.replaced;
+    }
+    const [compiled, code] = compileBare(source, name, process.cwd());
     if (compiled.isModule) {
         m.info = compiled;
+        if (print) try { m.info = native.compile(`export default (${source}\n)`, name, false, kScriptParams); } catch {}  // (one expression)
         m.kind = 'esm';
         link(m);
-        const r = evaluate(m);
-        if (r) r.catch((e) => internal.onUncaught(e));
-        return undefined;
+        const r = evaluate(m), value = () => (print ? m.ns.default : undefined);
+        return r ? r.then(value, (e) => internal.onUncaught(e)) : value();
     }
     // A script: its value is that of its last statement, in the global scope as with `node -e`.
     globalThis.require = makeRequire(m);
@@ -1099,8 +1541,17 @@ function runEval(source) {
     globalThis.exports = m.exports;
     globalThis.__filename = filename;
     globalThis.__dirname = m.path;
-    return native.evalScript(source, '[eval]');
+    // What `import()` calls is a parameter of a module's function; a script has it from the global scope.
+    if (code.includes('import')) Object.defineProperty(globalThis, '%module', { value: new ModuleHost(m), configurable: true });
+    return native.evalScript(replacing ? native.transpile(code, name, false, false, false, null, false, true).code : code, name);
 }
 
-module.exports = { Module, resolve, runMain, runStandalone, runEval, loadFile, mockModule, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, listDirectories, packageScope,
-    conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins), importInGraph, scriptParams: kScriptParams };
+module.exports = { watchReads(fn) { onRead = fn; }, configure, preload, Module, resolve, resolveParts, aliasOf, aliasesFor, runMain, runStandalone, runEval, loadFile, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, decoratorPragmaFor, decoratorPragma, readConfigJson, listDirectories, packageScope,
+    conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins), importInGraph, scriptParams: kScriptParams,
+    /// For internal/module_mocks.
+    setMocking(hooks) {
+        mocking = hooks;
+        bunBuiltins.vitest = 'bun/vitest';
+        bunBuiltins['@jest/globals'] = 'bun/test';
+    },
+    get internals() { return { registry, builtinCache, Module, States: { kNew, kLinked, kEvaluating, kEvaluated, kErrored }, load, evaluate, namespaceOf, seenBy, exportNames }; } };

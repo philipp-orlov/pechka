@@ -1,4 +1,4 @@
-// Bun.Cookie and Bun.CookieMap (match-bun.md T13-09) as Bun 1.3 makes them: values URI-encoded, SameSite=Lax and
+// Bun.Cookie and Bun.CookieMap (match-bun.md T13-09) as Bun 1.5 makes them: values URI-encoded, SameSite=Lax and
 // Path=/ by default, attributes in Bun's order; a CookieMap remembers what was set or deleted for
 // toSetCookieHeaders().
 'use strict';
@@ -16,8 +16,37 @@ function httpDate(d) {
 
 function decode(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
+/// A cookie-value of RFC 6265: what came from a cookie string and has this form is written back as it is.
+const kValueRe = /^(?:[!#-+\--:<-[\]-~]*|"[!#-+\--:<-[\]-~]*")$/;
+
+/// The name, the value and the attributes of a cookie string.
+function fieldsOf(text) {
+    const parts = text.split(';');
+    const first = parts.shift();
+    const eq = first.indexOf('=');
+    const o = { name: (eq < 0 ? first : first.slice(0, eq)).trim(), value: eq < 0 ? '' : first.slice(eq + 1).trim() };
+    for (const part of parts) {
+        const e = part.indexOf('=');
+        const k = (e < 0 ? part : part.slice(0, e)).trim().toLowerCase();
+        const v = e < 0 ? '' : part.slice(e + 1).trim();
+        if (k === 'domain') o.domain = v;
+        else if (k === 'path') o.path = v;
+        else if (k === 'expires') o.expires = new Date(v);
+        else if (k === 'max-age') o.maxAge = Number(v);
+        else if (k === 'secure') o.secure = true;
+        else if (k === 'httponly') o.httpOnly = true;
+        else if (k === 'samesite') o.sameSite = v.toLowerCase();
+        else if (k === 'partitioned') o.partitioned = true;
+    }
+    return o;
+}
+
 class Cookie {
+    #value;
+    #written = false;  // the value is the text of a cookie string, and goes back as it is
     constructor(name, value, options) {
+        const parsed = arguments.length === 1 && typeof name === 'string';
+        if (parsed) name = fieldsOf(name);
         if (name !== null && typeof name === 'object') {
             options = name;
             value = name.value;
@@ -27,8 +56,9 @@ class Cookie {
         if (!kNameRe.test(name)) throw new TypeError('Invalid cookie name: contains invalid characters');
         const o = options || {};
         this.name = name;
-        this.value = value === undefined ? '' : String(value);
-        this.domain = o.domain === undefined ? null : String(o.domain);
+        this.#value = value === undefined ? '' : String(value);
+        this.#written = parsed && kValueRe.test(this.#value);
+        this.domain = o.domain === undefined || o.domain === null ? null : String(o.domain);
         this.path = o.path === undefined ? '/' : String(o.path);
         this.expires = o.expires === undefined || o.expires === null ? undefined : o.expires instanceof Date ? o.expires : new Date(o.expires);
         this.maxAge = o.maxAge === undefined ? undefined : Number(o.maxAge);
@@ -37,35 +67,19 @@ class Cookie {
         this.sameSite = o.sameSite === undefined ? 'lax' : String(o.sameSite).toLowerCase();
         this.partitioned = Boolean(o.partitioned);
     }
-    static parse(text) {
-        const parts = String(text).split(';');
-        const first = parts.shift();
-        const eq = first.indexOf('=');
-        const name = (eq < 0 ? first : first.slice(0, eq)).trim();
-        const value = eq < 0 ? '' : decode(first.slice(eq + 1).trim());
-        const o = {};
-        for (const part of parts) {
-            const e = part.indexOf('=');
-            const k = (e < 0 ? part : part.slice(0, e)).trim().toLowerCase();
-            const v = e < 0 ? '' : part.slice(e + 1).trim();
-            if (k === 'domain') o.domain = v;
-            else if (k === 'path') o.path = v;
-            else if (k === 'expires') o.expires = new Date(v);
-            else if (k === 'max-age') o.maxAge = Number(v);
-            else if (k === 'secure') o.secure = true;
-            else if (k === 'httponly') o.httpOnly = true;
-            else if (k === 'samesite') o.sameSite = v.toLowerCase();
-            else if (k === 'partitioned') o.partitioned = true;
-        }
-        return new Cookie(name, value, o);
+    get value() { return this.#value; }
+    set value(v) {
+        this.#value = String(v);
+        this.#written = false;
     }
+    static parse(text) { return new Cookie(String(text)); }
     static from(name, value, options) { return new Cookie(name, value, options); }
     isExpired() {
         if (this.maxAge !== undefined && this.maxAge <= 0) return true;
         return this.expires !== undefined && this.expires.getTime() <= Date.now();
     }
     serialize() {
-        let s = `${this.name}=${encodeURIComponent(this.value)}`;
+        let s = `${this.name}=${this.#written ? this.#value : encodeURIComponent(this.#value)}`;
         if (this.domain !== null) s += `; Domain=${this.domain}`;
         if (this.path) s += `; Path=${this.path}`;
         if (this.expires !== undefined) s += `; Expires=${httpDate(this.expires)}`;
@@ -78,6 +92,9 @@ class Cookie {
         return s;
     }
     toString() { return this.serialize(); }
+    [Symbol.for('nodejs.util.inspect.custom')]() {
+        return '[Object: null prototype] {\n' + Object.entries(this.toJSON()).map(([k, v]) => '  "' + k + '": ' + Bun.inspect(v) + ',\n').join('') + '}';
+    }
     toJSON() {
         const o = { name: this.name, value: this.value };
         if (this.domain !== null) o.domain = this.domain;

@@ -74,6 +74,36 @@ EventEmitter.prototype.emit = function emit(type, ...args) {
     return true;
 };
 
+/// emitter.emit(type), emit(type, a) and emit(type, a, b) for the modules of node, with no array of arguments: most of
+/// their events have no listener, or one. (Not for 'error'.)
+internal.emit0 = function emit0(emitter, type) {
+    if (emitter.emit !== EventEmitter.prototype.emit || emitter[kCapture]) return emitter.emit(type);
+    const events = emitter._events, handler = events === undefined ? undefined : events[type];
+    if (handler === undefined) return false;
+    if (typeof handler === 'function') { handler.call(emitter); return true; }
+    const listeners = handler.slice();
+    for (let i = 0; i < listeners.length; ++i) listeners[i].call(emitter);
+    return true;
+};
+internal.emit1 = function emit1(emitter, type, a) {
+    if (emitter.emit !== EventEmitter.prototype.emit || emitter[kCapture]) return emitter.emit(type, a);
+    const events = emitter._events, handler = events === undefined ? undefined : events[type];
+    if (handler === undefined) return false;
+    if (typeof handler === 'function') { handler.call(emitter, a); return true; }
+    const listeners = handler.slice();
+    for (let i = 0; i < listeners.length; ++i) listeners[i].call(emitter, a);
+    return true;
+};
+internal.emit2 = function emit2(emitter, type, a, b) {
+    if (emitter.emit !== EventEmitter.prototype.emit || emitter[kCapture]) return emitter.emit(type, a, b);
+    const events = emitter._events, handler = events === undefined ? undefined : events[type];
+    if (handler === undefined) return false;
+    if (typeof handler === 'function') { handler.call(emitter, a, b); return true; }
+    const listeners = handler.slice();
+    for (let i = 0; i < listeners.length; ++i) listeners[i].call(emitter, a, b);
+    return true;
+};
+
 function addCatch(that, promise, type, args) {
     if (typeof promise.then !== 'function') return;
     promise.then(undefined, (err) => {

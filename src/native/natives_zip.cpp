@@ -626,6 +626,7 @@ void installZipNatives(Runtime& rt, Value& native)
         std::string scratch, out;
         const std::string_view data = viewOf(ci.arg(1), scratch);
         zip::Options o = optionsOf(ci, 2);
+        o.threads = unsigned(os::usableCores());
         paramsOf(ci.arg(6), o);
         if (zip::deflate(zip::Format(ci.arg(0).toInt()), data, out, o) != zip::Status::Ok)
             ci.fail(script::ErrorCode::Exception, "deflate failed");

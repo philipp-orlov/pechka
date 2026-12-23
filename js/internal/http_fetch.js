@@ -7,6 +7,7 @@ const nclient = native.client;
 
 const kRedirects = new Set([301, 302, 303, 307, 308]);
 const kNoExtra = Object.freeze({});
+const kAgent = internal.userAgent || 'Bun/1.5.0';
 
 /// The request's headers as Bun 1.4.5 sends them: the caller's, names in lower case, then the defaults it left out
 /// (connection, user-agent, accept, host, and accept-encoding for fetch), then content-length. Also whether the
@@ -14,7 +15,7 @@ const kNoExtra = Object.freeze({});
 function outgoingHeaders(user, host, encoding, bodyLength, agent = true) {
     if (user.length === 0 && agent) {
         // None of the caller's (most fetches): the defaults, with no set of names.
-        const out = ['connection', 'keep-alive', 'user-agent', 'Bun/1.4.5', 'accept', '*/*', 'host', host];
+        const out = ['connection', 'keep-alive', 'user-agent', kAgent, 'accept', '*/*', 'host', host];
         if (encoding !== null) out.push('accept-encoding', encoding);
         if (bodyLength !== null) out.push('content-length', String(bodyLength));
         return [out, true];
@@ -32,7 +33,7 @@ function outgoingHeaders(user, host, encoding, bodyLength, agent = true) {
         out.push(k, v);
     }
     if (!have.has('connection')) out.push('connection', 'keep-alive');
-    if (agent && !have.has('user-agent')) out.push('user-agent', 'Bun/1.4.5');
+    if (agent && !have.has('user-agent')) out.push('user-agent', kAgent);
     if (agent && !have.has('accept')) out.push('accept', '*/*');
     if (!have.has('host')) out.push('host', host);
     if (encoding !== null && !have.has('accept-encoding')) out.push('accept-encoding', encoding);
@@ -48,7 +49,8 @@ function hostHeader(hostname, port, defaultPort) {
 function fetchError(code, message, url) {
     // Bun's wording and codes.
     const tls = /^certificate verify failed: (.*)$/.exec(message || '');
-    let e;
+    let e = /^checkServerIdentity \d+$/.test(message || '') ? require('internal/tls_options').refusalOf(message) : undefined;
+    if (e !== undefined) return e;  // what the program's own check gave
     const E = native.fs.errno;  // the system's numbers (Windows numbers the network's errors its own way)
     if (code === E.EHOSTUNREACH && /^Unable to resolve the host/.test(message || '')) {
         let hostname = '';
@@ -68,21 +70,17 @@ function fetchError(code, message, url) {
         e = new Error('The operation timed out.');
         e.code = 'ETIMEDOUT';
     } else if (tls) {
-        e = new Error(message);
+        // OpenSSL's reason, as Bun names it.
+        e = new TypeError(tls[1].replace('self-signed', 'self signed'));
+        e.code = require('internal/tls_options').verifyCodeOf(tls[1]);
+        if (e.code === 'ERR_TLS_CERT_ALTNAME_INVALID')
+            e.message = `${e.code} fetching "${url}". For more information, pass \`verbose: true\` in the second argument to fetch()`;
+    } else if (code === E.EPROTO) {
+        e = new TypeError('EPROTO: The TLS handshake failed. Does the server speak TLS on this port?');
+        e.code = 'EPROTO';
     } else {
         e = new TypeError('ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()');
         e.code = 'ECONNRESET';
-    }
-    if (tls) {
-        // OpenSSL's reason, as Bun names it.
-        const reason = tls[1];
-        e.code = /self.signed certificate$/.test(reason) ? 'DEPTH_ZERO_SELF_SIGNED_CERT'
-            : /self.signed certificate in certificate chain/.test(reason) ? 'SELF_SIGNED_CERT_IN_CHAIN'
-            : /unable to get local issuer/.test(reason) ? 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'
-            : /hostname mismatch|IP address mismatch/.test(reason) ? 'ERR_TLS_CERT_ALTNAME_INVALID'
-            : /has expired/.test(reason) ? 'CERT_HAS_EXPIRED'
-            : 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
-        e.message = reason;
     }
     e.path = url;
     e.errno = e instanceof TypeError ? 0 : code;
@@ -127,10 +125,11 @@ function start(request, url, redirects, body) {
     let [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), decompress ? 'gzip, deflate, br, zstd' : 'identity',
         body === null ? null : body.length);
     // A Bun.FetchSession: its pool of connections, and its settings where the request has none.
-    let session, tlsOptions = extra.tls;
+    let session, scope, tlsOptions = extra.tls;
     if (extra.session !== undefined && extra.session !== null) {
         const sessions = require('bun/fetch_session');
         const s = sessions.stateOf(extra.session);
+        scope = s;
         session = sessions.poolOf(s);
         if (!tlsOptions) tlsOptions = s.tls;
         if (!s.keepAlive) {
@@ -142,6 +141,8 @@ function start(request, url, redirects, body) {
     }
     // `tls: { rejectUnauthorized: false }` (Bun), or NODE_TLS_REJECT_UNAUTHORIZED=0: no certificate check.
     const insecure = tls && ((tlsOptions && tlsOptions.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
+    // Its own authorities, certificate or server name, or other default authorities: a pool of its own.
+    if (tls) session = require('internal/tls_options').poolFor(tlsOptions, scope, insecure) || session;
     let inflater = null;  // a gzip or deflate body: inflated as it comes
     return new Promise((resolve, reject) => {
         let incoming = null;  // the body of the response being received

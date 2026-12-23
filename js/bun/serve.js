@@ -2,8 +2,10 @@
 // C++ without entering JavaScript; the rest come here as a Request.
 'use strict';
 
-const { Request, Response, Headers, requestFromServer } = require('web/fetch_types');
+const { Blob, Request, Response, Headers, requestFromServer } = require('web/fetch_types');
 const { readAll, ReadableStream } = require('web/streams');
+const { DOMException } = require('web/events');
+const { controlPayload } = require('web/websocket');
 const nserve = native.serve;
 const text = native.text;
 
@@ -33,35 +35,95 @@ function bodyBytesNow(response) {
 
 function flatHeaders(headers) {
     const out = [];
-    for (const [k, v] of headers) out.push(k, v);
+    for (const [k, v] of headers) if (k !== 'transfer-encoding') out.push(k, v);  // (the server frames the body itself)
     return out;
 }
 
-/// Bun.serve's `tls`: key and cert as strings, Buffers, BunFiles or arrays of them; { cert, key, passphrase } as PEM
-/// text, or null without tls. (An array of tls objects, for SNI, takes the first.)
-function tlsOptions(tls) {
-    if (Array.isArray(tls)) tls = tls[0];
-    if (!tls || typeof tls !== 'object') return null;
-    const pem = (v) => {
-        if (v === undefined || v === null) return '';
-        if (Array.isArray(v)) return v.map(pem).join('\n');
-        if (typeof v === 'string') return v;
-        if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return Buffer.from(v).toString('utf8');
-        if (typeof v === 'object' && typeof v.name === 'string') return require('node/fs').readFileSync(v.name, 'utf8');  // a BunFile
-        throw new TypeError('tls.key and tls.cert must be strings, Buffers, BunFiles or arrays of them');
-    };
-    const cert = pem(tls.cert), key = pem(tls.key);
-    if (!cert && !key) return null;
-    if (!cert || !key) throw new TypeError('tls needs both a cert and a key');
-    return { cert, key, passphrase: tls.passphrase === undefined ? '' : String(tls.passphrase) };
+/// One range of `bytes` in a Range header, as [start, end) of a file of `size` bytes; false when the file does not have it,
+/// null when the header asks for something else (several ranges, another unit): the whole file then.
+function rangeOf(header, size) {
+    const m = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header);
+    if (m === null || (m[1] === '' && m[2] === '')) return null;
+    if (m[1] === '') return Number(m[2]) === 0 || size === 0 ? false : [Math.max(0, size - Number(m[2])), size];
+    const first = Number(m[1]), last = m[2] === '' ? Infinity : Number(m[2]);
+    if (last < first) return null;
+    return first >= size ? false : [first, Math.min(last + 1, size)];
 }
+/// Whether an If-Range header (null: none) names the file as it is: its strong ETag, or the exact date of its last change.
+function fresh(header, etag, modified) {
+    if (header === null) return true;
+    header = header.trim();
+    if (header.startsWith('"')) return header === etag;
+    return modified !== null && !header.startsWith('W/') && Date.parse(header) === Date.parse(modified);
+}
+
+/// A chunk of a body's stream as bytes.
+function chunkBytes(value) {
+    if (value instanceof Uint8Array) return value;
+    if (typeof value === 'string') return text.encodeUtf8(value);
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    throw Object.assign(new TypeError('write() expects a string, ArrayBufferView, or ArrayBuffer'), { code: 'ERR_INVALID_ARG_TYPE' });
+}
+function joined(chunks) {
+    if (chunks.length === 1) return chunks[0];
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
+}
+
+/// Bun.serve's `tls` as the settings of the native side, or null without tls. Of an array of tls objects the first is the
+/// one for the clients whose name (SNI) no other has.
+function tlsOptions(tls) {
+    const { bunSettings, checkKeys, kVerify } = require('internal/tls_options');
+    const list = (Array.isArray(tls) ? tls : [tls]).map((one) => {
+        if (!one || typeof one !== 'object') return null;
+        const s = bunSettings(one);
+        if (s.cert === '' && s.key === '') return null;
+        if (s.cert === '' || s.key === '') throw new TypeError('tls needs both a cert and a key');
+        checkKeys(s);
+        const accept = one.rejectUnauthorized === false || (one.rejectUnauthorized === undefined && process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
+        s.verify = one.requestCert !== true ? kVerify.none : accept ? kVerify.report : kVerify.require;
+        return s;
+    });
+    if (list.length === 0 || list[0] === null) return null;
+    if (list.length > 1 && !list.every((s) => s !== null && s.serverName)) throw require('internal/errors').makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'SNI tls object must have a serverName');
+    return { ...list[0], names: list.length > 1 ? list : undefined };
+}
+
+/// Requests whose client may go away: number -> { controller, request, drained, gone }. An entry is made when `signal` is
+/// read, or when the body of the answer is a stream; it goes when the answer is complete.
+const watched = new Map();
+nserve.onStream((requestId, closed) => {
+    const w = watched.get(requestId);
+    if (w === undefined) return;
+    if (closed) {
+        const reason = new DOMException('The connection was closed.', 'AbortError');
+        w.closed = reason;
+        if (w.controller !== null) w.controller.abort(reason);
+        if (w.gone !== null) w.gone(reason);
+        if (w.gone === null) watched.delete(requestId);  // (its handler still works: nobody hears its answer)
+    }
+    if (w.drained !== null) { const go = w.drained; w.drained = null; go(); }
+});
+function watchedFor(requestId) {
+    let w = watched.get(requestId);
+    if (w === undefined) watched.set(requestId, (w = { controller: null, gone: null, drained: null, closed: null }));
+    return w;
+}
+Object.defineProperty(Request.prototype, '_served', { value(request, controller) {
+    if (nserve.watch(request._id)) watchedFor(request._id).controller = controller;
+}, configurable: true });
 
 function serve(options) {
     if (!options || typeof options !== 'object') throw new TypeError('Bun.serve needs an options object');
     let { fetch: fetchHandler, routes, error: errorHandler, websocket } = options;
     if (typeof fetchHandler !== 'function' && !routes) throw new TypeError('Bun.serve needs a fetch handler or routes');
     const env = process.env;
-    const port = options.port !== undefined ? Number(options.port) : env.BUN_PORT !== undefined ? Number(env.BUN_PORT) :
+    const port = options.port !== undefined ? Number(options.port) : internal.port !== undefined ? internal.port : env.BUN_PORT !== undefined ? Number(env.BUN_PORT) :
         env.PORT !== undefined ? Number(env.PORT) : env.NODE_PORT !== undefined ? Number(env.NODE_PORT) : 3000;
     const hostname = options.hostname || '0.0.0.0';
     // A unix domain socket: its path is where libhttp listens (sys::resolveListenAddress takes a path).
@@ -82,6 +144,7 @@ function serve(options) {
     let pageServer = null;  // the HTML routes' pages and files (bun/html_bundle), once there is one
     let pending = 0;
     let stopped = false;
+    let stopping = null, ended = null;  // stop()'s promise while the open connections go on, and what settles it
 
     const server = {
         get port() { return boundPort; },
@@ -93,9 +156,17 @@ function serve(options) {
         get id() { return options.id === undefined ? '' : String(options.id); },
         stop(closeActive) {
             if (stopped) return Promise.resolve();
-            stopped = true;
-            nserve.stop(id);
+            if (closeActive) {
+                stopped = true;
+                for (const ws of [...sockets.values()]) ws.close(1001);
+                nserve.stop(id);
+            } else if (stopping === null) {
+                // No connection is taken from now on; it is over when the open ones have ended.
+                stopping = new Promise((resolve) => { nserve.drain(id, () => { if (!stopped) { stopped = true; nserve.stop(id); } resolve(); }); ended = resolve; });
+            }
             if (unixPath) { try { require('node/fs').unlinkSync(unixPath); } catch {} }
+            if (!closeActive) return stopping;
+            if (ended !== null) ended();
             return Promise.resolve();
         },
         reload(newOptions) {
@@ -114,14 +185,22 @@ function serve(options) {
             const address = colon > 0 ? a.slice(0, colon).replace(/^\[|\]$/g, '') : a;
             return { address, port: colon > 0 ? Number(a.slice(colon + 1)) : 0, family: address.includes(':') ? 'IPv6' : 'IPv4' };
         },
-        timeout() {},
+        /// Seconds without traffic after which a streamed answer is cut; 0: never.
+        timeout(request, seconds) {
+            if (!(request instanceof Request) || request._id === undefined) return;
+            request._timeout = Math.max(0, Number(seconds) | 0);
+            nserve.streamTimeout(request._id, request._timeout);
+        },
         // Only while the fetch handler runs for an upgrade request, and at once (not after an await).
         upgrade(request, opts) {
             if (!upgrading || upgrading.request !== request || upgrading.result) return false;
             upgrading.result = opts || {};
             return true;
         },
-        publish(topic, data, compress) { return publish(topic, data, null); },
+        publish(topic, data, compress) {
+            if (arguments.length < 2) throw new TypeError('Missing argument');
+            return publish(topic, data, null);
+        },
         subscriberCount(topic) { const t = topics.get(String(topic)); return t ? t.size : 0; },
         [Symbol.dispose]() { server.stop(true); },
     };
@@ -138,18 +217,18 @@ function serve(options) {
             return;
         }
         if (response instanceof Response) {
-            send(requestId, response);
+            send(requestId, response, request);
             return;
         }
-        Promise.resolve(response).then((r) => settled(requestId, r), (e) => failure(e).then((x) => send(requestId, x)));
+        Promise.resolve(response).then((r) => settled(requestId, r, request), (e) => failure(e).then((x) => send(requestId, x)));
     }
-    function settled(requestId, response) {
+    function settled(requestId, response, request) {
         if (response === undefined && websocket) return send(requestId, new Response(null, { status: 200 }));
         if (!(response instanceof Response)) {
             const e = new TypeError(`Expected a Response object, but received '${response === null ? 'null' : typeof response}'`);
             return failure(e).then((r) => send(requestId, r));
         }
-        return send(requestId, response);
+        return send(requestId, response, request);
     }
 
     async function failure(e) {
@@ -169,15 +248,150 @@ function serve(options) {
         return new Response('Something went wrong!', { status: 500 });
     }
 
-    function send(requestId, response) {
+    function send(requestId, response, request) {
         const body = bodyBytesNow(response);
-        if (body === undefined) {
-            // A stream or a file: its bytes first.
-            return readAll(response.body).then((b) => respond(requestId, response, b), (e) => respond(requestId, response, text.encodeUtf8(String(e))));
-        }
-        respond(requestId, response, body);
+        if (body !== undefined) { respond(requestId, response, body); return; }
+        const source = response._bodyState.source;
+        if (source instanceof Blob) return sendFile(requestId, response, request, source);
+        return sendStream(requestId, response, request);
     }
-    function respond(requestId, response, body) {
+
+    /// The body is a Bun.file: whole, or the part that a Range header asks for. `response._route`: the file is a route's
+    /// value, which also has a Last-Modified and answers If-Modified-Since.
+    async function sendFile(requestId, response, request, file) {
+        let status = response._status || 200, headers;
+        const reply = (body) => {
+            pending--;
+            if (watched.size !== 0) watched.delete(requestId);
+            nserve.respond(requestId, status, headers, body);
+        };
+        let start = file._start, end, whole;
+        try {
+            const st = await file.stat();
+            if (st.isDirectory()) throw Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { code: 'EISDIR' });
+            whole = st.isFile() ? st.size : null;  // (null: a device or a pipe has no length to go by)
+            end = whole === null ? null : Math.min(file._end, whole);
+            headers = headersOf(response);
+            if (!Array.isArray(headers)) headers = headers === null ? [] : ['content-type', headers === true ? 'text/plain;charset=utf-8' : headers];
+            const given = (name) => { const i = headers.findIndex((h, k) => k % 2 === 0 && h.toLowerCase() === name); return i < 0 ? null : headers[i + 1]; };
+            // As Bun: a file that a browser would save, not show, is given its name.
+            if (file._path !== null && given('content-disposition') === null && !/^(text|image|audio|video|font)\/|^application\/(json|wasm|javascript)\b/i.test(given('content-type') || '')) {
+                const name = file._path.slice(file._path.lastIndexOf('/') + 1);
+                if (/^[ !#-[\]-~]+$/.test(name)) headers.push('content-disposition', `filename="${name}"`);
+            }
+            const modified = Math.floor(st.mtimeMs / 1000) * 1000;
+            if (response._route) headers.push('last-modified', new Date(modified).toUTCString());
+            const reads = request !== undefined && (request._method === 'GET' || request._method === 'HEAD');
+            if (response._route && reads && status === 200 && request.headers.get('if-none-match') === null) {
+                const since = Date.parse(request.headers.get('if-modified-since') || '');
+                if (modified <= since) { status = 304; reply(null); return; }
+            }
+            if (whole !== null && status === 200 && given('content-range') === null) {
+                if (start !== 0 || end !== whole) {
+                    status = 206;
+                    headers.push('content-range', `bytes ${start}-${Math.max(start, end) - 1}/*`);
+                } else if (reads && request._method === 'GET') {
+                    const wanted = request.headers.get('range');
+                    const range = wanted === null || !fresh(request.headers.get('if-range'), given('etag'), given('last-modified')) ? null : rangeOf(wanted, whole);
+                    if (range !== null) {
+                        headers.push('accept-ranges', 'bytes');
+                        if (range === false) {
+                            status = 416;
+                            headers.push('content-range', `bytes */${whole}`);
+                            reply(null);
+                            return;
+                        }
+                        status = 206;
+                        [start, end] = range;
+                        headers.push('content-range', `bytes ${start}-${end - 1}/${whole}`);
+                    }
+                }
+            }
+            if (request !== undefined && request._method === 'HEAD') {
+                if (whole !== null && given('content-length') === null) headers.push('content-length', String(Math.max(0, end - start)));
+                reply(null);
+                return;
+            }
+        } catch (e) {
+            return send(requestId, await failure(e), request);
+        }
+        const part = end === null ? file : new file.constructor(file._path === null ? file._fd : file._path, undefined, start, end);
+        if (end === null || end - start > 1024 * 1024) {
+            // A large one goes out as it is read.
+            if (end !== null) headers.push('content-length', String(end - start));
+            const pairs = [];
+            for (let i = 0; i < headers.length; i += 2) pairs.push([headers[i], headers[i + 1]]);
+            return sendStream(requestId, new Response(part.stream(), { status, headers: pairs }), request);
+        }
+        let bytes;
+        try { bytes = await readAll(part.stream()); } catch (e) { return send(requestId, await failure(e), request); }
+        reply(bytes);
+    }
+
+    /// The body is a stream. One that ends before this turn does is sent whole, with its length; of another the head goes
+    /// out now, and each chunk as it comes. A stream that fails cuts the connection.
+    async function sendStream(requestId, response, request) {
+        const w = watchedFor(requestId);
+        let reader = null, open = false, counted = false;
+        const failed = (e) => {
+            console.error(e);
+            if (open) nserve.streamEnd(requestId, true);
+            else nserve.respondStream(requestId, 500, null, undefined, true);
+        };
+        w.gone = (reason) => { if (reader !== null) reader.cancel(reason).catch(() => {}); };
+        try {
+            reader = response.body.getReader();
+            if (w.closed !== null) { w.gone(w.closed); return; }
+            const bodyless = (request !== undefined && request._method === 'HEAD') || response._status === 204 || response._status === 304;
+            let next = null;
+            const chunks = [];
+            if (!bodyless) {
+                let turn = true;
+                const over = new Promise((resolve) => setImmediate(() => { turn = false; resolve(null); }));
+                for (;;) {
+                    next = reader.read();
+                    const r = await Promise.race([next, over]);
+                    if (r === null) break;  // `next` is still to come
+                    if (r.done) {
+                        counted = true;
+                        respond(requestId, response, joined(chunks));
+                        return;
+                    }
+                    chunks.push(chunkBytes(r.value));
+                    next = null;
+                    if (!turn) break;
+                }
+                if (w.closed !== null) return;
+            }
+            const headers = headersOf(response) || [];
+            open = nserve.respondStream(requestId, response._status || 200, headers, request === undefined ? undefined : request._timeout);
+            if (bodyless || !open) { reader.cancel().catch(() => {}); return; }
+            if (chunks.length && !(await written(joined(chunks)))) return;
+            for (;;) {
+                const r = await (next === null ? reader.read() : next);
+                next = null;
+                if (w.closed !== null) return;
+                if (r.done) break;
+                if (!(await written(chunkBytes(r.value)))) return;
+            }
+            nserve.streamEnd(requestId, false);
+        } catch (e) {
+            if (w.closed === null) failed(e);
+        } finally {
+            watched.delete(requestId);
+            if (!counted) pending--;
+        }
+        /// False when the client is gone.
+        async function written(bytes) {
+            if (bytes.length === 0) return true;
+            const wait = nserve.streamWrite(requestId, bytes);
+            if (wait === 1 && w.closed === null) await new Promise((resolve) => { w.drained = resolve; });
+            return wait >= 0 && w.closed === null;
+        }
+    }
+
+    /// The headers of an answer as the native takes them.
+    function headersOf(response) {
         let headers;
         // A response that fetch made keeps its header lines until they are read: they are read here, to pass them on.
         if (response._headers === null && response._rawHeaders !== null) response.headers;
@@ -189,8 +403,12 @@ function serve(options) {
             // A string body has no content-type in its headers; Bun sends one.
             if (response._textBody && !response._headers.has('content-type')) headers.push('content-type', 'text/plain;charset=utf-8');
         }
+        return headers;
+    }
+    function respond(requestId, response, body) {
         pending--;
-        nserve.respond(requestId, response._status || 200, headers, body);
+        if (watched.size !== 0) watched.delete(requestId);
+        nserve.respond(requestId, response._status || 200, headersOf(response), body);
     }
 
     function makeRequest(method, target, headers, body, address) {
@@ -231,13 +449,17 @@ function serve(options) {
             const m = r.regexp.exec(path);
             if (!m) continue;
             let handler = r.value;
-            if (handler && typeof handler === 'object' && !(handler instanceof Response)) handler = handler[method] || (method === 'HEAD' ? handler.GET : undefined);
+            if (handler && typeof handler === 'object' && !(handler instanceof Response) && !(handler instanceof Blob)) handler = handler[method] || (method === 'HEAD' ? handler.GET : undefined);
             if (handler === undefined || handler === false) continue;
+            // A file as a route: one that does not exist leaves the request to what comes next.
+            const isFile = handler instanceof Blob;
+            if (isFile && handler.size === 0 && native.fs.kind(handler._path) === 0) continue;
             const params = {};
             r.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); });
-            if (handler instanceof Response) {
-                const fixed = handler;
-                answer(requestId, request, () => fixed.clone(), params);
+            if (isFile || handler instanceof Response) {
+                const fixed = isFile ? new Response(handler) : handler.clone();
+                fixed._route = true;
+                answer(requestId, request, () => fixed, params);
             } else {
                 answer(requestId, request, handler, params);
             }
@@ -304,8 +526,9 @@ function serve(options) {
     function publish(topic, data, except) {
         const set = topics.get(String(topic));
         if (!set) return 0;
+        // As Bun: the size of the message, once, whoever gets it.
         let sent = 0;
-        for (const ws of set) if (ws !== except) sent += ws.send(data);
+        for (const ws of set) if (ws !== except) sent = ws.send(data) || sent;
         return sent;
     }
 
@@ -323,6 +546,7 @@ function serve(options) {
             return (colon > 0 ? a.slice(0, colon) : a).replace(/^\[|\]$/g, '');
         }
         send(data, compress) {
+            if (arguments.length === 0) throw new Error('send requires at least 1 argument');
             if (this.readyState !== 1) return 0;
             if (typeof data === 'string') return nserve.wsSend(this._id, data, false);
             if (data instanceof ArrayBuffer) data = new Uint8Array(data);
@@ -330,18 +554,36 @@ function serve(options) {
             else data = String(data);
             return nserve.wsSend(this._id, data, typeof data !== 'string');
         }
-        sendText(data) { return this.send(String(data)); }
-        sendBinary(data) { return this.send(typeof data === 'string' ? Buffer.from(data) : data); }
+        sendText(data) {
+            if (typeof data !== 'string') throw new Error('sendText expects a string');
+            return this.send(data);
+        }
+        sendBinary(data) {
+            if (data instanceof Blob) data = data._bytes();
+            if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new Error('sendBinary expects a Blob or BufferSource');
+            return this.send(data);
+        }
         close(code, reason) {
             if (this.readyState !== 1) return;
             this.readyState = 2;
             nserve.wsClose(this._id, code === undefined ? 1000 : code, reason === undefined ? '' : String(reason));
         }
-        terminate() { this.close(1006); }
-        ping() { return 0; }
-        pong() { return 0; }
+        terminate() {
+            if (this.readyState === 3) return;
+            nserve.wsControl(this._id, 4);
+        }
+        ping(data) { return this._control(2, 'ping', data); }
+        pong(data) { return this._control(3, 'pong', data); }
+        _control(what, name, data) {
+            const bytes = controlPayload(name, data);
+            return this.readyState === 1 ? nserve.wsControl(this._id, what, bytes) : 0;
+        }
+        /// No message arrives until resume(), and the peer is held back.
+        pause() { if (this.readyState === 1) { this._paused = true; nserve.wsControl(this._id, 0); } }
+        resume() { if (this.readyState === 1) { this._paused = false; nserve.wsControl(this._id, 1); } }
+        get isPaused() { return this._paused === true; }
         cork(callback) { return callback(this); }
-        getBufferedAmount() { return 0; }
+        getBufferedAmount() { return this.readyState === 3 ? 0 : nserve.wsControl(this._id, 5); }
         subscribe(topic) {
             topic = String(topic);
             if (!this._topics) this._topics = new Set();
@@ -349,12 +591,14 @@ function serve(options) {
             let set = topics.get(topic);
             if (!set) topics.set(topic, (set = new Set()));
             set.add(this);
+            return true;
         }
         unsubscribe(topic) {
             topic = String(topic);
-            if (this._topics) this._topics.delete(topic);
+            const had = this._topics !== null && this._topics.delete(topic);
             const set = topics.get(topic);
             if (set) { set.delete(this); if (!set.size) topics.delete(topic); }
+            return had;
         }
         isSubscribed(topic) { return !!this._topics && this._topics.has(String(topic)); }
         get subscriptions() { return this._topics ? [...this._topics] : []; }
@@ -383,6 +627,11 @@ function serve(options) {
                 console.error(e);
             }
         },
+        drain(socketId) { const ws = sockets.get(socketId); if (ws) hook('drain', ws); },
+        control(socketId, data, pong) {
+            const ws = sockets.get(socketId);
+            if (ws) hook(pong ? 'pong' : 'ping', ws, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+        },
         close(socketId, code, reason) {
             const ws = sockets.get(socketId);
             if (!ws) return;
@@ -394,10 +643,12 @@ function serve(options) {
     } : undefined;
 
     const [id, boundPort] = nserve.listen({
-        lazyHead: true,
         hostname: unixPath || hostname, port: unixPath ? 0 : port, reusePort: !!options.reusePort, maxRequestBodySize: options.maxRequestBodySize,
-        idleTimeout: options.idleTimeout, tls,
-        websocket: websocket ? { maxPayloadLength: websocket.maxPayloadLength, idleTimeout: websocket.idleTimeout } : undefined,
+        idleTimeout: options.idleTimeout, http2: options.http2 === true, tls,
+        websocket: websocket ? {
+            maxPayloadLength: websocket.maxPayloadLength, idleTimeout: websocket.idleTimeout, sendPings: websocket.sendPings,
+            backpressureLimit: websocket.backpressureLimit, closeOnBackpressureLimit: websocket.closeOnBackpressureLimit,
+        } : undefined,
     }, onRequest, wsHooks);
 
     function setRoutes(r) {

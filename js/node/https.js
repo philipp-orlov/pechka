@@ -1,4 +1,4 @@
-// node:https: node:http's server and client over libhttp's TLS (the server takes the key and certificate as PEM text).
+// node:https: node:http's server and client over TLS (the server is a tls.Server).
 'use strict';
 
 const http = require('node/http');
@@ -13,17 +13,7 @@ class Agent extends http.Agent {
 }
 const globalAgent = new Agent({ keepAlive: true });
 
-const pem = (v) => (v === undefined || v === null ? '' : Array.isArray(v) ? v.map(pem).join('\n') : typeof v === 'string' ? v : Buffer.from(v).toString('utf8'));
-class Server extends http.Server {
-    constructor(options, listener) {
-        if (typeof options === 'function') { listener = options; options = {}; }
-        super(options, listener);
-        options = options || {};
-        // pfx (PKCS#12) is not read yet: key and cert only.
-        if (options.pfx) throw require('internal/errors').notImplemented('https.createServer with pfx');
-        this._tls = { cert: pem(options.cert), key: pem(options.key), passphrase: options.passphrase === undefined ? '' : String(options.passphrase) };
-    }
-}
+const Server = require('internal/http_server').serverOn(require('node/tls').Server);
 
 function withHttps(input, options) {
     if (typeof input === 'string' || input instanceof URL) {

@@ -50,6 +50,7 @@
 #include "pechka/rt/standalone.hpp"
 #include "json/json.hpp"
 #include "script/transpile.hpp"
+#include "script/zone.hpp"
 #include "sys/fs.hpp"
 
 #if defined(_WIN32)
@@ -132,6 +133,8 @@ Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
         Value o = ctx.object();
         o.set("specifier", ctx.str(r.specifier));
         o.set("type", ctx.str(r.type));
+        if (!r.phase.empty())
+            o.set("phase", ctx.str(r.phase));
         requests.push(o);
     }
     out.set("requests", requests);
@@ -294,8 +297,15 @@ void installCoreNatives(Runtime& rt, Value& native)
     }
 #endif
     native.set("evalSource", rt.options().evalSource.empty() ? Value::undefined() : ctx.str(rt.options().evalSource));
+    native.set("evalName", ctx.str(rt.options().evalName));
     native.set("printResult", Value(rt.options().printResult));
     native.set("command", ctx.str(rt.options().command));
+    native.set("check", Value(rt.options().check));
+    native.set("checkRunsExternalCode", Value(rt.options().checkRunsExternalCode));
+    native.set("watch", Value(rt.options().watch));
+    native.set("commandLine", strings(ctx, rt.options().commandLine));
+    native.set("runOptions", strings(ctx, rt.options().runOptions));
+    native.set("execArgv", strings(ctx, rt.options().execArgv));
     // standalone: a standalone executable's program { name, info } (`pechka build --compile`), else undefined. Its source
     // is `standaloneSource()`: made a string only when there is no image to run.
     if (const auto& program = rt.options().program) {
@@ -448,11 +458,19 @@ void installCoreNatives(Runtime& rt, Value& native)
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
         const std::string name = ci.arg(0).toString();
         ::setenv(name.c_str(), ci.arg(1).toString().c_str(), 1);
-        if (name == "TZ") ::tzset();  // the C library reads TZ once: a program that sets it changes the zone of its dates
+        if (name == "TZ") {
+            ::tzset();  // the C library reads TZ once: a program that sets it changes the zone of its dates
+            script::localZoneChanged();
+        }
         return Value::undefined();
     }, 2);
     def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
-        ::unsetenv(ci.arg(0).toString().c_str());
+        const std::string name = ci.arg(0).toString();
+        ::unsetenv(name.c_str());
+        if (name == "TZ") {
+            ::tzset();
+            script::localZoneChanged();
+        }
         return Value::undefined();
     }, 1);
 #endif
@@ -529,6 +547,16 @@ void installCoreNatives(Runtime& rt, Value& native)
     def(ctx, native, "getAsyncContext", [&ctx](CallInfo&) -> Value { return ctx.asyncContext(); });
     def(ctx, native, "setAsyncContext", [&ctx](CallInfo& ci) -> Value {
         ctx.setAsyncContext(ci.arg(0));
+        return Value::undefined();
+    }, 1);
+    // watchPromise(promise, onFulfilled, onRejected): `then` that leaves a rejection as unhandled as it was.
+    def(ctx, native, "watchPromise", [&ctx](CallInfo& ci) -> Value {
+        ctx.watchPromise(ci.arg(0), ci.arg(1), ci.arg(2));
+        return Value::undefined();
+    }, 3);
+    // onErrorMade(fn): fn(error) for each error a program makes while it has an Error.prepareStackTrace.
+    def(ctx, native, "onErrorMade", [&ctx](CallInfo& ci) -> Value {
+        ctx.setPrepareStackHandler([fn = ci.arg(0)](const Value& error) { fn.call({error}); });
         return Value::undefined();
     }, 1);
     def(ctx, native, "memoryUsage", [&ctx](CallInfo&) -> Value {
@@ -631,7 +659,18 @@ void installCoreNatives(Runtime& rt, Value& native)
 
     // ---- modules ----
     // compile(source, name, typescript, scriptParams) -> { fn, requests, imports, exports, stars, isModule, isAsync }
-    def(ctx, native, "compile", [&ctx](CallInfo& ci) -> Value {
+    // setReplacements([name, text, ...], [name, ...]): what --define and --drop change in the code compiled from here on.
+    const auto replacements = std::make_shared<script::SourceReplacements>();
+    def(ctx, native, "setReplacements", [replacements](CallInfo& ci) -> Value {
+        replacements->defines.clear();
+        replacements->drop.clear();
+        for (std::uint32_t i = 0, n = ci.arg(0).length(); i + 1 < n; i += 2)
+            replacements->defines.emplace_back(ci.arg(0).get(i).toString(), ci.arg(0).get(i + 1).toString());
+        for (std::uint32_t i = 0, n = ci.arg(1).length(); i < n; ++i)
+            replacements->drop.push_back(ci.arg(1).get(i).toString());
+        return Value::undefined();
+    }, 2);
+    def(ctx, native, "compile", [&ctx, replacements](CallInfo& ci) -> Value {
         const std::string source = ci.arg(0).toString();
         const std::string name = ci.arg(1).toString();
         std::vector<std::string> params;
@@ -640,15 +679,19 @@ void installCoreNatives(Runtime& rt, Value& native)
             for (std::uint32_t i = 0, n = list.length(); i < n; ++i)
                 params.push_back(list.get(i).toString());
         script::ModuleInfo info;
+        if (!replacements->defines.empty() || !replacements->drop.empty())
+            info.replace = replacements.get();
+        info.jsx = ci.arg(4).toBool();
         const script::Assembly a = ctx.compileModule(source, name, info, params,
                                                      ci.arg(2).toBool() ? script::Language::TypeScript : script::Language::JavaScript);
         Value out = moduleInfoObject(ctx, info);
         out.set("fn", ctx.run(a));
         return out;
-    }, 4);
-    // transpile(source, name, typescript, functionForm, minify, scriptParams) -> moduleInfo + {code, requires,
-    // dynamicImports}: the source printed as plain JavaScript (script/transpile.hpp).
-    def(ctx, native, "transpile", [&ctx](CallInfo& ci) -> Value {
+    }, 5);
+    // transpile(source, name, typescript, functionForm, minify, scriptParams, dropUnreadImports?, replace?) -> moduleInfo +
+    // {code, requires, dynamicImports}: the source printed as plain JavaScript (script/transpile.hpp). `replace`: with
+    // the replacements of setReplacements.
+    def(ctx, native, "transpile", [&ctx, replacements](CallInfo& ci) -> Value {
         script::TranspileOptions o;
         o.typescript = ci.arg(2).toBool();
         o.form = ci.arg(3).toBool() ? script::TranspileOptions::Form::Function : script::TranspileOptions::Form::Module;
@@ -657,6 +700,12 @@ void installCoreNatives(Runtime& rt, Value& native)
         if (!list.isNullish())
             for (std::uint32_t i = 0, n = list.length(); i < n; ++i)
                 o.scriptParams.push_back(list.get(i).toString());
+        if (!ci.arg(6).isNullish())
+            o.dropUnreadImports = ci.arg(6).toBool();
+        if (ci.arg(7).toBool()) {
+            o.defines = replacements->defines;
+            o.drop = replacements->drop;
+        }
         const script::TranspileResult r = script::transpile(ci.arg(0).toString(), ci.arg(1).toString(), o);
         Value out = moduleInfoObject(ctx, r.info);
         out.set("code", ctx.str(r.code));
@@ -673,7 +722,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             dynamic.push(ctx.str(s));
         out.set("dynamicImports", dynamic);
         return out;
-    }, 6);
+    }, 8);
     // A slim manifest (what slimManifest makes) kept as its bytes, for the package manager: the text of a large
     // package is megabytes, and what is read of it is the head line, the versions and one version's line.
     //   manifestOpen(file | null, text) -> handle | null   from the cache file, or from a text just made
@@ -1048,15 +1097,15 @@ void installCoreNatives(Runtime& rt, Value& native)
         bundleRows(mods, pending->verdicts, ci.arg(1).toBool(), pending->rows);
         return rowsValue(ctx, pending->rows);
     }, 2);
-    // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix];
+    // transpileFiles(items, minify, scriptParams, defines) -> [result or {error}]: items are [path, typescript, prefix, source?];
     // defines a flat [name, text, ...]; each file
     // is read, given its prefix (a pragma) and printed as `transpile` does, on as many threads as there are cores.
     // A result's `code` is a number for bundleJoin.
     def(ctx, native, "transpileFiles", [&ctx, printed](CallInfo& ci) -> Value {
         struct Item
         {
-            std::string path, prefix;
-            bool typescript = false;
+            std::string path, prefix, source;
+            bool typescript = false, given = false;
             script::TranspileResult result;
             std::string error;
         };
@@ -1068,6 +1117,10 @@ void installCoreNatives(Runtime& rt, Value& native)
             items[i].typescript = it.get(std::uint32_t(1)).toBool();
             if (it.get(std::uint32_t(2)).isString())
                 items[i].prefix = it.get(std::uint32_t(2)).toString();
+            if (it.get(std::uint32_t(3)).isString()) {
+                items[i].given = true;
+                items[i].source = it.get(std::uint32_t(3)).toString();
+            }
         }
         script::TranspileOptions base;
         base.form = script::TranspileOptions::Form::Function;
@@ -1088,7 +1141,7 @@ void installCoreNatives(Runtime& rt, Value& native)
                 Item& item = items[i];
                 script::TranspileOptions o = base;
                 o.typescript = item.typescript;
-                transpileFile(item.path, item.prefix, o, item.result, item.error);
+                transpileFile(item.path, item.prefix, o, item.result, item.error, item.given ? &item.source : nullptr);
             }
         };
         // A thread for every four files, up to the cores: starting one costs about as much as printing a small file.
@@ -1131,6 +1184,21 @@ void installCoreNatives(Runtime& rt, Value& native)
     def(ctx, native, "evalScript", [&ctx](CallInfo& ci) -> Value {
         return ctx.eval(ci.arg(0).toString(), ci.arg(1).isUndefined() ? "[eval]" : ci.arg(1).toString());
     }, 2);
+
+    // refuseStrings: the level of --disallow-code-generation-from-strings; withStrings(fn): fn(), which may make code
+    // from strings at any level (js/internal/code_strings.js).
+    native.set("refuseStrings", Value(rt.options().refuseStrings));
+    def(ctx, native, "withStrings", [&ctx](CallInfo& ci) -> Value {
+        const bool before = ctx.runtimeCode();
+        ctx.setRuntimeCode(true);
+        struct Restore
+        {
+            script::Context& ctx;
+            bool to;
+            ~Restore() { ctx.setRuntimeCode(to); }
+        } restore{ctx, before};
+        return ci.arg(0).call({});
+    }, 1);
 
     // ---- a look inside values (util.inspect, util.types, Bun.peek) ----
     // promiseState(p) -> [state, value]: 0 pending, 1 fulfilled, 2 rejected; undefined for a value that is no promise.

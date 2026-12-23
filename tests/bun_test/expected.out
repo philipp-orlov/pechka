@@ -1,6 +1,26 @@
-pechka test v1.0.26.1205 (bun:test)
+pechka test (bun:test)
+
+api.test.js:
+(pass) matchers > equality
+(pass) matchers > asymmetric
+(pass) matchers > throws
+(pass) matchers > async
+(pass) matchers > done callback
+(pass) mocks > mock
+(pass) mocks > spyOn
+(pass) each and modifiers > add(1, 1) = 2
+(pass) each and modifiers > add(2, 3) = 5
+(skip) each and modifiers > skipped
+(todo) each and modifiers > later
+(pass) each and modifiers > known bug
+(pass) each and modifiers > hooks ran in order
 
 fail.test.js:
+(pass) passes
+1 | import { test, expect } from 'bun:test';
+2 | test('passes', () => expect(true).toBeTruthy());
+3 | test('fails', () => expect({ a: 1 }).toEqual({ a: 2 }));
+                                         ^
 error: expect(received).toEqual(expected)
 
   {
@@ -11,12 +31,180 @@ error: expect(received).toEqual(expected)
 - Expected  - 1
 + Received  + 1
 
+      at <anonymous> (<tests>/fail.test.js:3:38)
 (fail) fails
 
- 21 pass
- 1 skip
- 1 todo
- 1 fail
- 12 snapshots, 63 expect() calls
-Ran 24 tests across 6 files.
+inline_snapshot.test.js:
+(pass) inline snapshots
+
+jest/jest.test.js:
+(pass) hoisted
+(pass) __mocks__
+(pass) requireActual, requireMock
+(pass) doMock changes what is imported
+(pass) mock.module with the original
+(pass) resetModules calls the factory again
+(pass) spies
+
+jest/zz_after.test.js:
+(pass) nothing is mocked
+
+matchers.test.js:
+(pass) calls and their order
+(pass) what promises of a mock resolved to
+(pass) toBeOneOf, toSatisfy, toBeNil
+(pass) soft
+(pass) poll
+(pass) own equality
+(pass) serializers
+(pass) a file snapshot
+(pass) extend
+(pass) state
+(pass) expect(promise).resolves without await passes
+35 |   expect(failure(() => expect(9).toBeWithin2(1, 5))).toBe('expect(received).toBeWithin2(a, b)\n\n9 is not within 1 and 5');
+36 |   await expect(Promise.resolve(1)).toBeLater();
+37 | });
+38 | test('state', () => { expect(expect.getState().currentTestName).toBe('state'); expect.setState({ mine: 1 }); expect(expect.getState().mine).toBe(1); });
+39 | test('expect(promise).resolves without await passes', () => { expect(Promise.resolve(1)).resolves.toBe(1); });
+40 | test('and fails its test', () => { expect(Promise.resolve(1)).resolves.toBe(2); });
+                                                                            ^
+error: expect(received).toBe(expected)
+
+Expected: 2
+Received: 1
+
+      at <anonymous> (<tests>/matchers.test.js:40:72)
+(fail) and fails its test
+goes on
+36 |   await expect(Promise.resolve(1)).toBeLater();
+37 | });
+38 | test('state', () => { expect(expect.getState().currentTestName).toBe('state'); expect.setState({ mine: 1 }); expect(expect.getState().mine).toBe(1); });
+39 | test('expect(promise).resolves without await passes', () => { expect(Promise.resolve(1)).resolves.toBe(1); });
+40 | test('and fails its test', () => { expect(Promise.resolve(1)).resolves.toBe(2); });
+41 | test('soft failures are all shown', () => { expect.soft(1).toBe(2); expect.soft('a').toBe('b'); console.log('goes on'); });
+                                                                ^
+error: expect(received).toBe(expected)
+
+Expected: 2
+Received: 1
+
+      at <anonymous> (<tests>/matchers.test.js:41:60)
+36 |   await expect(Promise.resolve(1)).toBeLater();
+37 | });
+38 | test('state', () => { expect(expect.getState().currentTestName).toBe('state'); expect.setState({ mine: 1 }); expect(expect.getState().mine).toBe(1); });
+39 | test('expect(promise).resolves without await passes', () => { expect(Promise.resolve(1)).resolves.toBe(1); });
+40 | test('and fails its test', () => { expect(Promise.resolve(1)).resolves.toBe(2); });
+41 | test('soft failures are all shown', () => { expect.soft(1).toBe(2); expect.soft('a').toBe('b'); console.log('goes on'); });
+                                                                                          ^
+error: expect(received).toBe(expected)
+
+Expected: "b"
+Received: "a"
+
+      at <anonymous> (<tests>/matchers.test.js:41:86)
+(fail) soft failures are all shown
+
+mock_module.test.js:
+(pass) before and after
+
+snapshot.test.js:
+(pass) obj
+(pass) str
+(pass) group > inner
+(pass) class
+(pass) throws
+
+timers.test.js:
+(pass) the clock and the timers
+(pass) async functions let promises run
+(pass) toFake and doNotFake
+(pass) shouldAdvanceTime
+(pass) next, last, ticks
+(pass) system time
+(pass) Bun.sleep
+
+types.test.ts:
+(pass) scale 1 > adds
+(pass) scale 2 > adds
+
+vitest/fixtures.test.ts:
+(pass) fixtures > a fixture and what it needs
+(pass) fixtures > only what is asked for
+(pass) fixtures > the builder form
+(pass) fixtures > a file fixture stays
+(pass) fixtures > override > in this block
+(pass) fixtures > for 1 2
+(pass) fixtures > for 3 4
+(pass) fixtures > each 1 2
+(pass) fixtures > each 3 4
+(pass) hooks > one
+(skip) hooks > hook order
+33 |   base('one', () => { onTestFinished(() => { order.push('finished'); }); onTestFailed(() => { order.push('never'); }); order.push('test'); });
+34 |   base.runIf(false)('hook order', () => {});
+35 | });
+36 | describe('more', () => {
+37 |   let n = 0;
+38 |   base('retry', { retry: 3 }, () => { if (++n < 3) throw new Error('again'); });
+                                                                  ^
+error: again
+      at <anonymous> (<tests>/vitest/fixtures.test.ts:38:62)
+33 |   base('one', () => { onTestFinished(() => { order.push('finished'); }); onTestFailed(() => { order.push('never'); }); order.push('test'); });
+34 |   base.runIf(false)('hook order', () => {});
+35 | });
+36 | describe('more', () => {
+37 |   let n = 0;
+38 |   base('retry', { retry: 3 }, () => { if (++n < 3) throw new Error('again'); });
+                                                                  ^
+error: again
+      at <anonymous> (<tests>/vitest/fixtures.test.ts:38:62)
+(pass) more > retry (attempt 3)
+(pass) more > fails
+(pass) more > 1 of 0
+(pass) more > 2 of 1
+(pass) more > c2
+(pass) more > c1
+(pass) more > signal and meta
+(pass) more > block 1 > in it
+(pass) more > block 2 > in it
+(todo) more > no function
+
+vitest/mocks.test.ts:
+(pass) factory
+(pass) through another module
+(pass) automock
+(pass) spy
+(pass) importActual
+(pass) doMock
+(pass) missing export
+(pass) resetModules
+(pass) builtin
+(pass) env
+(pass) global
+(pass) waitFor
+(pass) timers
+(pass) ctx
+(skip) skipped
+
+3 tests skipped:
+(skip) each and modifiers > skipped
+(skip) hooks > hook order
+(skip) skipped
+
+
+2 tests todo:
+(todo) each and modifiers > later
+(todo) more > no function
+
+
+3 tests failed:
+(fail) fails
+(fail) and fails its test
+(fail) soft failures are all shown
+
+ 80 pass
+ 3 skip
+ 2 todo
+ 3 fail
+ 14 snapshots, 189 expect() calls
+Ran 88 tests across 12 files.
 exit 0

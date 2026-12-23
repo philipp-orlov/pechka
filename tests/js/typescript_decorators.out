@@ -1,0 +1,16 @@
+1 6 14 1 7 4
+eval A
+eval f
+eval m
+eval s
+eval get
+eval p
+eval ro
+s method s true
+m method m false
+get getter v false
+f field f false
+p field #p false
+ro field q false
+A class A undefined
+exit 0

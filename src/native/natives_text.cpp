@@ -10,6 +10,12 @@
 #include <string>
 #include <type_traits>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <iconv.h>
+#endif
+
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #elif defined(__x86_64__)
@@ -46,6 +52,38 @@ std::string utf8Of(const Value& v)
         }
     }
     return s;
+}
+
+/// Text in a code page of the system as UTF-8: `page` is its number on Windows, `name` its name for iconv. False when
+/// the bytes are not valid in it, or the system does not have it.
+bool decodeCodePage(int page, const std::string& name, std::string_view in, std::string& out)
+{
+#if defined(_WIN32)
+    (void)name;
+    if (in.empty())
+        return true;
+    std::wstring wide(in.size(), L'\0');
+    const int units = MultiByteToWideChar(UINT(page), MB_ERR_INVALID_CHARS, in.data(), int(in.size()), &wide[0], int(wide.size()));
+    if (units <= 0)
+        return false;
+    out.resize(std::size_t(units) * 3);
+    out.resize(std::size_t(WideCharToMultiByte(CP_UTF8, 0, wide.data(), units, &out[0], int(out.size()), nullptr, nullptr)));
+    return true;
+#else
+    (void)page;
+    const iconv_t cd = iconv_open("UTF-8", name.c_str());
+    if (cd == iconv_t(-1))
+        return false;
+    out.resize(in.size() * 4 + 16);
+    char* from = const_cast<char*>(in.data());
+    char* to = &out[0];
+    std::size_t fromLeft = in.size(), toLeft = out.size();
+    // (The second call writes a character that the first keeps back: it could combine with the next one.)
+    const bool ok = iconv(cd, &from, &fromLeft, &to, &toLeft) != std::size_t(-1) && iconv(cd, nullptr, nullptr, &to, &toLeft) != std::size_t(-1);
+    iconv_close(cd);
+    out.resize(out.size() - toLeft);
+    return ok;
+#endif
 }
 
 /// The bytes of a view, from `start` to `end` (clamped).
@@ -281,6 +319,9 @@ inline bool wideText() noexcept
     return wide;
 }
 
+#endif
+
+#if defined(__x86_64__) || defined(__aarch64__)
 /// The lookup of Keiser and Lemire ("Validating UTF-8 in less than one instruction per byte"). What two bytes in a row
 /// can have wrong, a bit each; three tables give, by the first byte's two nibbles and the second byte's high one, the
 /// errors each allows, and an error all three allow is one.
@@ -341,6 +382,9 @@ inline bool lastUtf8Start(const unsigned char* p, std::size_t& at, std::size_t& 
     return true;
 }
 
+#endif
+
+#if defined(__x86_64__)
 /// The whole blocks of 32 bytes of `p` checked as UTF-8, 32 bytes in a step: false when they are not valid. Else `done`
 /// is where the last character that begins in them begins, which the caller checks again with what follows it, `units`
 /// the UTF-16 units of the text before it, and `narrow` whether no byte is above 0xC3 (valid UTF-8 of such bytes has no
@@ -728,6 +772,200 @@ __attribute__((target("avx512f,avx512bw,avx512vl,avx512vbmi2,popcnt"))) std::siz
 }
 #endif
 
+/// The character at `p` written to `o`; gives its bytes.
+inline std::size_t writeCharacter(const unsigned char* p, char16_t*& o) noexcept
+{
+    const unsigned c = p[0];
+    if (c < 0x80) {
+        *o++ = char16_t(c);
+        return 1;
+    }
+    if (c < 0xE0) {
+        *o++ = char16_t(((c & 0x1F) << 6) | (p[1] & 0x3F));
+        return 2;
+    }
+    if (c < 0xF0) {
+        *o++ = char16_t(((c & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F));
+        return 3;
+    }
+    const std::uint32_t cp = ((c & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+    *o++ = char16_t(0xD7C0 + (cp >> 10));
+    *o++ = char16_t(0xDC00 + (cp & 0x3FF));
+    return 4;
+}
+
+#if defined(__aarch64__)
+/// For each 8 bits, one set for a byte to keep: where the bytes that stay come from, in order (the rest anything).
+constexpr auto kKeepBytes = [] {
+    std::array<std::array<std::uint8_t, 8>, 256> t{};
+    for (unsigned m = 0; m < 256; ++m)
+        for (unsigned b = 0, k = 0; b < 8; ++b)
+            if ((m >> b) & 1)
+                t[m][k++] = std::uint8_t(b);
+    return t;
+}();
+
+/// A bit for each lane of `mask` (all ones or all zeros), the first lane lowest.
+inline unsigned laneBits(uint8x16_t mask) noexcept
+{
+    const uint8x16_t bit = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8x16_t b = vandq_u8(mask, bit);
+    const uint8x8_t sum = vpadd_u8(vget_low_u8(b), vget_high_u8(b)), sum2 = vpadd_u8(sum, sum), sum3 = vpadd_u8(sum2, sum2);
+    return vget_lane_u16(vreinterpret_u16_u8(sum3), 0);
+}
+
+/// As `validUtf8BlocksAvx2`: the whole blocks of 64 bytes, 16 bytes in a step.
+bool validUtf8BlocksNeon(const unsigned char* p, std::size_t n, std::size_t& done, std::size_t& units, bool& narrow) noexcept
+{
+    const uint8x16_t firstHigh = vld1q_u8(utf8_lookup::kFirstHigh), firstLow = vld1q_u8(utf8_lookup::kFirstLow),
+                     secondHigh = vld1q_u8(utf8_lookup::kSecondHigh);
+    const uint8x16_t mostAtEnd = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0xEF, 0xDF, 0xBF};
+    uint8x16_t error = vdupq_n_u8(0), before = vdupq_n_u8(0), open = vdupq_n_u8(0), top = vdupq_n_u8(0);
+    std::size_t i = 0, count = 0;
+    while (i + 64 <= n) {
+        // Each lane counts up to eight for a block: 31 blocks stay inside 8 bits.
+        const std::size_t end = i + std::min<std::size_t>((n - i) / 64, 31) * 64;
+        uint8x16_t begun = vdupq_n_u8(0);
+        for (; i < end; i += 64) {
+            const uint8x16x4_t in = vld1q_u8_x4(p + i);
+            const uint8x16_t all = vorrq_u8(vorrq_u8(in.val[0], in.val[1]), vorrq_u8(in.val[2], in.val[3]));
+            if (vmaxvq_u8(all) < 0x80) {
+                // ASCII: wrong only behind a character the block before left open.
+                error = vorrq_u8(error, open);
+                open = vdupq_n_u8(0);
+                before = in.val[3];
+                begun = vaddq_u8(begun, vdupq_n_u8(4));
+                continue;
+            }
+            for (int k = 0; k < 4; ++k) {
+                const uint8x16_t v = in.val[k];
+                const uint8x16_t prev1 = vextq_u8(before, v, 15), prev2 = vextq_u8(before, v, 14), prev3 = vextq_u8(before, v, 13);
+                const uint8x16_t special = vandq_u8(vandq_u8(vqtbl1q_u8(firstHigh, vshrq_n_u8(prev1, 4)),
+                                                             vqtbl1q_u8(firstLow, vandq_u8(prev1, vdupq_n_u8(15)))),
+                                                    vqtbl1q_u8(secondHigh, vshrq_n_u8(v, 4)));
+                const uint8x16_t must = vandq_u8(vorrq_u8(vcgeq_u8(prev2, vdupq_n_u8(0xE0)), vcgeq_u8(prev3, vdupq_n_u8(0xF0))), vdupq_n_u8(0x80));
+                error = vorrq_u8(error, veorq_u8(must, special));
+                top = vmaxq_u8(top, v);
+                // A unit for each byte that begins a character, and one more for a lead of four.
+                begun = vsubq_u8(begun, vcgtq_s8(vreinterpretq_s8_u8(v), vdupq_n_s8(char(0xBF))));
+                begun = vsubq_u8(begun, vcgeq_u8(v, vdupq_n_u8(0xF0)));
+                before = v;
+            }
+            open = vqsubq_u8(before, mostAtEnd);
+        }
+        count += vaddlvq_u8(begun);
+        if (vmaxvq_u8(error))
+            return false;
+    }
+    std::size_t at = i;
+    if (!lastUtf8Start(p, at, count))
+        return false;
+    narrow = vmaxvq_u8(top) <= 0xC3;
+    done = at;
+    units = count;
+    return true;
+}
+
+/// Where the text goes on for steps of one character after steps of 16 bytes that stopped at `i`: a character that the
+/// steps have only begun starts again. `units`: how many of its units are written already.
+inline std::size_t openUtf8Start(const unsigned char* p, std::size_t i, std::size_t& units) noexcept
+{
+    std::size_t at = i;
+    while (at > 0 && (p[at] & 0xC0) == 0x80)
+        --at;
+    units = p[at] >= 0xF0 && i - at == 3 ? 1 : 0;
+    return at;
+}
+
+/// Valid UTF-8 decoded into `o` (which ends at `end`), 16 bytes in a step while there is room for 16 units; gives where
+/// it stopped. Each step makes a unit at the last byte of every character (for one of four bytes also at its third),
+/// from that byte and the three before it, and then takes these units together: the same work whatever the text is.
+std::size_t writeUtf8Neon(const unsigned char* p, std::size_t n, char16_t*& o, const char16_t* end) noexcept
+{
+    std::size_t i = 0;
+    while (i < 3 && i < n)
+        i += writeCharacter(p + i, o);  // (a step reads the three bytes before it)
+    auto* out = reinterpret_cast<std::uint8_t*>(o);
+    const auto* const last = reinterpret_cast<const std::uint8_t*>(end) - 32;
+    while (i + 17 <= n && out <= last) {
+        const uint8x16_t v = vld1q_u8(p + i), next = vld1q_u8(p + i + 1), prev1 = vld1q_u8(p + i - 1);
+        if (vmaxvq_u8(vorrq_u8(v, next)) < 0x80) {
+            vst1q_u8(out, vzip1q_u8(v, vdupq_n_u8(0)));
+            vst1q_u8(out + 16, vzip2q_u8(v, vdupq_n_u8(0)));
+            out += 32;
+            i += 16;
+            continue;
+        }
+        const uint8x16_t prev2 = vld1q_u8(p + i - 2);
+        const uint8x16_t ascii = vcltq_u8(v, vdupq_n_u8(0x80));
+        const uint8x16_t c0 = vdupq_n_u8(0xC0);
+        // The last byte of a character is one with no continuation behind it.
+        uint8x16_t keep = vcgtq_s8(vreinterpretq_s8_u8(next), vdupq_n_s8(char(0xBF)));
+        uint8x16_t low = vbslq_u8(ascii, v, vsliq_n_u8(vandq_u8(v, vdupq_n_u8(0x3F)), prev1, 6));
+        const uint8x16_t middle = vcltq_u8(prev1, c0);  // the byte before is a continuation: three bytes or four
+        uint8x16_t high = vandq_u8(vshrq_n_u8(prev1, 2), vbslq_u8(middle, vdupq_n_u8(15), vdupq_n_u8(7)));
+        high = vorrq_u8(high, vandq_u8(middle, vshlq_n_u8(prev2, 4)));
+        high = vbicq_u8(high, ascii);
+        const uint8x16_t prev3 = vld1q_u8(p + i - 3);
+        const uint8x16_t four4 = vcgeq_u8(prev3, vdupq_n_u8(0xF0)), four3 = vcgeq_u8(prev2, vdupq_n_u8(0xF0));
+        if (vmaxvq_u8(vorrq_u8(prev3, prev2)) >= 0xF0) {
+            // At the fourth byte the second half of the pair, at the third the first: 0xD7C0 + (the character >> 10).
+            high = vbslq_u8(four4, vorrq_u8(vdupq_n_u8(0xDC), vandq_u8(vshrq_n_u8(prev1, 2), vdupq_n_u8(3))), high);
+            const uint8x16_t bits = vorrq_u8(vshlq_n_u8(prev1, 2), vandq_u8(vshrq_n_u8(v, 4), vdupq_n_u8(3)));
+            const uint8x16_t carry = vcgeq_u8(bits, vdupq_n_u8(0x40));
+            low = vbslq_u8(four3, vaddq_u8(bits, c0), low);
+            high = vbslq_u8(four3, vsubq_u8(vaddq_u8(vandq_u8(prev2, vdupq_n_u8(7)), vdupq_n_u8(0xD7)), carry), high);
+            keep = vorrq_u8(keep, four3);
+        }
+        const unsigned m = laneBits(keep), a = m & 0xFF, b = m >> 8;
+        const uint8x8_t fromA = vld1_u8(kKeepBytes[a].data()), fromB = vadd_u8(vld1_u8(kKeepBytes[b].data()), vdup_n_u8(8));
+        vst1q_u8(out, vzip1q_u8(vcombine_u8(vqtbl1_u8(low, fromA), vdup_n_u8(0)), vcombine_u8(vqtbl1_u8(high, fromA), vdup_n_u8(0))));
+        out += 2 * unsigned(__builtin_popcount(a));
+        vst1q_u8(out, vzip1q_u8(vcombine_u8(vqtbl1_u8(low, fromB), vdup_n_u8(0)), vcombine_u8(vqtbl1_u8(high, fromB), vdup_n_u8(0))));
+        out += 2 * unsigned(__builtin_popcount(b));
+        i += 16;
+    }
+    o = reinterpret_cast<char16_t*>(out);
+    if (i >= n)
+        return i;
+    std::size_t made = 0;
+    i = openUtf8Start(p, i, made);
+    o -= made;
+    return i;
+}
+
+/// As `writeUtf8Neon` for text with no character from U+0100 on, one byte a character.
+std::size_t writeUtf8AsLatin1Neon(const unsigned char* p, std::size_t n, std::uint8_t*& o, const std::uint8_t* end) noexcept
+{
+    std::size_t i = 0;
+    if (n) {  // (a step reads the byte before it)
+        *o++ = p[0] < 0x80 ? p[0] : std::uint8_t((p[0] << 6) | (p[1] & 0x3F));
+        i = p[0] < 0x80 ? 1 : 2;
+    }
+    while (i + 17 <= n && o + 16 <= end) {
+        const uint8x16_t v = vld1q_u8(p + i), next = vld1q_u8(p + i + 1), prev1 = vld1q_u8(p + i - 1);
+        const uint8x16_t low = vbslq_u8(vcltq_u8(v, vdupq_n_u8(0x80)), v, vsliq_n_u8(vandq_u8(v, vdupq_n_u8(0x3F)), prev1, 6));
+        const uint8x16_t drop = vcltq_s8(vreinterpretq_s8_u8(next), vdupq_n_s8(char(0xC0)));
+        const unsigned m = ~laneBits(drop) & 0xFFFF;
+        if (m == 0xFFFF) {
+            vst1q_u8(o, low);
+            o += 16;
+            i += 16;
+            continue;
+        }
+        const unsigned a = m & 0xFF, b = m >> 8;
+        vst1_u8(o, vqtbl1_u8(low, vld1_u8(kKeepBytes[a].data())));
+        o += __builtin_popcount(a);
+        vst1_u8(o, vqtbl1_u8(low, vadd_u8(vld1_u8(kKeepBytes[b].data()), vdup_n_u8(8))));
+        o += __builtin_popcount(b);
+        i += 16;
+    }
+    if (i < n && (p[i] & 0xC0) == 0x80)
+        --i;
+    return i;
+}
+#endif
+
 /// True when `in` is valid UTF-8 (the WHATWG decoder would change nothing), with its length in UTF-16 units and, in
 /// `narrow`, whether it has no character from U+0100 on.
 bool validUtf8Units(std::string_view in, std::size_t& unitsOut, bool& narrow)
@@ -738,6 +976,9 @@ bool validUtf8Units(std::string_view in, std::size_t& unitsOut, bool& narrow)
     bool below = true;
 #if defined(__x86_64__)
     if (n >= 64 && shuffleLevel() == 2 && !(wideText() ? validUtf8BlocksAvx512(p, n, i, units, below) : validUtf8BlocksAvx2(p, n, i, units, below)))
+        return false;
+#elif defined(__aarch64__)
+    if (n >= 64 && !validUtf8BlocksNeon(p, n, i, units, below))
         return false;
 #endif
     while (i < n) {
@@ -921,6 +1162,8 @@ void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size
             from = writeShortUtf8Avx512(p, n, o, end);
         from += writeShortUtf8Avx2(p + from, n - from, o, end);
     }
+#elif defined(__aarch64__)
+    from = writeUtf8Neon(p, n, o, o + units);
 #endif
     for (std::size_t i = from; i < n;) {
         if (i + 8 <= n) {
@@ -934,33 +1177,29 @@ void writeValidUtf8(std::string_view in, char16_t* o, [[maybe_unused]] std::size
                 continue;
             }
         }
-        const unsigned c = p[i];
-        if (c < 0x80) {
-            *o++ = char16_t(c);
-            i += 1;
-        } else if (c < 0xE0) {
-            *o++ = char16_t(((c & 0x1F) << 6) | (p[i + 1] & 0x3F));
-            i += 2;
-        } else if (c < 0xF0) {
-            *o++ = char16_t(((c & 0x0F) << 12) | ((p[i + 1] & 0x3F) << 6) | (p[i + 2] & 0x3F));
-            i += 3;
-        } else {
-            const std::uint32_t cp = ((c & 0x07) << 18) | ((p[i + 1] & 0x3F) << 12) | ((p[i + 2] & 0x3F) << 6) | (p[i + 3] & 0x3F);
-            *o++ = char16_t(0xD800 + ((cp - 0x10000) >> 10));
-            *o++ = char16_t(0xDC00 + ((cp - 0x10000) & 0x3FF));
-            i += 4;
-        }
+        i += writeCharacter(p + i, o);
     }
 }
 
 /// The string of valid UTF-8 of `units` UTF-16 units (`validUtf8Units`). Long text with no character from U+0100 on
-/// (`narrow`) is kept one byte a character (x86-64 with AVX2): half the memory, and written faster.
+/// (`narrow`) is kept one byte a character (arm64, and x86-64 with AVX2): half the memory, and written faster.
 Value validUtf8Text(script::Context& ctx, std::string_view in, std::size_t units, [[maybe_unused]] bool narrow)
 {
 #if defined(__x86_64__)
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
     if (narrow && in.size() >= 64 && shuffleLevel() == 2)
         return ctx.strFill8(units, [&](std::uint8_t* o) { writeUtf8AsLatin1Avx2(p, in.size(), o); });
+#elif defined(__aarch64__)
+    const auto* p = reinterpret_cast<const unsigned char*>(in.data());
+    if (narrow && in.size() >= 64)
+        return ctx.strFill8(units, [&](std::uint8_t* o) {
+            for (std::size_t i = writeUtf8AsLatin1Neon(p, in.size(), o, o + units); i < in.size();) {
+                char16_t unit;
+                char16_t* to = &unit;
+                i += writeCharacter(p + i, to);
+                *o++ = std::uint8_t(unit);
+            }
+        });
 #endif
     return ctx.strFill(units, [&](char16_t* o) { writeValidUtf8(in, o, units); });
 }
@@ -972,6 +1211,8 @@ bool validUtf8Value(script::Context& ctx, std::string_view in, Value& out)
     const auto* p = reinterpret_cast<const unsigned char*>(in.data());
 #if defined(__x86_64__)
     const bool wideSteps = in.size() >= 64 && shuffleLevel() == 2;
+#elif defined(__aarch64__)
+    const bool wideSteps = in.size() >= 256;
 #else
     const bool wideSteps = false;
 #endif
@@ -1054,67 +1295,6 @@ std::size_t narrowAsciiPrefix(const C* in, std::size_t n, std::uint8_t* out)
     for (; i < n && std::make_unsigned_t<C>(in[i]) < 0x80; ++i)
         out[i] = std::uint8_t(in[i]);
     return i;
-}
-
-/// The size of UTF-16 `in` as UTF-8, a lone surrogate as the three bytes of U+FFFD.
-std::size_t utf8Length(std::u16string_view in)
-{
-    // One byte for each unit, one more from 0x80, one more from 0x800: loops the compiler makes vector code of. A
-    // surrogate is three bytes so; a pair is four, which the second pass takes off.
-    const char16_t* p = in.data();
-    const std::size_t n = in.size();
-    std::size_t size = n, i = 0;
-    bool surrogates = false;
-#if defined(__aarch64__)
-    while (n - i >= 8) {
-        // Each lane counts up to two for a unit: 16384 blocks stay inside 16 bits.
-        const std::size_t end = i + std::min<std::size_t>((n - i) / 8, 16384) * 8;
-        uint16x8_t more = vdupq_n_u16(0), any = vdupq_n_u16(0);
-        for (; i < end; i += 8) {
-            const uint16x8_t c = vld1q_u16(reinterpret_cast<const std::uint16_t*>(p + i));
-            more = vsubq_u16(more, vcgeq_u16(c, vdupq_n_u16(0x80)));
-            more = vsubq_u16(more, vcgeq_u16(c, vdupq_n_u16(0x800)));
-            any = vorrq_u16(any, vceqq_u16(vandq_u16(c, vdupq_n_u16(0xF800)), vdupq_n_u16(0xD800)));
-        }
-        size += vaddlvq_u16(more);
-        surrogates = surrogates || vmaxvq_u16(any) != 0;
-    }
-#elif defined(__x86_64__)
-    // SSE2 compares only signed units: with the top bit flipped, they order as unsigned ones do.
-    const __m128i flip = _mm_set1_epi16(std::int16_t(0x8000)), from80 = _mm_set1_epi16(std::int16_t(0x807F)),
-                  from800 = _mm_set1_epi16(std::int16_t(0x87FF)), high = _mm_set1_epi16(std::int16_t(0xF800)),
-                  surrogate = _mm_set1_epi16(std::int16_t(0xD800));
-    while (n - i >= 8) {
-        // Each lane counts up to two for a unit: 16384 blocks stay inside 16 bits.
-        const std::size_t end = i + std::min<std::size_t>((n - i) / 8, 16384) * 8;
-        __m128i more = _mm_setzero_si128(), any = _mm_setzero_si128();
-        for (; i < end; i += 8) {
-            const __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i));
-            const __m128i s = _mm_xor_si128(c, flip);
-            more = _mm_sub_epi16(more, _mm_cmpgt_epi16(s, from80));
-            more = _mm_sub_epi16(more, _mm_cmpgt_epi16(s, from800));
-            any = _mm_or_si128(any, _mm_cmpeq_epi16(_mm_and_si128(c, high), surrogate));
-        }
-        // The lanes widened to 32 bits and added up.
-        __m128i sum = _mm_add_epi32(_mm_unpacklo_epi16(more, _mm_setzero_si128()), _mm_unpackhi_epi16(more, _mm_setzero_si128()));
-        sum = _mm_add_epi32(sum, _mm_srli_si128(sum, 8));
-        sum = _mm_add_epi32(sum, _mm_srli_si128(sum, 4));
-        size += std::uint32_t(_mm_cvtsi128_si32(sum));
-        surrogates = surrogates || _mm_movemask_epi8(any) != 0;
-    }
-#endif
-    for (; i < n; ++i) {
-        const std::uint32_t c = p[i];
-        size += (c >= 0x80) + (c >= 0x800);
-        surrogates = surrogates || (c & 0xF800) == 0xD800;
-    }
-    if (surrogates)
-        for (i = 0; i + 1 < n; ++i)
-            if (p[i] >= 0xD800 && p[i] < 0xDC00 && p[i + 1] >= 0xDC00 && p[i + 1] < 0xE000) {
-                size -= 2;
-                ++i;
-            }
-    return size;
 }
 
 /// True when `in` has one of & < > " '
@@ -1200,9 +1380,15 @@ Value validUtf8String(script::Context& ctx, std::string_view in)
 
 Value asciiString(script::Context& ctx, std::string_view in)
 {
-    return ctx.strFill(in.size(), [&](char16_t* units) {
-        for (std::size_t i = 0; i < in.size(); ++i)
-            units[i] = char16_t(static_cast<unsigned char>(in[i]));
+    // A short text is widened straight into its string; a long one is kept as these bytes.
+    if (in.size() < 1024)
+        return ctx.strFill(in.size(), [&](char16_t* units) {
+            for (std::size_t i = 0; i < in.size(); ++i)
+                units[i] = char16_t(static_cast<unsigned char>(in[i]));
+        });
+    return ctx.strFill8(in.size(), [&](std::uint8_t* out) {
+        if (!in.empty())
+            std::memcpy(out, in.data(), in.size());
     });
 }
 
@@ -1898,7 +2084,13 @@ void installTextNatives(Runtime& rt, Value& native)
                 latin1ToUtf8(bytes, reinterpret_cast<char*>(u8.bytes().data));
             return u8;
         }
-        if (arg.stringLength() >= 256) {
+        if (const std::size_t length = arg.stringLength(); length >= 256) {
+            if (char room[4096]; length * 3 <= sizeof room) {  // (a copy costs less than to count first)
+                const std::size_t size = std::size_t(arg.putUtf8(room) - room);
+                if (size != length)
+                    wellFormUtf8InPlace(room, size);
+                return bytesValue(ctx, room, size, proto);
+            }
             const std::size_t size = arg.utf8Length();
             Value u8 = newBytes(ctx, size, proto);
             char* const start = reinterpret_cast<char*>(u8.bytes().data);
@@ -2050,13 +2242,7 @@ void installTextNatives(Runtime& rt, Value& native)
         const Value s = ci.arg(0);
         if (!s.isString())
             return Value(double(utf8Of(s).size()));
-        if (const std::string_view bytes = s.latin1(); bytes.data()) {
-            std::size_t size = bytes.size();
-            for (const char c : bytes)
-                size += static_cast<unsigned char>(c) >> 7;
-            return Value(double(size));
-        }
-        return Value(double(utf8Length(s.units())));
+        return Value(double(s.utf8Length()));  // (a surrogate with no partner: three bytes, as U+FFFD)
     }, 1);
     // escapeHtml(string): the string itself when it has none of & < > " '
     def(ctx, text, "escapeHtml", [&ctx](CallInfo& ci) -> Value {
@@ -2093,6 +2279,13 @@ void installTextNatives(Runtime& rt, Value& native)
             return validUtf8String(ctx, out);
         return ctx.array({validUtf8String(ctx, out), bytesValue(ctx, pending.data(), pending.size())});
     }, 5);
+    // decodeCodePage(number, name, view) -> string, or null when the bytes are not valid in the code page
+    def(ctx, text, "decodeCodePage", [&ctx](CallInfo& ci) -> Value {
+        std::string out;
+        if (!decodeCodePage(ci.arg(0).toInt(), ci.arg(1).toString(), viewOf(ci, 2), out))
+            return Value::null();
+        return validUtf8String(ctx, out);
+    }, 3);
     def(ctx, text, "decodeLatin1", [&ctx](CallInfo& ci) -> Value {
         const std::string_view in = viewOf(ci, 0);
         const unsigned mask = ci.arg(3).toBool() ? 0x7F : 0xFF;

@@ -196,6 +196,7 @@ async function bytesOfData(data) {
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     if (data && typeof data.getReader === 'function') return require('web/streams').readAll(data);
+    if (data instanceof require('bun/archive').Archive) return data.bytes();
     throw new TypeError('Bun.write: the data must be a string, a Blob, a Response, an ArrayBuffer or a typed array');
 }
 

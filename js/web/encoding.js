@@ -85,7 +85,8 @@ class TextDecoder {
             out = decodeWindows1252(bytes);
         }
         if (!this._ignoreBOM && !this._bomSeen && out.length) {
-            if (out.charCodeAt(0) === 0xfeff) out = out.slice(1);
+            // (Asked of the bytes first: reading a character of a long text that is kept as bytes widens all of it.)
+            if ((this._encoding !== 'utf-8' || bytes[0] === 0xef) && out.charCodeAt(0) === 0xfeff) out = out.slice(1);
             this._bomSeen = true;
         }
         if (!stream) this._bomSeen = false;

@@ -1,5 +1,5 @@
 // WebSocket (the HTML standard's client, match-bun.md T4-07) on libhttp's http::Client: the handshake and the frames
-// run on the loop. Bun's extension: new WebSocket(url, { protocols, headers, tls: { rejectUnauthorized } }).
+// run on the loop. Bun's extension: new WebSocket(url, { protocols, headers, tls: { rejectUnauthorized, ca, cert, key, ... } }).
 'use strict';
 
 const { Event, EventTarget, DOMException } = require('web/events');
@@ -34,6 +34,19 @@ class ErrorEvent extends Event {
 const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
 const handlerNames = ['open', 'message', 'close', 'error'];
 
+/// What a ping or pong carries, as bytes: at most 125.
+function controlPayload(name, data) {
+    let bytes;
+    if (data === undefined || data === null) bytes = new Uint8Array(0);
+    else if (typeof data === 'string') bytes = native.text.encodeUtf8(data);
+    else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+    else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    else if (typeof data._bytes === 'function') bytes = data._bytes();  // a Blob
+    else throw new Error(`${name} expects a string, Blob, or BufferSource`);
+    if (bytes.length > 125) throw new RangeError(`The data size must not be greater than 125 bytes. Received ${bytes.length} bytes.`);
+    return bytes;
+}
+
 class WebSocket extends EventTarget {
     constructor(url, protocolsOrOptions) {
         super();
@@ -67,12 +80,14 @@ class WebSocket extends EventTarget {
         let host = u.hostname;
         if (host.startsWith('[')) host = host.slice(1, -1);
         const insecure = tls && ((options.tls && options.tls.rejectUnauthorized === false) || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0');
+        const session = tls ? require('internal/tls_options').poolFor(options.tls, undefined, insecure) : undefined;
         this._id = nclient.webSocket(
-            { host, port: u.port ? Number(u.port) : tls ? 443 : 80, tls, insecure, target: (u.pathname || '/') + u.search, headers },
+            { session, host, port: u.port ? Number(u.port) : tls ? 443 : 80, tls, insecure, target: (u.pathname || '/') + u.search, headers },
             (flat) => this._onOpen(flat),
             (data) => this._onMessage(data),
             (code, reason) => this._onClose(code, reason),
-            (code, message) => this._onError(message));
+            (code, message) => this._onError(message),
+            (data, pong) => this.dispatchEvent(new MessageEvent(pong ? 'pong' : 'ping', { data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) })));
     }
 
     get url() { return this._url; }
@@ -107,13 +122,36 @@ class WebSocket extends EventTarget {
         const connecting = this._readyState === CONNECTING;
         this._readyState = CLOSING;
         this._closeStarted = true;
-        nclient.wsClose(this._id, code === undefined ? 1000 : code, reason === undefined ? '' : String(reason));
+        nclient.wsClose(this._id, code === undefined ? 1005 : code, reason === undefined ? '' : String(reason));
         if (connecting) this._failed = 'WebSocket was closed before the connection was established';
     }
 
-    terminate() { this.close(); }
-    ping() {}
-    pong() {}
+    /// At once, with no closing handshake: code 1006.
+    terminate() {
+        if (this._readyState === CONNECTING) this.close();
+        if (this._readyState === CLOSED) return;
+        this._readyState = CLOSING;
+        nclient.wsTerminate(this._id);
+    }
+    ping(data) { this._control(2, 'ping', data); }
+    pong(data) { this._control(3, 'pong', data); }
+    _control(what, name, data) {
+        const bytes = controlPayload(name, data);
+        if (this._readyState === CONNECTING) throw new DOMException(`Failed to execute '${name}' on 'WebSocket': Still in CONNECTING state.`, 'InvalidStateError');
+        if (this._readyState === OPEN) nclient.wsControl(this._id, what, bytes);
+    }
+    /// No message arrives until resume(), and the peer is held back. True when the socket is open.
+    pause() {
+        if (this._readyState !== OPEN) return false;
+        this._paused = true;
+        return nclient.wsControl(this._id, 0);
+    }
+    resume() {
+        if (this._readyState !== OPEN) return false;
+        this._paused = false;
+        return nclient.wsControl(this._id, 1);
+    }
+    get isPaused() { return this._readyState === OPEN && this._paused === true; }
 
     _onOpen(flat) {
         for (let i = 0; i < flat.length; i += 2) {
@@ -144,7 +182,11 @@ class WebSocket extends EventTarget {
         this._readyState = CLOSED;
         const handshake = /^Expected 101 status code/.test(message);
         const got = /got (\d+)$/.exec(message);
-        const reason = this._failed ? this._failed : handshake ? `Expected 101 status code${got ? ': ' + got[1] : ''}` : 'Failed to connect';
+        // (Its own check refused the certificate, or TLS did: Bun's words for both.)
+        const refused = /^checkServerIdentity \d+$/.test(message) ? require('internal/tls_options').refusalOf(message) && 'hostname mismatch'
+            : (/^(?:certificate verify failed|TLS handshake failed): (.*)$/.exec(message) || [])[1];
+        const reason = this._failed ? this._failed : refused ? `TLS handshake failed: ${/mismatch$/.test(refused)
+            ? "Hostname/IP does not match certificate's altnames" : refused.replace('self-signed', 'self signed')}` : handshake ? `Expected 101 status code${got ? ': ' + got[1] : ''}` : 'Failed to connect';
         this.dispatchEvent(new ErrorEvent('error', { message: `WebSocket connection to '${this._url}' failed: ${reason}` }));
         this.dispatchEvent(new CloseEvent('close', { code: 1006, reason, wasClean: false }));
     }
@@ -170,4 +212,4 @@ for (const name of handlerNames) {
     });
 }
 
-module.exports = { WebSocket, MessageEvent, CloseEvent, ErrorEvent };
+module.exports = { controlPayload, WebSocket, MessageEvent, CloseEvent, ErrorEvent };

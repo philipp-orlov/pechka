@@ -1,4 +1,4 @@
-// Bun.Archive as Bun 1.4 makes it: tar layout, gzip, files(), extract(), write() and the errors.
+// Bun.Archive as Bun 1.5 makes it: tar layout, gzip, files(), extract(), write() and the errors.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,11 +101,11 @@ await t('empty', async () => dump(await new A({}).bytes()));
 await t('values', async () => dump(await new A({ n: 1, b: true, u: undefined, nul: null, o: { x: 1 }, arr: [1, 2], big: 12n, fl: 1.5, s: { toString() { return 'custom'; } } }).bytes()));
 await t('typed', async () => dump(await new A({ a: new Uint16Array([0x4142, 0x4344]), b: new DataView(new Uint8Array([70, 71, 72]).buffer, 1), c: new Float32Array(1), d: new Uint8Array(new SharedArrayBuffer(3)) }).bytes()));
 await t('key order', async () => keys(new A({ b: '1', a: '2', 1: '3', 0: '4', [Symbol('s')]: '5' })));
-await t('odd names', async () => dump(await new A({ 'dir/': '', 'dir2/': 'x', '/abs.txt': 'a', '../up.txt': 'u', './dot.txt': 'd', 'a//b': 'c', 'a\\b': 'w', '': 'skipped', 'cut\0tail': 'n' }).bytes()));
+await t('odd names', async () => dump(await new A({ 'dir/': '', 'dir2/': '', '/abs.txt': 'a', '../up.txt': 'u', './dot.txt': 'd', 'a//b': 'c', 'a\\b': 'w', '': 'skipped', 'cut\0tail': 'n' }).bytes()));
 await t('unicode', async () => dump(await new A({ 'ü/日本.txt': 'héllo €', [String.fromCharCode(0xd800) + 'x']: String.fromCharCode(0xd800) + 'y' }).bytes()));
 await t('long names', async () => dump(await new A({
     ['d/'.repeat(60) + 'x'.repeat(30) + '.txt']: '1', ['y'.repeat(150)]: '2', ['a'.repeat(101) + '/' + 'b'.repeat(101)]: '3', ['c'.repeat(160) + '/x']: '4',
-    ['p/'.repeat(40) + 'é' + 'q'.repeat(120)]: '5', ['z'.repeat(99) + '/']: '6', ['z'.repeat(100) + '/']: '7', ['k'.repeat(100)]: '8', ['k'.repeat(101)]: '9',
+    ['p/'.repeat(40) + 'é' + 'q'.repeat(120)]: '5', ['z'.repeat(99) + '/']: '', ['z'.repeat(100) + '/']: '', ['k'.repeat(100)]: '8', ['k'.repeat(101)]: '9',
     ['m'.repeat(60) + '/' + 'n'.repeat(60) + '/' + 'o'.repeat(60) + '/' + 'r'.repeat(60) + '/.']: '10', ['é'.repeat(50)]: '11', ['s/'.repeat(120) + 't'.repeat(120)]: '12',
 }).bytes()));
 await t('long names read', async () => {
@@ -118,7 +118,9 @@ await t('getter throws', () => new A({ get a() { throw new RangeError('boom'); }
 await t('inherited', () => { const o = Object.create({ inherited: 'x' }); o.own = 'y'; return keys(new A(o)); });
 await t('array, map, function', async () => [await keys(new A(['x', 'y'])), await keys(new A(new Map([['k', 'v']]))), await keys(new A(() => 1))].join(' '));
 await t('copies input', async () => { const u = new Uint8Array([104, 105]); const a = new A({ a: u }); u[0] = 65; return (await a.files()).get('a').text(); });
-await t('file blob', async () => { fs.writeFileSync(d('src.txt'), 'on disk'); const f = (await new A({ f: Bun.file(d('src.txt')), g: Bun.file(d('missing')) }).files()); return f.get('f').size + ' ' + f.get('g').size; });
+await t('file blob', async () => { fs.writeFileSync(d('src.txt'), 'on disk'); const f = (await new A({ f: Bun.file(d('src.txt')) }).files()); return f.get('f').size; });
+await t('file blob missing', async () => { const a = new A({ g: Bun.file(d('missing')) }); try { await a.bytes(); } catch (e) { return e.code; } });
+await t('directory with contents', () => new A({ 'dir/': 'x' }));
 for (const bad of [undefined, null, 1, 'str', true]) await t('data ' + String(bad), () => new A(bad));
 await t('no args', () => new A());
 
@@ -134,7 +136,8 @@ for (const o of [null, undefined, 1, 'x', [], { compress: 'zstd' }, { compress: 
 await t('options first', () => new A(1, 1));
 const plain = await new A({ 'a.txt': 'hello', 'd/b.txt': 'bb', 'd/e/c.js': 'cc' }).bytes();
 const zipped = await new A({ 'a.txt': 'hello', 'd/b.txt': 'bb', 'd/e/c.js': 'cc' }, { compress: 'gzip' }).bytes();
-await t('gzip default bytes', async () => Buffer.from(await new A(mk([['a', 'hello world '.repeat(20)]]), { compress: 'gzip' }).bytes()).toString('hex'));
+// (The deflate stream is the runtime's own: Bun's is 98 bytes.)
+await t('gzip default bytes', async () => { const tar = mk([['a', 'hello world '.repeat(20)]]), b = Buffer.from(await new A(tar, { compress: 'gzip' }).bytes()); return [b.toString('hex', 0, 10), b.length <= 98, Bun.gunzipSync(b).length === tar.length].join(' '); });
 await t('gzip of tar input', async () => { const b = await new A(plain, { compress: 'gzip' }).bytes(); return b[0] + ' ' + Buffer.from(Bun.gunzipSync(b)).equals(Buffer.from(plain)); });
 await t('gzip of gzip input', async () => { const b = await new A(zipped, { compress: 'gzip' }).bytes(); return Buffer.from(Bun.gunzipSync(b)).equals(Buffer.from(zipped)); });
 await t('gzip input kept', async () => Buffer.from(await new A(zipped).bytes()).equals(Buffer.from(zipped)));
@@ -225,7 +228,7 @@ process.umask(0);
 await both('modes umask 0', [['m644', 'a'], ['m755', 'a', '0', 0o755], ['m400', 'a', '0', 0o400], ['m000', 'a', '0', 0], ['dm755/', '', '5', 0o755], ['dm777/', '', '5', 0o777], ['impl/f', 'y']]);
 await t('write umask 0', async () => { await A.write(d('u0.tar'), { a: 'x' }); return (fs.statSync(d('u0.tar')).mode & 0o777).toString(8); });
 process.umask(0o22);
-await both('unsafe names', new A({ '/abs.txt': 'a', '../up.txt': 'u', './dot.txt': 'd', 'a//b': 'c', 'x/../y.txt': 'y', 'dir/': '', 'dir2/': 'x', 'ok/../../esc': 'e', 'w\\v.txt': 'w' }));
+await both('unsafe names', new A({ '/abs.txt': 'a', '../up.txt': 'u', './dot.txt': 'd', 'a//b': 'c', 'x/../y.txt': 'y', 'dir/': '', 'dir2/': '', 'ok/../../esc': 'e', 'w\\v.txt': 'w' }));
 await both('empty names', [['', '6'], ['.', '7'], ['./', '', '5'], ['/', '8'], ['..', '9'], ['a/..', '10'], ['...', '11'], ['b/.', '12'], ['c/../d', '13'], ['e/', '14'], ['f//', '', '5'], ['g/./', '', '5']]);
 await both('links', [['ok', 'data'], ['l1', '', '2', 0o777, 'ok'], ['l2', '', '2', 0o777, '../outside'], ['l3', '', '2', 0o777, '/etc/passwd'], ['sub/l4', '', '2', 0o777, '../ok'], ['sub/l5', '', '2', 0o777, '../../out'],
     ['l6', '', '2', 0o777, 'sub/../ok'], ['l7', '', '2', 0o777, 'nonexist'], ['l8', '', '2', 0o777, ''], ['l9', '', '2', 0o777, './a/./b'], ['a/b/l10', '', '2', 0o777, '../x/../y'], ['l11', '', '2', 0o777, 'a/..'],
@@ -243,11 +246,10 @@ await both('file then directory', [['c', 'file'], ['c/', '', '5', 0o755]]);
 await both('same file twice', [['e', '1'], ['e', '22']]);
 await both('same directory twice', [['e/', '', '5'], ['e/', '', '5']]);
 await both('pax names', [['PaxHeader/x', rec('path', 'über/long.txt') + rec('linkpath', 'unused'), 'x'], ['x', 'abc'], ['PaxHeader/l', rec('linkpath', 'über/long.txt'), 'x'], ['l', '', '2', 0o777, 'short']]);
-await t('extract onto a file', async () => { fs.writeFileSync(d('afile'), 'x'); try { return await new A(plain).extract(d('afile')); } catch (e) { return e.name + ' ' + e.message + ' ' + JSON.stringify(e); } });
-await t('extract onto a file (glob)', () => new A(plain).extract(d('afile'), { glob: '*' }));
-await t('extract under a file', () => new A(plain).extract(d('afile/sub')));
+await t('extract onto a file', async () => { fs.writeFileSync(d('afile'), 'x'); try { return await new A(plain).extract(d('afile')); } catch (e) { return e.name + ' ' + e.code; } });
+await t('extract under a file', () => new A(plain).extract(d('afile/sub')).catch((e) => e.code));
 await t('extract to empty path', () => new A(plain).extract(''));
-await t('extract read-only file', async () => { const dir = fresh(); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'a'), 'OLD'); fs.chmodSync(path.join(dir, 'a'), 0o444); let r; try { r = await new A({ a: 'new' }).extract(dir); } catch (e) { r = e.message; } let n = await new A({ a: 'new' }).extract(dir, { glob: '*' }); if (process.getuid?.() === 0 && r === 1 && n === 1 && fs.readFileSync(path.join(dir, 'a'), 'latin1') === 'new') { r = 'ReadError'; n = 0; } /* root writes a read-only file: both extracts write it, where another user's fail */ return r + ' ' + n + ' ' + walk(dir).join(); });
+await t('extract read-only file', async () => { const dir = fresh(); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'a'), 'OLD'); fs.chmodSync(path.join(dir, 'a'), 0o444); const r = await new A({ a: 'new' }).extract(dir), n = await new A({ a: 'new' }).extract(dir, { glob: '*' }); return r + ' ' + n + ' ' + walk(dir).join(); });
 for (const [label, args] of [['no path', []], ['number path', [1]], ['URL path', [new URL('file:///x')]], ['Buffer path', [Buffer.from('x')]], ['number options', [fresh(), 1]], ['string options', [fresh(), 'x']]]) await t('extract ' + label, () => new A(plain).extract(...args));
 for (const o of [null, undefined, [], {}, { glob: undefined }, { glob: null }]) await t('extract options ' + JSON.stringify(o), () => new A(plain).extract(fresh(), o));
 
@@ -294,6 +296,44 @@ const show = (v) => Bun.inspect(v).replace(/\n\s*/g, ' ');
 await t('inspect', () => [new A({}), new A({ a: 'x', b: 'y' }), new A({ a: 'x' }, { compress: 'gzip' }), new A(plain), new A({ a: 'x'.repeat(9000) }), new A({ a: 'x'.repeat(300000) }), new A({ a: 'x'.repeat(2e6) })].map(show).join(' '));
 await t('inspect bytes', () => [Buffer.alloc(0), Buffer.alloc(5), Buffer.alloc(511), Buffer.alloc(512), Buffer.alloc(1024), Buffer.alloc(1049), Buffer.alloc(1050), Buffer.alloc(1100), Buffer.alloc(1999), Buffer.alloc(4096, 7), none, one, two, mk([['a', 'x']]), Buffer.concat([one, Buffer.alloc(100)]), Buffer.concat([one, junk, one]), Buffer.from(zipped).subarray(0, 40)].map((b) => show(new A(b))).join(' '));
 await t('inspect counts', () => [[['a', '1'], ['d/', '', '5'], ['l', '', '2', 0o777, 'a'], ['a', '2']], [['old', 'yy', '\0'], ['contig', 'zz', '7'], ['fifo', '', '6'], ['h', '', '1', 0o644, 'old'], ['b', '2']], [['e/', '14'], ['b', '2']], [['dd/', 'zzz', '5'], ['b', '2']], [['dirnoslash', '', '5'], ['b', '2']]].map((e) => show(new A(mk(e)))).join(' '));
-await t('inspect object with directories', () => show(new A({ 'dir/': '', b: '1', 'dir2/': 'x', c: '2' })) + ' ' + show(new A({ '': 'x', b: 'y' })));
+await t('inspect object with directories', () => show(new A({ 'dir/': '', b: '1', 'dir2/': '', c: '2' })) + ' ' + show(new A({ '': 'x', b: 'y' })));
+
+// Entries with a mode, files on disk, and modification times.
+await t('modes of entries', async () => { const b = Buffer.from(await new A({ 'run.sh': { data: '#!', mode: 0o100755 }, 'p/': { data: '', mode: 0o700 }, 'd/': '', f: { data: 'x' } }).bytes()); return [0, 1024, 1536, 2048].map((at) => b.toString('latin1', at + 100, at + 106) + b.toString('latin1', at + 156, at + 157)).join(); });
+await t('mode is a string', () => new A({ a: { data: 'x', mode: '755' } }));
+await t('file on disk', async () => {
+    fs.writeFileSync(d('disk.sh'), 'one', { mode: 0o750 });
+    fs.utimesSync(d('disk.sh'), 5, 5);
+    const a = new A({ x: Bun.file(d('disk.sh')), y: { data: Bun.file(d('disk.sh')), mode: 0o600 } });
+    const dir = fresh();
+    await a.extract(dir);
+    fs.writeFileSync(d('disk.sh'), 'later');
+    const st = fs.statSync(path.join(dir, 'x'));
+    return [st.mode & 0o777, st.mtimeMs, fs.statSync(path.join(dir, 'y')).mode & 0o777, await (await a.files()).get('x').text()].join();
+});
+await t('source on disk is read again', async () => { fs.writeFileSync(d('src.tar'), plain); const a = new A(Bun.file(d('src.tar'))); const before = await keys(a); fs.writeFileSync(d('src.tar'), mk([['other', 'x']])); return before + await keys(a); });
+await t('times', async () => {
+    const tar = new A(mk([['d/', '', '5', 0o755, '', 10], ['d/f', 'x', '0', 0o644, '', 20], ['d/l', '', '2', 0o777, 'f', 30]]));
+    const a = fresh(), b = fresh();
+    await tar.extract(a);
+    await tar.extract(b, { mtime: false });
+    return ['d', 'd/f', 'd/l'].map((n) => fs.lstatSync(path.join(a, n)).mtimeMs + ' ' + (fs.lstatSync(path.join(b, n)).mtimeMs > 1e12)).join();
+});
+
+// Symlinks that are there already, and what the archive can do with its own.
+const inside = (dir) => { fs.mkdirSync(path.join(dir, 'real'), { recursive: true }); fs.mkdirSync(dir + '-outside'); return dir; };
+for (const [label, target] of [['relative', 'real'], ['relative and out', '../out0-outside'], ['up and back', 'real/..'], ['to itself', 'l']]) {
+    await t('through a symlink, ' + label, async () => { const dir = inside(fresh()); fs.symlinkSync(target.replace('out0', path.basename(dir)), path.join(dir, 'l')); let r; try { r = await new A({ 'l/f': 'x' }).extract(dir); } catch (e) { r = [e.code, e.path].join(); } return r + ' ' + walk(dir).filter((x) => !x.includes('->')).join(' | ') + ' [' + walk(dir + '-outside') + ']'; });
+}
+await t('through an absolute symlink', async () => { const dir = inside(fresh()); fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'l')); try { return await new A({ 'l/f': 'x' }).extract(dir); } catch (e) { return [e.code, e.path].join(); } });
+await t('file for a symlink', async () => { const dir = inside(fresh()); fs.writeFileSync(path.join(dir + '-outside', 'f'), 'old'); fs.symlinkSync(path.join(dir + '-outside', 'f'), path.join(dir, 'f')); await new A({ f: 'new' }).extract(dir); return walk(dir).join(' | ') + ' ' + fs.readFileSync(path.join(dir + '-outside', 'f'), 'utf8'); });
+await both('symlink to the root, then out of it', [['a', '', '2', 0o777, '.'], ['a/b', '', '2', 0o777, '..'], ['c/', '', '5', 0o755], ['c/up', '', '2', 0o777, '..'], ['c/up/e', '', '2', 0o777, '..']]);
+await ex('symlinks and a glob', [['src/a', '1'], ['b', '2'], ['src/in', '', '2', 0o777, 'a'], ['src/out', '', '2', 0o777, '../b'], ['src/x', '', '2', 0o777, 'a']], { glob: ['src/**', '!src/x/**'] });
+await ex('directory that the glob leaves out', [['p/', '', '5', 0o700], ['p/a.txt', '1'], ['q/', '', '5', 0o700]], { glob: '**/*.txt' });
+await t('257 names', () => new A(mk([['PaxHeader/x', rec('path', 'n/'.repeat(256) + 'f'), 'x'], ['f', 'x']])).extract(fresh()).catch((e) => e.code));
+
+// Gzip in gzip.
+await t('two layers', () => keys(new A(Bun.gzipSync(Bun.gzipSync(plain)))));
+await t('layers past the limit', () => new A(Bun.gzipSync(Bun.gzipSync(Buffer.alloc(80 << 20)))).files());
 
 fs.rmSync(tmp, { recursive: true, force: true });

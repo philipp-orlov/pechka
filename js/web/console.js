@@ -4,6 +4,7 @@
 
 // The formatters load on first use: a program that logs only strings never compiles them.
 let nodeInspect, bunInspect;
+const diagnostics = require('internal/diagnostics');
 const inspect = (...a) => (nodeInspect || (nodeInspect = require('internal/inspect'))).inspect(...a);
 const formatWithOptions = (...a) => (nodeInspect || (nodeInspect = require('internal/inspect'))).formatWithOptions(...a);
 const bunFormat = () => bunInspect || (bunInspect = require('internal/bun_inspect'));
@@ -46,11 +47,12 @@ class Console {
         if (plainStrings(args)) return args.join(' ');
         return this._out ? formatWithOptions({ colors: false }, ...args) : bunFormat().formatArgs(args);
     }
-    log(...args) { this._write(false, this._format(1, args)); }
-    info(...args) { this._write(false, this._format(1, args)); }
-    debug(...args) { this._write(false, this._format(1, args)); }
-    warn(...args) { this._write(true, this._format(2, args)); }
-    error(...args) { this._write(true, this._format(2, args)); }
+    // (A subscriber can change the arguments.)
+    log(...args) { diagnostics.publish('console.log', args); this._write(false, this._format(1, args)); }
+    info(...args) { diagnostics.publish('console.info', args); this._write(false, this._format(1, args)); }
+    debug(...args) { diagnostics.publish('console.debug', args); this._write(false, this._format(1, args)); }
+    warn(...args) { diagnostics.publish('console.warn', args); this._write(true, this._format(2, args)); }
+    error(...args) { diagnostics.publish('console.error', args); this._write(true, this._format(2, args)); }
     trace(...args) {
         const e = new Error(this._format(2, args));
         e.name = 'Trace';
@@ -65,7 +67,7 @@ class Console {
         if (!condition) {
             if (typeof args[0] === 'string') args[0] = `Assertion failed: ${args[0]}`;
             else args.unshift('Assertion failed');
-            this.error(...args);
+            this.warn(...args);
         }
     }
     count(label = 'default') {

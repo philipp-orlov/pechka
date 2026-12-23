@@ -58,10 +58,13 @@ class ErrorEvent extends Event {
 class WebSocket extends EventEmitter {
     constructor(address, protocols, options) {
         super();
+        if (address !== null && protocols !== undefined && !Array.isArray(protocols) && (protocols === null || typeof protocols === 'object')) { options = protocols; protocols = []; }
+        this._maxPayload = options && options.maxPayload !== undefined ? options.maxPayload : 100 * 1024 * 1024;
         this._binaryType = 'nodebuffer';
         this._closeCode = 1006;
         this._closeFrameReceived = false;
         this._closeFrameSent = false;
+        this._broken = false;     // a bad frame came: what follows it is dropped
         this._closeMessage = kEmpty;
         this._closeTimer = null;
         this._extensions = {};
@@ -72,12 +75,12 @@ class WebSocket extends EventEmitter {
         this._pending = kEmpty;   // bytes of a frame not complete yet
         this._fragments = null;   // the payloads of a message that comes in several frames
         this._fragmentsBinary = false;
+        this._fragmentBytes = 0;
         if (address === null) {
             this._isServer = true;
             return;
         }
         this._isServer = false;
-        if (protocols !== undefined && !Array.isArray(protocols) && (protocols === null || typeof protocols === 'object')) { options = protocols; protocols = []; }
         if (protocols === undefined) protocols = [];
         else if (!Array.isArray(protocols)) protocols = [protocols];
         connect(this, address, protocols, options || {});
@@ -110,6 +113,7 @@ class WebSocket extends EventEmitter {
     }
 
     _onData(chunk) {
+        if (this._broken) return;
         let buf = this._pending.length ? Buffer.concat([this._pending, chunk]) : chunk;
         while (buf.length >= 2) {
             const fin = (buf[0] & 0x80) !== 0, opcode = buf[0] & 0x0f, masked = (buf[1] & 0x80) !== 0;
@@ -125,6 +129,8 @@ class WebSocket extends EventEmitter {
             }
             if ((buf[0] & 0x70) !== 0) return this._fail(1002, 'Invalid WebSocket frame: RSV1 must be clear');
             if (masked !== this._isServer) return this._fail(1002, `Invalid WebSocket frame: MASK must be ${this._isServer ? 'set' : 'clear'}`);
+            if (this._maxPayload > 0 && opcode < 8 && (opcode === 0 ? this._fragmentBytes : 0) + n > this._maxPayload)
+                return this._fail(1009, 'Max payload size exceeded', 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH');
             const need = at + (masked ? 4 : 0) + n;
             if (buf.length < need) break;
             let payload = buf.subarray(need - n, need);
@@ -157,11 +163,13 @@ class WebSocket extends EventEmitter {
         if (opcode === 1 || opcode === 2) {
             if (this._fragments) return this._fail(1002, `Invalid WebSocket frame: invalid opcode ${opcode}`);
             this._fragments = [];
+            this._fragmentBytes = 0;
             this._fragmentsBinary = opcode === 2;
         } else if (opcode !== 0 || !this._fragments) {
             return this._fail(1002, `Invalid WebSocket frame: invalid opcode ${opcode}`);
         }
         this._fragments.push(payload);
+        this._fragmentBytes += payload.length;
         if (!fin) return;
         const parts = this._fragments, binary = this._fragmentsBinary;
         this._fragments = null;
@@ -175,13 +183,14 @@ class WebSocket extends EventEmitter {
         this.emit('message', data, binary);
     }
     /// A frame that breaks the protocol: the error, a close frame with its code, and the connection ends.
-    _fail(code, message) {
+    _fail(code, message, name = 'WS_ERR_INVALID_FRAME') {
         const e = new RangeError(message);
-        e.code = 'WS_ERR_INVALID_FRAME';
+        e.code = name;
         this._closeCode = code;
+        this._broken = true;
         this.emit('error', e);
         if (this._readyState === OPEN) this.close(code);
-        this._socket.destroy();
+        else this._socket.destroy();
     }
 
     _write(opcode, data, mask, cb) {
@@ -230,7 +239,7 @@ class WebSocket extends EventEmitter {
         }
         this._write(8, payload, undefined, () => {
             this._closeFrameSent = true;
-            if (this._closeFrameReceived) this._socket.end();
+            if (this._closeFrameReceived || this._broken) this._socket.end();
         });
         // The other side answers with its close frame; one that does not is cut off.
         this._closeTimer = setTimeout(() => this._socket.destroy(), kCloseTimeout);

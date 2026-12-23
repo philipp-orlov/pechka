@@ -52,7 +52,7 @@ function describe(value) {
 const codes = {
     ERR_INVALID_ARG_TYPE(name, expected, actual) {
         return makeError(TypeError, 'ERR_INVALID_ARG_TYPE',
-            `The "${name}" argument must be ${expectedText([].concat(expected))}. Received ${describe(actual)}`);
+            `The "${name}" ${name.includes('.') ? 'property' : 'argument'} must be ${expectedText([].concat(expected))}. Received ${describe(actual)}`);
     },
     ERR_INVALID_ARG_VALUE(name, value, reason = 'is invalid') {
         return makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `The argument '${name}' ${reason}. Received ${require('internal/inspect').inspect(value)}`);

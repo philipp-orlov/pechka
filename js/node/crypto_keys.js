@@ -186,6 +186,14 @@ function wrap(type, data) {
     const handle = { token: kToken, data };
     return type === 'secret' ? new SecretKeyObject(handle) : type === 'public' ? new PublicKeyObject(handle) : new PrivateKeyObject(handle);
 }
+/// For deep equality: whether two keys are the same key; true for objects that only have the tag of a key.
+function sameKey(a, b) {
+    if (a instanceof KeyObject && b instanceof KeyObject) return a.equals(b);
+    if (!isCryptoKey(a) || !isCryptoKey(b)) return true;
+    const { fields } = require('web/subtle'), x = fields(a), y = fields(b);
+    return x.extractable === y.extractable && x.mask === y.mask
+        && require('internal/deep_equal').deepEqual(x.algorithm, y.algorithm, true) && wrap(x.type, x.data).equals(wrap(y.type, y.data));
+}
 /// The bytes of a secret KeyObject or CryptoKey; undefined for another value.
 function secretOf(v) {
     if (v instanceof KeyObject) {
@@ -514,5 +522,5 @@ module.exports = {
     KeyObject, createSecretKey, createPrivateKey, createPublicKey, sign, verify, publicEncrypt, privateDecrypt, privateEncrypt, publicDecrypt,
     generateKeyPair, generateKeyPairSync, generateKey, generateKeySync, diffieHellman, hkdf, hkdfSync,
     // for the other files of node:crypto
-    secretOf, nativeKey, signOptions, digestOf, wrap, dataOf, opensslError, invalidValue, invalidType, bytesOf, view, platform,
+    sameKey, secretOf, nativeKey, signOptions, digestOf, wrap, dataOf, opensslError, invalidValue, invalidType, bytesOf, view, platform,
 };

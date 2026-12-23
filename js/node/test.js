@@ -159,9 +159,10 @@ function makeDescribe(mode, what) {
         // (A skipped suite's function is not called, and its tests are not counted.)
         if (how === 'skip') return Promise.resolve();
         const register = how === 'run' ? bunTest.describe : bunTest.describe[how];
+        const parent = suite;  // (bun:test calls the function once the file has run)
         register(name, () => {
             const outer = suite;
-            suite = makeSuite(outer, name);
+            suite = makeSuite(parent, name);
             try { return typeof fn === 'function' ? fn() : undefined; } finally { suite = outer; }
         });
         return Promise.resolve();

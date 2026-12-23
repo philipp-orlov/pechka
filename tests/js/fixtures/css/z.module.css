@@ -1,0 +1,4 @@
+.a-b { composes: x; } .x {} .q { composes: a-b x; }
+.vars { --foo: 1; color: var(--foo) }
+.list { animation: 1s fade, 2s nokey; animation-name: fade }
+@keyframes fade { to { top: 0 } }

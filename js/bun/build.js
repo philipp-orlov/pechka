@@ -240,10 +240,12 @@ function bundleOne(entry, o, assets) {
     function resolveDep(spec, from, esm, optional, type) {
         if (isExternal(spec, o.external)) return spec;
         const key = (esm ? 'i' : 'r') + path.dirname(from) + '\0' + spec;
+        // (The query of an import says how to read the file: ?raw its text, ?url its path.)
+        if (type === undefined || type === '') type = spec.endsWith('?raw') ? 'text' : spec.endsWith('?url') ? 'file' : undefined;
         let file = resolved.get(key);
         if (file !== undefined) return path.isAbsolute(file) ? add(file, type) : file;
         try {
-            file = loader.resolve(spec, from, esm, conditionsFor(esm));
+            file = loader.resolveParts(spec, from, esm, conditionsFor(esm))[0];
             resolved.set(key, file);
         } catch {
             if (optional) return spec;
@@ -290,10 +292,11 @@ function bundleOne(entry, o, assets) {
     }
 
     function add(file, type) {
-        if (byFile.has(file)) return byFile.get(file);
+        const key = type === 'file' || type === 'text' ? file + '\0' + type : file;
+        if (byFile.has(key)) return byFile.get(key);
         const index = mods.length;
         const m = { file, index, kind: 1, code: '', deps: [], exports: [], stars: [], imports: [], isAsync: false, map: {} };
-        byFile.set(file, index);
+        byFile.set(key, index);
         mods.push(m);
         const ext = path.extname(file).toLowerCase();
         const code = leafCode(file, ext, type);
@@ -311,6 +314,7 @@ function bundleOne(entry, o, assets) {
             prefix = loader.jsxPragmaFor(path.dirname(file));
             if (!production) prefix += '/* @jsxDev */';
         }
+        if (kTs.has(ext)) prefix += loader.decoratorPragmaFor(path.dirname(file));
         m.pending = [file, kTs.has(ext) || o.loader[ext] === 'ts', prefix];
         pending.push(m);
         return index;
@@ -322,6 +326,14 @@ function bundleOne(entry, o, assets) {
         const results = native.transpileFiles(batch.map((m) => m.pending), o.minify, kScriptParams, o.defines);
         for (let k = 0; k < batch.length; k++) {
             const m = batch[k], t = results[k];
+            if (t.error === 'import.meta.glob') {
+                // Its calls are replaced here, then the file is printed (internal/import_glob).
+                const source = fs.readFileSync(m.file, 'utf8');
+                m.pending[3] = require('internal/import_glob').expand(source, m.file, loader,
+                    () => native.compile(source, m.file, m.pending[1], kScriptParams).isModule).source;
+                pending.push(m);
+                continue;
+            }
             m.pending = null;
             if (t.error !== undefined) {
                 errors.push(buildMessage(String(t.error), 'error', { file: m.file }));
@@ -348,7 +360,7 @@ function bundleOne(entry, o, assets) {
     /// printed are made here. Gives what `emit` needs (`native.bundleRows`), or null when the native gave up: the walk
     /// is then done here.
     function fromGraph() {
-        if (Object.keys(o.loader).length || process.env.NODE_PATH) return null;
+        if (Object.keys(o.loader).length || process.env.NODE_PATH || loader.aliasesFor(path.dirname(entry)) !== null) return null;
         const leaves = native.bundleGraph(entry, {
             minify: o.minify, scriptParams: kScriptParams, defines: o.defines,
             importConditions: [...(conditionsFor(true) || loader.conditionsFor(true))],
@@ -465,6 +477,10 @@ function normalizeOptions(options) {
         loader: o.loader || {},
         throw: o.throw !== false,
         defines: definesOf(o.define),
+        check: o.check ? {
+            tsconfig: o.tsconfig, conditions: [].concat(o.conditions || []).map(String), loaders: Object.entries(o.loader || {}).flat().map(String),
+            runExternalCode: typeof o.check === 'object' && o.check.runExternalCode === true,
+        } : null,
     };
 }
 
@@ -498,6 +514,7 @@ function outputName(o, entry) {
 /// The work of `Bun.build`: { outputs: [{ path, bytes, kind, loader }], logs, modules }. With `toFiles`, each bundle
 /// is written to its file in `o.outdir` at once, and its output has `size` and `fullPath` and no `bytes`.
 function run(o, toFiles) {
+    if (o.check) toFiles = false;  // (nothing is written before the check has passed)
     const outputs = [];
     const logs = [];
     let modules = 0;
@@ -526,6 +543,7 @@ function run(o, toFiles) {
         }
     }
     for (const a of assets) outputs.push({ path: a.name, bytes: a.bytes, kind: 'asset', loader: 'file' });
+    if (o.check && !logs.some((l) => l.level === 'error')) logs.push(...require('internal/check').buildErrors({ ...o.check, entries: o.entries }));
     return { outputs, logs, modules };
 }
 
@@ -574,10 +592,18 @@ async function build(options) {
 // ---- pechka build ----
 function sizeText(n) { return n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(2)} KB`; }
 
+function printErrors(errors) {
+    const { print } = require('internal/messages');
+    for (const e of errors) {
+        const { file, line } = e.position || {};
+        native.write(2, line ? [e, ...e.notes].map(print).join('\n\n') + '\n\n' : `error: ${e.message}${file ? `\n    at ${file}` : ''}\n`);
+    }
+}
+
 function cli(args) {
     const opts = { entrypoints: [], external: [], loader: {} };
     let outfile = null;
-    let compile = false, bytecode = true;
+    let compile = false, bytecode = true, runExternalCode = false;
     for (let i = 0; i < args.length; i++) {
         let a = args[i];
         let value = null;
@@ -597,6 +623,8 @@ function cli(args) {
             case '--entry-naming': opts.naming = next(); break;
             case '--loader': { const [ext, l] = next().split(':'); opts.loader[ext.startsWith('.') ? ext : '.' + ext] = l; break; }
             case '--production': process.env.NODE_ENV = 'production'; opts.minify = true; break;
+            case '--check': opts.check = true; break;
+            case '--runExternalCode': runExternalCode = true; break;
             case '--compile': compile = true; break;
             case '--bytecode': bytecode = true; break;
             case '--no-bytecode': bytecode = false; break;
@@ -618,6 +646,7 @@ function cli(args) {
         native.write(2, 'error: Missing entrypoints. What would you like to bundle?\n\nUsage:\n  $ pechka build <entrypoint> [...<entrypoints>] [...flags]\n');
         return 1;
     }
+    if (opts.check) opts.check = { runExternalCode };
     const started = native.now();
     if (compile) return compileCli(opts, outfile, bytecode, started);
     let o;
@@ -635,7 +664,7 @@ function cli(args) {
     const result = run(o, Boolean(o.outdir) && o.entries.length === 1);
     const errors = result.logs.filter((l) => l.level === 'error');
     if (errors.length) {
-        for (const e of errors) native.write(2, `error: ${e.message}${e.position && e.position.file ? `\n    at ${e.position.file}` : ''}\n`);
+        printErrors(errors);
         return 1;
     }
     if (!o.outdir) {
@@ -681,7 +710,7 @@ function compileCli(opts, outfile, bytecode, started) {
     const result = run(o);
     const errors = result.logs.filter((l) => l.level === 'error');
     if (errors.length) {
-        for (const e of errors) native.write(2, `error: ${e.message}${e.position && e.position.file ? `\n    at ${e.position.file}` : ''}\n`);
+        printErrors(errors);
         return 1;
     }
     // The files the program imports as files go into the executable: [name, bytes, ...].
@@ -712,6 +741,11 @@ class Transpiler {
         this._loader = o.loader || 'js';
         if (!kLoaders[this._loader]) throw new TypeError(`Invalid loader "${this._loader}"`);
         this._minify = Boolean(o.minifyWhitespace || o.minify === true);
+        this._trim = o.trimUnusedImports === true;
+        let config = o.tsconfig;
+        if (typeof config === 'string') try { config = JSON.parse(config); } catch (e) { throw new TypeError(`Invalid tsconfig: ${e.message}`); }
+        const c = (config && config.compilerOptions) || {};
+        this._decorators = require('internal/loader').decoratorPragma({ oldDecorators: c.experimentalDecorators === true, metadata: c.emitDecoratorMetadata === true });
     }
     _run(code, loader, form) {
         const l = loader || this._loader;
@@ -719,7 +753,8 @@ class Transpiler {
         if (!ext) throw new TypeError(`Invalid loader "${l}"`);
         let source = String(code);
         if ((ext === '.jsx' || ext === '.tsx') && !source.includes('@jsx') && process.env.NODE_ENV !== 'production') source = '/* @jsxDev */' + source;
-        return native.transpile(source, 'input' + ext, ext === '.ts' || ext === '.tsx', form, this._minify, null);
+        if (this._decorators && (ext === '.ts' || ext === '.tsx')) source = this._decorators + source;
+        return native.transpile(source, 'input' + ext, ext === '.ts' || ext === '.tsx', form, this._minify, null, this._trim);
     }
     transformSync(code, loader) { return this._run(code, loader, false).code; }
     transform(code, loader) {

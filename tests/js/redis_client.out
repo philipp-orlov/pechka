@@ -1,0 +1,21 @@
+v-a <Buffer 76 2d 61> <Buffer 76 2d 64>
+[
+  <Buffer 61>, <Buffer 62>, null
+] [Object: null prototype] {
+  f: <Buffer 78>,
+} <Buffer 76 2d 7a>
+RedisError ERR_INVALID_ARG_TYPE Invalid argument: undefined
+RedisError ERR_INVALID_ARG_TYPE Invalid argument: null
+RedisError ERR_INVALID_ARG_TYPE A Blob or a file cannot be an argument: await its bytes() first
+RedisError ERR_INVALID_ARG_TYPE A Blob or a file cannot be an argument: await its bytes() first
+[ "HELLO 3", "SELECT 2", "GET a", "GET a", "DUMP d", "MGET a b", "HGETALL h", "GET z" ]
+[ "HELLO 3 AUTH me secret", "SELECT 3" ]
+onclose ERR_REDIS_CONNECTION_CLOSED
+[
+  [ "one", "first" ], [ "two", "second" ]
+] [ "HELLO 3", "SUBSCRIBE one two", "HELLO 3", "SUBSCRIBE one two" ]
+onclose ERR_REDIS_CONNECTION_CLOSED
+ERR_REDIS_AUTHENTICATION_FAILED WRONGPASS invalid username-password pair or user is disabled. | ERR_REDIS_SERVER_ERROR WRONGPASS invalid username-password pair or user is disabled.
+ERR_REDIS_CONNECTION_TIMEOUT Connection timeout reached after 50ms | undefined undefined
+ERR_REDIS_CONNECTION_CLOSED Max reconnection attempts reached | ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1
+exit 0

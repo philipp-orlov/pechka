@@ -1,9 +1,20 @@
 // Bun.listen and Bun.connect (match-bun.md T13-09): TCP sockets with Bun's callbacks (open, data, drain, end, close,
-// error, timeout, connectError), on node:net. A socket's `data` is the program's own; `write` gives the bytes taken.
+// error, timeout, connectError), on node:net, and with `tls` on node:tls (then also `handshake`). A socket's `data` is the
+// program's own; `write` gives the bytes taken.
 'use strict';
 
 const net = () => require('node/net');
 const kSocket = Symbol('socket');
+
+/// Bun's TLS options as node:tls's: { ca, cert, key, ... }, `serverName` as `servername`, files as their text.
+function nodeTls(tls) {
+    if (tls === true) return {};
+    const { bunSettings } = require('internal/tls_options');
+    const s = bunSettings(tls);
+    const out = { ...tls, servername: s.serverName };
+    for (const name of ['ca', 'cert', 'key']) out[name] = s[name] || undefined;
+    return out;
+}
 
 class Socket {
     constructor(sock, handlers, data, binaryType) {
@@ -19,7 +30,8 @@ class Socket {
     get localAddress() { return this[kSocket].localAddress; }
     get localPort() { return this[kSocket].localPort; }
     get bytesWritten() { return this[kSocket].bytesWritten; }
-    get alpnProtocol() { return false; }
+    get alpnProtocol() { return this[kSocket].alpnProtocol || false; }
+    get authorized() { return this[kSocket].authorized === true; }
     write(data, offset, length) {
         if (this._state !== 1 || !this[kSocket].writable) return -1;
         let bytes = typeof data === 'string' ? Buffer.from(data) : data instanceof ArrayBuffer ? Buffer.from(data)
@@ -45,7 +57,30 @@ class Socket {
     ref() { this[kSocket].ref(); }
     unref() { this[kSocket].unref(); }
     reload(options) { if (options && options.socket) this._handlers = options.socket; }
-    getAuthorizationError() { return null; }
+    getAuthorizationError() { return this[kSocket].encrypted ? this[kSocket]._verifyError() : null; }
+    getServername() { return this[kSocket].servername || undefined; }
+    setServername(name) { this[kSocket].setServername(name); }
+    getTLSVersion() { const i = this[kSocket].encrypted ? this[kSocket]._info() : null; return i ? i.version : null; }
+    getPeerCertificate(detailed) { return this[kSocket].encrypted ? this[kSocket].getPeerCertificate(detailed) || undefined : undefined; }
+    getPeerX509Certificate() { return this[kSocket].encrypted ? this[kSocket].getPeerX509Certificate() : undefined; }
+    getCertificate() { return this[kSocket].encrypted ? this[kSocket].getCertificate() || undefined : undefined; }
+    getX509Certificate() { return this[kSocket].encrypted ? this[kSocket].getX509Certificate() : undefined; }
+    getCipher() { const i = this[kSocket].encrypted ? this[kSocket]._info() : null; return i ? { name: i.cipher, standardName: i.standardName, version: i.version } : undefined; }
+    getEphemeralKeyInfo() { return this[kSocket].encrypted ? this[kSocket].getEphemeralKeyInfo() : undefined; }
+    isSessionReused() { return this[kSocket].encrypted ? this[kSocket].isSessionReused() : false; }
+    /// TLS from now on over this socket: [this socket, the TLS socket with handlers of its own].
+    upgradeTLS(options) {
+        if (this._state !== 1 || this[kSocket].encrypted) throw new TypeError('upgradeTLS needs an open socket without TLS');
+        const plain = this[kSocket];
+        plain.removeAllListeners('data');
+        const sock = require('node/tls').connect({ ...nodeTls(options.tls), socket: plain });
+        const secure = new Socket(sock, null, options.data, this._binaryType);
+        secure._state = 1;
+        const state = { handlers: options.socket || {} };
+        wire(secure, () => state.handlers);
+        call(state.handlers, 'open', secure);
+        return [this, secure];
+    }
 }
 
 function call(handlers, name, ...args) {
@@ -70,7 +105,20 @@ function wire(socket, getHandlers) {
     });
     sock.on('timeout', () => call(getHandlers(), 'timeout', socket));
     let error;
+    // TLS: the end of the handshake, good or not. A refused certificate of a peer that may pass is told as well.
+    let shaking = sock.encrypted === true;
+    if (shaking) {
+        sock.once('secure', () => {
+            shaking = false;
+            call(getHandlers(), 'handshake', socket, true, sock._verifyError());
+        });
+    }
     sock.on('error', (e) => {
+        if (shaking) {
+            shaking = false;
+            call(getHandlers(), 'handshake', socket, false, e);
+            return;
+        }
         error = e;
         call(getHandlers(), 'error', socket, e);
     });
@@ -86,14 +134,17 @@ function listen(options = {}) {
     if (options.unix === undefined && options.port === undefined) throw new TypeError('Expected "port" or "unix"');
     const state = { handlers };
     const open = new Set();
-    const server = net().createServer({ allowHalfOpen: true }, (sock) => {
+    const tls = options.tls ? nodeTls(options.tls) : undefined;
+    const accept = (sock) => {
         open.add(sock);
         sock.once('close', () => open.delete(sock));
         const socket = new Socket(sock, null, options.data, options.binaryType);
         socket._state = 1;
         wire(socket, () => state.handlers);
         call(state.handlers, 'open', socket);
-    });
+    };
+    const server = tls ? require('node/tls').createServer({ ...tls, allowHalfOpen: true }) : net().createServer({ allowHalfOpen: true });
+    server.on('connection', accept);
     let error = null;
     server.on('error', (e) => { error = e; });
     // Bun binds before listen returns: the port is known at once.
@@ -127,7 +178,8 @@ function connect(options = {}) {
         const state = { handlers };
         const opts = options.unix !== undefined ? { path: options.unix, allowHalfOpen: true }
             : { host: options.hostname || 'localhost', port: Number(options.port), allowHalfOpen: true };
-        const sock = net().connect(opts);
+        // (A socket with TLS is open once TCP is; `handshake` follows.)
+        const sock = options.tls ? require('node/tls').connect({ ...nodeTls(options.tls), ...opts }) : net().connect(opts);
         const socket = new Socket(sock, null, options.data, options.binaryType);
         let opened = false;
         sock.once('connect', () => {

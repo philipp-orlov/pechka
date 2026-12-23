@@ -266,6 +266,14 @@ void workerThread(void* p)
     sendToParent(link, 3, std::to_string(code));
 }
 
+/// How long the parent's loop waits for a message after work before it sleeps, while it has workers: with a wait on both
+/// sides neither thread makes a system call to wake the other (macOS, 40,000 round trips with one worker: 561 to 184 ms).
+#if defined(__APPLE__)
+constexpr unsigned kParentSpinUs = 20;
+#else
+constexpr unsigned kParentSpinUs = 0;
+#endif
+
 /// The parent's side: its workers by id.
 struct ParentState
 {
@@ -323,6 +331,9 @@ void installWorkerNatives(Runtime& rt, Value& native)
             start->options.workerData = stringOf(data);
         const int threadId = g_nextThreadId.fetch_add(1);
         start->options.threadId = threadId;
+        start->options.refuseStrings = rt.options().refuseStrings;
+        start->options.runOptions = rt.options().runOptions;
+        start->options.execArgv = rt.options().execArgv;
         auto link = std::make_shared<WorkerLink>();
         link->parentLoop = &rt.loop();
         start->options.worker = link;
@@ -349,6 +360,8 @@ void installWorkerNatives(Runtime& rt, Value& native)
                     it->second.link->parentLoop = nullptr;
                 }
                 ps->workers.erase(it);
+                if (ps->workers.empty() && !prt.isWorker())
+                    prt.loop().setSpin(0);
             }
             Value arg = kind == 1 || kind == 2 ? messageBytes(prt.context(), ps->inbox, payload)
                         : kind == 3            ? Value(std::stoi(payload))
@@ -357,6 +370,8 @@ void installWorkerNatives(Runtime& rt, Value& native)
             prt.callback(onEvent, {Value(kind), arg});
         };
         rt.ref();
+        if (!rt.isWorker())
+            rt.loop().setSpin(kParentSpinUs);
         // A JavaScript program recurses deeply: the thread gets a large stack (reserved, not committed), as the main one.
         StartInfo* raw = start.release();
         if (!os::startThread(std::size_t(256) << 20, workerThread, raw, false)) {

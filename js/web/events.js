@@ -171,7 +171,8 @@ class AbortSignal extends EventTarget {
     }
     static timeout(ms) {
         const s = new AbortSignal(kCreate);
-        const t = setTimeout(() => abortSignal(s, new DOMException('The operation timed out.', 'TimeoutError')), ms);
+        const timers = internal.fakeTimers && internal.fakeTimers.abort ? internal.fakeTimers : { setTimeout };
+        const t = timers.setTimeout(() => abortSignal(s, new DOMException('The operation timed out.', 'TimeoutError')), ms);
         t.unref();
         return s;
     }

@@ -1,0 +1,21 @@
+null: TypeError
+undefined: TypeError
+no iterator: TypeError
+method is no function: TypeError
+null method, sync one: 1,2,
+iterator is no object: TypeError
+no next: TypeError
+result is no object: TypeError
+results that are no promises: 1,2,
+a value that is a promise: true
+sync: a value that is a promise: 1,2,
+sync: a rejected one: threw no
+a rejected next: threw later
+break closes: 1,closed
+return closes: closed
+close gives no object: TypeError
+a throw in the body wins: threw body
+what is read, and how often: method,true,next,true,done,value,1,true,done
+patterns and labels: 1:2 5:9 
+many, of several shapes: 115801 TypeError
+exit 0

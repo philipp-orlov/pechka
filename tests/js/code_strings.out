@@ -1,0 +1,34 @@
+---  0
+eval 2
+eval of a number 5
+Function 2
+async function function
+vm.Script 3
+vm context 4
+compileFunction 5
+module._compile ok
+Worker started
+execArgv 
+--- --disallow-code-generation-from-strings 0
+eval EvalError Code generation from strings disallowed for this context
+eval of a number 5
+Function EvalError Code generation from strings disallowed for this context
+async function EvalError Code generation from strings disallowed for this context
+vm.Script 3
+vm context 4
+compileFunction 5
+module._compile ok
+Worker started
+execArgv --disallow-code-generation-from-strings
+--- --disallow-code-generation-from-strings=strict 0
+eval EvalError Code generation from strings disallowed for this context
+eval of a number 5
+Function EvalError Code generation from strings disallowed for this context
+async function EvalError Code generation from strings disallowed for this context
+vm.Script EvalError Code generation from strings disallowed for this context
+vm context EvalError Code generation from strings disallowed for this context
+compileFunction EvalError Code generation from strings disallowed for this context
+module._compile EvalError Code generation from strings disallowed for this context
+Worker EvalError Code generation from strings disallowed for this context
+execArgv --disallow-code-generation-from-strings=strict
+exit 0

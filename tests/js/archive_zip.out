@@ -1,0 +1,199 @@
+deflate 
+  mimetype flags=0 method=0 size=20 extra=0 mode=100644 dos=0 true
+  a/b.txt flags=0 method=8 size=1000 extra=9 mode=100644 dos=0 true
+  random.bin flags=0 method=0 size=64 extra=9 mode=100644 dos=0 true
+  ü.txt flags=800 method=0 size=1 extra=9 mode=100644 dos=0 true
+  dir/ flags=0 method=0 size=0 extra=9 mode=40755 dos=16 true
+  run.sh flags=0 method=0 size=9 extra=9 mode=100755 dos=0 true
+  empty flags=0 method=0 size=0 extra=9 mode=100644 dos=0 true
+store 
+  mimetype flags=0 method=0 size=20 extra=0 mode=100644 dos=0 true
+  a/b.txt flags=0 method=0 size=1000 extra=9 mode=100644 dos=0 true
+  random.bin flags=0 method=0 size=64 extra=9 mode=100644 dos=0 true
+  ü.txt flags=800 method=0 size=1 extra=9 mode=100644 dos=0 true
+  dir/ flags=0 method=0 size=0 extra=9 mode=40755 dos=16 true
+  run.sh flags=0 method=0 size=9 extra=9 mode=100755 dos=0 true
+  empty flags=0 method=0 size=0 extra=9 mode=100644 dos=0 true
+zstd 
+  mimetype flags=0 method=0 size=20 extra=0 mode=100644 dos=0 true
+  a/b.txt flags=0 method=93 size=1000 extra=9 mode=100644 dos=0 true
+  random.bin flags=0 method=0 size=64 extra=9 mode=100644 dos=0 true
+  ü.txt flags=800 method=0 size=1 extra=9 mode=100644 dos=0 true
+  dir/ flags=0 method=0 size=0 extra=9 mode=40755 dos=16 true
+  run.sh flags=0 method=0 size=9 extra=9 mode=100755 dos=0 true
+  empty flags=0 method=0 size=0 extra=9 mode=100644 dos=0 true
+levels true
+read back deflate "mimetype":20 "a/b.txt":1000 "random.bin":64 "ü.txt":1 "run.sh":9 "empty":0 true true
+read back store "mimetype":20 "a/b.txt":1000 "random.bin":64 "ü.txt":1 "run.sh":9 "empty":0 true true
+read back zstd "mimetype":20 "a/b.txt":1000 "random.bin":64 "ü.txt":1 "run.sh":9 "empty":0 true true
+paths "abs":1 "up":1 "x/z":1 "w/v":1
+bad paths {"a":"","./a":""} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must not hold two entries for one path. Received 'a'
+bad paths {"a":"","a/b":""} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must not hold two entries for one path. Received 'a'
+bad paths {"a/b":"","a":""} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must not hold two entries for one path. Received 'a'
+bad paths {"a/":"","a":""} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must not hold two entries for one path. Received 'a'
+bad paths {"a/":"x"} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must not give contents to a directory. Received 'a/'
+bad paths {"..":"x"} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must hold a name for each entry. Received '..'
+bad paths {"nul\u0000":"x"} ERR TypeError ERR_INVALID_ARG_VALUE The argument 'files' must hold a name for each entry. Received 'nul\x00'
+path too long ERR Error ERR_ZIP_ENTRY_TOO_LARGE A path in a zip archive cannot be longer than 65535 bytes
+time of a File true
+Bun.file() f 750 7 500000000000
+65535 entries 65535
+write zip,not zip,zip,zip,not zip,not zip,not zip
+write with other compression 0 8
+write another format ERR TypeError ERR_INVALID_ARG_VALUE The argument 'options.format' must be the format of the archive. Received 'zip'
+Bun.write 93
+ENOENT
+Bun.write of a missing file old
+options {"format":"rar"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: format option must be "tar" or "zip"
+options {"format":"zip","compress":"gzip"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: compress option must be "deflate", "store" or "zstd"
+options {"format":"zip","level":13} ERR TypeError ERR_INVALID_ARG_TYPE Archive: level must be between 1 and 12
+options {"format":"zip","compress":"zstd","level":23} ERR TypeError ERR_INVALID_ARG_TYPE Archive: level must be between 1 and 22
+options {"format":"zip","compress":"zstd","level":22} 119
+options {"format":"zip","compress":"store","level":99} 119
+options {"password":"x"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: password and encoding are for an existing zip archive
+options {"encoding":"cp437"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: password and encoding are for an existing zip archive
+options {"format":"tar","compress":"deflate"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: compress option must be "gzip"
+options for data {"format":"zip","compress":"store"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: compress option cannot be set for an existing zip archive
+options for data {"password":"x","compress":"gzip"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: password and encoding are for an existing zip archive
+options for data {"password":"x","format":"tar"} ERR TypeError ERR_INVALID_ARG_TYPE Archive: password and encoding are for an existing zip archive
+options for data {"password":1} ERR TypeError ERR_INVALID_ARG_TYPE Archive: password option must be a string, TypedArray, or ArrayBuffer
+options for data {"encoding":1} ERR TypeError ERR_INVALID_ARG_TYPE Archive: encoding option must be a string
+options for data {"encoding":"nope"} ERR RangeError ERR_ENCODING_NOT_SUPPORTED The "nope" encoding is not supported
+options for data {"encoding":"utf-16"} ERR RangeError ERR_ENCODING_NOT_SUPPORTED The "utf-16" encoding is not supported
+options for data {"encoding":"iso-2022-jp"} ERR RangeError ERR_ENCODING_NOT_SUPPORTED The "iso-2022-jp" encoding is not supported
+options for data {} "a":1
+options of write ERR TypeError ERR_INVALID_ARG_TYPE Archive.write: password and encoding are options of new Archive()
+format zip of a tar ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: it has no index
+format tar of a zip ERR Error undefined Unrecognized archive format
+password for a tar ERR_INVALID_ARG_VALUE
+kinds "file":1 "stdin":1 "deflated":100
+data in front "a":1
+data behind "a":1
+data on both sides ERR Error undefined Unrecognized archive format
+data on both sides, format zip "a":1
+comment "a":1
+empty .0
+zip64 "a":1
+data descriptor "a":3 "b":1
+times true,1000000000000,1234567890123
+stored zip in a zip "inner.zip":101 "z":0 ERR_ZIP_INVALID_ARCHIVE
+deflate64 true
+deflate64, as deflate 1537
+read cut ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: it has no index
+extract cut ERR_ZIP_INVALID_ARCHIVE false
+read cut index ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: it has no index
+extract cut index ERR_ZIP_INVALID_ARCHIVE false
+read number of entries ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: its index has another number of entries
+extract number of entries ERR_ZIP_INVALID_ARCHIVE false
+read crc ERR Error ERR_ZIP_ENTRY_CORRUPT The contents of an entry are damaged: a
+extract crc ERR_ZIP_ENTRY_CORRUPT true
+read size ERR Error ERR_ZIP_ENTRY_CORRUPT The contents of an entry are damaged: a
+extract size ERR_ZIP_ENTRY_CORRUPT true
+read inflate ERR Error ERR_ZIP_ENTRY_CORRUPT The contents of an entry are damaged: a
+extract inflate ERR_ZIP_ENTRY_CORRUPT true
+read method ERR Error ERR_ZIP_UNSUPPORTED_FEATURE Unsupported compression method 14: a
+extract method ERR_ZIP_UNSUPPORTED_FEATURE false
+read strong encryption ERR Error ERR_ZIP_UNSUPPORTED_FEATURE Unsupported encryption method: a
+extract strong encryption ERR_ZIP_UNSUPPORTED_FEATURE false
+read split ERR Error ERR_ZIP_UNSUPPORTED_FEATURE The zip archive is split into several files
+extract split ERR_ZIP_UNSUPPORTED_FEATURE false
+read other local name ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: the headers of an entry do not agree: a
+extract other local name ERR_ZIP_INVALID_ARCHIVE false
+read other local size ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: the headers of an entry do not agree: a
+extract other local size ERR_ZIP_INVALID_ARCHIVE false
+read other local method ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: the headers of an entry do not agree: a
+extract other local method ERR_ZIP_INVALID_ARCHIVE false
+read overlap ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: an entry is not where the index says, or overlaps another: b
+extract overlap ERR_ZIP_INVALID_ARCHIVE false
+read dot dot behind a name ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: the path of an entry has '..' behind a name: a/../b
+extract dot dot behind a name ERR_ZIP_INVALID_ARCHIVE false
+read directory with contents ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: a directory has contents: a/
+extract directory with contents ERR_ZIP_INVALID_ARCHIVE false
+read null byte ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: an entry has no name, or a null byte in its name
+extract null byte ERR_ZIP_INVALID_ARCHIVE false
+read no name ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: an entry has no name, or a null byte in its name
+extract no name ERR_ZIP_INVALID_ARCHIVE false
+read no name first "":1
+extract no name first ERR_ZIP_INVALID_ARCHIVE true
+read empty and the target "a":1
+extract empty and the target 1 a 644 1
+read same path ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: two entries have the path a
+extract same path ERR_ZIP_INVALID_ARCHIVE false
+read same name "a":2
+extract same name 2 a 644 2
+read file and symlink ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: two entries have the path a
+extract file and symlink ERR_ZIP_INVALID_ARCHIVE false
+read file and directory ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: two entries have the path a
+extract file and directory ERR_ZIP_INVALID_ARCHIVE false
+read empty file and directory 
+extract empty file and directory 1 a/ 755
+read two indexes ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: it has two indexes
+extract two indexes ERR_ZIP_INVALID_ARCHIVE false
+read other name in extra ERR Error ERR_ZIP_INVALID_ARCHIVE Invalid zip archive: an entry has two names
+extract other name in extra ERR_ZIP_INVALID_ARCHIVE false
+a glob leaves out what cannot be read "ok":1 ERR_ZIP_INVALID_ARCHIVE ERR_ZIP_INVALID_ARCHIVE
+unsafe names 4 abs 644 1 | e/ 755 | pwned 644 1 | w/ 755 | w/v 644 1
+unsafe symlinks 2 d/ 755 | d/ok -> ../f | f -> f2
+file through a symlink of the archive 1 l/ 755 | l/pwned 644 1
+file through a safe symlink of the archive 2 d/ 755 | l/ 755 | l/f 644 1
+nothing got out 0
+modes 8 d/ 755 | m000 0 1 | m4755 755 1 | m600 600 1 | none 644 1 | p/ 700 | p/f 644 1 | readonly 444 1
+a damaged entry does not replace a file ERR_ZIP_ENTRY_CORRUPT old
+error path EISDIR,a
+password AES 128 1 secret text
+no password AES 128 ERR Error ERR_ZIP_MISSING_PASSWORD A password is needed: s.txt
+wrong password AES 128 ERR_ZIP_INVALID_PASSWORD false
+password AES 256 1 secret text
+no password AES 256 ERR Error ERR_ZIP_MISSING_PASSWORD A password is needed: s.txt
+wrong password AES 256 ERR_ZIP_INVALID_PASSWORD false
+password ZipCrypto 2 secret text
+no password ZipCrypto ERR Error ERR_ZIP_MISSING_PASSWORD A password is needed: s.txt
+wrong password ZipCrypto ERR_ZIP_INVALID_PASSWORD false
+password bytes 1 secret text
+no password bytes ERR Error ERR_ZIP_MISSING_PASSWORD A password is needed: s.txt
+wrong password bytes ERR_ZIP_INVALID_PASSWORD false
+AES 128, AE-1 true
+AES 128, AE-2 true
+AES 192, AE-1 true
+AES 192, AE-2 true
+AES 256, AE-1 true
+AES 256, AE-2 true
+AES, changed data ERR Error ERR_ZIP_ENTRY_CORRUPT The contents of an entry are damaged: a
+UTF-8 without the flag "日本.txt":1
+CP437 "ü.ß":1
+each name on its own "ü/ü":1
+backslash in Shift JIS "â＼/a":1 "â/a":1
+Unicode path "ü":1
+encoding shift_jis "ソ/日本":1
+encoding cp932 "日":1
+encoding gbk "中":1
+encoding CP936 "文":1
+encoding big5 "中":1
+encoding cp949 "한":1
+encoding euc-jp "日":1
+encoding cp866 "Пр":1
+encoding cp850 "ø":1
+encoding cp852 "ą":1
+encoding cp855 "А":1
+encoding cp737 "Α":1
+encoding ibm857 "İ":1
+encoding cp775 "Ć":1
+encoding cp862 "א":1
+encoding cp720 "ا":1
+encoding cp874 "ก":1
+encoding cp1258 "Ơ":1
+encoding windows-1252 "€":1
+encoding windows-1251 "П":1
+encoding koi8-r "П":1
+encoding latin2 "ą":1
+encoding gb18030 "한":1
+encoding macintosh "Ä":1
+encoding utf-8 "ü":1
+not valid in the encoding ERR TypeError ERR_ENCODING_INVALID_ENCODED_DATA A path in the zip archive is not valid in the encoding utf-8
+flag and encoding "ü":1
+symlink target in an encoding П
+Deflate stays below the limit "zeros":68157440
+Zstandard past the limit ERR Error ERR_ZIP_ARCHIVE_TOO_LARGE The entries of the zip archive add up to more than 1,032 times its size
+Zstandard past the limit, with a glob "small":1
+inspect Archive (2 bytes) { files: 1 } Archive (101 bytes) { files: 1 }
+exit 0

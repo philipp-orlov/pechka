@@ -1,0 +1,18 @@
+180923 5,4,1,2,3 80 21 s1s 2.51.5
+196599 1,2,x,[object Object],5 200270000
+true
+2 0,0,9
+f1 f2 f3 get set1 set2 3
+[ 4, 5 ] 4 5
+ReferenceError
+TypeError 6
+2,1
+30
+third
+1 2
+z 2
+2,1 8
+1,2 19
+p q
+true
+exit 0

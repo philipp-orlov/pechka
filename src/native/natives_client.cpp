@@ -7,10 +7,13 @@
 //                timeout }
 //     onHead(status, reason, headers flat), onBody(Uint8Array), onEnd(), onError(errno, message)
 //     An exchange with `insecure` (no certificate check) goes through a client of its own; its ids are negative.
+//     `session`: the pool it goes through (below), whose ids are its own.
 //   cancel(id)
 // While an exchange is under way, the next ones go to a client on a thread of its own (ClientThread below), as Bun's
 // fetch does: the program's thread then runs only the callbacks. One exchange at a time stays on the runtime's loop,
 // which has no hand-over to pay.
+//   session(idle ms, tls?) -> a pool of connections; tls: settings (tls_options.hpp) with `serverName` and
+//     check(host, certificate in DER) -> '' or an error text
 //   webSocket(options, onOpen, onMessage, onClose, onError) -> id     options as request's, the method and body aside
 //     onOpen(headers flat), onMessage(data: string | Uint8Array), onClose(code, reason), onError(errno, message)
 //   wsSend(id, data: string | Uint8Array) -> bool, wsClose(id, code, reason), wsBuffered(id) -> bytes
@@ -24,6 +27,7 @@
 #include <vector>
 
 #include "http/client.hpp"
+#include "pechka/native/tls_options.hpp"
 #include "pechka/rt/runtime.hpp"
 
 namespace pechka {
@@ -124,16 +128,44 @@ struct ClientState
     /// The callbacks of the thread's exchanges, by id: JavaScript values stay on the program's thread.
     std::unordered_map<double, std::vector<Value>> callbacks;
     double nextMoved = kMovedIds;
+    /// The client outside of sessions.
+    http::Client* plain(net::IoLoop& loop, bool unchecked)
+    {
+        std::unique_ptr<http::Client>& c = unchecked ? insecure : client;
+        if (!c) {
+            http::ClientOptions options;
+            options.verifyPeer = !unchecked;
+            c = std::make_unique<http::Client>(loop, options);
+        }
+        return c.get();
+    }
     /// The pools of the Bun.FetchSession objects, by id: clients on the runtime's loop, made when first needed.
     struct Session
     {
-        std::chrono::milliseconds idle{0};  ///< 0: the client's own idle time
+        http::ClientOptions options;
         std::unique_ptr<http::Client> client, insecure;
+        /// The client for requests with or without the check of the server's certificate, made when first needed.
+        http::Client* get(net::IoLoop& loop, bool unchecked)
+        {
+            std::unique_ptr<http::Client>& c = unchecked ? insecure : client;
+            if (!c) {
+                options.verifyPeer = !unchecked;
+                c = std::make_unique<http::Client>(loop, options);
+            }
+            return c.get();
+        }
     };
     std::unordered_map<double, Session> sessions;
     double nextSession = 1;
-    /// Whether each open WebSocket holds the loop, by id (wsRef).
-    std::unordered_map<double, std::shared_ptr<bool>> socketHolds;
+    /// The open WebSockets, by id: the client of each with its id there, and whether it holds the loop (wsRef).
+    struct Socket
+    {
+        http::Client* client = nullptr;
+        std::uint64_t key = 0;
+        std::shared_ptr<bool> hold;
+    };
+    std::unordered_map<double, Socket> sockets;
+    double nextSocket = 1;
     static constexpr double kMovedIds = double(std::uint64_t(1) << 40);  ///< ids from here on are the thread's
 };
 
@@ -274,15 +306,7 @@ void installClientNatives(Runtime& rt, Value& native)
             });
             return Value(insecure ? -id : id);
         }
-        std::unique_ptr<http::Client>& client = session ? (insecure ? session->insecure : session->client)
-                                                : (insecure ? state->insecure : state->client);
-        if (!client) {
-            http::ClientOptions options;
-            options.verifyPeer = !insecure;
-            if (session && session->idle.count() > 0)
-                options.idleTimeout = session->idle;
-            client = std::make_unique<http::Client>(rt.loop(), options);
-        }
+        http::Client* client = session ? session->get(rt.loop(), insecure) : state->plain(rt.loop(), insecure);
         // The callbacks hold the JavaScript functions; the client lets go of them when the exchange ends.
         auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4)});
         http::ClientHandlers h;
@@ -319,12 +343,9 @@ void installClientNatives(Runtime& rt, Value& native)
     def(ctx, n, "webSocket", [&rt, state](CallInfo& ci) -> Value {
         const Value o = ci.arg(0);
         const bool insecure = o.get("insecure").toBool();
-        std::unique_ptr<http::Client>& client = insecure ? state->insecure : state->client;
-        if (!client) {
-            http::ClientOptions options;
-            options.verifyPeer = !insecure;
-            client = std::make_unique<http::Client>(rt.loop(), options);
-        }
+        const Value sid = o.get("session");
+        const auto sit = sid.isNumber() ? state->sessions.find(sid.toDouble()) : state->sessions.end();
+        http::Client* client = sit != state->sessions.end() ? sit->second.get(rt.loop(), insecure) : state->plain(rt.loop(), insecure);
         http::ClientRequest r;
         r.host = o.get("host").toString();
         r.port = std::uint16_t(o.get("port").toInt());
@@ -333,17 +354,17 @@ void installClientNatives(Runtime& rt, Value& native)
         const Value headers = o.get("headers");
         for (std::uint32_t i = 0, len = headers.length(); i + 1 < len; i += 2)
             r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
-        auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4)});
+        auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4), ci.arg(5)});
         Runtime* rtp = &rt;
         auto hold = std::make_shared<bool>(true);
-        auto key = std::make_shared<double>(0);
+        const double id = state->nextSocket++;
         ClientState* sp = state.get();
         // The end of the socket: it holds the loop no longer.
-        auto ended = [rtp, hold, key, sp] {
+        auto ended = [rtp, hold, id, sp] {
             if (*hold)
                 rtp->unref();
             *hold = false;
-            sp->socketHolds.erase(*key);
+            sp->sockets.erase(id);
         };
         http::ClientWebSocketHandlers h;
         h.onOpen = [rtp, fns](http::ClientResponseHead&& head) {
@@ -370,6 +391,14 @@ void installClientNatives(Runtime& rt, Value& native)
             }
             rtp->callback((*fns)[1], {payload});
         };
+        h.onControl = [rtp, fns](std::string_view data, bool pong) {
+            if (fns->empty())
+                return;
+            const Value payload = rtp->context().newUint8Array(data.size());
+            if (!data.empty())
+                std::memcpy(payload.bytes().data, data.data(), data.size());
+            rtp->callback((*fns)[4], {payload, Value(pong)});
+        };
         h.onClose = [rtp, fns, ended](int code, std::string reason) {
             ended();
             if (fns->empty())
@@ -387,47 +416,60 @@ void installClientNatives(Runtime& rt, Value& native)
             rtp->callback(cb, {Value(code), rtp->context().str(message)});
         };
         rt.ref();
-        const double id = double(client->webSocket(std::move(r), std::move(h)));
-        *key = insecure ? -id : id;
-        state->socketHolds[*key] = hold;
-        return Value(*key);
+        state->sockets[id] = {client, client->webSocket(std::move(r), std::move(h)), hold};
+        return Value(id);
     }, 5);
     // Whether an open WebSocket holds the loop (Bun.WebView's link to a browser does not).
     def(ctx, n, "wsRef", [&rt, state](CallInfo& ci) -> Value {
-        const auto it = state->socketHolds.find(ci.arg(0).toDouble());
+        const auto it = state->sockets.find(ci.arg(0).toDouble());
         const bool on = ci.arg(1).toBool();
-        if (it != state->socketHolds.end() && *it->second != on) {
+        if (it != state->sockets.end() && *it->second.hold != on) {
             on ? rt.ref() : rt.unref();
-            *it->second = on;
+            *it->second.hold = on;
         }
         return Value::undefined();
     }, 2);
-    auto clientFor = [state](double id) -> http::Client* {
-        return id < 0 ? state->insecure.get() : state->client.get();
+    auto socketOf = [state](const Value& id) {
+        const auto it = state->sockets.find(id.toDouble());
+        return it == state->sockets.end() ? ClientState::Socket{} : it->second;
     };
-    def(ctx, n, "wsSend", [clientFor](CallInfo& ci) -> Value {
-        const double id = ci.arg(0).toDouble();
-        http::Client* client = clientFor(id);
+    def(ctx, n, "wsSend", [socketOf](CallInfo& ci) -> Value {
+        const auto [client, key, hold] = socketOf(ci.arg(0));
         if (!client)
             return Value(false);
         const Value data = ci.arg(1);
-        const std::uint64_t key = std::uint64_t(id < 0 ? -id : id);
         if (data.isString())
             return Value(client->webSocketSend(key, wellFormedUtf8(data), false));
         const Value::Bytes b = data.bytes();
         return Value(client->webSocketSend(key, std::string_view(reinterpret_cast<const char*>(b.data), b.size), true));
     }, 2);
-    def(ctx, n, "wsClose", [clientFor](CallInfo& ci) -> Value {
-        const double id = ci.arg(0).toDouble();
-        if (http::Client* client = clientFor(id))
-            client->webSocketClose(std::uint64_t(id < 0 ? -id : id), ci.arg(1).isNumber() ? ci.arg(1).toInt() : 1000,
+    def(ctx, n, "wsClose", [socketOf](CallInfo& ci) -> Value {
+        const auto [client, key, hold] = socketOf(ci.arg(0));
+        if (client)
+            client->webSocketClose(key, ci.arg(1).isNumber() ? ci.arg(1).toInt() : 1000,
                                    ci.arg(2).isString() ? ci.arg(2).toString() : std::string());
         return Value::undefined();
     }, 3);
-    def(ctx, n, "wsBuffered", [clientFor](CallInfo& ci) -> Value {
-        const double id = ci.arg(0).toDouble();
-        http::Client* client = clientFor(id);
-        return Value(client ? double(client->webSocketBuffered(std::uint64_t(id < 0 ? -id : id))) : 0.0);
+    // 0: pause, 1: resume, 2: ping, 3: pong (with at most 125 bytes).
+    def(ctx, n, "wsControl", [socketOf](CallInfo& ci) -> Value {
+        const auto [client, key, hold] = socketOf(ci.arg(0));
+        if (!client)
+            return Value(false);
+        const int what = ci.arg(1).toInt();
+        if (what < 2)
+            return Value(client->webSocketPause(key, what == 0));
+        const Value::Bytes b = ci.arg(2).bytes();
+        return Value(client->webSocketControl(key, what == 3, std::string_view(reinterpret_cast<const char*>(b.data), b.size)));
+    }, 3);
+    def(ctx, n, "wsTerminate", [socketOf](CallInfo& ci) -> Value {
+        const auto [client, key, hold] = socketOf(ci.arg(0));
+        if (client)
+            client->webSocketTerminate(key);
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "wsBuffered", [socketOf](CallInfo& ci) -> Value {
+        const auto [client, key, hold] = socketOf(ci.arg(0));
+        return Value(client ? double(client->webSocketBuffered(key)) : 0.0);
     }, 1);
     def(ctx, n, "cancel", [state](CallInfo& ci) -> Value {
         const double id = ci.arg(0).toDouble();
@@ -455,12 +497,32 @@ void installClientNatives(Runtime& rt, Value& native)
             state->client->cancel(std::uint64_t(id));
         return Value::undefined();
     }, 1);
-    // session(idle ms) -> id: a pool of connections of its own for the requests that name it (Bun.FetchSession).
-    def(ctx, n, "session", [state](CallInfo& ci) -> Value {
+    // session(idle ms, tls) -> id: a pool of connections of its own for the requests that name it (Bun.FetchSession,
+    // and requests with TLS settings of their own). idle 0: the client's own idle time.
+    def(ctx, n, "session", [&rt, state](CallInfo& ci) -> Value {
         const double id = state->nextSession++;
-        state->sessions[id].idle = std::chrono::milliseconds(std::int64_t(ci.arg(0).toDouble()));
+        http::ClientOptions& options = state->sessions[id].options;
+        if (const double idle = ci.arg(0).toDouble(); idle > 0)
+            options.idleTimeout = std::chrono::milliseconds(std::int64_t(idle));
+        const Value tls = ci.arg(1);
+        if (tls.isObject()) {
+            options.tls = tlsSettingsOf(tls);
+            const Value name = tls.get("serverName");
+            if (name.isString())
+                options.tlsServerName = name.toString();
+            const Value check = tls.get("check");
+            if (check.isFunction())
+                options.checkServer = [&rt, check](const std::string& host, const std::string& der) -> std::string {
+                    script::Context& c = rt.context();
+                    Value certificate = c.newUint8Array(der.size());
+                    if (!der.empty())
+                        std::memcpy(certificate.bytes().data, der.data(), der.size());
+                    const Value answer = check.call({c.str(host), certificate});
+                    return answer.isString() ? answer.toString() : std::string("the certificate's name was not checked");
+                };
+        }
         return Value(id);
-    }, 1);
+    }, 2);
     // sessionClose(id): the session's idle connections close. A client with no exchange under way goes too; the next
     // request makes it again.
     def(ctx, n, "sessionClose", [state](CallInfo& ci) -> Value {

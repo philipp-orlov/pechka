@@ -36,9 +36,12 @@ function isContext(object) {
 }
 
 // A sloppy function, so that `with` and a direct eval work: its own names are ones no program uses.
-const runIn = new Function('__vmSandbox__', '__vmCode__', 'with (__vmSandbox__) { return eval(__vmCode__); }');
+const { refuse, allowed } = require('internal/code_strings');
+const runSource = allowed(() => new Function('__vmSandbox__', '__vmCode__', 'with (__vmSandbox__) { return eval(__vmCode__); }'));
+function runIn(sandbox, code) { return allowed(() => runSource.call(this, sandbox, code)); }
 
 function runCode(code, context) {
+    refuse();
     if (!isContext(context)) {
         const e = new TypeError('The "contextifiedObject" argument must be an vm.Context');
         e.code = 'ERR_INVALID_ARG_TYPE';
@@ -49,6 +52,7 @@ function runCode(code, context) {
 
 class Script {
     constructor(code, options) {
+        refuse();
         this._code = String(code === undefined ? '' : code);
         this._filename = (typeof options === 'string' ? options : options && options.filename) || 'evalmachine.<anonymous>';
     }
@@ -124,6 +128,7 @@ class SyntheticModule extends Module {
 class SourceTextModule extends Module {
     constructor(code, options) {
         super(options);
+        refuse();
         throw require('internal/errors').notImplemented('vm.SourceTextModule');
     }
 }
@@ -133,7 +138,8 @@ function runInContext(code, context, options) { return runCode(code, context); }
 function runInNewContext(code, sandbox, options) { return runCode(code, createContext(sandbox === undefined ? {} : sandbox)); }
 
 function compileFunction(code, params = [], options = {}) {
-    const fn = new Function(...params, String(code));
+    refuse();
+    const fn = allowed(() => new Function(...params, String(code)));
     if (options.contextExtensions && options.contextExtensions.length) {
         const ext = Object.assign({}, ...options.contextExtensions);
         createContext(ext);

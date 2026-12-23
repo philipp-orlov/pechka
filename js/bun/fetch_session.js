@@ -44,8 +44,8 @@ function checkTls(tls) {
 function FetchSession() {
     if (new.target === undefined) throw makeError(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', "FetchSession constructor cannot be invoked without 'new'");
     const options = arguments[0];
-    // id: the native pool, made at the first request. idle: seconds a kept connection waits (0: the client's own).
-    const s = { id: 0, keepAlive: true, idle: 0, tls: undefined, fetch: undefined };
+    // id: the native pool, made at the first request; pools: those of its requests with TLS settings. idle: seconds a kept connection waits (0: the client's own).
+    const s = { id: 0, pools: [], keepAlive: true, idle: 0, tls: undefined, fetch: undefined };
     if (options !== undefined && options !== null) {
         if (typeof options !== 'object' && typeof options !== 'function') throw invalid('FetchSession: options must be an object');
         checkProxy(options.proxy);
@@ -101,7 +101,7 @@ const proto = {
     close() {
         const s = kState.get(this);
         if (s === undefined) throw makeError(TypeError, 'ERR_INVALID_THIS', `Expected this to be instanceof FetchSession, but received ${received2(this)}`);
-        if (s.id !== 0) native.client.sessionClose(s.id);
+        for (const id of [s.id, ...s.pools]) if (id !== 0) native.client.sessionClose(id);
     },
     get fetch() {
         const s = kState.get(this);

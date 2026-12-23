@@ -173,8 +173,9 @@ const EVP_MD* digestOf(const std::string& given)
     const auto it = known.find(given);
     if (it != known.end())
         return it->second;
-    const std::string name = digestName(given);
-    EVP_MD* md = EVP_get_digestbyname(name.c_str()) ? EVP_MD_fetch(nullptr, name.c_str(), nullptr) : nullptr;
+    // (OpenSSL fetches a digest by its own name, not by an alias as "RSA-SHA256".)
+    const EVP_MD* legacy = EVP_get_digestbyname(digestName(given).c_str());
+    EVP_MD* md = legacy ? EVP_MD_fetch(nullptr, EVP_MD_get0_name(legacy), nullptr) : nullptr;
     if (known.size() < 64)
         known.emplace(given, md);
     return md;
@@ -456,12 +457,15 @@ void installCryptoNatives(Runtime& rt, Value& native)
         return Value(c && EVP_CIPHER_CTX_set_padding(c->ctx, ci.arg(1).toBool() ? 1 : 0) == 1);
     }, 2);
     def(ctx, n, "digestNames", [&ctx](CallInfo&) -> Value {
+        // As Node: every name OpenSSL knows, with the aliases, of a digest that it can fetch.
+        std::vector<std::string> found;
+        EVP_MD_do_all_sorted([](const EVP_MD*, const char* from, const char*, void* to) {
+            static_cast<std::vector<std::string>*>(to)->emplace_back(from);
+        }, &found);
         std::vector<Value> names;
-        for (const char* s : {"blake2b512", "blake2s256", "md5", "md5-sha1", "ripemd160", "sha1", "sha224", "sha256", "sha3-224",
-                              "sha3-256", "sha3-384", "sha3-512", "sha384", "sha512", "sha512-224", "sha512-256", "shake128",
-                              "shake256", "sm3"})
-            if (EVP_get_digestbyname(s))
-                names.push_back(ctx.str(s));
+        for (const std::string& name : found)
+            if (digestOf(name))
+                names.push_back(ctx.str(name));
         return ctx.array(names);
     }, 0);
     def(ctx, n, "cipherNames", [&ctx](CallInfo&) -> Value {

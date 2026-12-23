@@ -46,10 +46,13 @@ module.exports = {
     availableParallelism: () => info.cpus,
     cpus: () => Array.from({ length: info.cpus }, () => ({ model: info.machine, speed: 0, times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 } })),
     networkInterfaces: () => ({}),
-    userInfo: (options) => ({
-        uid: process.getuid(), gid: process.getgid(), username: process.env.USER || process.env.LOGNAME || '',
-        homedir: process.env.HOME || '/', shell: process.env.SHELL || null,
-    }),
+    userInfo(options) {
+        // The system's user database, whatever the environment says. (Windows: the environment.)
+        const user = native.proc.user ? native.proc.user() : [process.env.USERNAME || '', process.env.USERPROFILE || '', null];
+        if (user === null) throw require('internal/errors').uvException(-errno.ENOENT, 'uv_os_get_passwd');
+        const [username, homedir, shell] = options && options.encoding === 'buffer' ? user.map((s) => s && Buffer.from(s)) : user;
+        return { uid: process.getuid(), gid: process.getgid(), username, homedir, shell };
+    },
     getPriority: () => 0,
     setPriority: () => {},
     constants: {

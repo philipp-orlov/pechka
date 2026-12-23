@@ -599,7 +599,12 @@ class Request {
     }
     get redirect() { return this._redirect; }
     get signal() {
-        if (this._signal === null) this._signal = new (require('web/events').AbortController)().signal;
+        if (this._signal === null) {
+            const controller = new (require('web/events').AbortController)();
+            this._signal = controller.signal;
+            // Bun.serve's request: aborted when its client goes away (bun/serve watches for it from now on).
+            if (this._id !== undefined && this._served !== undefined) this._served(this, controller);
+        }
         return this._signal;
     }
     get keepalive() { return this._keepalive; }
@@ -628,7 +633,7 @@ defineBody(Request.prototype);
 // own to set and to free (Bun.serve makes one for each request). `_signal` is made when `signal` is read.
 const kRequestDefaults = {
     _redirect: 'follow', _keepalive: false, _cache: 'default', _credentials: 'same-origin', _mode: 'cors',
-    _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined, _signal: null, _ip: undefined,
+    _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined, _signal: null, _ip: undefined, _id: undefined, _served: undefined,
 };
 for (const [name, value] of Object.entries(kRequestDefaults)) Object.defineProperty(Request.prototype, name, { value, writable: true, configurable: true });
 /// The header lines of a request the server made, as [name, value, name, ...]: the server gives them as that list or

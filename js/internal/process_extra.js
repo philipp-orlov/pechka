@@ -59,6 +59,7 @@ class NodeEnvironmentFlagsSet extends Set {
 module.exports = {
     _debugEnd() {}, _debugProcess() {}, _startProfilerIdleNotifier() {}, _stopProfilerIdleNotifier() {}, _linkedBinding() {},
     dlopen(module) {
+        if (internal.noAddons) throw makeError(Error, 'ERR_DLOPEN_DISABLED', 'Cannot load native addon because loading addons is disabled.');
         const filename = arguments[1];
         const missing = !require('node/fs').existsSync(String(filename));
         // (The text for a file that is not there is the system's own, as Bun's.)
@@ -139,6 +140,7 @@ module.exports = {
         if (env === undefined) env = process.env;
         if (typeof execPath !== 'string') throw codes.ERR_INVALID_ARG_TYPE('execPath', 'string', execPath);
         if (!Array.isArray(args)) throw codes.ERR_INVALID_ARG_TYPE('args', 'Array', args);
+        require('internal/diagnostics').publish('process.execve', { execPath, args, env });
         const r = proc.execve(execPath, args.map(String), Object.keys(env).map((k) => `${k}=${env[k]}`));
         throw uvException(r, 'execve', execPath);
     },

@@ -205,6 +205,7 @@ add_library(pechka_rt STATIC
     src/native/natives_secrets.cpp
     src/native/natives_worker.cpp
     src/native/natives_channel.cpp
+    src/native/natives_check.cpp
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -217,6 +218,8 @@ if(WIN32)
 else()
     target_link_libraries(pechka_rt PUBLIC resolv)
     target_link_libraries(pechka_rt PUBLIC ${CMAKE_DL_LIBS})  # dlopen, for bun:ffi (in libc on a current system)
+    find_package(Iconv REQUIRED)  # the code pages of zip paths (in libc on Linux)
+    target_link_libraries(pechka_rt PUBLIC Iconv::Iconv)
 endif()
 target_compile_options(pechka_rt PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 
@@ -231,6 +234,11 @@ if(WIN32)
     target_link_options(pechka PRIVATE /DELAYLOAD:DNSAPI.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:Secur32.dll /DELAYLOAD:CRYPT32.dll
                         /DELAYLOAD:ncrypt.dll)
     target_link_libraries(pechka PRIVATE delayimp)
+endif()
+if(APPLE)
+    # Nothing loads symbols from the program. With its 17,000 weak C++ symbols exported, the system's loader compares each
+    # with those of libc++ at every start: 3.3 ms.
+    target_link_options(pechka PRIVATE -Wl,-no_exported_symbols)
 endif()
 target_compile_options(pechka PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 

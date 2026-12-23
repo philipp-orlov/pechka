@@ -1,4 +1,5 @@
-// Bun.sliceAnsi, Bun.wrapAnsi and Bun.color: the values and formats of Bun 1.4.5.
+// Bun.sliceAnsi, Bun.wrapAnsi and Bun.color: the values and formats of Bun 1.4.5, and what Bun 1.5 added to
+// Bun.color: channels as plain numbers and percentages, calc(), relative colors, color-mix(), names in any case.
 const E = '\x1b';
 const show = (v) => typeof v === 'string' ? JSON.stringify(v) : v === undefined ? 'undefined' : JSON.stringify(v);
 const run = (label, fn) => {
@@ -101,3 +102,11 @@ const palette = [];
 for (let k = 0; k < 216; k += 5) palette.push([k / 36 | 0, (k / 6 | 0) % 6, k % 6].map((q) => q && 55 + 40 * q));
 for (let v = 3; v < 256; v += 9) palette.push([v, v, v], [v, 255 - v, 128], [0, v, 40]);
 console.log('ansi ' + palette.map((c) => Bun.color(c, 'ansi-256').slice(7, -1) + ':' + Bun.color(c, 'ansi-16').slice(2, -1)).join(' '));
+const added = ['rgb(from red r g 128)', 'rgb(from #336699 b g r / 50%)', 'hsl(from red calc(h + 120) s l)', 'hsl(from blue h s calc(l / 2))',
+    'hwb(from red h 20% b)', 'rgb(from rgb(1 2 3 / 50%) r g b)', 'rgb(from red r g)', 'rgb(from canvas r g b)', 'rgb(from nothing r g b)',
+    'color(from red srgb r g b)', 'oklch(from white l c h)', 'color-mix(in srgb, red, blue)', 'color-mix(in srgb, red 25%, blue)',
+    'color-mix(in srgb, red 20%, blue 20%)', 'color-mix(in srgb, red 0%, blue 0%)', 'color-mix(in hsl, red, lime)',
+    'color-mix(in hsl longer hue, red, lime)', 'color-mix(in srgb longer hue, red, lime)', 'color-mix(red, blue)',
+    'rgb(calc(100 + 28) 0 0)', 'rgb(calc(2 * (10 + 5)) min(4, 9) max(4, 9))', 'rgb(clamp(0, 300, 255) 0 0)', 'rgb(calc(1 +2) 0 0)', 'rgb(calc(1 0 0)',
+    'hsl(calc(0.25turn + 30deg) 100% 50%)'];
+for (const input of added) run('color ' + show(input), () => [Bun.color(input, 'css'), Bun.color(input, 'hex')]);

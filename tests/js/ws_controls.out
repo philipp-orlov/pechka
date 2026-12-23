@@ -1,0 +1,20 @@
+server false undefined true | client false true true true false
+paused [] undefined false []
+resumed ["server got one","server got two"]
+1 1 0 1 undefined undefined
+RangeError: The data size must not be greater than 125 bytes. Received 126 bytes. | RangeError: The data size must not be greater than 125 bytes. Received 126 bytes. | Error: ping expects a string, Blob, or BufferSource
+["client ping MessageEvent Buffer ","client ping MessageEvent Buffer B","client ping MessageEvent Buffer a","client pong MessageEvent Buffer b","client pong MessageEvent Buffer d","server ping Buffer d","server pong ","server pong B","server pong a","server pong e"]
+waits true dropped 0 buffered true
+drained ["client got 4194304","drain"] 0
+client terminate ["client close 1006  false","server close 1006  3"] 3 false undefined 0 undefined 0
+server terminate ["client close 1006  false","server close 1006  3"] 3
+close to a paused server []
+then ["client close 3001 bye true","server close 3001 bye 3"]
+0 true true 5 5 true false 2 0
+Error: send requires at least 1 argument | Error: sendText expects a string | Error: sendBinary expects a Blob or BufferSource | TypeError: Missing argument
+close without a code ["client close 1005  true","server close 1005  3"]
+stop with a socket open false
+["server got still"] refused
+["client close 1000  true","server close 1000  3"]
+stopped
+exit 0

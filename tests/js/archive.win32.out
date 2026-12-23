@@ -157,7 +157,7 @@ options {"compress":"gzip","level":1} gzip 1f8b08000000000004ff 10240
 options {"compress":"gzip","level":9} gzip 1f8b08000000000002ff 10240
 options {"compress":"gzip","level":12} gzip 1f8b08000000000002ff 10240
 options first ERR TypeError Archive: options must be an object ERR_INVALID_ARG_TYPE
-gzip default bytes 1f8b08000000000000ffedcd410a80300c04c03c254fd8d224bea7a0e02150a88adf17eacdbb453073d9652f5be87d0060223d013c13d94098b2988adebb254dc4a0018e6d2f8d30e4eb83d6c5bdf2599bcffc874e218410ba0bc03a112b00080000
+gzip default bytes 1f8b08000000000000ff true true
 gzip of tar input 31 true
 gzip of gzip input true
 gzip input kept true

@@ -455,11 +455,20 @@ function workspaceMeets(seen, range) {
     return Boolean(seen && seen.meta.workspace && (range.startsWith('workspace:') || semver.satisfies(seen.meta.version, range)));
 }
 
+/// Where `pechka link` registers packages: Bun's place, so that each finds the other's.
+function linkedDir() {
+    return path.join(process.env.BUN_INSTALL_GLOBAL_DIR || path.join(process.env.BUN_INSTALL || path.join(os.homedir(), '.bun'), 'install', 'global'), 'node_modules');
+}
+/// The node of a registered package at the top of a project, for linkBins.
+const linkedNode = (name, dir, bin) => new Node(name, new Node('', null, null), { local: 'link', dir, info: { bin } });
+
 /// A `file:` (a directory, copied) or `link:` (a symbolic link) dependency of the package at `fromDir`.
 function localNode(name, range, parent, fromDir) {
     const kind = range.startsWith('link:') ? 'link' : 'file';
     const rel = range.slice(kind.length + 1);
-    const dir = path.resolve(fromDir, rel);
+    // link:name is a package that `pechka link` registered.
+    const registered = kind === 'link' && !/^(?:\.|\/|[a-z]:)/i.test(rel) && fs.existsSync(path.join(linkedDir(), rel, 'package.json'));
+    const dir = registered ? fs.realpathSync(path.join(linkedDir(), rel)) : path.resolve(fromDir, rel);
     let pkg;
     try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch {
         throw new InstallError(`error: ${name}@${range}: no package.json in ${dir}`);
@@ -467,8 +476,8 @@ function localNode(name, range, parent, fromDir) {
     const info = {};
     if (kind === 'file') {
         for (const f of ['dependencies', 'optionalDependencies', 'peerDependencies']) if (pkg[f] && Object.keys(pkg[f]).length) info[f] = pkg[f];
-        if (pkg.bin) info.bin = typeof pkg.bin === 'string' ? { [name.replace(/^@[^/]+\//, '')]: pkg.bin } : pkg.bin;
     }
+    if (pkg.bin && (kind === 'file' || registered)) info.bin = typeof pkg.bin === 'string' ? { [name.replace(/^@[^/]+\//, '')]: pkg.bin } : pkg.bin;
     return new Node(name, parent, { local: kind, spec: rel, dir, version: pkg.version || '0.0.0', info, realName: name });
 }
 
@@ -844,14 +853,54 @@ function readPackageJson(root) {
     try { text = fs.readFileSync(file, 'utf8'); } catch {
         throw new InstallError('error: package.json not found');
     }
-    try { return { pkg: JSON.parse(text), text }; } catch (e) {
+    let pkg;
+    try { pkg = JSON.parse(text); } catch (e) {
         throw new InstallError(`error: package.json: ${e.message}`);
     }
+    return { pkg, text, oneLine: singleLineArrays(pkg, text) };
 }
 
-function writePackageJson(root, pkg, text) {
-    const indent = /\n(\s+)"/.exec(text);
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg, null, indent ? indent[1] : 2) + '\n');
+/// The arrays of a value that its JSON text has on one line: Bun writes those on one line again.
+function singleLineArrays(value, text) {
+    const found = new Set(), open = [];
+    let at = value, key = null;
+    const enter = () => { if (key !== null) at = at[key]; };
+    // `at` follows the text: a container, and the key of the member that comes next.
+    for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[[\]{},:\n]|[^\s"[\]{},:]+/g)) {
+        const top = open[open.length - 1];
+        if (token === '\n') { if (top) top.lines = true; }
+        else if (token === '[' || token === '{') {
+            enter();
+            open.push({ value: at, array: token === '[', lines: false });
+            key = token === '[' ? 0 : null;
+        } else if (token === ']' || token === '}') {
+            open.pop();
+            if (top.array && !top.lines) found.add(top.value);
+            at = open.length ? open[open.length - 1].value : value;
+        } else if (token === ',') key = top.array ? (top.next = (top.next || 0) + 1) : null;
+        else if (token[0] === '"' && top && !top.array && key === null) key = JSON.parse(token);
+    }
+    return found;
+}
+
+/// JSON as Bun prints a package.json: an object has a line for each member, and an array too unless it is in `oneLine`.
+function printJson(value, indent, oneLine, prefix = '') {
+    if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+    const inner = prefix + indent;
+    if (Array.isArray(value)) {
+        if (value.length === 0) return '[]';
+        if (oneLine.has(value)) return '[' + value.map((v) => printJson(v, indent, oneLine, prefix)).join(', ') + ']';
+        return '[\n' + value.map((v) => inner + printJson(v, indent, oneLine, inner)).join(',\n') + '\n' + prefix + ']';
+    }
+    const keys = Object.keys(value);
+    if (keys.length === 0) return '{}';
+    return '{\n' + keys.map((k) => inner + JSON.stringify(k) + ': ' + printJson(value[k], indent, oneLine, inner)).join(',\n') + '\n' + prefix + '}';
+}
+
+/// Writes the package.json that readPackageJson gave, with its indentation and its end.
+function writePackageJson(root, { pkg, text, oneLine }) {
+    const indent = /\n([ \t]+)"/.exec(text);
+    fs.writeFileSync(path.join(root, 'package.json'), printJson(pkg, indent ? indent[1] : '  ', oneLine) + (text.endsWith('\n') ? '\n' : ''));
 }
 
 function parseArgs(args) {
@@ -897,7 +946,8 @@ async function run(command, args) {
     out(`pechka ${command} ${kVersionLine()}\n`);
     const config = loadConfig(root);
     const registry = new Registry(config);
-    const { pkg, text } = readPackageJson(root);
+    const file = readPackageJson(root);
+    const { pkg } = file;
     const addedNames = [];
 
     if (command === 'remove') {
@@ -917,7 +967,7 @@ async function run(command, args) {
             out(`\nerror: No packages were removed\n`);
             return 1;
         }
-        writePackageJson(root, pkg, text);
+        writePackageJson(root, file);
         const before = native.now();
         saveState(root, opts, (await installFrom(root, pkg, registry, config, opts, true)).total);
         out(`\n${removed.map((r) => `- ${r}`).join('\n')}\n${removed.length} package${removed.length === 1 ? '' : 's'} removed [${(native.now() - before).toFixed(2)}ms]\n`);
@@ -939,7 +989,7 @@ async function run(command, args) {
             pkg[field] = sortKeys(pkg[field]);
             addedNames.push([name, version]);
         }
-        writePackageJson(root, pkg, text);
+        writePackageJson(root, file);
     }
 
     const result = await installFrom(root, pkg, registry, config, opts, command === 'add');
@@ -1060,7 +1110,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         const n = tree.children.get(d.name);
         if (!n || !todo.includes(n)) continue;
         const latest = n.meta.latest && semver.compare(n.meta.latest, n.meta.version) > 0 ? ` (v${n.meta.latest} available)` : '';
-        direct.push(`+ ${d.name}@${n.meta.version}${latest}`);
+        direct.push(`+ ${d.name}@${n.meta.local ? n.meta.spec : n.meta.version}${latest}`);
     }
     return { installed: todo.length, total: nodes.length, direct, blocked, removed };
 }
@@ -1087,6 +1137,13 @@ function countPackages(dir) {
     return n;
 }
 
+/// `install` for a project whose package.json another command changed.
+async function installPackages(root, pkg) {
+    const config = loadConfig(root);
+    const opts = parseArgs([]);
+    saveState(root, opts, (await installFrom(root, pkg, new Registry(config), config, opts, true)).total);
+}
+
 async function cli(command, args) {
     try {
         return await run(command, args);
@@ -1099,4 +1156,7 @@ async function cli(command, args) {
     }
 }
 
-module.exports = { cli, parseJsonc, lockText, resolveTree, Registry, loadConfig, pick, readPackageJson };
+module.exports = {
+    cli, findWorkspaces, parseJsonc, lockText, resolveTree, Registry, loadConfig, pick, readPackageJson, writePackageJson, printJson,
+    singleLineArrays, InstallError, runScript, linkBins, linkedDir, linkedNode, installPackages,
+};

@@ -701,7 +701,7 @@ const kFormatError = "format must be one of '[r,g,b,a]', '[rgb]', '[rgba]', '{r,
     "'ansi_16', 'ansi-16', 'ansi_16m', 'ansi-16m', 'ansi-24bit', 'ansi-truecolor', 'ansi', 'ansi256', 'css', 'hex', 'HEX', 'hsl', " +
     "'lab', 'number', 'rgb' or 'rgba'";
 const kColorSpaces = { 'srgb': 'srgb', 'srgb-linear': 'srgb-linear', 'display-p3': 'display-p3', 'prophoto-rgb': 'prophoto-rgb',
-    'rec2020': 'rec2020', 'xyz': 'xyz', 'xyz-d65': 'xyz', 'xyz-d50': 'xyz-d50' };
+    'a98-rgb': 'a98-rgb', 'rec2020': 'rec2020', 'xyz': 'xyz', 'xyz-d65': 'xyz', 'xyz-d50': 'xyz-d50' };
 let namedColors, shortNames;
 
 function loadNames() {
@@ -733,6 +733,7 @@ class Css {
     constructor(s) {
         this.s = s;
         this.i = 0;
+        this.channels = null;  // the names of a relative color's channels: { r, g, b, alpha }
     }
     ws() {
         const s = this.s;
@@ -764,8 +765,16 @@ class Css {
         kNumberRe.lastIndex = this.i;
         const m = kNumberRe.exec(this.s);
         if (m === null) {
-            const save = this.i, id = this.ident();
-            if (id !== undefined && id.toLowerCase() === 'none') return { v: 0, unit: '', none: true };
+            const save = this.i, name = this.ident();
+            if (name !== undefined) {
+                const id = name.toLowerCase();
+                if (id === 'none') return { v: 0, unit: '', none: true };
+                if (this.channels !== null && this.channels[id] !== undefined) return { v: this.channels[id], unit: '', none: false };
+                if (this.s[this.i] === '(' && kMath[id] !== undefined) {
+                    this.i++;
+                    return mathFunction(this, id);
+                }
+            }
             this.i = save;
             return undefined;
         }
@@ -804,6 +813,67 @@ function rgba(r, g, b, a) {
     return { kind: 0, r, g, b, a };
 }
 
+// ---- calc() and the other math functions: a value is { v, unit }, with an angle in degrees ----
+const kMathNames = { e: Math.E, pi: Math.PI, infinity: Infinity, '-infinity': -Infinity, nan: NaN };
+/// name -> [how many arguments (-1: one or more), whether they and the result have one unit, the function]
+const kMath = { __proto__: null, calc: [1, true, (a) => a], min: [-1, true, Math.min], max: [-1, true, Math.max],
+    clamp: [3, true, (lo, v, hi) => Math.max(lo, Math.min(v, hi))], abs: [1, true, Math.abs], sign: [1, false, Math.sign],
+    rem: [2, true, (a, b) => a % b], mod: [2, true, (a, b) => a - b * Math.floor(a / b)], hypot: [-1, true, Math.hypot],
+    round: [2, true, (a, b) => Math.round(a / b) * b], sqrt: [1, false, Math.sqrt], pow: [2, false, Math.pow], exp: [1, false, Math.exp],
+    log: [1, false, Math.log], sin: [1, false, Math.sin], cos: [1, false, Math.cos], tan: [1, false, Math.tan] };
+
+function mathFunction(p, name) {
+    const [count, sameUnit, fn] = kMath[name], args = [];
+    do {
+        const a = mathSum(p);
+        if (a === undefined) return undefined;
+        args.push(a);
+    } while (p.eat(','));
+    if (!p.close() || count >= 0 && args.length !== count) return undefined;
+    const angle = name === 'sin' || name === 'cos' || name === 'tan';
+    for (const a of args) if (a.unit !== args[0].unit || !sameUnit && a.unit !== '' && !(angle && a.unit === 'deg') && name !== 'sign') return undefined;
+    const v = fn(...args.map((a) => (angle && a.unit === 'deg' ? a.v * Math.PI / 180 : a.v)));
+    return { v, unit: sameUnit ? args[0].unit : '', none: false };
+}
+function mathSum(p) {
+    let a = mathProduct(p);
+    for (;;) {
+        p.ws();
+        // "+" and "-" have white space on both sides.
+        const op = p.s[p.i];
+        if (a === undefined || op !== '+' && op !== '-' || !/\s/.test(p.s[p.i - 1]) || !/\s/.test(p.s[p.i + 1])) return a;
+        p.i++;
+        const b = mathProduct(p);
+        if (b === undefined || b.unit !== a.unit) return undefined;
+        a = { v: op === '+' ? a.v + b.v : a.v - b.v, unit: a.unit, none: false };
+    }
+}
+function mathProduct(p) {
+    let a = mathValue(p);
+    for (;;) {
+        const times = a !== undefined && p.eat('*');
+        if (a === undefined || !times && !p.eat('/')) return a;
+        const b = mathValue(p);
+        if (b === undefined || b.unit !== '' && (!times || a.unit !== '')) return undefined;
+        a = { v: times ? a.v * b.v : a.v / b.v, unit: a.unit || b.unit, none: false };
+    }
+}
+function mathValue(p) {
+    if (p.eat('(')) {
+        const v = mathSum(p);
+        return v !== undefined && p.eat(')') ? v : undefined;
+    }
+    const save = p.i, v = p.value();
+    if (v === undefined) {
+        const name = p.ident();
+        const known = name === undefined ? undefined : kMathNames[name.toLowerCase()];
+        if (known === undefined) p.i = save;
+        return known === undefined ? undefined : { v: known, unit: '', none: false };
+    }
+    if (v.none) return undefined;
+    return kAngles[v.unit] !== undefined ? { v: v.v * kAngles[v.unit], unit: 'deg', none: false } : v;
+}
+
 /// Three components and the alpha of a color function. legacy: the comma syntax is allowed.
 function components(p, legacy) {
     const out = [p.value()];
@@ -816,7 +886,7 @@ function components(p, legacy) {
         if (v === undefined) return undefined;
         out.push(v);
     }
-    let alpha = 1;
+    let alpha = p.channels !== null ? p.channels.alpha : 1;
     if (p.eat(commas ? ',' : '/')) {
         const a = p.value();
         if (a === undefined || a.unit !== '' && a.unit !== '%') return undefined;
@@ -832,11 +902,17 @@ function hue(v) {
     if (v.none) return 0;
     const k = v.unit === '' ? 1 : kAngles[v.unit];
     if (k === undefined) return NaN;
-    return v.v * k;
+    return Number.isFinite(v.v) ? v.v * k : 0;
 }
 
-function percent(v) {
-    return v.none ? 0 : v.unit === '%' ? v.v / 100 : NaN;
+/// A percentage, or the same as a number where the commas do not ask for a percentage.
+function percent(v, commas) {
+    return v.none ? 0 : v.unit === '%' || v.unit === '' && !commas ? v.v / 100 : NaN;
+}
+
+/// A channel as a number, or as a percentage of `whole`; NaN for anything else.
+function channelOf(v, whole) {
+    return v.none ? 0 : v.unit === '' ? v.v : v.unit === '%' ? v.v / 100 * whole : NaN;
 }
 
 function hslToRgb(h, s, l) {
@@ -849,33 +925,88 @@ function hslToRgb(h, s, l) {
     return [ch(0), ch(8), ch(4)];
 }
 
+const kChannels = { rgb: 'rgb', hsl: 'hsl', hwb: 'hwb', lab: 'lab', lch: 'lch', oklab: 'lab', oklch: 'lch' };
+
+/// `from <color>` in front of the channels: they can then name those of that color. False: no color that works here.
+/// For light-dark() the function is read once for each of its two colors; `again` gives the two results.
+function relativeOrigin(p, space, again) {
+    p.ws();
+    const save = p.i, id = p.ident();
+    if (id === undefined || id.toLowerCase() !== 'from') {
+        p.i = save;
+        p.channels = null;
+        return true;
+    }
+    const outer = p.channels;
+    p.channels = null;
+    let c = parseColor(p);
+    p.channels = outer;
+    if (c === null) return false;
+    if (c.pair !== undefined) {
+        again.pair = c.pair;
+        c = c.pair[again.which];
+    }
+    if (c.kind === 2) return false;
+    const { v } = channelsIn(c, space === 'color' ? colorSpaceAt(p) : space);
+    const names = space === 'color' ? (colorSpaceAt(p).startsWith('xyz') ? 'xyz' : 'rgb') : kChannels[space];
+    p.channels = { __proto__: null, [names[0]]: v[0], [names[1]]: v[1], [names[2]]: v[2], alpha: c.kind === 0 ? c.a / 255 : c.alpha };
+    return true;
+}
+/// The name of the space that comes next in color(), which stays to be read.
+function colorSpaceAt(p) {
+    const save = p.i;
+    p.ws();
+    const id = p.ident();
+    p.i = save;
+    return (id !== undefined && kColorSpaces[id.toLowerCase()]) || 'srgb';
+}
+
 function parseFunction(p, name) {
     if (name === 'light-dark') {
         const a = parseColor(p);
         if (a === null || !p.eat(',')) return null;
         const b = parseColor(p);
         if (b === null || !p.close()) return null;
-        return { kind: 2, css: 'light-dark(' + toCss(a) + ', ' + toCss(b) + ')' };
+        return lightDark(a, b);
     }
+    if (name === 'color-mix') return colorMix(p);
+    const space = name === 'rgba' ? 'rgb' : name === 'hsla' ? 'hsl' : name;
+    if (space !== 'color' && kChannels[space] === undefined) return null;
+    const start = p.i, outer = p.channels, again = { pair: undefined, which: 0 };
+    const read = () => {
+        p.i = start;
+        const c = relativeOrigin(p, space, again) ? colorFunction(p, space) : null;
+        p.channels = outer;
+        return c;
+    };
+    const c = read();
+    if (c === null || again.pair === undefined) return c;
+    again.which = 1;
+    const dark = read();
+    return dark === null ? null : lightDark(c, dark);
+}
+
+function lightDark(a, b) {
+    return { kind: 2, css: 'light-dark(' + toCss(a) + ', ' + toCss(b) + ')', pair: [a, b] };
+}
+
+/// The color that a function's channels say; with `from`, one outside sRGB is clipped where the function is of sRGB.
+function colorFunction(p, name) {
     if (name === 'color') {
         p.ws();
         const id = p.ident(), space = id === undefined ? undefined : kColorSpaces[id.toLowerCase()];
         if (space === undefined) return null;
         const c = components(p, false);
         if (c === undefined) return null;
-        let css = 'color(' + space;
-        for (let k = 0; k < 3; k++) {
-            if (c[k].unit !== '' && c[k].unit !== '%') return null;
-            css += ' ' + (c[k].none ? 'none' : cssNumber(c[k].unit === '%' ? c[k].v / 100 : c[k].v));
-        }
-        return { kind: 2, css: css + (c[3] < 1 ? ' / ' + cssNumber(c[3]) : '') + ')' };
+        const v = [0, 1, 2].map((k) => f(channelOf(c[k], 1)));
+        if (v.some(Number.isNaN)) return null;
+        return inColorSpace(space, v, [c[0].none, c[1].none, c[2].none], c[3]);
     }
-    const legacy = name === 'rgb' || name === 'rgba' || name === 'hsl' || name === 'hsla';
-    if (!legacy && name !== 'hwb' && name !== 'lab' && name !== 'lch' && name !== 'oklab' && name !== 'oklch') return null;
-    const c = components(p, legacy);
+    const relative = p.channels !== null;
+    const c = components(p, !relative && (name === 'rgb' || name === 'hsl'));
     if (c === undefined) return null;
     const alpha = c[3];
-    if (name === 'rgb' || name === 'rgba') {
+    if (name === 'rgb') {
         const out = [0, 0, 0];
         for (let k = 0; k < 3; k++) {
             const v = c[k];
@@ -884,24 +1015,130 @@ function parseFunction(p, name) {
         }
         return rgba(out[0], out[1], out[2], unitByte(alpha));
     }
-    if (name === 'hsl' || name === 'hsla' || name === 'hwb') {
-        const h = hue(c[0]), x = percent(c[1]), y = percent(c[2]);
+    if (name === 'hsl' || name === 'hwb') {
+        const h = hue(c[0]), x = percent(c[1], c[4]), y = percent(c[2], c[4]);
         if (h !== h || x !== x || y !== y) return null;
-        let rgb;
-        if (name === 'hwb') {
-            const w = f(clamp01(x)), b = f(clamp01(y)), rest = f(f(1 - w) - b);
-            if (w + b >= 1) rgb = [f(w / f(w + b)), f(w / f(w + b)), f(w / f(w + b))];
-            else rgb = hslToRgb(f(h), 1, 0.5).map((v) => f(f(v * rest) + w));
-        } else rgb = hslToRgb(f(h), f(clamp01(x)), f(clamp01(y)));
-        return rgba(unitByte(rgb[0]), unitByte(rgb[1]), unitByte(rgb[2]), unitByte(alpha));
+        const v = relative ? [f(h), f(x), f(y)] : [f(h), f(clamp01(x)), f(clamp01(y))];
+        return fromPolar(name, v, [c[0].none, c[1].none, c[2].none], alpha);
     }
-    // lab, lch, oklab, oklch: lightness is a percentage; the other parts are numbers, the hue can be an angle.
-    const polar = name === 'lch' || name === 'oklch';
-    if (c[0].unit !== '%' && !c[0].none || c[1].unit !== '' || !polar && c[2].unit !== '') return null;
-    const third = polar ? hue(c[2]) : c[2].v;
-    if (third !== third) return null;
-    const l = Math.max(0, name[0] === 'o' ? c[0].v / 100 : c[0].v);
-    return { kind: 1, space: name, v: [f(l), f(polar ? Math.max(0, c[1].v) : c[1].v), f(third)], none: [c[0].none, c[1].none, c[2].none], alpha };
+    // lab, lch, oklab, oklch: each part a number or a percentage of its range; the hue can be an angle.
+    const polar = name === 'lch' || name === 'oklch', ok = name[0] === 'o', whole = ok ? 0.4 : polar ? 150 : 125;
+    const l = channelOf(c[0], ok ? 1 : 100), a = channelOf(c[1], whole), third = polar ? hue(c[2]) : channelOf(c[2], whole);
+    if (l !== l || a !== a || third !== third) return null;
+    return { kind: 1, space: name, v: [f(Math.max(0, l)), f(polar ? Math.max(0, a) : a), f(third)], none: [c[0].none, c[1].none, c[2].none], alpha };
+}
+
+function inColorSpace(space, v, none, alpha) {
+    let css = 'color(' + space;
+    for (let k = 0; k < 3; k++) css += ' ' + (none[k] ? 'none' : cssNumber(v[k]));
+    return { kind: 3, space, v, none, alpha, css: css + (alpha < 1 ? ' / ' + cssNumber(alpha) : '') + ')' };
+}
+
+/// hsl() or hwb() as the bytes it stands for, clipped; `source` keeps the channels for a mix.
+function fromPolar(space, v, none, alpha) {
+    let rgb;
+    if (space === 'hwb') {
+        const w = v[1], b = v[2], rest = f(f(1 - w) - b);
+        if (w + b >= 1) rgb = [f(w / f(w + b)), f(w / f(w + b)), f(w / f(w + b))];
+        else rgb = hslToRgb(v[0], 1, 0.5).map((x) => f(f(x * rest) + w));
+    } else rgb = hslToRgb(v[0], v[1], v[2]);
+    const c = rgba(unitByte(rgb[0]), unitByte(rgb[1]), unitByte(rgb[2]), unitByte(alpha));
+    c.source = { space, v: [v[0], v[1], v[2]], none, rgb };
+    return c;
+}
+
+/// The channels of a color in a space, as their names in a relative color stand for them, and which are missing.
+function channelsIn(c, space) {
+    if (c.source !== undefined && c.source.space === space) {
+        const [h, x, y] = c.source.v;
+        return { v: [h - 360 * Math.floor(h / 360), x * 100, y * 100], none: c.source.none };
+    }
+    const none = [false, false, false];
+    if (c.kind !== 0 && c.space === space) return { v: c.v.slice(), none: c.none || none };
+    if (space === 'rgb' || space === 'hsl' || space === 'hwb') {
+        const raw = c.source !== undefined ? c.source.rgb : srgbOf(c);
+        if (space === 'rgb') return { v: raw.map((x) => x * 255), none };
+        const [r, g, b] = raw.map(clamp01);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), d = f(max - min), l = f(f(max + min) / 2);
+        // (A color of another space comes back from its matrices a little off: such a grey has no hue.)
+        const grey = d < 1e-5;
+        const h = grey ? 0 : 60 * (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+        const missing = [grey || (c.source !== undefined && c.source.none[0]), false, false];
+        if (space === 'hwb') return { v: [h, min * 100, (1 - max) * 100], none: missing };
+        const s = grey || l === 0 || l === 1 ? 0 : f(f(max - l) / Math.min(l, f(1 - l)));
+        return { v: [h, s * 100, l * 100], none: missing };
+    }
+    if (space === 'srgb') return { v: srgbOf(c), none };
+    if (kChannels[space] === undefined) return { v: xyzToSpace(space, toXyz(c)), none };
+    const ok = space[0] === 'o', polar = kChannels[space] === 'lch';
+    const lab = !ok ? toLab(c) : c.kind === 1 && c.space === 'oklch' ? polarToLab(c.v) : c.kind === 1 && c.space === 'oklab' ? c.v : xyzToOklab(toXyz(c));
+    if (!polar) return { v: lab, none };
+    const chroma = f(Math.hypot(lab[1], lab[2])), grey = chroma < (ok ? 1e-4 : 0.02);
+    const h = f(Math.atan2(lab[2], lab[1]) * 180 / Math.PI);
+    return { v: grey ? [lab[0], 0, 0] : [lab[0], chroma, h < 0 ? f(h + 360) : h], none: [false, false, grey] };
+}
+
+/// sRGB in 32-bit floats, not clipped.
+function srgbOf(c) {
+    return c.kind === 0 ? [f(c.r / 255), f(c.g / 255), f(c.b / 255)] : c.kind === 3 && c.space === 'srgb' ? c.v : mul3(kFromXyz, toXyz(c)).map(gammaOut);
+}
+
+/// What a mix or a relative color gives: channels as `channelsIn` has them, made into a color again.
+function colorIn(space, v, none, alpha) {
+    if (space === 'hsl' || space === 'hwb') return fromPolar(space, [f(v[0]), f(v[1] / 100), f(v[2] / 100)], none, alpha);
+    if (kChannels[space] !== undefined) return { kind: 1, space, v: v.map(f), none, alpha };
+    const c = inColorSpace(space, v.map(f), none, alpha);
+    return space === 'srgb' && inGamut(c.v) ? rgba(unitByte(c.v[0]), unitByte(c.v[1]), unitByte(c.v[2]), unitByte(alpha)) : c;
+}
+
+const kHueMethods = new Set(['shorter', 'longer', 'increasing', 'decreasing']);
+
+/// `color-mix(in <space> [<method> hue], <color> [p%], <color> [p%])`.
+function colorMix(p) {
+    const word = () => { p.ws(); const id = p.ident(); return id === undefined ? undefined : id.toLowerCase(); };
+    if (word() !== 'in') return null;
+    const name = word(), space = name === undefined ? undefined : kChannels[name] !== undefined && name !== 'rgb' ? name : kColorSpaces[name];
+    if (space === undefined) return null;
+    const polar = space === 'hsl' || space === 'hwb' ? 0 : space === 'lch' || space === 'oklch' ? 2 : -1;
+    let method = 'shorter';
+    if (!p.eat(',')) {
+        method = word();
+        if (polar < 0 || !kHueMethods.has(method) || word() !== 'hue' || !p.eat(',')) return null;
+    }
+    const operand = () => {
+        const share = () => { const save = p.i, v = p.value(); if (v !== undefined && v.unit === '%' && v.v >= 0 && v.v <= 100) return v.v; p.i = save; return undefined; };
+        let part = share();
+        const c = parseColor(p);
+        if (part === undefined) part = share();
+        return c === null || c.kind === 2 ? null : { ...channelsIn(c, space), part, alpha: c.kind === 0 ? c.a / 255 : c.alpha };
+    };
+    const a = operand();
+    if (a === null || !p.eat(',')) return null;
+    const b = operand();
+    if (b === null || !p.close()) return null;
+    let pa = a.part, pb = b.part;
+    if (pa === undefined) pa = pb === undefined ? 50 : 100 - pb;
+    if (pb === undefined) pb = 100 - pa;
+    const sum = pa + pb;
+    if (sum === 0) return null;
+    const wa = pa / sum, wb = pb / sum, alpha = a.alpha * wa + b.alpha * wb, none = [false, false, false];
+    const v = [0, 1, 2].map((k) => {
+        let x = a.v[k], y = b.v[k];
+        if (a.none[k] && b.none[k]) return none[k] = true, 0;
+        if (a.none[k]) x = y;
+        if (b.none[k]) y = x;
+        if (k !== polar) return alpha === 0 ? 0 : (x * a.alpha * wa + y * b.alpha * wb) / alpha;
+        x -= 360 * Math.floor(x / 360);
+        y -= 360 * Math.floor(y / 360);
+        const d = y - x;
+        if (method === 'shorter') { if (d > 180) x += 360; else if (d < -180) y += 360; }
+        else if (method === 'longer') { if (d > 0 && d < 180) x += 360; else if (d > -180 && d <= 0) y += 360; }
+        else if (method === 'increasing') { if (d < 0) y += 360; }
+        else if (d > 0) x += 360;
+        const h = x * wa + y * wb;
+        return h - 360 * Math.floor(h / 360);
+    });
+    return colorIn(space, v, none, alpha * Math.min(1, sum / 100));
 }
 
 /// One CSS color at the cursor; null when the text is no color that Bun takes.
@@ -924,8 +1161,8 @@ function parseColor(p) {
         return parseFunction(p, id.toLowerCase());
     }
     if (namedColors === undefined) loadNames();
-    // Bun takes the named colors in lower case only.
-    const n = namedColors.get(id);
+    // (Only ASCII letters have two cases here: the Kelvin sign is no "k".)
+    const n = namedColors.get(id.replace(/[A-Z]/g, (c) => c.toLowerCase()));
     if (n !== undefined) return rgba(n >> 16, n >> 8 & 255, n & 255, 255);
     const lower = id.toLowerCase();
     if (lower === 'transparent') return rgba(0, 0, 0, 0);
@@ -935,8 +1172,7 @@ function parseColor(p) {
 
 /// A number as lightningcss writes it: six significant digits, no zero before the point.
 function cssNumber(v) {
-    let s = String(Number(v.toPrecision(6)));
-    if (s.includes('e')) s = Number(s).toFixed(10).replace(/\.?0+$/, '');
+    const s = String(Number(v.toPrecision(6)));
     return s.startsWith('0.') ? s.slice(1) : s.startsWith('-0.') ? '-' + s.slice(2) : s;
 }
 
@@ -959,7 +1195,7 @@ function hex2(n) {
 }
 
 function toCss(c) {
-    if (c.kind === 2) return c.css;
+    if (c.kind >= 2) return c.css;
     if (c.kind === 1) {
         const n = (k, scale) => c.none[k] ? 'none' : cssNumber(c.v[k] * scale);
         const l = c.none[0] ? 'none' : cssNumber(c.v[0] * (c.space[0] === 'o' ? 100 : 1)) + '%';
@@ -1007,6 +1243,14 @@ const kXyzToLms = [0.8190224432164319, 0.3619062562801221, -0.12887378261216414,
     0.03614466816999844, 0.048177199566046255, 0.26423952494422764, 0.6335478258136937];
 const kLmsToOklab = [0.2104542553, 0.7936177850, -0.0040720468, 1.9779984951, -2.4285922050, 0.4505937099, 0.0259040371,
     0.7827717662, -0.8086757660];
+const kP3ToXyz = [0.4865709486482162, 0.26566769316909306, 0.1982172852343625, 0.2289745640697488, 0.6917385218365064,
+    0.079286914093745, 0, 0.04511338185890264, 1.043944368900976];
+const kA98ToXyz = [0.5766690429101305, 0.1855582379065463, 0.1882286462349947, 0.29734497525053605, 0.6273635662554661,
+    0.07529145849399788, 0.02703136138641234, 0.07068885253582723, 0.9913375368376388];
+const kRec2020ToXyz = [0.6369580483012914, 0.14461690358620832, 0.1688809751641721, 0.2627002120112671, 0.6779980715188708,
+    0.05930171646986196, 0, 0.028072693049087428, 1.060985057710791];
+const kProphotoToXyzD50 = [0.7977604896723027, 0.13518583717574031, 0.0313493495815248, 0.2880711282292934, 0.7118432178101014,
+    0.00008565396060525902, 0, 0, 0.8251046025104601];
 const kWhite = [f(0.3457 / 0.3585), 1, f((1 - 0.3457 - 0.3585) / 0.3585)];
 const kKappa = f(24389 / 27), kEpsilon = f(216 / 24389);
 
@@ -1015,8 +1259,54 @@ function polarToLab(v) {
     return [v[0], f(v[1] * f(Math.cos(h))), f(v[1] * f(Math.sin(h)))];
 }
 
-/// The color as XYZ D65; kind 0 and 1 only.
+/// The components of a color() function as XYZ D65.
+function spaceToXyz(space, v) {
+    const power = (e) => v.map((x) => f(Math.sign(x) * Math.pow(Math.abs(x), e)));
+    switch (space) {
+        case 'srgb': return mul3(kToXyz, v.map(gammaIn));
+        case 'srgb-linear': return mul3(kToXyz, v);
+        case 'display-p3': return mul3(kP3ToXyz, v.map(gammaIn));
+        case 'a98-rgb': return mul3(kA98ToXyz, power(563 / 256));
+        case 'rec2020': return mul3(kRec2020ToXyz, v.map((x) => {
+            const a = Math.abs(x);
+            return f(a < 0.018053968510807 * 4.5 ? x / 4.5 : Math.sign(x) * Math.pow((a + 0.09929682680944) / 1.09929682680944, 1 / 0.45));
+        }));
+        case 'prophoto-rgb': return mul3(kD50ToD65, mul3(kProphotoToXyzD50, v.map((x) => {
+            const a = Math.abs(x);
+            return f(a <= 16 / 512 ? x / 16 : Math.sign(x) * Math.pow(a, 1.8));
+        })));
+        case 'xyz-d50': return mul3(kD50ToD65, v);
+        default: return v;
+    }
+}
+
+/// The reverse of `spaceToXyz`. The matrices are inverted once.
+const inverses = new Map();
+function inverse(m) {
+    let r = inverses.get(m);
+    if (r === undefined) {
+        const [a, b, c, d, e, g, h, i, k] = m, x = e * k - g * i, y = g * h - d * k, z = d * i - e * h, det = a * x + b * y + c * z;
+        r = [x, c * i - b * k, b * g - c * e, y, a * k - c * h, c * d - a * g, z, b * h - a * i, a * e - b * d].map((v) => v / det);
+        inverses.set(m, r);
+    }
+    return r;
+}
+function xyzToSpace(space, xyz) {
+    const signed = (fn) => (x) => f(Math.sign(x) * fn(Math.abs(x)));
+    switch (space) {
+        case 'srgb-linear': return mul3(kFromXyz, xyz);
+        case 'display-p3': return mul3(inverse(kP3ToXyz), xyz).map(gammaOut);
+        case 'a98-rgb': return mul3(inverse(kA98ToXyz), xyz).map(signed((a) => Math.pow(a, 256 / 563)));
+        case 'rec2020': return mul3(inverse(kRec2020ToXyz), xyz).map(signed((a) => (a > 0.018053968510807 ? 1.09929682680944 * Math.pow(a, 0.45) - 0.09929682680944 : 4.5 * a)));
+        case 'prophoto-rgb': return mul3(inverse(kProphotoToXyzD50), mul3(kD65ToD50, xyz)).map(signed((a) => (a >= 1 / 512 ? Math.pow(a, 1 / 1.8) : 16 * a)));
+        case 'xyz-d50': return mul3(kD65ToD50, xyz);
+        default: return xyz;
+    }
+}
+
+/// The color as XYZ D65; kind 0, 1 and 3 only.
 function toXyz(c) {
+    if (c.kind === 3) return spaceToXyz(c.space, c.v);
     if (c.kind === 0) return mul3(kToXyz, [gammaIn(f(c.r / 255)), gammaIn(f(c.g / 255)), gammaIn(f(c.b / 255))]);
     if (c.space[0] === 'o') {
         const lms = mul3(kOklabToLms, c.space === 'oklch' ? polarToLab(c.v) : c.v);
@@ -1042,6 +1332,7 @@ function inGamut(v) {
 /// sRGB in 0..1 as 32-bit floats. A color outside sRGB goes through the CSS gamut mapping, as in lightningcss.
 function toSrgb(c) {
     if (c.kind === 0) return [f(c.r / 255), f(c.g / 255), f(c.b / 255)];
+    if (c.space === 'srgb' && inGamut(c.v)) return c.v;
     const direct = mul3(kFromXyz, toXyz(c)).map(gammaOut);
     if (inGamut(direct)) return direct;
     const lab = c.space === 'oklab' ? c.v : c.space === 'oklch' ? polarToLab(c.v) : xyzToOklab(toXyz(c));
@@ -1170,8 +1461,9 @@ function color(input, format) {
     }
     const c = inputColor(input);
     if (c === null) return null;
-    // Bun gives the CSS text of a color that it cannot resolve (currentColor, color(), light-dark()) in every format.
-    if (fmt === 0 || c.kind === 2) return toCss(c);
+    if (fmt === 0) return toCss(c);
+    // Only a page has the channels of currentColor, light-dark() and the system colors.
+    if (c.kind === 2) return null;
     if (fmt === 5) return toHsl(c);
     if (fmt === 6) {
         const lab = toLab(c);

@@ -4,7 +4,7 @@
 
 const internalCache = new Map();
 
-// The internal modules (js/**.js) are CommonJS with two more parameters: `native` and `internal` (this object).
+// The internal modules (js/**.js) are CommonJS with more parameters: `native`, `internal` (this object) and the timers.
 const internal = {
     native,
     require: internalRequire,
@@ -13,6 +13,8 @@ const internal = {
     onUncaught: null,
 };
 
+const { queueMicrotask } = globalThis;
+let timers = {};
 function internalRequire(id) {
     let m = internalCache.get(id);
     if (m) return m.exports;
@@ -24,7 +26,8 @@ function internalRequire(id) {
     if (fn === undefined) throw new Error(`pechka: no internal module '${id}'`);
     m = { id, exports: {}, loaded: false };
     internalCache.set(id, m);
-    fn.call(m.exports, m.exports, internalRequire, m, native, internal);
+    fn.call(m.exports, m.exports, internalRequire, m, native, internal, timers.setTimeout, timers.clearTimeout,
+        timers.setInterval, timers.clearInterval, timers.setImmediate, timers.clearImmediate, queueMicrotask);
     m.loaded = true;
     return m.exports;
 }
@@ -51,7 +54,7 @@ function plainGlobal(name, value) {
 plainGlobal('global', globalThis);
 plainGlobal('self', globalThis);
 
-const timers = internalRequire('internal/timers');
+timers = internalRequire('internal/timers');
 for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate'])
     plainGlobal(name, timers[name]);
 
@@ -125,17 +128,52 @@ internalRequire('internal/polyfills');
 
 const loader = internalRequire('internal/loader');
 
+const kStartFiles = ['bunfig.toml', '.env', '.env.local', ...['development', 'production', 'test'].flatMap((m) => ['.env.' + m, `.env.${m}.local`])];
+const kNoOptions = { preload: [], filters: [] };
+/// `run()` when the modules of `list` have run (--preload).
+function after(list, run) {
+    const waits = list.length !== 0 ? loader.preload(list) : undefined;
+    if (waits !== undefined) waits.then(run).catch((e) => internal.onUncaught(e)); else run();
+}
+
 // ---- the hooks ----
 return {
     runMain() {
         // A worker sets up its side (parentPort, self.onmessage) before its program runs.
         if (native.worker.isWorker) internalRequire('internal/worker_scope');
+        if (native.watch || (native.command === 'test' && native.argv.some((a) => a === '--watch' || a === '--hot'))) {
+            const watch = internalRequire('internal/watch');
+            const reporter = watch.reporter();
+            if (reporter === undefined) return watch.supervise();
+            loader.watchReads(reporter);
+            internalRequire('internal/check').watchReads(reporter);
+        }
+        // (Most programs start with no option and none of these files.)
+        const options = native.runOptions.length !== 0 || kStartFiles.some((f) => native.fs.kind(f) === 1) ? internalRequire('internal/options').start() : kNoOptions;
         if (native.standalone !== undefined) {
             loader.runStandalone(native.standalone);
             return;
         }
+        if (native.command === 'repl') {
+            internalRequire('node/repl').start({ prompt: '> ', useGlobal: true });
+            return;
+        }
+        if (native.command === 'exec') {
+            const script = native.argv.slice(1).join(' ');
+            if (script === '') {
+                native.write(2, 'Usage: pechka exec <script>\n\nRuns a script with the shell of Bun.$.\n');
+                process.exitCode = 1;
+                return;
+            }
+            internalRequire('bun/shell').$(Object.assign([script], { raw: [script] })).nothrow().then((r) => { process.exitCode = r.exitCode; }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.command === 'test') {
             internalRequire('internal/test_runner').run(native.argv.slice(1));
+            return;
+        }
+        if (native.command === 'check') {
+            process.exitCode = internalRequire('internal/check').command(native.argv.slice(1));
             return;
         }
         if (native.command === 'cron') {
@@ -162,6 +200,12 @@ return {
             }, (e) => internal.onUncaught(e));
             return;
         }
+        if (native.command === 'why' || native.command === 'link' || native.command === 'unlink') {
+            internalRequire('internal/package_tools').cli(native.command, native.argv.slice(1)).then((code) => {
+                if (code) process.exitCode = code;
+            }, (e) => internal.onUncaught(e));
+            return;
+        }
         if (native.command === 'update') {
             // Every package again from the registry within the ranges of package.json (the lockfile is not followed).
             internalRequire('internal/install').cli('update', ['--force', ...native.argv.slice(1).filter((a) => a.startsWith('-'))]).then((code) => {
@@ -181,27 +225,40 @@ return {
             }, (e) => internal.onUncaught(e));
             return;
         }
+        // --check: a type error, and nothing runs.
+        const several = native.evalSource === undefined ? internalRequire('internal/scripts').runSeveral(native.argv.slice(1), options) : undefined;
+        if (several !== undefined) {
+            several.then((code) => { process.exitCode = code; }, (e) => internal.onUncaught(e));
+            return;
+        }
+        const passes = (request) => !native.check || internalRequire('internal/check').passes(request) || (process.exitCode = 1, false);
         if (native.evalSource !== undefined) {
-            const value = loader.runEval(native.evalSource);
-            if (native.printResult) {
-                const { inspect } = internalRequire('internal/inspect');
-                Promise.resolve(value).then((v) => native.write(1, (typeof v === 'string' ? v : inspect(v)) + '\n'));
-            }
+            if (!passes({ entries: [native.evalName], sources: [native.evalName, native.evalSource] })) return;
+            const run = () => {
+                const value = loader.runEval(native.evalSource, native.evalName, native.printResult);
+                if (native.printResult) Promise.resolve(value).then((v) => console.log(v));
+            };
+            after(options.preload, run);
             return;
         }
         if (/\.html?$/i.test(native.argv[1] || '')) {
             // "pechka page.html": the dev server for the pages named.
+            if (!passes({ entries: native.argv.slice(1).filter((a) => !a.startsWith('-')) })) return;
             internalRequire('bun/html_bundle').cli(native.argv.slice(1));
             return;
         }
         // "pechka run build" and "pechka build-docs": a script of package.json when no file has that name, as Bun.
         const scripts = internalRequire('internal/scripts');
-        if (!scripts.isFile(native.argv[1])) {
-            const code = scripts.runScript(native.argv[1], native.argv.slice(2));
+        if (scripts.isFile(native.argv[1])) {
+            if (!passes(native.argv[1].endsWith('.sh') ? { wholeProject: true } : { entries: [native.argv[1]] })) return;
+        } else {
+            if (!passes({ wholeProject: true })) return;
+            const code = scripts.runScript(native.argv[1], native.argv.slice(2), options);
             if (code !== undefined) {
                 process.exitCode = code;
                 return;
             }
+            if (options.ifPresent) return;
             // A bare name (no directory, no extension) that is neither a file nor a script: Bun's words for it.
             if (native.argv[1] && !/[\/.]/.test(native.argv[1])) {
                 native.write(2, `error: Script not found "${native.argv[1]}"\n`);
@@ -211,7 +268,7 @@ return {
         }
         // A child started with an IPC channel (child_process.fork): process.send and the 'message' event.
         if (native.getenv('PECHKA_IPC_PATH') !== undefined) internalRequire('internal/ipc').connectParent();
-        loader.runMain(native.argv[1]);
+        after(options.preload, () => loader.runMain(native.argv[1]));
     },
     runTicks: processModule.runTicks,
     onTimer: timers.onTimer,

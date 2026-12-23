@@ -1,0 +1,26 @@
+currentColor |  |  | 
+canvas |  |  | 
+light-dark(red, #00f) |  |  | 
+#ff0000
+true true Infinity
+hi|[ 1 ]
+RangeError ERR_SOCKET_BAD_PORT RangeError ERR_SOCKET_BAD_PORT
+51,102,153,255 255,0,0,128 0,0,255,255 51,51,51,255
+b%20c => a=b%20c; Path=/; SameSite=Lax
+"b%20c" => q="b%20c"; Path=/; SameSite=Lax
+x%%20y => a=x%%20y; Path=/; SameSite=Lax
+b c => a=b%20c; Path=/; SameSite=Lax
+"b c" => a=%22b%20c%22; Path=/; SameSite=Lax
+b%20c d => a=b%2520c%20d; Path=/; SameSite=Lax
+a=b%2520c; Path=/; SameSite=Lax
+a=b%2520c; Path=/; SameSite=Lax
+XML.stringify: a 'space' string can only contain XML whitespace
+XML.stringify: a 'space' string can only contain XML whitespace
+"<a>\n \t<b>1</b>\n</a>"
+RangeError The compression level must be an integer between 0 and 11 for brotli
+RangeError The compression level must be an integer between 0 and 9 for gzip
+RangeError The compression level must be an integer between 1 and 22 for zstd
+RangeError The compression level must be an integer between 0 and 11 for brotli
+true true true
+false true
+exit 0

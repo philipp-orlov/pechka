@@ -1,0 +1,29 @@
+TypeError ERR_INVALID_ARG_VALUE
+RangeError ERR_SOCKET_BAD_PORT
+RangeError ERR_SOCKET_BAD_PORT
+TypeError ERR_INVALID_ARG_VALUE
+true
+true
+true
+TypeError ERR_INVALID_ARG_VALUE
+RangeError ERR_SOCKET_BAD_PORT
+RangeError ERR_SOCKET_BAD_PORT
+TypeError ERR_INVALID_ARG_VALUE
+true
+true
+true
+Error ERR_INVALID_ADDRESS undefined
+true false
+true false
+1 1234943 168823.625 404023.83342413645 4099 Map(6) {
+  0: 1,
+  50: 4096,
+  75: 5000,
+  87.5: 99968,
+  93.75: 1233920,
+  100: 1233920,
+}
+true true
+timeout
+killed true
+exit 0

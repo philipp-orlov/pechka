@@ -1,0 +1,143 @@
+events
+    ["hello",[true,true],["resume","end","close"],true,true]
+    ["abcdef",[true,true],["resume","end","close"],true,true]
+    ["onetwo",[true,true],["resume","end","close"],true,true]
+    ["",[true,true],["resume","end","close"],true,true]
+    ["200000:zzzzzz",[true,true],["resume","end","close"],true,true]
+plain
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+iterate
+    ["hello",true,true,true]
+    ["abcdef",true,true,true]
+    ["onetwo",true,true,true]
+    ["",true,true,true]
+    ["200000:zzzzzz",true,true,true]
+iterateWatched
+    ["hello",["end","close"]]
+    ["abcdef",["end","close"]]
+    ["onetwo",["end","close"]]
+    ["",["end","close"]]
+    ["200000:zzzzzz",["end","close"]]
+iterateLate
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+iterateTouched
+    ["hello",true]
+    ["abcdef",true]
+    ["onetwo",true]
+    ["",true]
+    ["200000:zzzzzz",true]
+iterateLeft
+    [1,true]
+    [1,true]
+    [1,true]
+    [0,true]
+    [1,true]
+byHand
+    ["hello",true]
+    ["abcdef",true]
+    ["onetwo",true]
+    ["",true]
+    ["200000:zzzzzz",true]
+late
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+paused
+    ["hello",false]
+    ["abcdef",false]
+    ["onetwo",false]
+    ["",false]
+    ["200000:zzzzzz",false]
+encoding
+    ["hello","string"]
+    ["abcdef","string"]
+    ["onetwo","string"]
+    ["",""]
+    ["200000:zzzzzz","string"]
+encodingLate
+    [["string"]]
+    [["string"]]
+    [["string"]]
+    [[]]
+    [["string"]]
+readable
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+pipe
+    ["HELLO"]
+    ["ABCDEF"]
+    ["ONETWO"]
+    [""]
+    ["200000:ZZZZZZ"]
+pipeline
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+finished
+    ["undefined"]
+    ["undefined"]
+    ["undefined"]
+    ["undefined"]
+    ["undefined"]
+resume
+    [["resume","end","close"],true]
+    [["resume","end","close"],true]
+    [["resume","end","close"],true]
+    [["resume","end","close"],true]
+    [["resume","end","close"],true]
+toArray
+    ["hello"]
+    ["abcdef"]
+    ["onetwo"]
+    [""]
+    ["200000:zzzzzz"]
+unread
+    ["","function",true]
+    ["","function",true]
+    ["","function",true]
+    ["","function",true]
+    ["","function",true]
+unreadWatched
+    [""]
+    [""]
+    [""]
+    [""]
+    [""]
+twice
+    [true,5]
+    [true,6]
+    [true,6]
+    [true,0]
+    [true,200000]
+once
+    ["hel"]
+    ["abc"]
+    ["one"]
+    ["non"]
+    ["zzz"]
+own
+    ["hello",1]
+    ["abcdef",1]
+    ["onetwo",1]
+    ["",1]
+    ["200000:zzzzzz",1]
+gone, events aborted error ECONNRESET close
+gone, iterate chunk threw ECONNRESET
+ended while paused 0
+pipelined [ "[\"a\"]", "[\"b\",true,true,true]" ]
+exit 0

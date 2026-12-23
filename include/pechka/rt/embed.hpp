@@ -37,12 +37,13 @@ extern const Image kTemporalImage;
 inline std::string moduleName(const char* file) { return std::string("pechka:") + file; }
 
 /// The parameters of the function a source is compiled as: `native` for the bootstrap, a CommonJS module with `native`
-/// and `internal` for the rest.
+/// and `internal` for the rest, and the timers, so that a program that replaces the global ones changes no module.
 inline std::vector<std::string> moduleParams(const char* file)
 {
     if (std::string(file) == "internal/bootstrap.js")
         return {"native"};
-    return {"exports", "require", "module", "native", "internal"};
+    return {"exports", "require", "module", "native", "internal", "setTimeout", "clearTimeout", "setInterval",
+            "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask"};
 }
 
 }  // namespace embed

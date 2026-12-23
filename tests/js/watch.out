@@ -1,0 +1,10 @@
+saw value 1 3
+saw value a longer text 3
+saw SyntaxError
+saw value 2 3
+[ 143, null ]
+saw value 2 2
+saw TS2322
+saw value 2 2
+[ 143, null ]
+exit 0

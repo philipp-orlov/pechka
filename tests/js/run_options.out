@@ -1,0 +1,122 @@
+-- code
+preload: main 1 2 a,--b
+import: main 1 undefined
+preload that is not there: error: preload not found "./none.js" [1]
+cwd: <dir>/code/sub
+define: 5 2 {
+  VALUE: 5,
+} on 5 lines.js:4
+define in code of the command line: 2 object
+define without a value: error: --define "VALUE" is missing a ":" or "=" separator. Expected --define key=value, for example --define process.env.NODE_ENV='"production"' [1]
+drop: 0
+feature: on off
+loader: "text\n"
+JSX: bin a .js file
+JSX options: ix
+conditions: mine
+no addons: default
+ERR_DLOPEN_DISABLED
+a link is the file it leads to: <dir>/code/real/link.js beside
+import() in code of the command line: function
+print: {
+  a: {
+    b: {
+      c: [Object ...],
+    },
+  },
+}
+print of a promise: 5
+execArgv: [ "--smol", "--title=t", "-e" ] t [ "x" ]
+BUN_OPTIONS: other
+an option that is not known: main undefined undefined
+error: The argument '--title' requires a value but none was supplied.
+exec: a [1]
+-- settings
+console depth: {
+  a: {
+    b: [Object ...],
+  },
+}
+gc: function
+user agent and port: me/1 true
+defaults of modules: 1234 ipv4first TLSv1.3
+warnings: heard Warning
+heard DeprecationWarning
+(node) Warning: one
+(Use `bun --trace-warnings ...` to show where the warning was created)
+(node) [DEP1] DeprecationWarning: two
+no warnings: heard Warning
+heard DeprecationWarning
+no deprecation: heard Warning
+(node) Warning: one
+(Use `bun --trace-warnings ...` to show where the warning was created)
+a warning less: heard Warning
+heard DeprecationWarning
+(node) Warning: one
+(Use `bun --trace-warnings ...` to show where the warning was created)
+rejections: warn: after
+(node) UnhandledPromiseRejectionWarning: 1
+(Use `bun --trace-warnings ...` to show where the warning was created)
+(node) UnhandledPromiseRejectionWarning: Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the bun process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict`.
+rejections: none: after
+rejections: warn-with-error-code: after
+(node) UnhandledPromiseRejectionWarning: 1
+(Use `bun --trace-warnings ...` to show where the warning was created)
+(node) UnhandledPromiseRejectionWarning: Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the bun process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict`. [1]
+rejections: other: error: Invalid value for --unhandled-rejections: "other". Must be one of "strict", "throw", "warn", "none", "warn-with-error-code" [1]
+rejections: strict: ERR_UNHANDLED_REJECTION unhandledRejection
+heard
+-- env
+development: A="env" B="local" C="development" D="two\nlines\n" Q="env other" R="$A" S="env-local" T="a" U=""
+production: A="env" B="local" C="production" D="two\nlines\n" Q="env other" R="$A" S="env-local" T="a" U=""
+test: A="env" B="env" C="test" D="two\nlines\n" Q="env other" R="$A" S="env-env" T="a" U=""
+the shell has it: A="shell" B="" C="development" D="two\nlines\n" Q="shell other" R="$A" S="shell-" T="a" U=""
+a file by its name: A="more" B="more" C=undefined D=undefined Q=undefined R=undefined S=undefined T=undefined U=undefined
+none: A=undefined B=undefined C=undefined D=undefined Q=undefined R=undefined S=undefined T=undefined U=undefined
+-- bunfig
+settings: 1 7 {
+  a: {
+    b: [Object ...],
+  },
+}
+a script: hello
+another file: undefined
+-- scripts
+silent: pre
+ok
+its arguments: pre
+ok --silent a b
+$ echo pre
+$ echo ok --silent "a b"
+if present: 
+bun as node: true
+filter: two all: two
+two all: Exited with code 0
+@s/one all: one
+@s/one all: Exited with code 0
+filter by path: two all: two
+two all: Exited with code 0
+filter with an exception: @s/one all: one
+@s/one all: Exited with code 0
+filter that fails: two bad: Exited with code 5 [5]
+filter that takes nothing: error: No workspace packages matched the filter "three" [1]
+filter without the script: error: Script "none" not found in 2 packages matching "*" [1]
+workspaces: two all: two
+two all: Exited with code 0
+@s/one all: one
+@s/one all: Exited with code 0
+workspaces without the script: error: Missing 'single' script at '<dir>/scripts/packages/two' [1]
+sequential: ok   | pre
+ok   | ok
+ok:a | a / ok   | Done
+ok   | Done
+ok:a | Done
+bad  | Exited with code 3 [3]
+sequential, all of them: ok  | pre
+ok  | ok / bad | Exited with code 3
+ok  | Done
+ok  | Done [3]
+parallel: ok | pre
+ok | ok / ok | Done
+ok | Done [0]
+exit 0

@@ -136,7 +136,7 @@ function expand(source, load) {
         let args;
         try {
             // (The arguments are read as they stand: values written out, with no name of the module in them.)
-            args = new Function('"use strict"; return [' + source.slice(m.index + m[0].length, end - 1) + '\n];')();
+            args = require('internal/code_strings').allowed(() => new Function('"use strict"; return [' + source.slice(m.index + m[0].length, end - 1) + '\n];'))();
         } catch {
             // An argument that is known only when the program runs (Bun reads a constant here): the call stays a call.
             for (const c of cuts) if (c.length === 5 && c[4] === target[0]) c[2] = c[3];
@@ -158,4 +158,4 @@ function expand(source, load) {
     return out + source.slice(at);
 }
 
-module.exports = { registerMacro, expand };
+module.exports = { registerMacro, expand, mask };

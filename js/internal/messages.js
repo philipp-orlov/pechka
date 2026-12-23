@@ -82,7 +82,7 @@ function print(e) {
     const position = e.position;
     if (position && position.line > 0) {
         return `${position.line} | ${position.lineText}\n${' '.repeat(String(position.line).length + 3 + position.column - 1)}^\n` +
-            `error: ${e.message}\n    at ${position.file}:${position.line}:${position.column}`;
+            `${e.level === 'note' ? 'note' : 'error'}: ${e.message}\n${e.level === 'note' ? '   ' : '    '}at ${position.file}:${position.line}:${position.column}`;
     }
     if (e instanceof ResolveMessage && String(e.code).endsWith('MODULE_NOT_FOUND') && !position) {
         // A package is a bare name: 'name' or '@scope/name'.

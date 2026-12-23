@@ -1349,6 +1349,7 @@ function stringify(value, replacer, space) {
     space = unbox(space);
     if (typeof space === 'number') { if (space >= 1) indent = ' '.repeat(Math.min(10, Math.floor(space))); }
     else if (typeof space === 'string') indent = space.slice(0, 10);
+    if (/[^ \t\r\n]/.test(indent)) throw new Error("XML.stringify: a 'space' string can only contain XML whitespace");
     const w = new Writer(indent);
     if (isNodeName(value.name) && ('attributes' in value || 'children' in value)) return w.node(value, 0);
     const keys = [];

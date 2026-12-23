@@ -1,0 +1,452 @@
+$ why b
+b@1.5.0
+  ├─ a@1.1.0 (requires ^1.0.0)
+  │  ├─ e@1.0.0 (requires 1)
+  │  │  ├─ a@1.1.0 (requires 1)
+  │  │  │  └─ *circular
+  │  │  └─ optional c@2.0.1 (requires ^1.0.0)
+  │  │     ├─ optional y (requires ~2.0.0)
+  │  │     └─ optional peer a@1.1.0 (requires *)
+  │  │        └─ *circular
+  │  │  
+  │  ├─ y (requires ^1.0.0)
+  │  └─ @s/d@3.0.0 (requires *)
+  │     └─ dev w@workspace (requires latest)
+  │  
+  └─ w@workspace (requires 1.x)
+
+b@2.2.0
+  └─ @s/d@3.0.0 (requires ^2.0.0)
+     └─ dev w@workspace (requires latest)
+= 0
+$ why e
+e@1.0.0
+  ├─ a@1.1.0 (requires 1)
+  │  ├─ e@1.0.0 (requires 1)
+  │  │  └─ *circular
+  │  ├─ y (requires ^1.0.0)
+  │  └─ @s/d@3.0.0 (requires *)
+  │     └─ dev w@workspace (requires latest)
+  │  
+  └─ optional c@2.0.1 (requires ^1.0.0)
+     ├─ optional y (requires ~2.0.0)
+     └─ optional peer a@1.1.0 (requires *)
+        └─ *deduped
+= 0
+$ why e --top
+e@1.0.0
+  ├─ a@1.1.0 (requires 1)
+  └─ optional c@2.0.1 (requires ^1.0.0)
+= 0
+$ why e --depth 2
+e@1.0.0
+  ├─ a@1.1.0 (requires 1)
+  │  ├─ e@1.0.0 (requires 1)
+  │  │  └─ *circular
+  │  ├─ y (requires ^1.0.0)
+  │  └─ @s/d@3.0.0 (requires *)
+  │     └─ (deeper dependencies hidden)
+  │  
+  └─ optional c@2.0.1 (requires ^1.0.0)
+     ├─ optional y (requires ~2.0.0)
+     └─ optional peer a@1.1.0 (requires *)
+        └─ *deduped
+= 0
+$ why @s/*
+@s/d@3.0.0
+  └─ dev w@workspace (requires latest)
+= 0
+$ why w
+w@workspace:packages/w
+  └─ y
+= 0
+$ why y
+y@
+  └─ No dependents found
+= 0
+$ why b@2.2.0
+b@2.2.0
+  └─ @s/d@3.0.0 (requires ^2.0.0)
+     └─ dev w@workspace (requires latest)
+= 0
+$ why nope
+error: No packages matching 'nope' found in lockfile
+= 1
+$ why b --depth x
+error: invalid depth value: 'x', must be a positive integer
+= 1
+$ pm why @s/d
+@s/d@3.0.0
+  └─ dev w@workspace (requires latest)
+= 0
+$ pm pkg get
+{
+  "name": "App",
+  "files": ["index.js", "lib"],
+  "many": [
+    1,
+    2
+  ],
+  "scripts": {
+    "x.y": "echo"
+  }
+}
+= 0
+$ pm pkg get name
+"App"
+= 0
+$ pm pkg get scripts[x.y] files[1] many.0 nope
+{
+  "scripts[x.y]": "echo",
+  "files[1]": "lib",
+  "many.0": 1
+}
+= 0
+$ pm pkg get nope __proto__ constructor
+{}
+= 0
+$ pm pkg set version=1.0.0 files[]=docs many[0]=x a.b.c=1 q[]=1 eq=a=b
+
+= 0
+$ pm pkg set --json private=true list=["x",{"y":[1]}]
+
+= 0
+$ pm pkg set bad
+error: Invalid argument: bad (expected key=value)
+= 1
+$ pm pkg set =x
+error: Empty key in argument: =x
+= 1
+$ pm pkg set k=
+error: Empty value in argument: k=
+= 1
+$ pm pkg set name.x=1
+error: "name.x": "name" already exists and is not an object or array
+= 1
+$ pm pkg set files.x=1
+error: "files.x": "files" is an array, so "x" must be an index or []
+= 1
+$ pm pkg set files[9]=1
+error: "files[9]": index 9 is out of range for "files" (length 3)
+note: files[] appends to the end of the array
+= 1
+$ pm pkg set __proto__.polluted=1
+
+= 0
+{
+    "name": "App",
+    "files": ["index.js", "lib", "docs"],
+    "many": [
+        "x",
+        2
+    ],
+    "scripts": {
+        "x.y": "echo"
+    },
+    "version": "1.0.0",
+    "a": {
+        "b": {
+            "c": "1"
+        }
+    },
+    "q": [
+        "1"
+    ],
+    "eq": "a=b",
+    "private": true,
+    "list": ["x", {
+        "y": [1]
+    }],
+    "__proto__": {
+        "polluted": "1"
+    }
+}
+$ pm pkg delete many[0] a.b eq nope.x list __proto__
+
+= 0
+$ pm pkg fix
+
+= 0
+{
+    "name": "app",
+    "files": ["index.js", "lib", "docs"],
+    "many": [
+        2
+    ],
+    "scripts": {
+        "x.y": "echo"
+    },
+    "version": "1.0.0",
+    "a": {},
+    "q": [
+        "1"
+    ],
+    "private": true
+}
+$ pm version patch --no-git-tag-version
+v1.0.1
+= 0
+$ pm version minor --no-git-tag-version
+v1.1.0
+= 0
+$ pm version major --no-git-tag-version
+v2.0.0
+= 0
+$ pm version prepatch --no-git-tag-version
+v2.0.1-0
+= 0
+$ pm version preminor --no-git-tag-version
+v2.1.0-0
+= 0
+$ pm version premajor --no-git-tag-version
+v3.0.0-0
+= 0
+$ pm version prerelease --no-git-tag-version
+v3.0.0-1
+= 0
+$ pm version major --no-git-tag-version
+v3.0.0
+= 0
+$ pm version 3.4.5 --no-git-tag-version
+v3.4.5
+= 0
+$ pm version 3.4.5 --no-git-tag-version
+error: Version not changed
+= 1
+$ pm version bogus --no-git-tag-version
+error: Invalid version argument: "bogus"
+note: Valid options: patch, minor, major, prepatch, preminor, premajor, prerelease, from-git, or a specific semver version
+= 1
+$ pm version prerelease --preid beta --no-git-tag-version
+v3.4.6-beta.0
+= 0
+$ pm version prerelease --preid beta --no-git-tag-version
+v3.4.6-beta.1
+= 0
+$ pm version prerelease --preid=rc --dry-run
+v3.4.6-rc.0
+= 0
+$ pm version patch
+pre 1.0.0
+ver 1.0.1
+post 1.0.1
+v1.0.1
+$ echo pre $npm_package_version
+$ echo ver $npm_package_version
+$ echo post $npm_package_version
+= 0
+$ pm version minor -m rel %s
+pre 1.0.1
+ver 1.1.0
+post 1.1.0
+v1.1.0
+$ echo pre $npm_package_version
+$ echo ver $npm_package_version
+$ echo post $npm_package_version
+= 0
+rel 1.1.0
+v1.0.1
+one | v1.0.1 v1.0.1
+v1.1.0 v1.1.0 | clean
+$ pm version patch
+error: Git working directory not clean.
+= 1
+$ pm pack --dry-run
+pechka pack <version>
+
+packed 354B package.json
+packed 10B .hidden/h
+packed 10B README.md
+packed 8B bin/cli
+packed 15B docs/readme.md
+packed 9B keep.log
+packed 40B packages/w/package.json
+packed 9B src/a.ts
+bundled dep
+
+sc-p-2.0.0.tgz
+
+Total files: 9
+Unpacked size: 455B
+Bundled deps: 1
+= 0
+$ pm pack --quiet
+prepack
+sc-p-2.0.0.tgz
+postpack
+$ echo prepack
+$ echo postpack
+= 0
+[ "package/package.json", "package/.hidden/h", "package/README.md", "package/bin/cli", "package/docs/readme.md",
+  "package/keep.log", "package/packages/w/package.json", "package/src/a.ts", "package/node_modules/dep/package.json"
+] {
+  "name": "@sc/p",
+  "version": "2.0.0",
+  "bin": {
+    "cli": "bin/cli"
+  },
+  "bundledDependencies": [
+    "dep"
+  ],
+  "dependencies": {
+    "dep": "1.0.0",
+    "w": "4.5.6"
+  },
+  "devDependencies": {
+    "w": "^4.5.6"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "prepack": "echo prepack",
+    "postpack": "echo postpack"
+  }
+}
+
+$ pm pack --quiet --ignore-scripts --destination <dir>/out
+<dir>/out/sc-p-2.0.0.tgz
+= 0
+the same bytes true
+$ pm pkg set --json files=["src/**/*.ts","!src/a.ts","docs","test/t.js",".npmrc","../home"]
+
+= 0
+$ pm pack --dry-run --ignore-scripts
+pechka pack <version>
+
+packed 437B package.json
+packed 10B README.md
+packed 8B bin/cli
+packed 15B docs/readme.md
+packed 14B src/deep/b.ts
+packed 10B test/t.js
+bundled dep
+
+sc-p-2.0.0.tgz
+
+Total files: 7
+Unpacked size: 494B
+Bundled deps: 1
+= 0
+$ pm pkg set --json files=["./src/","*.log"]
+
+= 0
+$ pm pack --dry-run --ignore-scripts
+pechka pack <version>
+
+packed 386B package.json
+packed 10B README.md
+packed 8B bin/cli
+packed 9B drop.log
+packed 9B keep.log
+packed 14B npm-debug.log
+packed 9B src/a.ts
+bundled dep
+
+sc-p-2.0.0.tgz
+
+Total files: 8
+Unpacked size: 445B
+Bundled deps: 1
+= 0
+$ link
+pechka link <version>
+Success! Registered "liba"
+
+To use liba in a project, run:
+  bun link liba
+
+Or add it in dependencies in your package.json file:
+  "liba": "link:liba"
+= 0
+$ link
+pechka link <version>
+Success! Registered "liba"
+
+To use liba in a project, run:
+  bun link liba
+
+Or add it in dependencies in your package.json file:
+  "liba": "link:liba"
+= 0
+$ link nothere
+pechka link <version>
+error: Package "nothere" is not linked
+
+To install a linked package:
+   bun link my-pkg-name-from-package-json
+
+Tip: the package name is from package.json, which can differ from the folder name.
+
+
+error: nothere@link:nothere failed to resolve
+= 1
+$ link liba
+pechka link <version>
+
+installed liba@link:liba with binaries:
+ - liba
+
+1 package installed [time]
+= 0
+../../liba [ "liba" ]
+$ x liba
+the program of liba
+= 0
+{
+  "name": "app",
+  "files": ["a"]
+}
+
+$ link liba --save
+pechka link <version>
+
+installed liba@link:liba with binaries:
+ - liba
+
+1 package installed [time]
+Resolving dependencies
+Saved lockfile
+= 0
+{
+  "name": "app",
+  "files": ["a"],
+  "dependencies": {
+    "liba": "link:liba"
+  }
+}
+
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "app",
+      "dependencies": {
+        "liba": "link:liba",
+      },
+    },
+  },
+  "packages": {
+    "liba": ["liba@link:liba", { "bin": { "liba": "./cli.js" } }],
+  }
+}
+
+$ why liba
+liba@liba
+  └─ app (requires link:liba)
+= 0
+$ unlink
+pechka unlink <version>
+success: unlinked package "liba"
+= 0
+$ unlink
+pechka unlink <version>
+success: package "liba" is not globally linked, so there's nothing to do.
+= 0
+[] []
+$ link
+pechka link <version>
+error: package.json missing "name" in "<dir>/noname/package.json"
+= 1
+exit 0

@@ -415,8 +415,7 @@ function fNumber() {
             while (hex(fs, i, 1) >= 0) i++;
             fi = i;
             const digits = fs.slice(start + 2, i).replace(/^0+(?=.)/, '');
-            // Bun keeps a hex number in 64 bits.
-            if (digits.length === 0 || digits.length > 16) throw fFail('Invalid hex number');
+            if (digits.length === 0) throw fFail('Invalid hex number');
             return Number('0x' + digits);
         }
         if (d >= 48 && d <= 57) throw fFail('Leading zeros are not allowed in JSON5');

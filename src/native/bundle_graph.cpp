@@ -709,6 +709,18 @@ private:
         return pragma;
     }
 
+    /// Whether the nearest tsconfig.json may ask for TypeScript's old decorators ("extends" is not followed here).
+    bool mayHaveOldDecorators(const std::string& dir)
+    {
+        for (std::string d = dir;; d = dirname(d)) {
+            std::string text;
+            if (readText(d + "/tsconfig.json", text) || readText(d + "/jsconfig.json", text))
+                return text.find("\"experimentalDecorators\"") != std::string::npos || text.find("\"extends\"") != std::string::npos;
+            if (dirname(d) == d)
+                return false;
+        }
+    }
+
     // ---- the walk ----
 
     bool isExternal(const std::string& spec) const
@@ -783,6 +795,9 @@ private:
         }
         script::TranspileOptions options = o_.transpile;
         options.typescript = oneOf(ext, kTs);
+        std::string text;
+        if (options.typescript && mayHaveOldDecorators(dirname(n.m.file)) && readText(n.m.file, text) && text.find('@') != std::string::npos)
+            throw Decline{n.m.file + ": may have TypeScript's old decorators"};
         std::string error;
         if (!transpileFile(n.m.file, prefix, options, n.m.result, error))
             throw Decline{error};
@@ -1464,11 +1479,16 @@ void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVer
 }
 
 bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,
-                   script::TranspileResult& result, std::string& error)
+                   script::TranspileResult& result, std::string& error, const std::string* text)
 {
     std::string source = prefix;
-    if (!readText(path, source)) {
+    if (text) {
+        source += *text;
+    } else if (!readText(path, source)) {
         error = "cannot read " + path;
+        return false;
+    } else if (const std::size_t meta = source.find("import.meta"); meta != std::string::npos && source.find("glob", meta) != std::string::npos) {
+        error = "import.meta.glob";
         return false;
     }
     if (!prefix.empty() && source.compare(prefix.size(), 2, "#!") == 0) {

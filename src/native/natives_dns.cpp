@@ -434,7 +434,7 @@ void installDnsNatives(Runtime& rt, Value& native)
                 for (const Record& r : out->records) {
                     Value strings = c.array();
                     for (const std::string& s : r.strings)
-                        strings.push(c.str(s));
+                        strings.push(c.strFill8(s.size(), [&s](std::uint8_t* to) { std::memcpy(to, s.data(), s.size()); }));  // latin1
                     Value numbers = c.array();
                     for (double d : r.numbers)
                         numbers.push(Value(d));

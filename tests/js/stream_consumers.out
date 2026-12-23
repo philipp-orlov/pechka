@@ -1,0 +1,12 @@
+text text 0 true {"a":1}
+json json 0 true {
+  a: 1,
+}
+bytes bytes 0 true Uint8Array(7) [ 123, 34, 97, 34, 58, 49, 125 ]
+blob blob 0 true Blob (7 bytes)
+TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+TypeError ERR_INVALID_STATE Invalid state: ReadableStream has already been used
+TypeError ERR_INVALID_THIS Value of "this" must be of type ReadableStream
+Error undefined bad
+abc
+exit 0

@@ -27,11 +27,18 @@ function bytesOf(chunk) {
 }
 
 /// The TransformStream of one direction and format.
-function transformFor(compress, format) {
+function transformFor(compress, format, strategy) {
     if (!Object.prototype.hasOwnProperty.call(formats, format)) {
         throw codeError(`The argument 'format' must be one of: deflate, deflate-raw, gzip, brotli, zstd. Received ${require('internal/inspect').inspect(format)}`, 'ERR_INVALID_ARG_VALUE');
     }
-    const handle = nz.stream(compress, formats[format], -1, undefined, undefined, undefined, undefined, null, null);
+    let level = -1;
+    if (compress && strategy !== undefined && strategy !== null && strategy.level !== undefined) {
+        level = Number(strategy.level);
+        const min = format === 'zstd' ? 1 : 0, max = format === 'zstd' ? 22 : format === 'brotli' ? 11 : 9;
+        if (!Number.isInteger(level) || level < min || level > max)
+            throw new RangeError(`The compression level must be an integer between ${min} and ${max} for ${format}`);
+    }
+    const handle = nz.stream(compress, formats[format], level, undefined, undefined, undefined, undefined, null, null);
     let empty = true;
     const run = (chunk, flush, controller) => {
         const r = nz.streamWrite(handle, chunk, flush);
@@ -72,7 +79,7 @@ function define(C, name) {
 }
 
 class CompressionStream {
-    constructor(format) { Object.defineProperty(this, kStream, { value: transformFor(true, format) }); }
+    constructor(format, strategy = undefined) { Object.defineProperty(this, kStream, { value: transformFor(true, format, strategy) }); }
     get readable() { return this[kStream].readable; }
     get writable() { return this[kStream].writable; }
 }

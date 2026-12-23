@@ -8,11 +8,13 @@ obj {"d":2} a,default
 later "hello later\n" default
 bad ERR Error Expected loader to be one of "js", "jsx", "object", "ts", "tsx", "toml", "yaml", "json", "xml", or "md" undefined
 tt 10 default,n
-none ERR TypeError onLoad() expects an object returned undefined
+none "<dir>/data.none" __esModule,default
 thrower ERR Error boom undefined
 resolve ./nothing.alias path,importer plugin.mjs
 alias "target module" default
-bare ERR ResolveMessage Cannot find package 'bare:thing' ERR_MODULE_NOT_FOUND
+bare "target module" default
+namespace ["thing","made"] default
+namespace by name ["other","made"] default
 missing ERR ResolveMessage Cannot find package 'virt:none' ERR_MODULE_NOT_FOUND
 42 {"a":1,"default":{"d":2}}
 TypeError plugin needs a setup() function

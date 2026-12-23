@@ -33,8 +33,15 @@ const environment = new Map();
 /// error(err), exit(code).
 function startWorker(target, options, handlers) {
     const spec = { argv: (options.argv || []).map(String) };
-    if (options.eval) spec.eval = String(target);
-    else spec.file = scriptPath(target);
+    if (options.eval) {
+        require('internal/code_strings').refuse();
+        spec.eval = String(target);
+    }
+    else if (String(target).startsWith('blob:')) {
+        const blob = require('web/blob_urls').lookup(String(target));
+        if (blob === undefined) throw new TypeError(`Blob URL is missing: ${target}`);
+        spec.eval = Buffer.from(blob._bytes()).toString();
+    } else spec.file = scriptPath(target);
     if (options.transferList) spec.data = require('web/message').pack(options.workerData, options.transferList);
     else if (options.workerData !== undefined) spec.data = serialize(options.workerData, undefined, true);
     if (environment.size !== 0) {

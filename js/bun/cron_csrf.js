@@ -457,7 +457,7 @@ function arm(job, state) {
         // A timer cannot wait longer than 2^31 ms, and it can fire a little early.
         const delay = at - Date.now();
         if (delay > 0) {
-            state.timer = setTimeout(wait, Math.min(delay, kMaxDelay));
+            state.timer = (internal.fakeTimers || { setTimeout }).setTimeout(wait, Math.min(delay, kMaxDelay));
             if (!state.ref) state.timer.unref();
             return;
         }
@@ -494,7 +494,7 @@ const cronJobPrototype = Object.defineProperties({}, {
         value: function stop() {
             const state = jobState(this);
             state.stopped = true;
-            if (state.timer !== null) clearTimeout(state.timer);
+            if (state.timer !== null) (internal.fakeTimers || { clearTimeout }).clearTimeout(state.timer);
             state.timer = null;
             return this;
         },

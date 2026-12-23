@@ -1,0 +1,41 @@
+socket "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 20\r\n\r\ntrue,true,,true,true"
+two requests "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nContent-Length: 20\r\n\r\ntrue,true,,true,trueHTTP/1.1 201 Made\r\nX-A: 1\r\nX-A: 2\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ntrue\r\n0\r\n\r\n"
+204 "HTTP/1.1 204 No Content\r\nDate: D\r\nConnection: close\r\n\r\n"
+HEAD "HTTP/1.1 201 Made\r\nX-A: 1\r\nX-A: 2\r\nDate: D\r\nConnection: close\r\n\r\n"
+1.0 "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\n\r\n0 {}true"
+chunked "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n15 \r\nf\r\n{\"x-t\":\"1\"}true\r\n0\r\n\r\n"
+100 "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n2 \r\n6\r\n{}true\r\n0\r\n\r\n"
+destroy ""
+bad "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"
+bad "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"
+bad "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"
+bad "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"
+bad "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n"
+ECONNRESET
+bad "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"
+3000000 {}true
+finish true
+response closed
+server closed
+true
+true again
+aborted
+ECONNRESET aborted
+request closed
+clientError Error true
+mine "HTTP/1.1 400 Mine\r\n\r\n"
+60000 300000
+no head "HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n"
+half a head "HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n"
+half a body "HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n"
+timeout true
+idle ""
+true false
+tlsClientError ERR_TLS_HANDSHAKE_TIMEOUT
+no handshake ""
+true,true
+Error ERR_OSSL_PEM_NO_START_LINE
+Error ERR_OSSL_PEM_NO_START_LINE
+Error ERR_OSSL_UNSUPPORTED
+ok
+exit 0

@@ -113,6 +113,7 @@ function checkArgs(args) {
         const a = args[i];
         if (a === null || a === undefined) throw redisError('Invalid argument: ' + a, 'ERR_INVALID_ARG_TYPE');
         if (Array.isArray(a)) checkArgs(a);
+        else if (a instanceof Blob) throw redisError('A Blob or a file cannot be an argument: await its bytes() first', 'ERR_INVALID_ARG_TYPE');
     }
 }
 
@@ -136,9 +137,11 @@ const toBool = (v) => v === true || v > 0;
 // Commands a client in subscriber mode may still send.
 const kSubscriberCommands = new Set(['SUBSCRIBE', 'UNSUBSCRIBE', 'PSUBSCRIBE', 'PUNSUBSCRIBE', 'PING', 'QUIT', 'RESET']);
 
+const wantsBuffer = (o) => typeof o === 'object' && o !== null && o.buffer === true && !ArrayBuffer.isView(o);
+
 class RedisClient {
     constructor(url, options) {
-        if (url === undefined || url === null) url = process.env.REDIS_URL || process.env.VALKEY_URL || 'redis://localhost:6379';
+        if (url === undefined || url === null || url === '') url = process.env.REDIS_URL || process.env.VALKEY_URL || 'redis://localhost:6379';
         this._url = String(url);
         this._options = options || {};
         this._target = parseUrl(this._url);
@@ -158,6 +161,9 @@ class RedisClient {
         this._rest = null;         // bytes of a reply not complete yet
         this._channels = new Map();  // channel -> Set of listeners
         this._patterns = new Map();
+        this._retry = null;          // the timer of the next attempt to connect again, for the subscriptions
+        this._attempts = 0;
+        this._lost = false;        // a subscriber's connection was lost: the next one subscribes again
         this._subscribed = 0;        // channels and patterns: a command checks this, not the maps' sizes
         this.onconnect = null;
         this.onclose = null;
@@ -179,43 +185,52 @@ class RedisClient {
                     ...(typeof tlsOptions === 'object' ? tlsOptions : {}) })
                 : require('node/net').connect({ host: t.host, port: t.port });
             this._sock = sock;
-            let opened = false;
+            let opened = false, cause;
             const timeout = this._options.connectionTimeout ?? 10000;
             const timer = timeout > 0 ? setTimeout(() => sock.destroy(redisError('Connection timeout reached after ' + timeout + 'ms',
                 'ERR_REDIS_CONNECTION_TIMEOUT')), timeout) : null;
             sock.setNoDelay(true);
             sock.on(useTls ? 'secureConnect' : 'connect', () => {
-                if (timer) clearTimeout(timer);
                 if (!useTls) nnet.respRead(sock._id, this._queue);  // plain replies are settled in C++ as they are read
                 // HELLO 3 (with AUTH) first, then the database; the program's commands follow.
                 const hello = ['3'];
                 if (t.password || t.username) hello.push('AUTH', t.username || 'default', t.password);
-                const handshake = [this._internal('HELLO', hello)];
+                // (Each goes ahead of the others: the last one here is the first sent.)
+                const handshake = [];
                 if (t.db) handshake.push(this._internal('SELECT', [String(t.db)]));
+                handshake.push(this._internal('HELLO', hello));
                 this._flush();
                 Promise.all(handshake).then(() => {
+                    if (timer) clearTimeout(timer);
                     opened = true;
                     this._state = 2;
                     this._connecting = null;
+                    this._attempts = 0;
+                    if (this._lost) this._resubscribe();
                     this._flush();  // what was asked while the handshake's replies came in
                     if (typeof this.onconnect === 'function') this.onconnect();
                     resolve();
                 }, (e) => {
+                    if (cause === undefined) cause = e;
                     sock.destroy();
-                    reject(e);
                 });
             });
             this._plain = !useTls;  // a plain TCP socket: reads and writes go around its stream
             if (useTls) sock.on('data', (chunk) => this._data(chunk));
             else sock._direct((chunk) => this._data(chunk), true);
-            sock.on('error', () => {});
+            sock.on('error', (e) => { cause = e; });
             sock.on('close', () => {
                 if (timer) clearTimeout(timer);
                 const wasOpen = opened;
                 this._sock = null;
                 this._rest = null;
+                // What kept a connection from starting: its own code for a timeout and for a refused password, and
+                // the cause of the others in `cause`.
                 const err = this._state === 3 || wasOpen ? closedError()
+                    : cause !== undefined && cause.code === 'ERR_REDIS_CONNECTION_TIMEOUT' ? cause
+                    : cause !== undefined && /^(?:WRONGPASS|NOAUTH|ERR AUTH|NOPERM)/.test(cause.message) ? redisError(cause.message, 'ERR_REDIS_AUTHENTICATION_FAILED')
                     : redisError('Max reconnection attempts reached', 'ERR_REDIS_CONNECTION_CLOSED');
+                if (cause !== undefined && err !== cause) Object.defineProperty(err, 'cause', { value: cause, writable: true, configurable: true });
                 if (this._state !== 3) this._state = 0;
                 this._connecting = null;
                 this._out = [];
@@ -225,13 +240,39 @@ class RedisClient {
                 for (const q of waiting) fail(q.promise || q, err);
                 if (!wasOpen) reject(err);
                 else if (typeof this.onclose === 'function') this.onclose(err);
+                if (this._channels.size > 0 && (wasOpen || this._lost)) this._reconnect();
             });
         });
         return this._connecting;
     }
 
+    /// The connection of a subscriber was lost: another one is made, and its channels are subscribed again. (Patterns are
+    /// not, as Bun.)
+    _reconnect() {
+        if (this._state === 3 || this._options.autoReconnect === false || this._retry !== null) return;
+        if (this._attempts >= (this._options.maxRetries ?? 10)) return;
+        this._lost = true;
+        this._patterns.clear();
+        this._subscribed = this._channels.size;
+        this._retry = setTimeout(() => {
+            this._retry = null;
+            if (this._state === 0) this.connect().catch(() => {});
+        }, Math.min(50 * 2 ** this._attempts++, 2000));
+    }
+    _resubscribe() {
+        this._lost = false;
+        const list = [...this._channels.keys()];
+        if (list.length === 0) return;
+        const promise = newPromise();
+        promise.catch(() => {});
+        // Ahead of what the program asked for while there was no connection.
+        this._queue.splice(this._queue[0], 0, { promise, map: null, buffer: false, expect: list.length });
+        this._out.unshift('SUBSCRIBE', list.length, ...list);
+    }
+
     close() {
         if (this._state === 3) return;
+        if (this._retry !== null) { clearTimeout(this._retry); this._retry = null; }
         const open = this._sock !== null;
         this._state = 3;
         this._channels.clear();
@@ -439,7 +480,9 @@ class RedisClient {
     unsubscribe(channels, listener) { return this._unsubscription('UNSUBSCRIBE', this._channels, channels, listener); }
     punsubscribe(patterns, listener) { return this._unsubscription('PUNSUBSCRIBE', this._patterns, patterns, listener); }
 
-    send(command, args) { return this._send(String(command).toUpperCase(), Array.isArray(args) ? args.slice() : [], null, false, 'send'); }
+    send(command, args, options) {
+        return this._send(String(command).toUpperCase(), Array.isArray(args) ? args.slice() : [], null, wantsBuffer(options), 'send');
+    }
     getBuffer(key) { return this._send('GET', [key], null, true, 'getBuffer'); }
     ping(message) { return this._send('PING', message === undefined ? [] : [message], null, false, 'ping'); }
 }
@@ -449,7 +492,7 @@ const kMaps = { exists: toBool, sismember: toBool, hexists: toBool };
 const kCommands = ('append bitcount blmove blmpop blpop brpop brpoplpush bzmpop bzpopmax bzpopmin copy decr decrby del dump ' +
     'exists expire expireat expiretime get getbit getdel getex getrange getset hdel hexists hexpire hexpireat hexpiretime hget ' +
     'hgetall hgetdel hgetex hincrby hincrbyfloat hkeys hlen hmget hmset hpersist hpexpire hpexpireat hpexpiretime hpttl ' +
-    'hrandfield hscan hset hsetex hsetnx hstrlen httl hvals incr incrby incrbyfloat keys lindex linsert llen lmove lmpop lpop ' +
+    'hrandfield hscan hset hsetex hsetnx hstrlen httl hvals incr incrby incrbyfloat increx keys lindex linsert llen lmove lmpop lpop ' +
     'lpos lpush lpushx lrange lrem lset ltrim mget mset msetnx persist pexpire pexpireat pexpiretime pfadd psetex pttl ' +
     'publish pubsub randomkey rename renamenx rpop rpoplpush rpush rpushx sadd scan scard script sdiff sdiffstore select set ' +
     'setbit setex setnx setrange sinter sintercard sinterstore sismember smembers smismember smove spop spublish srandmember ' +
@@ -461,7 +504,12 @@ for (const method of kCommands) {
     const name = method.toUpperCase();
     const map = kMaps[method] || null;
     Object.defineProperty(RedisClient.prototype, method, {
-        value: { [method](...args) { return this._send(name, args, map, false, method); } }[method],
+        value: { [method](...args) {
+            // A last argument { buffer: true }: the strings of the reply as Buffers. DUMP's reply is bytes always.
+            const buffer = args.length > 0 && wantsBuffer(args[args.length - 1]);
+            if (buffer) args.pop();
+            return this._send(name, args, map, buffer || method === 'dump', method);
+        } }[method],
         writable: true,
         configurable: true,
     });

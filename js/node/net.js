@@ -2,6 +2,8 @@
 'use strict';
 
 const adopt = require('internal/adopt');
+const { codes, makeError } = require('internal/errors');
+const diagnostics = require('internal/diagnostics');
 
 const EventEmitter = require('node/events');
 const v4Seg = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])';
@@ -51,7 +53,7 @@ function normalizeConnectArgs(args) {
 class Socket extends Duplex {
     constructor(options = {}) {
         super({ allowHalfOpen: !!options.allowHalfOpen, emitClose: false, autoDestroy: true, decodeStrings: false,
-            readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark });
+            readable: options.readable, readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark });
         this._id = null;
         this._handleId = options._socketId === undefined ? null : options._socketId;
         this.connecting = false;
@@ -61,7 +63,6 @@ class Socket extends Duplex {
         this._timeout = 0;
         this._timer = null;
         this._refed = true;
-        this.encrypted = false;
         if (this._handleId !== null) this._attach(this._handleId);
     }
     get bytesWritten() { return this._bytesWritten; }
@@ -78,15 +79,17 @@ class Socket extends Duplex {
         // What was asked before the connection was there (as Node, which keeps it until then).
         if (this._noDelay !== undefined) nnet.setNoDelay(id, this._noDelay);
         if (this._keepAlive !== undefined) nnet.setKeepAlive(id, this._keepAlive[0], this._keepAlive[1]);
-        const a = nnet.addresses(id);
-        if (a) {
-            this.localAddress = a[0]; this.localPort = a[1];
-            this.remoteAddress = a[2]; this.remotePort = a[3];
-            this.remoteFamily = a[4];
-        }
+        this._readAddresses(id);
         nnet.read(id, (data) => this._onData(data));
         if (this.isPaused() && this.readableFlowing === false) nnet.pause(id);
         if (!this._refed) nnet.ref(id, false, false);
+    }
+    _readAddresses(id) {
+        const a = nnet.addresses(id);
+        if (!a) return;
+        this.localAddress = a[0]; this.localPort = a[1];
+        this.remoteAddress = a[2]; this.remotePort = a[3];
+        this.remoteFamily = a[4];
     }
     /// pechka's clients (Bun.redis, Bun.sql): the bytes read go to fn(buffer), not through the stream. The end of the
     /// stream and errors go as before.
@@ -104,7 +107,7 @@ class Socket extends Duplex {
         nnet.write(this._id, data, this._directDone, true);  // called back only when the write failed
     }
     _onData(data) {
-        this._touch();
+        if (this._timeout > 0) this._touch();
         if (data === null) {
             this.push(null);
             this.read(0);  // the end is seen with no reader too (as Node)
@@ -115,20 +118,41 @@ class Socket extends Duplex {
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
         this.bytesRead += data.length;
         if (this._directFn !== undefined) { this._directFn(this._directRaw ? data : adopt(data)); return; }
-        if (!this.push(adopt(data))) nnet.pause(this._id);
+        // The connection of an HTTP server: past the stream while nobody else listens and nothing waits in it.
+        const http = this._http, state = this._readableState;
+        if (http !== undefined && state.flowing && state.length === 0 && !state.sync && this._events.data === http.listeners.data) http.onData(adopt(data));
+        else if (!this.push(adopt(data))) nnet.pause(this._id);
     }
     _read() { if (this._id !== null) nnet.resume(this._id); }
     _write(chunk, encoding, cb) {
         if (this._id === null) { this.once('connect', () => this._write(chunk, encoding, cb)); return; }
+        if (this._http !== undefined) this._http.flush();
         const data = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
         this._bytesWritten += data.length;
-        this._touch();
-        nnet.write(this._id, data, (err) => cb(err ? errnoError(err, 'write') : null));
+        if (this._timeout > 0) this._touch();
+        const done = (err) => cb(err ? errnoError(err, 'write') : null);
+        const result = nnet.write(this._id, data, done);
+        if (typeof result === 'number') done(result);  // written at once
+    }
+    /// Whether a write may go past the stream: nothing waits in it, and it takes writes.
+    _clear() {
+        const w = this._writableState;
+        return this._id !== null && w.length === 0 && !w.writing && w.corked === 0 && !w.ending && !w.destroyed && w.errored === null;
+    }
+    /// Writes an HTTP response at once: the head (latin1), the body (text, bytes or null; `size` bytes) and what follows it.
+    /// Gives the error (0: none) of a write that is done, else true, and done(error) comes later.
+    _writeParts(head, body, size, tail, done) {
+        this._bytesWritten += head.length + size + tail.length;
+        if (this._timeout > 0) this._touch();
+        return nnet.writeParts(this._id, head, body, tail, done);
     }
     _final(cb) {
         if (this._id === null) { this.once('connect', () => this._final(cb)); return; }
+        if (this._http !== undefined) this._http.flush();
         // (Already gone: ENOTCONN, and ECONNRESET on Windows after the peer's reset.)
-        nnet.shutdown(this._id, (err) => cb(err && err !== native.fs.errno.ENOTCONN && err !== native.fs.errno.ECONNRESET ? errnoError(err, 'shutdown') : null));
+        const done = (err) => cb(err && err !== native.fs.errno.ENOTCONN && err !== native.fs.errno.ECONNRESET ? errnoError(err, 'shutdown') : null);
+        const result = nnet.shutdown(this._id, done);
+        if (typeof result === 'number') done(result);
     }
     _destroy(err, cb) {
         this._clearTimer();
@@ -234,48 +258,60 @@ class Server extends EventEmitter {
         this.maxConnections = undefined;
     }
     listen(...args) {
-        let port = 0, host, cb, socketPath;
-        for (const a of args) {
-            if (typeof a === 'function') cb = a;
-            else if (typeof a === 'number' || (typeof a === 'string' && /^\d+$/.test(a))) { if (port === 0) port = Number(a); }
-            else if (typeof a === 'string' && args.indexOf(a) === 0) socketPath = a;  // listen(path): a unix domain socket
-            else if (typeof a === 'string') { if (host === undefined) host = a; }
-            else if (a && typeof a === 'object') { if (a.port !== undefined) port = Number(a.port); if (a.host) host = a.host; if (a.path) socketPath = a.path; }
+        const first = args[0], cb = args.find((a) => typeof a === 'function');
+        let options;
+        if (first !== null && typeof first === 'object') options = first;
+        else if (typeof first === 'string' && !(first >= 0)) options = { path: first };
+        else options = { port: typeof first === 'function' ? 0 : first, host: typeof args[1] === 'string' ? args[1] : undefined };
+        const host = options.host || undefined;
+        let port = options.port, socketPath;
+        if (port === null || (port === undefined && 'port' in options)) port = 0;
+        if (typeof port === 'number' || typeof port === 'string') {
+            if ((typeof port === 'string' && port.trim() === '') || !(port >= 0 && port < 65536) || Number(port) !== Math.floor(port))
+                throw makeError(RangeError, 'ERR_SOCKET_BAD_PORT', `options.port should be >= 0 and < 65536. Received type ${typeof port} (${typeof port === 'string' ? `'${port}'` : port}).`);
+            port = Number(port);
+        } else if (typeof options.path === 'string') {
+            socketPath = options.path;
+        } else {
+            throw codes.ERR_INVALID_ARG_VALUE('options', options, 'port' in options || 'path' in options ? undefined : 'must have the property "port" or "path"');
         }
+        diagnostics.publish('tracing:net.server.listen:asyncStart', { server: this, options });
+        const listening = () => {
+            this.listening = true;
+            diagnostics.publish('tracing:net.server.listen:asyncEnd', { server: this });
+            process.nextTick(() => this.emit('listening'));
+            return this;
+        };
+        const failed = (error) => {
+            diagnostics.publish('tracing:net.server.listen:error', { server: this, error });
+            process.nextTick(() => this.emit('error', error));
+            return this;
+        };
         if (socketPath !== undefined) {
             if (cb) this.once('listening', cb);
-            const p = require('node/path').resolve(String(socketPath));
+            const p = require('node/path').resolve(socketPath);
             const r = nnet.listen(p, 0, (socketId) => this._onConnection(socketId), this._tlsOptions);
             if (r[0] < 0) {
                 const E = native.fs.errno;
-                const e = errnoError(-r[0] === E.EPERM ? E.EADDRINUSE : -r[0], 'listen', p);  // a path already there
-                process.nextTick(() => this.emit('error', e));
-                return this;
+                return failed(errnoError(-r[0] === E.EPERM ? E.EADDRINUSE : -r[0], 'listen', p));  // a path already there
             }
             this._id = r[0];
             this._path = p;
-            this.listening = true;
-            process.nextTick(() => this.emit('listening'));
-            return this;
+            return listening();
         }
         if (cb) this.once('listening', cb);
         const hostname = host === undefined || host === '::' ? '0.0.0.0' : host === 'localhost' ? '127.0.0.1' : host;
         const r = nnet.listen(hostname, port, (socketId) => this._onConnection(socketId), this._tlsOptions);
-        if (r[0] === -1 && r.length > 1) {
-            process.nextTick(() => this.emit('error', Object.assign(new Error(r[1]), { code: 'ERR_OSSL_PEM' })));
-            return this;
-        }
+        if (r[0] === -1 && r.length > 1) return failed(Object.assign(new Error(r[1]), { code: 'ERR_OSSL_PEM' }));
         if (r[0] < 0) {
             const e = errnoError(-r[0], 'listen', host || '::', port);
-            process.nextTick(() => this.emit('error', e));
-            return this;
+            e.message = `listen ${e.code}: ${native.fs.errname(r[0])[1]} ${e.address}:${port}`;
+            return failed(e);
         }
         this._id = r[0];
         this._port = r[1];
         this._host = host === undefined ? '::' : host;
-        this.listening = true;
-        process.nextTick(() => this.emit('listening'));
-        return this;
+        return listening();
     }
     _onConnection(socketId) {
         if (this.maxConnections !== undefined && this._connections.size >= this.maxConnections) { nnet.close(socketId); return; }
@@ -284,8 +320,10 @@ class Server extends EventEmitter {
         this._connections.add(socket);
         socket.once('close', () => { this._connections.delete(socket); this._maybeClosed(); });
         if (this._options.noDelay) socket.setNoDelay(true);
-        this.emit(this._tlsOptions ? 'secureConnection' : 'connection', socket);
+        this._announce(socket);
+        diagnostics.publish('net.server.socket', { socket });
     }
+    _announce(socket) { this.emit('connection', socket); }
     _makeSocket(socketId) {
         return new Socket({ _socketId: socketId, allowHalfOpen: !!this._options.allowHalfOpen });
     }
@@ -319,6 +357,7 @@ class Server extends EventEmitter {
 function connect(...args) {
     const [options, cb] = normalizeConnectArgs(args);
     const socket = new Socket(options);
+    diagnostics.publish('net.client.socket', { socket });
     if (options.timeout) socket.setTimeout(options.timeout);
     return socket.connect(options, cb);
 }
@@ -346,7 +385,7 @@ class SocketAddress {
         }
         if ((family === 'ipv6' ? isIPv6 : isIPv4)(address) === false) {
             const e = new Error('Invalid socket address');
-            e.code = 'ERR_INVALID_IP_ADDRESS';
+            e.code = 'ERR_INVALID_ADDRESS';
             throw e;
         }
         this.#address = address; this.#port = port; this.#family = family; this.#flowlabel = options.flowlabel || 0;
@@ -412,6 +451,7 @@ module.exports = {
     getDefaultAutoSelectFamily: () => autoSelectFamily, setDefaultAutoSelectFamily(value) { autoSelectFamily = Boolean(value); },
     getDefaultAutoSelectFamilyAttemptTimeout: () => autoSelectTimeout,
     setDefaultAutoSelectFamilyAttemptTimeout(value) { autoSelectTimeout = Math.max(10, value); },
+    _errnoError: errnoError,
     _normalizeArgs(args) { const [options, cb] = normalizeConnectArgs(args); return [options, cb === undefined ? null : cb]; },
     _setSimultaneousAccepts() { process.emitWarning('net._setSimultaneousAccepts() is deprecated and will be removed.', 'DeprecationWarning', 'DEP0121'); },
 };

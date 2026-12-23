@@ -1,7 +1,7 @@
 // node:tty.
 'use strict';
 const { FdReadable } = require('internal/pipe_stream');
-const { Writable } = require('node/stream');
+const { Socket } = require('node/net');
 
 function isatty(fd) { return Number.isInteger(fd) && fd >= 0 && native.isatty(fd); }
 
@@ -14,13 +14,14 @@ class ReadStream extends FdReadable {
     setRawMode(mode) { this.isRaw = !!mode; return this; }
 }
 
-class WriteStream extends Writable {
+class WriteStream extends Socket {
     constructor(fd) {
-        super({ decodeStrings: false });
+        super({ readable: false });
         this.fd = fd;
         this.isTTY = true;
     }
     _write(chunk, encoding, cb) { native.write(this.fd, chunk); cb(); }
+    _final(cb) { cb(); }
     get columns() { return (native.terminalSize(this.fd) || [80, 24])[0]; }
     get rows() { return (native.terminalSize(this.fd) || [80, 24])[1]; }
     getWindowSize() { return native.terminalSize(this.fd) || [80, 24]; }

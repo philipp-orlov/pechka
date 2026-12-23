@@ -13,6 +13,8 @@ function deepEqual(a, b, strict, memo) {
     const ta = toStr.call(a), tb = toStr.call(b);
     if (ta !== tb) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
+    // Keys: the same material, and for a CryptoKey the same algorithm and rights.
+    if ((ta === '[object KeyObject]' || ta === '[object CryptoKey]') && !require('node/crypto_keys').sameKey(a, b)) return false;
     if (a instanceof Date) return a.getTime() === b.getTime() && sameKeys(a, b, strict, memo);
     if (a instanceof RegExp) return String(a) === String(b) && a.lastIndex === b.lastIndex && sameKeys(a, b, strict, memo);
     if (a instanceof Error) {

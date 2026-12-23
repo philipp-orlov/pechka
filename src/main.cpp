@@ -11,12 +11,14 @@
 #include <windows.h>
 #endif
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -24,7 +26,7 @@
 namespace {
 
 constexpr const char* kVersion = "1.0.26.1205";
-constexpr const char* kBunVersion = "1.4.5";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
+constexpr const char* kBunVersion = "1.5.0";  ///< compat/BUN_VERSION: the Bun whose behavior pechka matches
 
 /// Whether the program was started under the name `name` (the last part of argv[0]; on Windows also `name.exe`).
 bool calledAs(const char* argv0, const char* name)
@@ -50,16 +52,144 @@ void usage(std::FILE* out)
                  "       pechka test [filters...]  run *.test.{js,ts} files with bun:test\n"
                  "       pechka build <entry...>   bundle the entry points (--outdir, --outfile, --minify, --target, --format)\n"
                  "       pechka build --compile <entry> --outfile <file>   make a standalone executable (--no-bytecode)\n"
+                 "       pechka check [files...]   type check the project as tsc does, or these files (check --help: its flags)\n"
+                 "       pechka --check <file>     type check first, then run (also: test --check, build --check)\n"
+                 "       pechka --watch <file>     run it again when a file that it loads changes (also: --watch --check, test --watch)\n"
                  "       pechka install            install the dependencies of package.json (also: add <pkg>, remove <pkg>)\n"
                  "       pechka init [-y]          a new project here: package.json, tsconfig.json, index.ts, then install\n"
                  "       pechka update | outdated  dependencies again within their ranges | what has newer versions\n"
-                 "       pechka pm ls [--all] | bin | cache [rm]   the package manager's utilities\n"
+                 "       pechka why <package>      which packages need it | link, unlink: use a local package in other projects\n"
+                 "       pechka pm ls [--all] | bin | cache [rm] | pack | version | pkg   the package manager's utilities\n"
                  "       pechka -e <code>     run the code\n"
-                 "       pechka -p <code>     run the code and print its value\n\n"
+                 "       pechka -p <code>     run the code and print its value\n"
+                 "       pechka -             run the code from standard input\n"
+                 "       pechka repl | exec <script>   a prompt that runs code | a script of Bun's shell\n\n"
+                 "options of a run, as Bun has them (also in BUN_OPTIONS and bunfig.toml):\n"
+                 "  -r, --preload <module>   --cwd <dir>   --env-file <file>   --no-env-file   -c, --config=<file>\n"
+                 "  -d, --define K:V   --drop <name>   -l, --loader .ext:name   --conditions <name>   --title <text>\n"
+                 "  scripts: --silent   --if-present   -b, --bun   --shell=<bun|system>   -F, --filter <pattern>   --workspaces\n"
+                 "           --parallel   --sequential   --no-exit-on-error\n"
+                 "  and the others of `bun --help`; --inspect, --cpu-prof and --heap-prof are not made yet\n\n"
                  "  -v, --version   print the version\n"
                  "  -h, --help      print this text\n\n"
                  "A link named bun (and bunx) makes pechka answer to Bun's name: `bun --version` gives the Bun version it matches.\n",
                  kVersion);
+}
+
+/// The options that js/internal/options.js puts to work. `scope`: 'a' with every command, 't' with `pechka test` too,
+/// 'r' only to run a file or a script (a command has an own option of that name, or no use for it).
+struct Option
+{
+    const char* name;
+    bool value;  ///< `--name=value` or `--name value`
+    char scope;
+};
+constexpr Option kOptions[] = {
+    {"--cwd", true, 'a'}, {"--env-file", true, 'a'}, {"--no-env-file", false, 'a'},
+    {"--define", true, 't'}, {"--drop", true, 't'}, {"--feature", true, 't'}, {"--loader", true, 't'}, {"--no-macros", false, 't'},
+    {"--conditions", true, 't'}, {"--main-fields", true, 't'}, {"--extension-order", true, 't'}, {"--tsconfig-override", true, 't'},
+    {"--preserve-symlinks", false, 't'}, {"--preserve-symlinks-main", false, 't'}, {"--jsx-factory", true, 't'},
+    {"--jsx-fragment", true, 't'}, {"--jsx-import-source", true, 't'}, {"--jsx-runtime", true, 't'}, {"--jsx-side-effects", false, 't'},
+    {"--ignore-dce-annotations", false, 't'}, {"--title", true, 't'}, {"--console-depth", true, 't'}, {"--expose-gc", false, 't'},
+    {"--port", true, 't'}, {"--user-agent", true, 't'}, {"--max-http-header-size", true, 't'}, {"--dns-result-order", true, 't'},
+    {"--tls-min-v1.0", false, 't'}, {"--tls-min-v1.1", false, 't'}, {"--tls-min-v1.2", false, 't'}, {"--tls-min-v1.3", false, 't'},
+    {"--tls-max-v1.2", false, 't'}, {"--tls-max-v1.3", false, 't'}, {"--no-addons", false, 't'}, {"--no-ffi-cc", false, 't'},
+    {"--no-deprecation", false, 't'}, {"--throw-deprecation", false, 't'}, {"--no-warnings", false, 't'}, {"--trace-warnings", false, 't'},
+    {"--trace-deprecation", false, 't'}, {"--pending-deprecation", false, 't'}, {"--redirect-warnings", true, 't'},
+    {"--disable-warning", true, 't'}, {"--unhandled-rejections", true, 't'}, {"--zero-fill-buffers", false, 't'},
+    {"--insecure-http-parser", false, 't'}, {"--fetch-preconnect", true, 't'}, {"--experimental-http2-fetch", false, 't'},
+    {"--experimental-http3-fetch", false, 't'}, {"--experimental-stream-iter", false, 't'}, {"--use-system-ca", false, 't'},
+    {"--use-openssl-ca", false, 't'}, {"--use-bundled-ca", false, 't'}, {"--redis-preconnect", false, 't'}, {"--sql-preconnect", false, 't'},
+    {"--install", true, 't'}, {"--no-orphans", false, 't'}, {"--cpu-prof", false, 't'}, {"--cpu-prof-name", true, 't'},
+    {"--cpu-prof-dir", true, 't'}, {"--cpu-prof-md", false, 't'}, {"--cpu-prof-interval", true, 't'}, {"--heap-prof", false, 't'},
+    {"--heap-prof-name", true, 't'}, {"--heap-prof-dir", true, 't'}, {"--heap-prof-md", false, 't'}, {"--heap-prof-interval", true, 't'},
+    {"--inspect", false, 't'}, {"--inspect-wait", false, 't'}, {"--inspect-brk", false, 't'}, {"--watch-kill-signal", true, 't'},
+    {"--config", false, 'r'}, {"--preload", true, 'r'}, {"--silent", false, 'r'}, {"--if-present", false, 'r'}, {"--bun", false, 'r'},
+    {"--filter", true, 'r'}, {"--workspaces", false, 'r'}, {"--parallel", false, 'r'}, {"--sequential", false, 'r'},
+    {"--no-exit-on-error", false, 'r'}, {"--elide-lines", true, 'r'}, {"--shell", true, 'r'}, {"--smol", false, 'r'},
+    {"--no-install", false, 'r'}, {"-i", false, 'r'}, {"--prefer-offline", false, 'r'}, {"--prefer-latest", false, 'r'},
+};
+/// The Node version that process.version gives (js/internal/process.js).
+constexpr const char* kNodeVersion = "v26.12.1";
+constexpr const char* kOtherNames[][2] = {
+    {"-r", "--preload"}, {"--require", "--preload"}, {"--import", "--preload"}, {"-d", "--define"}, {"-l", "--loader"},
+    {"-F", "--filter"}, {"-b", "--bun"}, {"-c", "--config"},
+};
+
+/// Whether `args[i]` is an option of the table that `scope` has (all of them in 'r'): then it goes to `options`, and `i`
+/// is at the last argument it takes. Ends the process when its value is missing.
+bool takeOption(const std::vector<std::string>& args, std::size_t& i, char scope, pechka::Runtime::Options& options)
+{
+    const std::string& arg = args[i];
+    if (arg.size() < 2 || arg[0] != '-')
+        return false;
+    std::string name = arg, value;
+    bool inlined = false;
+    if (const std::size_t eq = arg.find('='); eq != std::string::npos) {
+        name = arg.substr(0, eq);
+        value = arg.substr(eq + 1);
+        inlined = true;
+    } else if (arg[1] != '-' && arg.size() > 2) {
+        name = arg.substr(0, 2);  // -r./file.js
+        value = arg.substr(2);
+        inlined = true;
+    }
+    for (const auto& other : kOtherNames)
+        if (name == other[0]) {
+            name = other[1];
+            break;
+        }
+    for (const Option& o : kOptions) {
+        if (name != o.name)
+            continue;
+        if (scope != 'r' && o.scope != 'a' && o.scope != scope)
+            return false;
+        options.execArgv.push_back(arg);
+        if (o.value && !inlined) {
+            if (i + 1 >= args.size()) {
+                std::fprintf(stderr, "error: The argument '%s' requires a value but none was supplied.\n", arg.c_str());
+                std::exit(1);
+            }
+            value = args[++i];
+            options.execArgv.push_back(value);
+        }
+        options.runOptions.push_back(std::move(name));
+        options.runOptions.push_back(std::move(value));
+        return true;
+    }
+    return false;
+}
+
+/// The arguments with those of the environment variable BUN_OPTIONS in front: words, with quotes as a shell has them.
+std::vector<std::string> arguments(int argc, char** argv)
+{
+    std::vector<std::string> out;
+    if (const char* p = std::getenv("BUN_OPTIONS")) {
+        std::string word;
+        bool any = false;
+        char quote = 0;
+        for (; *p; ++p) {
+            if (quote ? *p == quote : *p == '"' || *p == '\'') {
+                quote = quote ? 0 : *p;
+                any = true;
+            } else if (*p == '\\' && p[1] && quote != '\'') {
+                word += *++p;
+                any = true;
+            } else if (!quote && std::isspace(static_cast<unsigned char>(*p))) {
+                if (any)
+                    out.push_back(std::move(word));
+                word.clear();
+                any = false;
+            } else {
+                word += *p;
+                any = true;
+            }
+        }
+        if (any)
+            out.push_back(std::move(word));
+    }
+    out.insert(out.end(), argv + 1, argv + argc);
+    return out;
 }
 
 struct Job
@@ -121,7 +251,13 @@ int main(int argc, char** argv)
     fixAllocatorLimits();
     Job job;
     job.options.argv.push_back(argv[0]);
-    int i = 1;
+    job.options.commandLine.assign(argv + 1, argv + argc);
+    std::vector<std::string> args;
+    std::size_t i = 0;
+    bool run = calledAs(argv[0], "node");  // `run` was given: no command follows (`node` has none)
+    // As in Bun, the first argument that does not start with "-" says whether there is a command: the value of an option
+    // may be it (`--filter pkg build` runs the script "build").
+    bool words = false;
     // A standalone executable (`pechka build --compile`) runs its program, and every argument is the program's. As in
     // Bun, BUN_BE_BUN=1 makes it the runtime again (a program that starts `process.execPath` as pechka).
     auto program = std::make_shared<pechka::standalone::Program>();
@@ -129,77 +265,131 @@ int main(int argc, char** argv)
     if (!(beRuntime && *beRuntime && std::strcmp(beRuntime, "0") != 0) && pechka::standalone::read(pechka::os::exePath().c_str(), *program)) {
         job.options.argv.push_back(std::string(pechka::standalone::kRoot) + std::string(program->name));
         job.options.program = std::move(program);
-        for (; i < argc; ++i)
-            job.options.argv.push_back(argv[i]);
+        job.options.argv.insert(job.options.argv.end(), argv + 1, argv + argc);
     } else {
         program.reset();
+        args = arguments(argc, argv);
     }
     // Called as `bunx`: `pechka x`.
     if (!job.options.program && calledAs(argv[0], "bunx")) {
         job.options.command = "x";
-        for (; i < argc; ++i)
-            job.options.argv.push_back(argv[i]);
-        i = argc;
+        job.options.argv.insert(job.options.argv.end(), args.begin(), args.end());
+        i = args.size();
     }
-    for (; i < argc; ++i) {
-        const char* a = argv[i];
+    for (; i < args.size(); ++i) {
+        const char* a = args[i].c_str();
         if (std::strcmp(a, "-v") == 0 || std::strcmp(a, "--version") == 0) {
             // Called as `bun` (a drop-in replacement: a link named bun), the Bun version it answers as; else its own.
-            std::printf("%s\n", calledAs(argv[0], "bun") ? kBunVersion : kVersion);
+            // As `node` (the link that --bun makes for scripts), the Node version.
+            std::printf("%s\n", calledAs(argv[0], "node") ? kNodeVersion : calledAs(argv[0], "bun") ? kBunVersion : kVersion);
+            return 0;
+        }
+        if (std::strcmp(a, "--revision") == 0) {
+            std::printf("%s+pechka-%s\n", kBunVersion, kVersion);
             return 0;
         }
         if (std::strcmp(a, "-h") == 0 || std::strcmp(a, "--help") == 0) {
             usage(stdout);
             return 0;
         }
-        if (std::strcmp(a, "-e") == 0 || std::strcmp(a, "--eval") == 0 || std::strcmp(a, "-p") == 0 ||
-            std::strcmp(a, "--print") == 0) {
-            if (i + 1 >= argc) {
+        const bool eval = std::strcmp(a, "-e") == 0 || std::strcmp(a, "--eval") == 0 || std::strncmp(a, "--eval=", 7) == 0;
+        if (eval || std::strcmp(a, "-p") == 0 || std::strcmp(a, "--print") == 0 || std::strncmp(a, "--print=", 8) == 0) {
+            job.options.printResult = !eval;
+            job.options.execArgv.push_back(a);
+            if (const char* inlined = std::strchr(a, '=')) {
+                job.options.evalSource = inlined + 1;
+            } else if (i + 1 < args.size()) {
+                job.options.evalSource = args[++i];
+                job.options.execArgv.push_back(args[i]);
+            } else {
                 std::fprintf(stderr, "pechka: %s needs an argument\n", a);
                 return 2;
             }
-            job.options.printResult = a[1] == 'p' || std::strcmp(a, "--print") == 0;
-            job.options.evalSource = argv[++i];
             ++i;
             break;
         }
-        if (std::strcmp(a, "run") == 0 && i == 1)
+        if (std::strcmp(a, "run") == 0 && !run) {
+            run = true;
             continue;
+        }
+        if (std::strcmp(a, "-") == 0) {
+            job.options.evalName = "[stdin]";
+            char buffer[65536];
+            for (std::size_t n; (n = std::fread(buffer, 1, sizeof buffer, stdin)) > 0;)
+                job.options.evalSource.append(buffer, n);
+            if (job.options.evalSource.empty())
+                return 0;
+            ++i;
+            break;
+        }
         static const char* const kCommands[][2] = {
             {"test", "test"}, {"build", "build"}, {"install", "install"}, {"i", "install"}, {"add", "add"}, {"a", "add"},
             {"remove", "remove"}, {"rm", "remove"}, {"x", "x"}, {"init", "init"}, {"outdated", "outdated"}, {"pm", "pm"},
-            {"update", "update"},
+            {"update", "update"}, {"why", "why"}, {"link", "link"}, {"unlink", "unlink"}, {"check", "check"}, {"repl", "repl"}, {"exec", "exec"}, {"--interactive", "repl"},
         };
         const char* command = nullptr;
         for (const auto& c : kCommands)
-            if (i == 1 && std::strcmp(a, c[0]) == 0)
+            if (!run && !words && std::strcmp(a, c[0]) == 0)
                 command = c[1];
         if (command) {
             // pechka test [filters...]: the runner (js/internal/test_runner.js) reads the rest; build: the bundler
             // (js/bun/build.js); install, add, remove: the package manager (js/internal/install.js).
             job.options.command = command;
-            for (++i; i < argc; ++i)
-                job.options.argv.push_back(argv[i]);
+            // The options before the command are its own too. `x` and `exec` leave what follows to the program they start.
+            const bool leaves = std::strcmp(command, "x") == 0 || std::strcmp(command, "exec") == 0;
+            const char scope = std::strcmp(command, "test") == 0 ? 't' : 'a';
+            const std::size_t before = i;
+            args.erase(args.begin() + std::ptrdiff_t(i));
+            job.options.runOptions.clear();
+            job.options.execArgv.clear();
+            for (std::size_t k = 0; k < args.size(); ++k)
+                if ((leaves && k >= before) || !takeOption(args, k, scope, job.options))
+                    job.options.argv.push_back(args[k]);
+            i = args.size();
             break;
+        }
+        if (std::strcmp(a, "--check") == 0) {
+            job.options.check = true;
+            continue;
+        }
+        if (std::strcmp(a, "--runExternalCode") == 0) {
+            job.options.checkRunsExternalCode = true;
+            continue;
+        }
+        if (std::strcmp(a, "--disallow-code-generation-from-strings") == 0 ||
+            std::strcmp(a, "--disallow-code-generation-from-strings=strict") == 0) {
+            job.options.refuseStrings = std::strchr(a, '=') ? 2 : 1;
+            job.options.execArgv.push_back(a);
+            continue;
+        }
+        if (std::strcmp(a, "--watch") == 0 || std::strcmp(a, "--hot") == 0 || std::strcmp(a, "--no-clear-screen") == 0) {
+            job.options.watch = job.options.watch || a[2] != 'n';
+            continue;
         }
         // What Bun.cron(path, schedule, title) writes in the crontab: run --cron-title=<title> --cron-period=<schedule> <file>.
         if (std::strncmp(a, "--cron-title=", 13) == 0 || std::strncmp(a, "--cron-period=", 14) == 0) {
             job.options.command = "cron";
             break;
         }
-        if (a[0] == '-' && a[1] != '\0') {
-            std::fprintf(stderr, "pechka: unknown option %s\n\n", a);
-            usage(stderr);
-            return 2;
+        const std::size_t at = i;
+        if (takeOption(args, i, 'r', job.options)) {
+            words = words || i != at;
+            continue;
+        }
+        // (As in Bun: an option that is not known changes nothing. process.execArgv has it.)
+        if (a[0] == '-') {
+            job.options.execArgv.push_back(a);
+            continue;
         }
         break;
     }
-    if (!job.options.program && job.options.evalSource.empty() && job.options.command.empty() && i >= argc) {
+    const bool something = job.options.program || !job.options.evalSource.empty() || !job.options.command.empty();
+    if (!something && i >= args.size()) {
         usage(stderr);
         return 2;
     }
-    for (; i < argc; ++i)
-        job.options.argv.push_back(argv[i]);
+    for (; i < args.size(); ++i)
+        job.options.argv.push_back(args[i]);
 
     // JavaScript recursion is deep: a thread with a large stack (reserved, not committed) runs the program.
     if (!pechka::os::startThread(std::size_t(256) << 20, runJob, &job, true))

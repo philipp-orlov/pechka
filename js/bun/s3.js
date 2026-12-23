@@ -67,7 +67,8 @@ function canonicalQuery(params) {
 }
 /// The URL of a key (or of the bucket when key is empty), and its host.
 function target(o, key, query) {
-    const base = new URL(o.endpoint);
+    const base = URL.parse(o.endpoint);
+    if (base === null || base.host === '') throw s3Error('ERR_S3_INVALID_ENDPOINT', 'The endpoint is no URL with a host: ' + o.endpoint);
     let path;
     if (o.virtualHostedStyle) {
         base.hostname = o.bucket + '.' + base.hostname;

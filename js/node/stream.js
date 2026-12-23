@@ -4,6 +4,7 @@
 'use strict';
 
 const EE = require('node/events');
+const { tick, emit0, emit1 } = internal;
 
 const kDestroyed = Symbol('destroyed');
 
@@ -81,19 +82,7 @@ function destroyImpl(stream, err, cb) {
         if (r) r.closed = true;
         if (w) w.closed = true;
         if (typeof cb === 'function') cb(e);
-        process.nextTick(() => {
-            const error = (r && r.errored) || (w && w.errored);
-            if (error && !((r && r.errorEmitted) || (w && w.errorEmitted))) {
-                if (r) r.errorEmitted = true;
-                if (w) w.errorEmitted = true;
-                stream.emit('error', error);
-            }
-            if ((r && r.emitClose !== false) || (w && w.emitClose !== false)) {
-                if (r) r.closeEmitted = true;
-                if (w) w.closeEmitted = true;
-                stream.emit('close');
-            }
-        });
+        tick(destroyed, stream, e);
     };
     try {
         stream._destroy(err || null, done);
@@ -101,6 +90,21 @@ function destroyImpl(stream, err, cb) {
         done(e);
     }
     return stream;
+}
+
+function destroyed(stream, e) {
+    const r = stream._readableState, w = stream._writableState;
+    // (What _destroy gave: it may keep the error to itself.)
+    if (e && !((r && r.errorEmitted) || (w && w.errorEmitted))) {
+        if (r) r.errorEmitted = true;
+        if (w) w.errorEmitted = true;
+        stream.emit('error', e);
+    }
+    if ((r && r.emitClose !== false) || (w && w.emitClose !== false)) {
+        if (r) r.closeEmitted = true;
+        if (w) w.closeEmitted = true;
+        emit0(stream, 'close');
+    }
 }
 
 function errorOrDestroy(stream, err) {
@@ -143,6 +147,8 @@ class ReadableState {
         this.decoder = null;
         this.encoding = null;
         this.dataEmitted = false;
+        this.ending = false;  // endReadableNT waits for its turn
+        this.reader = null;   // the iteration under way (streamToAsyncIterator)
         if (options && options.encoding) {
             const { StringDecoder } = require('node/string_decoder');
             this.decoder = new StringDecoder(options.encoding);
@@ -151,7 +157,11 @@ class ReadableState {
     }
 }
 
+/// Given in place of options: the subclass makes its state when it is first read (node:http's messages).
+internal.lazyStream = Symbol('lazyStream');
+
 function Readable(options) {
+    if (options === internal.lazyStream) { EE.call(this); return; }
     if (!(this instanceof Readable)) return new Readable(options);
     const isDuplex = this instanceof Duplex;
     this._readableState = new ReadableState(options, this, isDuplex);
@@ -222,6 +232,12 @@ function readableAddChunk(stream, chunk, encoding, addToFront) {
             errorOrDestroy(stream, ERR_INVALID_CHUNK(chunk));
             return false;
         }
+        // Nothing to add, but the read is over.
+        if (chunk !== undefined && chunk.length === 0 && !addToFront && !state.ended && !state.destroyed) {
+            state.reading = false;
+            maybeReadMore(stream, state);
+            return state.length < state.highWaterMark || state.length === 0;
+        }
     }
     if (state.destroyed) return false;
     if (addToFront) {
@@ -246,7 +262,7 @@ function readableAddChunk(stream, chunk, encoding, addToFront) {
 function addChunk(stream, state, chunk, addToFront) {
     if (state.flowing && state.length === 0 && !state.sync && stream.listenerCount('data') > 0) {
         state.dataEmitted = true;
-        stream.emit('data', chunk);
+        emit1(stream, 'data', chunk);
     } else {
         state.length += state.objectMode ? 1 : chunk.length;
         if (addToFront) state.buffer.unshift(chunk);
@@ -279,13 +295,13 @@ function emitReadable(stream) {
     state.needReadable = false;
     if (!state.emittedReadable) {
         state.emittedReadable = true;
-        process.nextTick(emitReadable_, stream);
+        tick(emitReadable_, stream);
     }
 }
 function emitReadable_(stream) {
     const state = stream._readableState;
     if (!state.destroyed && !state.errored && (state.length || state.ended)) {
-        stream.emit('readable');
+        emit0(stream, 'readable');
         state.emittedReadable = false;
     }
     state.needReadable = !state.flowing && !state.ended && state.length <= state.highWaterMark;
@@ -295,7 +311,7 @@ function emitReadable_(stream) {
 function maybeReadMore(stream, state) {
     if (!state.readingMore && state.constructed) {
         state.readingMore = true;
-        process.nextTick(maybeReadMore_, stream, state);
+        tick(maybeReadMore_, stream, state);
     }
 }
 function maybeReadMore_(stream, state) {
@@ -310,7 +326,7 @@ function maybeReadMore_(stream, state) {
 function howMuchToRead(n, state) {
     if (n <= 0 || (state.length === 0 && state.ended)) return 0;
     if (state.objectMode) return 1;
-    if (Number.isNaN(n)) return state.flowing && state.length ? (typeof state.buffer[0] === 'string' || state.buffer[0] ? state.buffer[0].length : state.length) : state.length;
+    if (Number.isNaN(n)) return state.length ? state.buffer[0].length : 0;  // (one chunk, as Node since 26)
     if (n <= state.length) return n;
     return state.ended ? state.length : 0;
 }
@@ -360,7 +376,7 @@ Readable.prototype.read = function read(n) {
     }
     if (ret !== null && !state.errorEmitted && !state.closeEmitted) {
         state.dataEmitted = true;
-        this.emit('data', ret);
+        emit1(this, 'data', ret);
     }
     return ret;
 };
@@ -407,13 +423,17 @@ function endReadable(stream) {
     const state = stream._readableState;
     if (!state.endEmitted) {
         state.ended = true;
-        process.nextTick(endReadableNT, state, stream);
+        if (!state.ending) {
+            state.ending = true;
+            tick(endReadableNT, state, stream);
+        }
     }
 }
 function endReadableNT(state, stream) {
+    state.ending = false;
     if (!state.errored && !state.closeEmitted && !state.endEmitted && state.length === 0) {
         state.endEmitted = true;
-        stream.emit('end');
+        emit0(stream, 'end');
         const w = stream._writableState;
         // A Duplex that does not allow half-open ends its writable side with its readable one (net.Socket's default).
         if (w && stream.allowHalfOpen === false && !w.ending && !w.destroyed) {
@@ -453,7 +473,7 @@ Readable.prototype.on = function on(ev, fn) {
             state.flowing = false;
             state.emittedReadable = false;
             if (state.length) emitReadable(this);
-            else if (!state.reading) process.nextTick(nReadingNextTick, this);
+            else if (!state.reading && !(state.ended && state.reader !== null)) tick(nReadingNextTick, this);  // (an iteration reads at once)
         }
     }
     return res;
@@ -461,7 +481,7 @@ Readable.prototype.on = function on(ev, fn) {
 Readable.prototype.addListener = Readable.prototype.on;
 Readable.prototype.removeListener = function removeListener(ev, fn) {
     const res = Stream.prototype.removeListener.call(this, ev, fn);
-    if (ev === 'readable') process.nextTick(updateReadableListening, this);
+    if (ev === 'readable') tick(updateReadableListening, this);
     return res;
 };
 Readable.prototype.off = Readable.prototype.removeListener;
@@ -481,11 +501,12 @@ function nReadingNextTick(self) { self.read(0); }
 
 Readable.prototype.resume = function resume() {
     const state = this._readableState;
+    if (state.destroyed) return this;
     if (!state.flowing) {
         state.flowing = !state.readableListening;
         if (!state.resumeScheduled) {
             state.resumeScheduled = true;
-            process.nextTick(resume_, this, state);
+            tick(resume_, this, state);
         }
     }
     state.paused = false;
@@ -494,15 +515,16 @@ Readable.prototype.resume = function resume() {
 function resume_(stream, state) {
     if (!state.reading) stream.read(0);
     state.resumeScheduled = false;
-    stream.emit('resume');
+    emit0(stream, 'resume');
     flow(stream);
     if (state.flowing && !state.reading) stream.read(0);
 }
 Readable.prototype.pause = function pause() {
     const state = this._readableState;
+    if (state.destroyed) return this;
     if (state.flowing !== false) {
         state.flowing = false;
-        this.emit('pause');
+        emit0(this, 'pause');
     }
     state.paused = true;
     return this;
@@ -621,39 +643,212 @@ Readable.prototype.wrap = function wrap(stream) {
 
 Readable.prototype[Symbol.asyncIterator] = function () { return streamToAsyncIterator(this); };
 Readable.prototype.iterator = function (options) { return streamToAsyncIterator(this, options); };
-async function* streamToAsyncIterator(stream, options) {
-    let callback = nop;
-    function next(resolve) {
-        if (this === stream) { callback(); callback = nop; }
-        else callback = resolve;
+function streamToAsyncIterator(stream, options) { return new StreamIterator(stream, options); }
+
+const kNew = 0, kOpen = 1, kDone = 2;
+const kResolved = Promise.resolve();
+/// An iteration of a readable. Its listeners are the same functions for every stream and find it at `state.reader`, and it
+/// lets go of the stream when it is over: no cycle of references is left for the collector.
+class Iteration {
+    constructor(stream, options) {
+        this.stream = stream;
+        this.options = options;
+        this.state = kNew;
+        this.error = undefined;  // null once the stream ended, or what it failed with
+        this.told = false;       // that is known
+        this.short = false;      // of a request that needs no state yet (node:http's IncomingMessage), which gives the chunks
+        this.atEnd = false;
+        this.waits = null;       // { promise, resolve, reject } of the next() that waits for the stream
+        this.woken = false;
+        this.calls = null;       // the calls behind that one: [method, value, resolve]
+        this.cleanup = null;     // of eos, for a stream that is more than a Readable
     }
-    stream.on('readable', next);
-    let error;
-    const cleanup = eos(stream, { writable: false }, (err) => {
-        error = err ? aggregate(error, err) : null;
-        callback();
-        callback = nop;
+}
+/// What an async generator over 'readable' events would do, call by call, without one.
+class StreamIterator {
+    #it;
+    constructor(stream, options) { this.#it = new Iteration(stream, options); }
+    next() {
+        const it = this.#it;
+        if (it.waits !== null) return callLater(this, it, 'next');
+        if (it.state === kDone) return Promise.resolve({ value: undefined, done: true });
+        if (it.state === kNew) startIteration(it);
+        return readNext(this, it);
+    }
+    return(value) {
+        const it = this.#it;
+        if (it.waits !== null) return callLater(this, it, 'return', value);
+        if (it.state === kOpen) finishIteration(it);
+        it.state = kDone;
+        return Promise.resolve(value).then((v) => ({ value: v, done: true }));
+    }
+    throw(error) {
+        const it = this.#it;
+        if (it.waits !== null) return callLater(this, it, 'throw', error);
+        if (it.state === kOpen) {
+            error = it.error = aggregate(it.error, error);
+            finishIteration(it);
+        }
+        it.state = kDone;
+        return Promise.reject(error);
+    }
+}
+// (Its class is what an async generator's is, by name and by prototype.)
+Object.setPrototypeOf(StreamIterator.prototype, Object.getPrototypeOf(async function* () {}).prototype);
+delete StreamIterator.prototype.constructor;
+
+function callLater(iterator, it, method, value) {
+    const { promise, resolve } = Promise.withResolvers();
+    (it.calls ??= []).push([iterator, method, value, resolve]);
+    return promise;
+}
+function startIteration(it) {
+    it.state = kOpen;
+    if (it.stream._startShort !== undefined && it.stream._startShort(it)) it.short = true;
+    else joinIteration(it);
+}
+/// The iteration as a listener of the stream.
+function joinIteration(it) {
+    const stream = it.stream, state = stream._readableState;
+    it.short = false;
+    if (state && state.reader === null && stream._writableState === undefined && stream.setHeader === undefined) {
+        state.reader = it;
+        it.atEnd = state.endEmitted;
+        stream.on('readable', readableHeard);
+        stream.on('end', endHeard);
+        stream.on('error', errorHeard);
+        stream.on('close', closeHeard);
+        if (state.closed || (!waitsForClose(state) && (state.errorEmitted || it.atEnd)) || (stream.req && stream.aborted)) tick(closedBefore, stream);
+    } else {
+        it.heard = () => wakeIteration(it);
+        stream.on('readable', it.heard);
+        it.cleanup = eos(stream, { writable: false }, (err) => iterationEnds(it, err));
+    }
+}
+// The listeners of an iteration: what eos(stream, { writable: false }) would tell it of a stream that is a Readable and
+// nothing more.
+function waitsForClose(state) { return state.autoDestroy && state.emitClose && !state.closed; }
+function readableHeard() { const it = this._readableState.reader; if (it !== null) wakeIteration(it); }
+function endHeard() {
+    const state = this._readableState, it = state.reader;
+    if (it === null) return;
+    it.atEnd = true;
+    if (!waitsForClose(state) || state.destroyed) iterationEnds(it);
+}
+function errorHeard(err) { const it = this._readableState.reader; if (it !== null) iterationEnds(it, err); }
+function closeHeard() {
+    const state = this._readableState, it = state.reader;
+    if (it === null) return;
+    if (state.errored && typeof state.errored !== 'boolean') iterationEnds(it, state.errored);
+    else if (!it.atEnd && !state.endEmitted) iterationEnds(it, ERR_STREAM_PREMATURE_CLOSE());
+    else iterationEnds(it);
+}
+function closedBefore(stream) { closeHeard.call(stream); }
+
+function iterationEnds(it, err) {
+    if (it.told) return;
+    it.told = true;
+    it.error = err ? aggregate(it.error, err) : null;
+    wakeIteration(it);
+}
+function wakeIteration(it) {
+    if (it.waits === null || it.waits === kBusy || it.woken) return;
+    it.woken = true;
+    kResolved.then(() => {
+        it.woken = false;
+        if (it.waits !== null && it.waits !== kBusy && it.stream !== null) readNext(null, it);
     });
+}
+/// The next chunk: the promise of it, or for the next() that waits.
+function readNext(iterator, it) {
+    const stream = it.stream;
     try {
-        for (;;) {
-            const chunk = stream.destroyed ? null : stream.read();
-            if (chunk !== null) yield chunk;
-            else if (error) throw error;
-            else if (error === null) return;
-            else await new Promise(next);
+        const chunk = it.short ? stream._takeShort() : stream.destroyed ? null : stream.read();
+        if (chunk !== null) {
+            if (typeof chunk === 'object' && typeof chunk.then === 'function') return readPromise(it, chunk);
+            return giveNext(it, { value: chunk, done: false });
         }
-    } catch (err) {
-        error = aggregate(error, err);
-        throw error;
-    } finally {
-        if ((error || (options && options.destroyOnReturn === false) === false) &&
-            (error === undefined || stream._readableState.autoDestroy)) {
-            destroyer(stream, null);
-        } else {
-            stream.off('readable', next);
-            cleanup();
-        }
+        if (it.error) throw it.error;
+    } catch (e) {
+        return failNext(it, e);
     }
+    if (it.error === null) {
+        finishIteration(it);
+        return giveNext(it, { value: undefined, done: true });
+    }
+    return it.waits === null ? (it.waits = Promise.withResolvers()).promise : undefined;
+}
+/// A chunk that is a promise: what it gives is the value, as `yield` has it.
+function readPromise(it, chunk) {
+    const waits = it.waits === null ? Promise.withResolvers() : it.waits;
+    it.waits = kBusy;
+    chunk.then((value) => { it.waits = waits; giveNext(it, { value, done: false }); }, (e) => { it.waits = waits; failNext(it, e); });
+    return waits.promise;
+}
+function giveNext(it, result) {
+    const waits = it.waits;
+    if (waits === null) return Promise.resolve(result);
+    it.waits = null;
+    waits.resolve(result);
+    if (it.calls !== null) callsGoOn(it);
+}
+function failNext(it, e) {
+    const error = it.error = aggregate(it.error, e), waits = it.waits;
+    finishIteration(it);
+    if (waits === null) return Promise.reject(error);
+    it.waits = null;
+    waits.reject(error);
+    if (it.calls !== null) callsGoOn(it);
+}
+/// The calls that came while one waited, up to one that waits itself.
+function callsGoOn(it) {
+    const calls = it.calls;
+    it.calls = null;
+    while (calls.length > 0 && it.waits === null) {
+        const [iterator, method, value, resolve] = calls.shift();
+        resolve(iterator[method](value));
+    }
+    if (calls.length > 0) it.calls = calls;
+}
+function finishIteration(it) {
+    const { stream, error, options } = it;
+    it.state = kDone;
+    it.stream = null;
+    if (it.short) {
+        // (At its end the request sees to the rest itself. Before that it becomes a stream like others, to be left.)
+        if (error === null) return;
+        stream._leaveShort();
+        if (error === undefined && options && options.destroyOnReturn === false) return;
+        stream.on('error', nop);
+        abandon(stream);
+        return;
+    }
+    const state = stream._readableState;
+    if ((error || !options || options.destroyOnReturn !== false) && (error === undefined || state.autoDestroy)) {
+        // (Its listeners stay, as Node's do: an error of the destroy is heard.)
+        abandon(stream);
+    } else if (it.cleanup !== null) {
+        stream.off('readable', it.heard);
+        it.cleanup();
+    } else {
+        stream.off('readable', readableHeard);
+        stream.off('end', endHeard);
+        stream.off('error', errorHeard);
+        stream.off('close', closeHeard);
+    }
+    if (it.cleanup === null) state.reader = null;
+}
+const kBusy = {};
+internal.streamIteration = { join: joinIteration, wake: wakeIteration, ends: iterationEnds, flowOn: emitReadable };
+
+/// Destroys a stream its reader leaves: with an AbortError when it is not at its end.
+function abandon(stream) {
+    if (stream.destroyed) return;
+    const r = stream._readableState, w = stream._writableState;
+    const finished = (!r || r.endEmitted || (r.ended && r.length === 0)) && (!w || w.finished || (w.ended && w.length === 0));
+    // (A request a server got: its connection stays, for the response.)
+    if (stream._over !== undefined && !stream.req) stream.socket = null;
+    stream.destroy(finished ? null : abortError());
 }
 function aggregate(a, b) { return a || b; }
 function nop() {}
@@ -833,6 +1028,7 @@ class WritableState {
 const kOnFinished = Symbol('kOnFinished');
 
 function Writable(options) {
+    if (options === internal.lazyStream) { EE.call(this); return; }
     const isDuplex = this instanceof Duplex;
     if (!isDuplex && !(this instanceof Writable)) return new Writable(options);
     this._writableState = new WritableState(options, this, isDuplex);

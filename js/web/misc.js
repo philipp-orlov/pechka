@@ -114,7 +114,7 @@ function reportError(e) {
 }
 
 const navigator = {
-    userAgent: 'Bun/1.4.5',
+    userAgent: 'Bun/1.5.0',
     hardwareConcurrency: native.osInfo().cpus,
     platform: native.platform,
     language: 'en-US',

@@ -1,0 +1,40 @@
+{
+  "123": "123_BLNoTg",
+  button: "button_BLNoTg",
+  big: "big_BLNoTg",
+  "other-one": "other-one_BLNoTg",
+  inner: "inner_BLNoTg",
+  loc: "loc_BLNoTg",
+  ident: "ident_BLNoTg",
+  spin: "spin_BLNoTg",
+  media: "media_BLNoTg",
+  comp: "button_BLNoTg big_BLNoTg ext_j4JN4Q gg comp_BLNoTg",
+  str: "str_BLNoTg",
+  url: "url_BLNoTg",
+  inlayer: "inlayer_BLNoTg",
+  nest: "nest_BLNoTg",
+  deep: "deep_BLNoTg",
+  amp: "amp_BLNoTg",
+  cont: "cont_BLNoTg",
+  grid: "grid_BLNoTg",
+} {
+  ext: "ext_j4JN4Q",
+  extb: "ext_j4JN4Q extb_j4JN4Q",
+} {
+  "a-b": "x_PUICQg a-b_PUICQg",
+  x: "x_PUICQg",
+  q: "x_PUICQg a-b_PUICQg q_PUICQg",
+  vars: "vars_PUICQg",
+  list: "list_PUICQg",
+  fade: "fade_PUICQg",
+} {} true true
+
+x_W2m9kQ
+
+{} .a-b { composes: x; } .x {} .q { composes: a-b x; }
+.vars { --foo: 1; color: var(--foo) }
+.list { animation: 1s fade, 2s nokey; animation-name: fade }
+@keyframes fade { to { top: 0 } }
+
+
+exit 0

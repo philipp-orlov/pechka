@@ -1,20 +1,23 @@
-// Bun.Archive as Bun 1.4 makes it: tar and tar.gz archives built in memory from an object of files, in the
-// byte layout of libarchive's restricted pax writer, and read back with files() and extract().
+// Bun.Archive as Bun 1.5 makes it: tar, tar.gz and zip archives built in memory from an object of files, and read back
+// with files() and extract(). A tar has the byte layout of libarchive's restricted pax writer. js/bun/archive_zip.js has
+// the zip format.
 'use strict';
 
 const fs = require('node:fs');
+const { uvException, codes } = require('internal/errors');
+const zip = require('bun/archive_zip');
 
 const kBlock = 512;
 // libarchive pads the archive to a multiple of 20 blocks.
 const kRecord = 10240;
 const kState = new WeakMap();
-const kSeparators = /[\\/]/;
-const kParentPart = /(^|\/)\.\.(\/|$)/;
 const kNotPlainAscii = /[^\x01-\x7f]/;
 const kHighByte = /[\x80-\xff]/;
 const kEncoder = new TextEncoder();
-const kNoBytes = new Uint8Array(0);
-const kFile = 0, kDir = 1, kSymlink = 2, kOther = 3;
+const { kFile, kDir, kSymlink, kOther, kFreeBytes, kMaxRatio } = zip;
+const kWindows = process.platform === 'win32', kMac = process.platform === 'darwin';
+// A path can have so many names.
+const kMaxNames = 256;
 
 function argError(message) {
     const e = new TypeError(message);
@@ -37,20 +40,60 @@ function stateOf(self) {
 
 function padded(size) { return (size + 511) & ~511; }
 
-/// The gzip level of the options: 0 means no compression.
-function parseOptions(options) {
-    if (options === undefined || options === null) return 0;
-    if (typeof options !== 'object' && typeof options !== 'function') throw argError('Archive: options must be an object');
+/// The options of an archive. 'existing': the data is an archive, not an object of files. 'format' is the one to take
+/// when the options have none.
+function parseOptions(options, existing, format) {
+    const out = { format, compress: '', level: 0, password: undefined, encoding: undefined, decode: undefined };
+    if (options !== undefined && options !== null) {
+        if (typeof options !== 'object' && typeof options !== 'function') throw argError('Archive: options must be an object');
+        if (options.format !== undefined && options.format !== null) {
+            out.format = options.format;
+            if (out.format !== 'tar' && out.format !== 'zip') throw argError('Archive: format option must be "tar" or "zip"');
+        }
+        parseCompress(options, out);
+        parseReadOptions(options, out, existing);
+    }
+    if (out.format === 'zip' && out.compress !== '' && existing) throw argError('Archive: compress option cannot be set for an existing zip archive');
+    if (out.format === 'zip' && out.compress === '') out.compress = 'deflate';
+    if (out.level === 0) out.level = out.compress === 'zstd' ? 3 : 6;
+    return out;
+}
+
+function parseCompress(options, out) {
     const compress = options.compress;
-    if (compress === undefined || compress === null) return 0;
-    if (typeof compress !== 'string') throw argError('Archive: compress option must be a string');
-    if (compress === '') return 0;
-    if (compress !== 'gzip') throw argError('Archive: compress option must be "gzip"');
+    if (compress === undefined || compress === null || compress === '') {
+        // The level of a zip archive counts without 'compress' too.
+        if (out.format !== 'zip') return;
+    } else if (typeof compress !== 'string') throw argError('Archive: compress option must be a string');
+    else if (out.format === 'zip') {
+        if (compress !== 'deflate' && compress !== 'store' && compress !== 'zstd') throw argError('Archive: compress option must be "deflate", "store" or "zstd"');
+    } else if (compress !== 'gzip') throw argError('Archive: compress option must be "gzip"');
+    out.compress = compress || '';
     const level = options.level;
-    if (level === undefined || level === null) return 6;
+    if (level === undefined || level === null || compress === 'store') return;
     if (typeof level !== 'number') throw argError('Archive: level must be a number');
-    if (!(level >= 1 && level <= 12)) throw argError('Archive: level must be between 1 and 12');
-    return Math.trunc(level);
+    const most = compress === 'zstd' ? 22 : 12;
+    if (!(level >= 1 && level <= most)) throw argError(`Archive: level must be between 1 and ${most}`);
+    out.level = Math.trunc(level);
+}
+
+function parseReadOptions(options, out, existing) {
+    const { password, encoding } = options;
+    if (password === undefined && encoding === undefined) return;
+    if (!existing || out.compress !== '' || out.format === 'tar') throw argError('Archive: password and encoding are for an existing zip archive');
+    if (password !== undefined) {
+        if (typeof password === 'string') out.password = Buffer.from(password);
+        else {
+            const bytes = viewBytes(password);
+            if (bytes === null) throw argError('Archive: password option must be a string, TypedArray, or ArrayBuffer');
+            out.password = Buffer.from(bytes);
+        }
+    }
+    if (encoding !== undefined) {
+        if (typeof encoding !== 'string') throw argError('Archive: encoding option must be a string');
+        out.encoding = encoding;
+        out.decode = require('internal/code_pages').decoderOf(encoding);
+    }
 }
 
 function viewBytes(value) {
@@ -59,7 +102,7 @@ function viewBytes(value) {
     return null;
 }
 
-// Bun does not read a file-backed Blob here: it gives no bytes.
+// A file on disk (or in S3), which is read each time a method is called.
 function isFileBlob(blob) { return typeof blob.writer === 'function'; }
 
 /// libarchive's build_ustar_entry_name: shortens a path so that it fits a ustar header. 'insert' is a
@@ -141,11 +184,11 @@ function putOctal(buf, at, n, digits) {
     return sum;
 }
 
-/// A header without name, size, type and checksum, and the byte sum of it.
-function headerTemplate(mtime) {
+/// A header without name, mode, size, time, type and checksum, and the byte sum of it.
+function headerTemplate() {
     const block = Buffer.alloc(kBlock);
-    block.write('000644 \0' + '000000 \0' + '000000 \0', 100, 'latin1');
-    block.write(mtime.toString(8).padStart(11, '0') + ' ' + '        ', 136, 'latin1');
+    block.write(' \0' + '000000 \0' + '000000 \0', 106, 'latin1');
+    block.write(' ' + '        ', 147, 'latin1');
     block.write('ustar\0' + '00', 257, 'latin1');
     block.write('000000 \0' + '000000 \0', 329, 'latin1');
     block[135] = 0x20;
@@ -154,9 +197,9 @@ function headerTemplate(mtime) {
     return { block, sum };
 }
 
-function writeHeader(buf, at, template, name, size, type) {
+function writeHeader(buf, at, template, name, size, type, mode, mtime) {
     buf.set(template.block, at);
-    let sum = template.sum + type + putOctal(buf, at + 124, size, 11);
+    let sum = template.sum + type + putOctal(buf, at + 100, mode, 6) + putOctal(buf, at + 124, size, 11) + putOctal(buf, at + 136, mtime, 11);
     if (name.length <= 100) sum += put(buf, at, name);
     else {
         const split = splitPoint(name);
@@ -169,92 +212,146 @@ function writeHeader(buf, at, template, name, size, type) {
     buf[at + 154] = 0;
 }
 
-/// Builds the tar bytes of an object of files into 'state'. Blob bodies arrive later: 'state.pending'
-/// resolves when they are all in place.
-function packFiles(files, state) {
-    const entries = [];
-    let total = 2 * kBlock;
+/// The entries of an object of files, in the order of its keys. Strings and buffers are copied; a Blob stays as it is.
+function collectFiles(files) {
+    const out = [];
+    const now = Date.now();
     for (const key of Object.keys(files)) {
-        const value = files[key];
-        // Names are byte strings (one char for each UTF-8 byte), as the header stores them.
-        let name = key;
-        let highBytes = false;
-        if (kNotPlainAscii.test(key)) {
-            name = Buffer.from(key, 'utf8').toString('latin1');
-            const nul = name.indexOf('\0');
-            if (nul >= 0) name = name.slice(0, nul);
-            highBytes = kHighByte.test(name);
+        let value = files[key];
+        const kind = key.endsWith('/') ? kDir : kFile;
+        let mode;
+        if (value !== null && typeof value === 'object' && !(value instanceof Blob) && viewBytes(value) === null && 'data' in value) {
+            mode = value.mode;
+            if (mode === null) mode = undefined;
+            if (mode !== undefined && typeof mode !== 'number') throw argError('Archive: mode must be a number');
+            value = value.data;
         }
-        if (name === '') continue;
         let body;
         if (typeof value === 'string') body = kEncoder.encode(value);
-        else if (value instanceof Blob) body = isFileBlob(value) ? kNoBytes : value;
-        else if ((body = viewBytes(value)) === null) {
+        else if (value instanceof Blob) body = value;
+        else if ((body = viewBytes(value)) !== null) body = body.slice();
+        else {
             // A template throws for a symbol, as Bun does.
             body = kEncoder.encode(`${value}`);
         }
-        const size = body === value && value instanceof Blob ? value.size : body.length;
-        let pax = '';
-        let headerName = name;
-        if (highBytes || (name.length > 100 && splitPoint(name) < 0)) {
-            pax = (highBytes ? '21 hdrcharset=BINARY\n' : '') + paxRecord('path', name);
-            headerName = ustarEntryName(name, name.length, null);
-            total += kBlock + padded(pax.length);
-        }
-        total += kBlock + padded(size);
-        entries.push(name, headerName, pax, body, size);
+        if (kind === kDir && !(body instanceof Blob && isFileBlob(body))) checkDirectory(key, body);
+        out.push({ name: key, kind, body, mode, mtime: now });
     }
-    const buf = Buffer.alloc(Math.ceil(total / kRecord) * kRecord);
-    const template = headerTemplate(Math.floor(Date.now() / 1000));
-    let pending = null;
+    return out;
+}
+
+function checkDirectory(name, body) {
+    if ((body instanceof Uint8Array ? body.length : body.size) > 0) throw codes.ERR_INVALID_ARG_VALUE('files', name, 'must not give contents to a directory');
+}
+
+/// An entry with its bytes, its mode and its time. A file on disk is read now.
+async function loadFile(file, format) {
+    const { body, name, kind } = file;
+    let { mode, mtime } = file;
+    let data = body;
+    if (body instanceof Blob) {
+        data = new Uint8Array(await body.arrayBuffer());
+        if (isFileBlob(body)) {
+            if (kind === kDir) checkDirectory(name, data);
+            // (A file that was opened by its number has no name.)
+            if (body.name !== undefined) {
+                const st = await body.stat();
+                if (mode === undefined) mode = st.mode;
+                mtime = st.mtimeMs ?? Number(st.lastModified);
+            }
+        } else if (format === 'zip' && body instanceof File) mtime = body.lastModified;
+    }
+    if (mode === undefined) mode = kind === kDir && format === 'zip' ? 0o755 : 0o644;
+    return { name, kind, data, mode: mode & 0o777, mtime };
+}
+
+/// How an entry stands in a tar: its name and the name in its header as byte strings (one char for each UTF-8 byte), and
+/// the pax records that go before it. Null for an entry without a name.
+function tarName(key) {
+    let name = key;
+    let highBytes = false;
+    if (kNotPlainAscii.test(key)) {
+        name = Buffer.from(key, 'utf8').toString('latin1');
+        const nul = name.indexOf('\0');
+        if (nul >= 0) name = name.slice(0, nul);
+        highBytes = kHighByte.test(name);
+    }
+    if (name === '') return null;
+    if (!highBytes && (name.length <= 100 || splitPoint(name) >= 0)) return { name, header: name, pax: '' };
+    return { name, header: ustarEntryName(name, name.length, null), pax: (highBytes ? '21 hdrcharset=BINARY\n' : '') + paxRecord('path', name) };
+}
+
+/// The size of a tar of entries. 'sizeOf' gives the size of the contents of one.
+function tarSize(files, sizeOf) {
+    let total = 2 * kBlock;
+    for (const file of files) {
+        const names = tarName(file.name);
+        if (names !== null) total += kBlock + padded(sizeOf(file)) + (names.pax === '' ? 0 : kBlock + padded(names.pax.length));
+    }
+    return Math.ceil(total / kRecord) * kRecord;
+}
+
+/// The bytes of a tar of the files, which hold their data.
+function packTar(files) {
+    const buf = Buffer.alloc(tarSize(files, (file) => file.data.length));
+    const template = headerTemplate();
     let at = 0;
-    for (let i = 0; i < entries.length; i += 5) {
-        const pax = entries[i + 2];
+    for (const file of files) {
+        const names = tarName(file.name);
+        if (names === null) continue;
+        const mtime = Math.max(0, Math.floor(file.mtime / 1000));
+        const { name, header, pax } = names;
         if (pax !== '') {
-            writeHeader(buf, at, template, paxEntryName(entries[i]), pax.length, 0x78);
+            writeHeader(buf, at, template, paxEntryName(name), pax.length, 0x78, 0o644, mtime);
             put(buf, at + kBlock, pax);
             at += kBlock + padded(pax.length);
         }
-        const body = entries[i + 3];
-        const size = entries[i + 4];
-        writeHeader(buf, at, template, entries[i + 1], size, 0x30);
-        at += kBlock;
-        if (body instanceof Uint8Array) buf.set(body, at);
-        else {
-            const to = at;
-            (pending ??= []).push(body.arrayBuffer().then((data) => { buf.set(new Uint8Array(data), to); }));
-        }
-        at += padded(size);
+        writeHeader(buf, at, template, header, file.data.length, file.kind === kDir ? 0x35 : 0x30, file.mode, mtime);
+        buf.set(file.data, at + kBlock);
+        at += kBlock + padded(file.data.length);
     }
-    state.bytes = buf;
-    state.size = buf.length;
-    if (pending !== null) state.pending = Promise.all(pending).then(() => { state.pending = null; });
+    return buf;
 }
 
-/// The state of an archive: its stored bytes (a tar, or what the caller gave) and the gzip level.
-function makeState(data, level, expected) {
+function isExisting(data) { return viewBytes(data) !== null || data instanceof Blob; }
+
+/// The state of an archive: its options, and either the entries of a new archive ('files') or existing data ('source',
+/// bytes or a Blob).
+function makeState(data, options, expected) {
     if (data === null || (typeof data !== 'object' && typeof data !== 'function')) throw argError(expected);
-    const state = { bytes: null, size: 0, pending: null, level };
-    const view = viewBytes(data);
-    if (view !== null) {
-        state.bytes = Buffer.from(view);
-        state.size = view.length;
-    } else if (data instanceof Blob) {
-        if (isFileBlob(data)) state.bytes = Buffer.alloc(0);
-        else {
-            state.size = data.size;
-            state.pending = data.arrayBuffer().then((bytes) => {
-                state.bytes = Buffer.from(bytes);
-                state.pending = null;
-            });
-        }
-    } else packFiles(data, state);
+    const state = { files: null, source: null, ...options };
+    if (data instanceof Blob) state.source = data;
+    else if (viewBytes(data) !== null) state.source = Buffer.from(viewBytes(data));
+    else {
+        state.files = collectFiles(data);
+        if (state.format === 'zip') state.files = zip.nameEntries(state.files);
+        else state.format = 'tar';
+    }
     return state;
 }
 
+/// Whether existing data is a zip archive. Without 'format' the data tells.
+function isZipData(state, buf) {
+    if (state.format !== undefined) return state.format === 'zip';
+    const tar = buf.length >= 2 && ((buf[0] === 0x1f && buf[1] === 0x8b) || (buf.length >= kBlock && checksumOk(buf, 0)));
+    return !tar && zip.isZip(buf);
+}
+
+/// The bytes of the archive. A tarball is not gzipped yet, unless it was given so.
 async function storedBytes(state) {
-    if (state.pending !== null) await state.pending;
-    return state.bytes;
+    if (state.files !== null) {
+        const files = await Promise.all(state.files.map((file) => loadFile(file, state.format)));
+        return state.format === 'zip' ? zip.packZip(files, state.compress, state.level) : packTar(files);
+    }
+    return state.source instanceof Blob ? Buffer.from(await state.source.arrayBuffer()) : state.source;
+}
+
+/// The archive as bytes(), blob() and write() give it.
+async function finalBytes(state) {
+    const stored = await storedBytes(state);
+    // Data that must be in one format is checked.
+    if (state.files === null && state.format !== undefined) openArchive(state, stored);
+    return state.compress === 'gzip' ? gzip(stored, state.level) : stored;
 }
 
 function gzip(bytes, level) {
@@ -262,13 +359,24 @@ function gzip(bytes, level) {
     return Bun.gzipSync(bytes, { level: Math.min(level, 9) });
 }
 
-/// The tar bytes of stored bytes: gunzips them when they start with the gzip magic.
+/// The tar bytes of stored bytes: gunzips them while they start with the gzip magic. The layers inside the first one
+/// cannot go past a limit.
 function tarBytes(stored) {
-    if (stored.length <= 2 || stored[0] !== 0x1f || stored[1] !== 0x8b) return stored;
+    let left = Math.max(kFreeBytes, stored.length * kMaxRatio);
+    let bytes = stored;
+    for (let layer = 0; bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b; layer++) {
+        bytes = gunzip(bytes, layer === 0 ? undefined : Math.max(left, 1));
+        if (layer > 0) left -= bytes.length;
+    }
+    return bytes;
+}
+
+function gunzip(stored, maxOutputLength) {
     let out;
     try {
-        out = Bun.gunzipSync(stored);
+        out = Bun.gunzipSync(stored, maxOutputLength === undefined ? undefined : { maxOutputLength });
     } catch (e) {
+        if (e.code === 'ERR_BUFFER_TOO_LARGE') throw new Error('The archive decompresses to more than 1,032 times its size');
         const text = String(e && e.message);
         throw new Error(e.code === 'Z_BUF_ERROR' ? 'truncated gzip input' :
             text.startsWith('incorrect') ? 'gzip trailer mismatch: bad CRC32 or uncompressed size' : 'gzip decompression failed');
@@ -373,7 +481,10 @@ class TarReader {
             let link = '';
             if (kind === kSymlink) link = pax !== null && pax.linkpath !== undefined ? pax.linkpath : longLink !== null ? longLink : fieldText(buf, at + 157, 100);
             const mtime = pax !== null && pax.mtime !== undefined ? Math.floor(Number(pax.mtime)) : octal(buf, at + 136, 12);
-            return { name, kind, mode: octal(buf, at + 100, 8) & 0o777, mtime, link, start, end };
+            return {
+                name, path: zip.pathParts(name).join('/'), kind, mode: octal(buf, at + 100, 8) & 0o777, mtime: mtime * 1000, link,
+                data: buf.subarray(start, end), cut: end - start < size,
+            };
         }
     }
 }
@@ -390,158 +501,290 @@ function parseGlob(glob, method) {
     const include = [], exclude = [];
     for (const pattern of patterns) {
         if (pattern === '') continue;
-        if (pattern[0] === '!') exclude.push(new Bun.Glob(pattern.slice(1)));
-        else include.push(new Bun.Glob(pattern));
+        if (pattern[0] === '!') {
+            const text = pattern.slice(1).replace(/^(\.\/)+/, '');
+            // Where the file system takes 'a' and 'A' for one name, both are excluded.
+            const anyCase = (kMac || kWindows) && !text.includes('[');
+            exclude.push({ glob: new Bun.Glob(anyCase ? text.toLowerCase() : text), anyCase });
+        } else include.push(new Bun.Glob(pattern.replace(/^(\.\/)+/, '')));
     }
     return include.length + exclude.length === 0 ? null : { include, exclude };
 }
 
-function matches(filter, name) {
-    for (const glob of filter.exclude) if (glob.match(name)) return false;
-    if (filter.include.length === 0) return true;
-    for (const glob of filter.include) if (glob.match(name)) return true;
-    return false;
+/// Whether a pattern excludes a path. A pattern matches a directory with a '/' at its end too.
+function excludes(filter, path, dir) {
+    return filter.exclude.some(({ glob, anyCase }) => {
+        const name = anyCase ? path.toLowerCase() : path;
+        return glob.match(name) || (dir && glob.match(name + '/'));
+    });
 }
 
-function readFiles(stored, filter) {
-    const buf = tarBytes(stored);
-    const reader = new TarReader(buf);
+function matchesPath(filter, path, kind) {
+    // An excluded directory is excluded as a symlink too.
+    if (excludes(filter, path, kind !== kFile)) return false;
+    return filter.include.length === 0 || filter.include.some((glob) => glob.match(path) || (kind === kDir && glob.match(path + '/')));
+}
+
+function matches(filter, entry) {
+    return filter === null || matchesPath(filter, entry.path, entry.kind) || (entry.otherPath !== undefined && matchesPath(filter, entry.otherPath, entry.kind));
+}
+
+/// The reader of the archive: a ZipReader or a TarReader.
+function openArchive(state, stored) {
+    if (isZipData(state, stored)) return new zip.ZipReader(stored, state);
+    if (state.password !== undefined || state.encoding !== undefined) {
+        throw codes.ERR_INVALID_ARG_VALUE('options', { password: state.password && '...', encoding: state.encoding }, 'has password or encoding, which a tarball does not take');
+    }
+    return new TarReader(tarBytes(stored));
+}
+
+/// The entries of an archive in order. Of a zip archive those that the filter selects are checked before the first.
+function* entriesOf(reader, select) {
+    if (reader instanceof TarReader) {
+        for (let entry = reader.next(); entry !== null; entry = reader.next()) yield entry;
+        return;
+    }
+    reader.check(reader.entries.filter(select));
+    for (const entry of reader.entries) if (!entry.dropped) yield entry;
+}
+
+async function readFiles(state, filter) {
+    const reader = openArchive(state, await storedBytes(state));
     const out = new Map();
-    for (let entry = reader.next(); entry !== null; entry = reader.next()) {
-        if (entry.kind !== kFile || (filter !== null && !matches(filter, entry.name))) continue;
-        out.set(entry.name, new File([buf.subarray(entry.start, entry.end)], entry.name, { lastModified: entry.mtime * 1000 }));
+    const select = (entry) => entry.kind !== kOther && matches(filter, entry);
+    for (const entry of entriesOf(reader, select)) {
+        if (entry.kind !== kFile || !select(entry)) continue;
+        if (reader instanceof TarReader) out.set(entry.name, new File([entry.data], entry.name, { lastModified: entry.mtime }));
+        // (Only the first entry of a zip archive may have no name.)
+        else if (entry.path !== '' || entry.name === '') out.set(entry.path, new File([reader.read(entry)], entry.path, { lastModified: entry.mtime }));
     }
     return out;
 }
 
-/// A safe relative path for an entry name: no '.', '..' or empty parts, so it cannot leave the target.
-function cleanPath(name) {
-    const out = [];
-    for (const part of name.split(kSeparators)) {
-        if (part === '' || part === '.') continue;
-        if (part === '..') out.pop();
-        else out.push(part);
-    }
-    return out.join('/');
+// ---- extract() ----
+
+/// A name as it can stand on this system's disk.
+function diskName(part) {
+    if (kMac) return /^\.\.namedfork$/i.test(part) ? '_' + part.slice(1) : part;
+    if (!kWindows) return part;
+    const name = part.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, (end) => '_'.repeat(end.length)).replace(/~(?=\d)/g, '_');
+    return /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?=\.|$)/i.test(name) ? '_' + name : name;
 }
 
-function makeParents(path) {
-    fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true, mode: 0o755 });
-}
+function parentOf(path) { return path.slice(0, Math.max(0, path.lastIndexOf('/'))); }
+function join(dir, name) { return dir === '' ? name : dir + '/' + name; }
 
-function writeFile(path, data, mode) {
-    try {
-        fs.writeFileSync(path, data, { mode });
-    } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-        makeParents(path);
-        fs.writeFileSync(path, data, { mode });
-    }
-}
-
-function makeLink(path, target) {
-    try {
-        fs.symlinkSync(target, path);
-    } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-        makeParents(path);
-        fs.symlinkSync(target, path);
-    }
-}
-
-/// Bun's rule for a symlink without a glob: '..' parts only at the start, and not above the target.
-function linkStaysInside(path, target) {
+/// Whether the target of a symlink in a directory that is 'depth' deep stays inside: '..' parts only at the start, and
+/// not above the target directory. (Behind a name that is a symlink itself, '..' could be anywhere.)
+function linkStaysInside(target, depth) {
     if (target === '' || target[0] === '/') return false;
-    if (!target.includes('..')) return true;
-    let depth = path.split('/').length - 1;
-    let named = false;
-    for (const part of target.split('/')) {
-        if (part === '' || part === '.') continue;
-        if (part !== '..') named = true;
-        else if (named || --depth < 0) return false;
-    }
-    return true;
+    const parts = target.split('/').filter((part) => part !== '' && part !== '.');
+    const up = parts.findIndex((part) => part !== '..');
+    return parts.length <= kMaxNames && (up < 0 ? parts.length : up) <= depth && (up < 0 || !parts.includes('..', up));
 }
 
-/// extract() without a glob. Bun counts each entry with a path, also the ones it does not write (hard
-/// links, devices, unsafe symlinks). Files get mode | 0666, and symlinks come last.
-function extractAll(stored, dest) {
-    fs.mkdirSync(dest, { recursive: true, mode: 0o755 });
-    const buf = tarBytes(stored);
-    const reader = new TarReader(buf);
-    const links = [];
-    let count = 0;
-    for (let entry = reader.next(); entry !== null; entry = reader.next()) {
-        const path = cleanPath(entry.name);
-        if (path === '') continue;
-        count++;
-        const target = dest + '/' + path;
-        if (entry.kind === kFile) writeFile(target, buf.subarray(entry.start, entry.end), entry.mode | 0o666);
-        else if (entry.kind === kDir) {
-            // A directory that can be read can also be searched.
-            const mode = entry.mode | ((entry.mode & 0o444) >> 2);
-            try {
-                fs.mkdirSync(target, { mode });
-            } catch (e) {
-                if (e.code === 'ENOENT') {
-                    makeParents(target);
-                    fs.mkdirSync(target, { mode });
-                } else if (e.code !== 'EEXIST') throw e;
-            }
-        } else if (entry.kind === kSymlink && linkStaysInside(path, entry.link)) links.push(target, entry.link);
+/// Writes entries below a directory. Nothing goes through a symlink that is absolute or leads out of it. Places are
+/// relative to that directory, and 'real' ones have no symlink in them.
+class Extractor {
+    constructor(dest, filter, times, limit) {
+        this.dest = dest;
+        this.filter = filter;
+        this.times = times;
+        // The most directories that a tarball may make.
+        this.limit = limit;
+        this.umask = process.umask();
+        this.places = new Map([['', '']]);
+        this.made = new Set();
+        this.modes = new Map();
+        this.written = new Set();
+        this.count = 0;
+        fs.mkdirSync(dest, { recursive: true });
     }
-    for (let i = 0; i < links.length; i += 2) {
-        try { makeLink(links[i], links[i + 1]); } catch {}
-    }
-    return count;
-}
 
-/// extract() with a glob. Bun counts what it wrote, keeps the file modes, and steps over an entry that fails.
-function extractMatching(stored, dest, filter) {
-    const buf = tarBytes(stored);
-    const reader = new TarReader(buf);
-    fs.mkdirSync(dest, { recursive: true, mode: 0o755 });
-    let count = 0;
-    for (let entry = reader.next(); entry !== null; entry = reader.next()) {
-        const path = cleanPath(entry.name);
-        // Bun does not write an entry that the archive cuts short.
-        if (path === '' || entry.kind === kOther || reader.error !== null) continue;
-        if (!matches(filter, entry.kind === kDir ? path + '/' : path)) continue;
-        const target = dest + '/' + path;
-        if (entry.kind === kDir) {
-            try { fs.mkdirSync(target, { recursive: true, mode: 0o755 }); } catch {}
-            count++;
-            continue;
+    /// The real place of a directory. Makes what is not there.
+    directory(path, hops = 0) {
+        let real = this.places.get(path);
+        if (real !== undefined) return real;
+        const parent = this.directory(parentOf(path), hops);
+        real = join(parent, path.slice(path.lastIndexOf('/') + 1));
+        const st = fs.lstatSync(this.dest + '/' + real, { throwIfNoEntry: false });
+        if (st === undefined) {
+            fs.mkdirSync(this.dest + '/' + real, { mode: this.modes.get(path) ?? 0o777 });
+            this.made.add(real);
+            if (this.made.size * 4096 > this.limit) throw new Error('The directories of the archive are too many for its size');
+        } else if (st.isSymbolicLink() && !kWindows) real = this.follow(parent, fs.readlinkSync(this.dest + '/' + real), hops + 1);
+        else if (!st.isDirectory() && !st.isSymbolicLink()) throw systemError('ENOTDIR', 'open', path);
+        this.places.set(path, real);
+        return real;
+    }
+
+    follow(dir, target, hops) {
+        if (hops > 40) throw systemError('ELOOP', 'open', target);
+        if (target[0] === '/') throw systemError('EXDEV', 'open', target);
+        for (const part of target.split('/')) {
+            if (part === '' || part === '.') continue;
+            if (part === '..') {
+                if (dir === '') throw systemError('EXDEV', 'open', target);
+                dir = parentOf(dir);
+            } else dir = this.directory(join(dir, part), hops);
+        }
+        return dir;
+    }
+
+    /// A new directory gets the mode of its entry, also when the glob does not select that entry. The owner can always
+    /// use it, and who can read it can enter it.
+    setMode(path, mode) {
+        mode |= 0o700 | (mode & 0o444) >> 2;
+        this.modes.set(path, mode);
+        const real = this.places.get(path);
+        if (this.made.has(real)) fs.chmodSync(this.dest + '/' + real, mode & ~this.umask | 0o700);
+    }
+
+    setTime(real, mtime) {
+        if (!this.times) return;
+        // (Some file systems cannot.)
+        try { fs.lutimesSync(this.dest + '/' + real, new Date(), new Date(mtime)); } catch {}
+    }
+
+    /// Whether an existing symlink led to a place that the glob excludes.
+    isExcluded(path, real) { return real !== path && this.filter !== null && excludes(this.filter, real, true); }
+
+    writeFile(path, data, mode, mtime) {
+        const real = join(this.directory(parentOf(path)), path.slice(path.lastIndexOf('/') + 1));
+        if (this.isExcluded(path, real)) return;
+        const target = this.dest + '/' + real;
+        let fd;
+        try {
+            fd = fs.openSync(target, 'wx', mode);
+        } catch (e) {
+            if (e.code !== 'EEXIST') throw e;
+            if (isDirectory(target)) throw systemError('EISDIR', 'open', path);
+            // A new file: the old one can have other links, or be a symlink.
+            fs.unlinkSync(target);
+            fd = fs.openSync(target, 'wx', mode);
         }
         try {
-            if (entry.kind === kFile) writeFile(target, buf.subarray(entry.start, entry.end), entry.mode || 0o644);
-            else if (entry.link === '' || entry.link[0] === '/' || kParentPart.test(entry.link)) continue;
-            else makeLink(target, entry.link);
-            count++;
-        } catch {}
+            for (let at = 0; at < data.length;) at += fs.writeSync(fd, data, at);
+            if (this.times) try { fs.futimesSync(fd, new Date(), new Date(mtime)); } catch {}
+        } catch (e) {
+            fs.unlinkSync(target);
+            throw e;
+        } finally {
+            fs.closeSync(fd);
+        }
+        this.written.add(caseKey(real));
+        this.count++;
     }
-    return count;
+
+    /// Symlinks come after the files, so that no entry goes through one of the archive's.
+    writeLink(path, target, mtime) {
+        let parent;
+        try {
+            parent = this.directory(parentOf(path));
+        } catch (e) {
+            // It has no place.
+            if (e.code === 'ENOTDIR' || e.code === 'ELOOP') return;
+            throw e;
+        }
+        const real = join(parent, path.slice(path.lastIndexOf('/') + 1));
+        target = target.split('/').map(diskName).join('/');
+        if (!linkStaysInside(target, parent === '' ? 0 : parent.split('/').length) || this.isExcluded(path, real)) return;
+        if (this.filter !== null && !matchesPath(this.filter, zip.pathParts(join(parentOf(path), target)).join('/'), kDir)) return;
+        const place = this.dest + '/' + real;
+        const old = fs.lstatSync(place, { throwIfNoEntry: false });
+        if (old !== undefined) {
+            if (old.isDirectory() || this.written.has(caseKey(real)) || (old.isSymbolicLink() && real !== path)) return;
+            fs.unlinkSync(place);
+        }
+        try {
+            fs.symlinkSync(target, place);
+        } catch (e) {
+            // The file system has no symlinks.
+            if (e.code === 'EPERM' || e.code === 'ENOTSUP' || e.code === 'EOPNOTSUPP' || e.code === 'ENOSYS') return;
+            throw e;
+        }
+        this.setTime(real, mtime);
+        this.count++;
+    }
 }
 
-async function extractTo(state, dest, filter) {
+function caseKey(path) { return kMac || kWindows ? path.toLowerCase() : path; }
+
+function isDirectory(path) {
+    try { return fs.statSync(path).isDirectory(); } catch { return false; }
+}
+
+function systemError(code, syscall, path) { return uvException(-require('node/os').constants.errno[code], syscall, path); }
+
+/// Extracts an archive and returns how many files, directories and symlinks it made.
+function extractAll(reader, dest, filter, times, limit) {
+    const select = (entry) => entry.kind !== kOther && matches(filter, entry);
+    let out = null;
+    const links = [], directories = [];
+    for (const entry of entriesOf(reader, select)) {
+        out ??= new Extractor(dest, filter, times, limit);
+        const { kind, mtime } = entry;
+        const path = entry.path.split('/').map(diskName).join('/');
+        if (path === '') {
+            if (entry.name === '' && entry.size > 0) throw zip.invalid('an entry has contents and no name');
+            continue;
+        }
+        const selected = select(entry);
+        if (!selected && kind !== kDir) continue;
+        // The error names the entry.
+        const attempt = (work) => {
+            try { work(); } catch (e) { throw e.syscall === undefined ? e : uvException(e.errno, e.syscall, path); }
+        };
+        attempt(() => {
+            if (path.split('/').length > kMaxNames) throw systemError('ENAMETOOLONG', 'open', path);
+            if (kind === kDir) {
+                out.setMode(path, entry.mode);
+                if (!selected) return;
+                const real = out.directory(path);
+                if (out.isExcluded(path, real)) return;
+                directories.push(real, mtime);
+                out.count++;
+            } else if (kind === kSymlink) {
+                if (kWindows) return;
+                const link = entry.data === undefined ? reader.readLink(entry) : entry.link;
+                links.push(() => attempt(() => out.writeLink(path, link, mtime)));
+            } else if (entry.data === undefined) out.writeFile(path, reader.read(entry), entry.mode, mtime);
+            // (A file that a tarball cuts short is not written. A file without permissions could not be used.)
+            else if (!entry.cut) out.writeFile(path, entry.data, entry.mode || 0o600, mtime);
+        });
+    }
+    out ??= new Extractor(dest, filter, times, limit);
+    for (const link of links) link();
+    // Last, since each new name in a directory changes its time.
+    for (let i = 0; i < directories.length; i += 2) out.setTime(directories[i], directories[i + 1]);
+    return out.count;
+}
+
+async function extractTo(state, dest, filter, times) {
     const stored = await storedBytes(state);
     try {
-        return filter === null ? extractAll(stored, dest) : extractMatching(stored, dest, filter);
-    } catch {
-        throw new Error('ReadError');
+        const reader = openArchive(state, stored);
+        const limit = reader instanceof TarReader ? Math.max(kFreeBytes, stored.length * kMaxRatio) : Infinity;
+        return extractAll(reader, dest, filter, times, limit);
+    } catch (e) {
+        // A damaged tarball.
+        throw e.code === undefined ? new Error('ReadError') : e;
     }
 }
 
-async function writeTo(path, state, level) {
-    const stored = await storedBytes(state);
-    fs.writeFileSync(path, level === 0 ? stored : gzip(stored, level), { mode: 0o644 });
+async function writeTo(path, state) {
+    // (The archive is complete before its file is opened.)
+    fs.writeFileSync(path, await finalBytes(state), { mode: 0o644 });
 }
 
 /// The file count that Bun prints: it walks the headers, stops at the first block that is not one, and
 /// does not step over the data of a directory.
-function countFiles(stored) {
+function countFiles(state) {
     let buf;
-    try { buf = tarBytes(stored); } catch { return 0; }
+    try {
+        if (isZipData(state, state.source)) return openArchive(state, state.source).entries.filter((entry) => entry.kind === kFile).length;
+        buf = tarBytes(state.source);
+    } catch { return 0; }
     let count = 0;
     for (let at = 0; at + kBlock <= buf.length;) {
         if (!checksumOk(buf, at)) break;
@@ -569,26 +812,20 @@ function Archive() {
         e.code = 'ERR_ILLEGAL_CONSTRUCTOR';
         throw e;
     }
-    const level = parseOptions(arguments[1]);
-    kState.set(this, makeState(arguments[0], level, 'Expected an object, Blob, TypedArray, or ArrayBuffer'));
+    const options = parseOptions(arguments[1], isExisting(arguments[0]));
+    kState.set(this, makeState(arguments[0], options, 'Expected an object, Blob, TypedArray, or ArrayBuffer'));
 }
 
 const methods = {
     blob() {
-        const state = stateOf(this);
-        return storedBytes(state).then((stored) => new Blob([state.level === 0 ? stored : gzip(stored, state.level)]));
+        return finalBytes(stateOf(this)).then((bytes) => new Blob([bytes]));
     },
     bytes() {
         const state = stateOf(this);
-        return storedBytes(state).then((stored) => {
-            if (state.level !== 0) {
-                const out = gzip(stored, state.level);
-                return Buffer.from(out.buffer, out.byteOffset, out.byteLength);
-            }
-            // The caller gets its own buffer.
-            const out = new Uint8Array(stored.length);
-            out.set(stored);
-            return Buffer.from(out.buffer);
+        // The caller gets its own buffer.
+        return finalBytes(state).then((bytes) => {
+            const own = bytes === state.source ? new Uint8Array(bytes) : bytes;
+            return Buffer.from(own.buffer, own.byteOffset, own.length);
         });
     },
     extract(path, options) {
@@ -599,21 +836,29 @@ const methods = {
             if (typeof options !== 'object' && typeof options !== 'function') throw argError('Archive.extract: second argument must be an options object');
             filter = parseGlob(options.glob, 'extract');
         }
-        return extractTo(state, path, filter);
+        return extractTo(state, path, filter, options?.mtime !== false);
     },
     files() {
         const state = stateOf(this);
         const filter = parseGlob(arguments[0], 'files');
-        return storedBytes(state).then((stored) => readFiles(stored, filter));
+        return readFiles(state, filter);
     },
 };
 
 function write(path, data) {
     if (typeof path !== 'string') throw argError('Archive.write: first argument must be a string path');
-    const level = parseOptions(arguments[2]);
+    const options = arguments[2];
+    if (options?.password !== undefined || options?.encoding !== undefined) throw argError('Archive.write: password and encoding are options of new Archive()');
     const state = kState.get(data);
-    if (state !== undefined) return writeTo(path, state, level || state.level);
-    return writeTo(path, makeState(data, level, 'Expected an object, Blob, TypedArray, ArrayBuffer, or Archive'), level);
+    if (state !== undefined) {
+        // The archive keeps its format, and its compression when the options have none.
+        const { format, compress, level } = parseOptions(options, state.files === null, state.format);
+        if (state.format !== undefined && format !== state.format) throw codes.ERR_INVALID_ARG_VALUE('options.format', format, 'must be the format of the archive');
+        return writeTo(path, { ...state, format, ...options?.compress ? { compress, level } : undefined });
+    }
+    const existing = isExisting(data);
+    const format = !existing && /\.zip$/i.test(path) && options?.compress !== 'gzip' ? 'zip' : undefined;
+    return writeTo(path, makeState(data, parseOptions(options, existing, format), 'Expected an object, Blob, TypedArray, ArrayBuffer, or Archive'));
 }
 
 // Bun's property order and attributes: methods first, enumerable and not configurable.
@@ -626,7 +871,12 @@ Object.defineProperty(proto, Symbol.toStringTag, { value: 'Archive', configurabl
 Object.defineProperty(proto, Symbol.for('nodejs.util.inspect.custom'), {
     value() {
         const state = stateOf(this);
-        return 'Archive (' + formatSize(state.size) + ') {\n  files: ' + (state.bytes === null ? 0 : countFiles(state.bytes)) + '\n}';
+        const { files, source } = state;
+        const sizeOf = (file) => file.body instanceof Blob ? file.body.size : file.body.length;
+        // (The size of a new zip archive is known when it is made: this is the size of its files.)
+        const size = files === null ? source.size ?? source.length : state.format === 'zip' ? files.reduce((sum, file) => sum + sizeOf(file), 0) : tarSize(files, sizeOf);
+        const count = files !== null ? files.filter((file) => file.kind === kFile && file.name !== '').length : source instanceof Blob ? 0 : countFiles(state);
+        return 'Archive (' + formatSize(size) + ') {\n  files: ' + count + '\n}';
     },
     writable: true,
     configurable: true,
@@ -635,4 +885,4 @@ Archive.prototype = proto;
 Object.defineProperty(Archive, 'write', { value: write, writable: true, enumerable: true, configurable: false });
 Object.defineProperty(Archive, 'prototype', { writable: false });
 
-module.exports = { Archive };
+module.exports = { Archive, packTar };

@@ -671,7 +671,7 @@ void installFsNatives(Runtime& rt, Value& native)
     Value errnos = ctx.object();
     for (const auto& [name, value] : {std::pair<const char*, int>{"ENOENT", ENOENT}, {"EISDIR", EISDIR}, {"EPERM", EPERM},
                                       {"EADDRINUSE", EADDRINUSE}, {"ECONNREFUSED", ECONNREFUSED}, {"ECONNRESET", ECONNRESET},
-                                      {"ETIMEDOUT", ETIMEDOUT}, {"EHOSTUNREACH", EHOSTUNREACH}, {"ENOTCONN", ENOTCONN}})
+                                      {"ETIMEDOUT", ETIMEDOUT}, {"EHOSTUNREACH", EHOSTUNREACH}, {"ENOTCONN", ENOTCONN}, {"EPROTO", EPROTO}})
         errnos.set(name, Value(value));
     fs.set("errno", errnos);
 }

@@ -1,0 +1,122 @@
+// The options of a run, .env files and bunfig.toml: what they change in the program. (The output is that of Bun 1.4.5.)
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'options-')));
+const env = { PATH: process.env.PATH, HOME: process.env.HOME };
+let dir = root;
+const file = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+const run = (title, args, more = {}) => {
+    const r = spawnSync(process.execPath, args, { cwd: more.cwd ? path.join(dir, more.cwd) : dir, env: { ...env, ...more.env }, encoding: 'utf8' });
+    const text = (r.stdout + r.stderr).replaceAll(root, '<dir>').replace(/\(node:\d+\)/g, '(node)').replace(/\n+(Bun|note).*[^]*$/, '').trimEnd();
+    console.log(`${title}: ${text}${r.status ? ` [${r.status}]` : ''}`);
+};
+const section = (name) => { dir = path.join(root, name); fs.mkdirSync(dir); console.log(`-- ${name}`); };
+
+section('code');
+file('main.js', 'console.log("main", globalThis.first, globalThis.second, process.argv.slice(2).join());');
+file('first.js', 'globalThis.first = 1;');
+file('second.mjs', 'await 1; globalThis.second = globalThis.first + 1; export {};');
+run('preload', ['-r', './first.js', '--preload=./second.mjs', 'main.js', 'a', '--b']);
+run('import', ['--import', './first.js', 'main.js']);
+run('preload that is not there', ['--preload', './none.js', 'main.js']);
+file('sub/where.js', 'console.log(process.cwd());');
+run('cwd', ['--cwd=sub', 'where.js']);
+file('lines.js', 'const a = VALUE;\n\nfunction f(VALUE) { return VALUE; }\nconsole.log(a, f(2), { VALUE }, process.env.MODE, (() => VALUE)(), new Error("x").stack.match(/lines.js:\\d+/)[0]);');
+run('define', ['--define', 'VALUE:5', '-d', 'process.env.MODE:"on"', 'lines.js']);
+run('define in code of the command line', ['--define', 'VALUE:[1,2]', '-e', 'console.log(VALUE.length, typeof VALUE)']);
+run('define without a value', ['--define', 'VALUE', '-e', '1']);
+file('drop.ts', 'let n: number = 0; console.log(n++); process.stdout.write(String(n));');
+run('drop', ['--drop=console', 'drop.ts']);
+run('feature', ['--feature=ON', '-e', 'import { feature } from "bun:bundle"; console.log(feature("ON") ? "on" : "off", feature("OTHER") ? "on" : "off")']);
+file('data.note', 'text\n');
+run('loader', ['--loader', '.note:text', '-e', 'import t from "./data.note"; console.log(JSON.stringify(t))']);
+file('plain.js', 'const h = (type, props, ...rest) => type + rest; console.log(<b>in a .js file</b>);');
+run('JSX', ['--jsx-runtime=classic', '--jsx-factory=h', 'plain.js']);
+file('classic.jsx', 'const h = (type, props, ...rest) => type + rest; console.log(<i>x</i>);');
+run('JSX options', ['--jsx-runtime=classic', '--jsx-factory=h', 'classic.jsx']);
+file('node_modules/pkg/package.json', '{"name":"pkg","exports":{"mine":"./mine.js","node-addons":"./addons.js","default":"./default.js"}}');
+for (const n of ['mine', 'addons', 'default']) file(`node_modules/pkg/${n}.js`, `module.exports = "${n}";`);
+run('conditions', ['--conditions=mine', '-e', 'console.log(require("pkg"))']);
+run('no addons', ['--no-addons', '-e', 'console.log(require("pkg")); try { process.dlopen({}, "x"); } catch (e) { console.log(e.code); }']);
+file('real/link.js', 'console.log(__filename, require("./beside.js"));');
+file('real/beside.js', 'module.exports = "beside";');
+if (process.platform !== 'win32') fs.symlinkSync('real/link.js', path.join(dir, 'link.js'));
+run('a link is the file it leads to', [process.platform === 'win32' ? 'real/link.js' : 'link.js']);
+run('import() in code of the command line', ['-e', 'import("fs").then((m) => console.log(typeof m.readFileSync))']);
+run('print', ['-p', '({ a: { b: { c: { d: 1 } } } })']);
+run('print of a promise', ['--print', 'await 5']);
+run('execArgv', ['--smol', '--title=t', '-e', 'console.log(process.execArgv.slice(0, 3), process.title, process.argv.slice(1))', 'x']);
+run('BUN_OPTIONS', ['-e', 'console.log(process.title)'], { env: { BUN_OPTIONS: '--title=other --smol' } });
+run('an option that is not known', ['--what', 'main.js']);
+// (Bun prints its help too.)
+console.log(spawnSync(process.execPath, ['--title'], { encoding: 'utf8' }).stderr.match(/^error: .*/m)[0]);
+run('exec', ['exec', 'echo a && false']);
+
+section('settings');
+run('console depth', ['--console-depth=1', '-e', 'console.log({ a: { b: { c: 1 } } })']);
+run('gc', ['--expose-gc', '-e', 'console.log(typeof gc)']);
+run('user agent and port', ['--user-agent=me/1', '--port=0', '-e', 'const s = Bun.serve({ fetch: (r) => new Response(r.headers.get("user-agent")) }); console.log(await (await fetch(s.url)).text(), s.port !== 3000); s.stop();']);
+run('defaults of modules', ['--max-http-header-size=1234', '--dns-result-order=ipv4first', '--tls-min-v1.3', '-e', 'console.log(require("http").maxHeaderSize, require("dns").getDefaultResultOrder(), require("tls").DEFAULT_MIN_VERSION)']);
+const warn = 'process.on("warning", (w) => console.log("heard", w.name)); process.emitWarning("one"); process.emitWarning("two", "DeprecationWarning", "DEP1");';
+run('warnings', ['-e', warn]);
+run('no warnings', ['--no-warnings', '-e', warn]);
+run('no deprecation', ['--no-deprecation', '-e', warn]);
+run('a warning less', ['--disable-warning=DEP1', '-e', warn]);
+for (const mode of ['warn', 'none', 'warn-with-error-code', 'other'])
+    run(`rejections: ${mode}`, [`--unhandled-rejections=${mode}`, '-e', 'Promise.reject(1); setTimeout(() => console.log("after"), 5);']);
+run('rejections: strict', ['--unhandled-rejections=strict', '-e', 'process.on("uncaughtException", (e, from) => console.log(e.code, from)); process.on("unhandledRejection", () => console.log("heard")); Promise.reject(1);']);
+
+section('env');
+const show = 'const e = process.env; console.log(["A", "B", "C", "D", "Q", "R", "S", "T", "U"].map((k) => k + "=" + JSON.stringify(e[k])).join(" "));';
+file('show.js', show);
+file('.env', 'A=env\nB=env\nC=env # note\nexport D="two\nlines\\n"\nQ=\'$A ${NONE:-other}\'\nR=\\$A\nS=${A}-$B\nT = a#b\nU=\n');
+file('.env.local', 'B=local\n');
+file('.env.development', 'C=development\n');
+file('.env.production', 'C=production\n');
+file('.env.test', 'C=test\n');
+file('mine.env', 'A=mine\n');
+file('more.env', 'B=more\nA=more\n');
+run('development', ['show.js']);
+run('production', ['show.js'], { env: { NODE_ENV: 'production' } });
+run('test', ['show.js'], { env: { NODE_ENV: 'test' } });
+run('the shell has it', ['show.js'], { env: { A: 'shell', B: '' } });
+run('a file by its name', ['--env-file=mine.env', '--env-file', 'more.env', 'show.js']);
+run('none', ['--no-env-file', 'show.js']);
+
+section('bunfig');
+file('bunfig.toml', 'preload = ["./first.js"]\n[define]\nVALUE = "7"\n[console]\ndepth = 1\n[run]\nsilent = true\n');
+file('first.js', 'globalThis.first = 1;');
+file('main.js', 'console.log(first, VALUE, { a: { b: { c: 1 } } });');
+file('package.json', '{ "scripts": { "hello": "echo hello" } }');
+run('settings', ['main.js']);
+run('a script', ['run', 'hello']);
+file('other.toml', '');
+run('another file', ['--config=other.toml', '-e', 'console.log(globalThis.first)']);
+
+section('scripts');
+file('package.json', '{ "workspaces": ["packages/*"], "scripts": { "ok": "echo ok", "preok": "echo pre", "bad": "exit 3", "ok:a": "echo a", "node": "node -p !!process.versions.bun" } }');
+file('packages/one/package.json', '{ "name": "@s/one", "dependencies": { "two": "workspace:*" }, "scripts": { "all": "echo one", "single": "echo single" } }');
+file('packages/two/package.json', '{ "name": "two", "scripts": { "all": "echo two", "bad": "exit 5" } }');
+run('silent', ['run', '--silent', 'ok']);
+run('its arguments', ['run', 'ok', '--silent', 'a b']);
+run('if present', ['run', '--if-present', 'none']);
+run('bun as node', ['--bun', '--silent', 'node']);
+run('filter', ['--filter', '*', 'all']);
+run('filter by path', ['run', '--filter', './packages/two', 'all']);
+run('filter with an exception', ['run', '--filter', '*', '--filter', '!two', 'all']);
+run('filter that fails', ['run', '--filter', 'two', 'bad']);
+run('filter that takes nothing', ['run', '--filter', 'three', 'all']);
+run('filter without the script', ['run', '--filter', '*', 'none']);
+run('workspaces', ['run', '--workspaces', 'all'], { cwd: 'packages/two' });
+run('workspaces without the script', ['run', '--workspaces', 'single']);
+const plain = (title, args) => {
+    const r = spawnSync(process.execPath, args, { cwd: dir, env, encoding: 'utf8' });
+    console.log(`${title}: ${r.stdout.trimEnd()} / ${r.stderr.replace(/Done in [\d.]+m?s/g, 'Done').trimEnd()} [${r.status}]`);
+};
+plain('sequential', ['run', '--sequential', 'ok*', 'bad', 'ok']);
+plain('sequential, all of them', ['run', '--sequential', '--no-exit-on-error', 'bad', 'ok']);
+plain('parallel', ['run', '--parallel', 'ok']);
+fs.rmSync(root, { recursive: true });

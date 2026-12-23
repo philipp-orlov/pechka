@@ -4,19 +4,22 @@
 P=$(realpath "$1"); B=$(realpath "$2"); N=${3:-3}
 cd "$(dirname "$0")" || exit 1
 best() {
-    bestT=""; bestM=""
-    for i in $(seq "$N"); do
-        t0=$(date +%s%N)
-        /usr/bin/time -o "$TMPF" -f "%M" "$@" > /dev/null 2>&1
-        t=$(( ($(date +%s%N) - t0) / 1000000 )); m=$(tail -1 "$TMPF")
-        if [ -z "$bestT" ] || [ "$t" -lt "$bestT" ]; then bestT=$t; bestM=$m; fi
-    done
-    echo "$bestT $bestM"
+    python3 - "$N" "$@" <<'END'
+import os, subprocess, sys, time
+runs = []
+for _ in range(int(sys.argv[1])):
+    start = time.perf_counter()
+    p = subprocess.Popen(sys.argv[2:], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, status, usage = os.wait4(p.pid, 0)
+    p.returncode = 0
+    if status:
+        sys.exit("it failed: " + " ".join(sys.argv[2:]))
+    runs.append((round((time.perf_counter() - start) * 1000), usage.ru_maxrss >> (20 if sys.platform == "darwin" else 10)))
+print(*min(runs))
+END
 }
-TMPF=$(mktemp)
 printf '%-16s %10s %10s %10s %10s\n' bench pechka_ms bun_ms pechka_MB bun_MB
 for f in *.mjs; do
     a=$(best "$P" "$f"); b=$(best "$B" "$f")
-    printf '%-16s %10s %10s %10d %10d\n' "${f%.mjs}" "${a% *}" "${b% *}" $(( ${a#* } / 1024 )) $(( ${b#* } / 1024 ))
+    printf '%-16s %10s %10s %10s %10s\n' "${f%.mjs}" "${a% *}" "${b% *}" "${a#* }" "${b#* }"
 done
-rm -f "$TMPF"

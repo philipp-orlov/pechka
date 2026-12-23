@@ -4,6 +4,7 @@
 const EventEmitter = require('node/events');
 const { FdReadable, FdWritable } = require('internal/pipe_stream');
 const { uvException, codes } = require('internal/errors');
+const diagnostics = require('internal/diagnostics');
 const io = native.io;
 
 function signalNumber(sig) {
@@ -100,9 +101,27 @@ class ChildProcess extends EventEmitter {
         this._closesNeeded = 1;
         this._closesGot = 0;
         this._refed = true;
+        diagnostics.publish('child_process', { process: this });
     }
     spawn(options) {
         const n = nativeOptions(options.file, options.args, options);
+        const tracing = diagnostics.tracing('child_process.spawn');
+        if (tracing === null) return this._spawn(options, n);
+        const seen = { stdio: 'pipe', ...options, args: n.argv, envPairs: n.env || Object.entries(process.env).map(([k, v]) => `${k}=${v}`), cwd: n.cwd,
+            detached: n.detached, windowsHide: !!options.windowsHide, windowsVerbatimArguments: n.verbatim };
+        const scope = tracing.start.withStoreScope({ process: this, options: seen });
+        try {
+            // A subscriber can have changed the options.
+            options = { ...options, file: seen.file, args: seen.args.slice(1) };
+            const error = this._spawn(options, { ...n, file: seen.file, argv: seen.args.map(String), env: seen.envPairs, inheritEnv: false, cwd: seen.cwd, detached: !!seen.detached });
+            if (error === undefined) tracing.end.publish({ process: this });
+            else tracing.error.publish({ process: this, error });
+            return error;
+        } finally {
+            scope[Symbol.dispose]();
+        }
+    }
+    _spawn(options, n) {
         if (Array.isArray(options.stdio) && options.stdio.includes('ipc')) {
             if (!n.env) n.env = [];
             this._channel = require('internal/ipc').serve(this, n.env);
@@ -309,7 +328,8 @@ function fork(modulePath, args, options) {
     if (typeof options.stdio === 'string') options.stdio = [options.stdio, options.stdio, options.stdio, 'ipc'];
     else if (!Array.isArray(options.stdio)) options.stdio = options.silent ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['inherit', 'inherit', 'inherit', 'ipc'];
     else if (!options.stdio.includes('ipc')) throw makeIpcError('ERR_CHILD_PROCESS_IPC_REQUIRED', "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio");
-    const execArgv = options.execArgv || process.execArgv;
+    // (As Node: the child runs its module, not the code of -e again. It is in this working directory already.)
+    const execArgv = options.execArgv || process.execArgv.filter((a, i, all) => !/^(-e|--eval|-p|--print|--cwd)(=|$)/.test(a) && !/^(-e|--eval|-p|--print|--cwd)$/.test(all[i - 1]));
     return spawn(options.execPath || process.execPath, [...execArgv, modulePath, ...args], options);
 }
 

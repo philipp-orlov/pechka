@@ -1,4 +1,5 @@
 import { describe, test, it, expect, beforeAll, afterAll, beforeEach, afterEach, mock, spyOn } from 'bun:test';
+import { createSecretKey } from 'node:crypto';
 
 const log = [];
 beforeAll(() => log.push('beforeAll'));
@@ -26,6 +27,8 @@ describe('matchers', () => {
         expect(3).toBeGreaterThan(2);
         expect(new Date(0)).toBeInstanceOf(Date);
         expect('x').toBeTypeOf('string');
+        expect(createSecretKey(Buffer.from('a'))).toEqual(createSecretKey(Buffer.from('a')));
+        expect(createSecretKey(Buffer.from('a'))).not.toEqual(createSecretKey(Buffer.from('b')));
     });
     test('asymmetric', () => {
         expect({ id: 5, name: 'n', tags: ['a', 'b'] }).toEqual({

@@ -207,6 +207,7 @@ function nativeViewSource(symbols, isCallback) {
 function viewSource(symbols, isCallback) { return nativeViewSource(symbols, isCallback); }
 
 function cc(options) {
+    if (internal.noFfiCc) throw fail(Error, 'ERR_FFI_CC_DISABLED', 'Cannot compile C code because the bun:ffi C compiler is disabled.');
     if (options === null || typeof options !== 'object') throw new Error('Expected options to be an object');
     const symbols = options.symbols;
     if (symbols === null || typeof symbols !== 'object') {

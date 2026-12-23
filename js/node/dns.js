@@ -13,7 +13,7 @@ const codes = {
     LOADIPHLPAPI: 'ELOADIPHLPAPI', ADDRGETNETWORKPARAMS: 'EADDRGETNETWORKPARAMS', CANCELLED: 'ECANCELLED',
 };
 const kErrno = { ENOTFOUND: -3008, EAI_AGAIN: -3001 };
-let defaultOrder = 'verbatim';
+let defaultOrder = internal.dnsOrder || 'verbatim';
 
 function dnsError(code, syscall, hostname) {
     // As Bun words it: getaddrinfo's message has no host name, a query's has.
@@ -79,11 +79,11 @@ function lookupService(address, port, callback) {
 // ---- resolve: records in node's shapes ----
 const shapes = {
     A: (s) => s[0], AAAA: (s) => s[0], CNAME: (s) => s[0], NS: (s) => s[0], PTR: (s) => s[0],
-    MX: (s, n) => ({ exchange: s[0], priority: n[0] }),
+    MX: (s, n) => ({ exchange: s[0], priority: n[0], type: 'MX' }),
     TXT: (s) => s,
-    SRV: (s, n) => ({ priority: n[0], weight: n[1], port: n[2], name: s[0] }),
+    SRV: (s, n) => ({ name: s[0], port: n[2], priority: n[0], weight: n[1], type: 'SRV' }),
     SOA: (s, n) => ({ nsname: s[0], hostmaster: s[1], serial: n[0], refresh: n[1], retry: n[2], expire: n[3], minttl: n[4] }),
-    CAA: (s, n) => ({ critical: n[0], [s[0]]: s[1] }),
+    CAA: (s, n) => ({ critical: n[0], type: 'CAA', [s[0]]: s[1] }),
     NAPTR: (s, n) => ({ flags: s[0], service: s[1], regexp: s[2], replacement: s[3], order: n[0], preference: n[1] }),
 };
 const syscallOf = { A: 'queryA', AAAA: 'queryAaaa', CNAME: 'queryCname', NS: 'queryNs', PTR: 'queryPtr', MX: 'queryMx', TXT: 'queryTxt', SRV: 'querySrv', SOA: 'querySoa', CAA: 'queryCaa', NAPTR: 'queryNaptr' };

@@ -26,6 +26,7 @@ class Worker extends EventEmitter {
         });
         this._id = handle.id;
         this.threadId = handle.threadId;
+        require('internal/diagnostics').publish('worker_threads', { worker: this });
     }
     postMessage(value, transferList) { sendTo(this._id, value, transferList); }
     terminate() {

@@ -2,6 +2,7 @@
 // user functions, sessions, authorizer, extensions or serialized images: those methods throw.
 'use strict';
 const { makeError } = require('internal/errors');
+const diagnostics = require('internal/diagnostics');
 
 const ns = native.sqlite;
 const counts = new Float64Array(ns.counts().buffer);  // changes, last insert rowid: see bun/sqlite.js
@@ -43,8 +44,14 @@ const unsupported = (what) => makeError(Error, 'ERR_METHOD_NOT_IMPLEMENTED', `${
 function parametersOf(sql) {
     const names = [];
     const spans = [];  // [start, end, index] of each parameter in the text
+    const ends = [];  // where each statement ends
+    let code = false;  // whether the statement has more than comments
     for (let i = 0; i < sql.length; i++) {
         const c = sql[i];
+        if (c === ';') {
+            if (code) ends.push(i + 1);
+            code = false;
+        } else if (!/\s/.test(c) && !(c === '-' && sql[i + 1] === '-') && !(c === '/' && sql[i + 1] === '*')) code = true;
         if (c === "'" || c === '"' || c === '`') {
             for (i++; i < sql.length && (sql[i] !== c || sql[++i] === c); i++);
             i--;
@@ -72,15 +79,57 @@ function parametersOf(sql) {
             i = j - 1;
         }
     }
-    return { names, spans };
+    if (code) ends.push(sql.length);
+    return { names, spans, ends };
+}
+
+/// The statements of a text. Those in the body of a trigger stay with it.
+function statementsOf(sql) {
+    const out = [];
+    let at = 0;
+    for (const end of parametersOf(sql).ends) {
+        const text = sql.slice(at, end);
+        if (end < sql.length && /^\s*create\s+(?:temp\w*\s+)?trigger\b/i.test(text) && !/\bend\s*;$/i.test(text)) continue;
+        out.push(text);
+        at = end;
+    }
+    return out;
+}
+
+/// Runs a query, and says on the channel what ran and how long it took. (SQL that did not compile has not run.)
+function published(database, sql, run) {
+    const start = process.hrtime.bigint();
+    const publish = () => diagnostics.publish('sqlite.db.query', { sql: sql.trimStart(), database, duration: Number(process.hrtime.bigint() - start) });
+    let result;
+    try { result = run(); } catch (e) {
+        if (e.errcode !== 1) publish();
+        throw e;
+    }
+    publish();
+    return result;
 }
 
 /// A bound value as SQL text (for expandedSQL).
 function literal(v) {
-    if (v === null || v === undefined) return 'NULL';
+    if (v === null || v === undefined || v !== v) return 'NULL';
+    if (typeof v === 'number') return real(v);
     if (typeof v === 'string') return "'" + v.replace(/'/g, "''") + "'";
     if (ArrayBuffer.isView(v)) return "x'" + Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('hex') + "'";
     return String(v);
+}
+
+/// A floating-point number as SQLite writes it: 15 digits, and always a point.
+function real(v) {
+    if (v === Infinity || v === -Infinity) return v < 0 ? '-Inf' : 'Inf';
+    if (v === 0) return '0.0';
+    let [digits, exponent] = v.toExponential(14).split('e');
+    exponent = Number(exponent);
+    if (exponent < -4 || exponent > 14) {
+        digits = digits.replace(/0+$/, '').replace(/\.$/, '.0');
+        return digits + 'e' + (exponent < 0 ? '-' : '+') + String(Math.abs(exponent)).padStart(2, '0');
+    }
+    const text = String(Number(v.toPrecision(15)).toFixed(14 - exponent)).replace(/(\.\d*?)0+$/, '$1');
+    return text.endsWith('.') ? text + '0' : text.includes('.') ? text : text + '.0';
 }
 
 let making = false;  // only prepare() makes a StatementSync
@@ -139,7 +188,8 @@ class StatementSync {
     #step(args, mode) {
         if (!this.#db.isOpen) throw invalidState('statement has been finalized');
         const params = this.#bind(args);
-        return call(ns.step, this.#id, params, mode, this.#bigInts);
+        const run = () => call(ns.step, this.#id, params, mode, this.#bigInts);
+        return diagnostics.wants('sqlite.db.query') ? published(this.#db, this.expandedSQL, run) : run();
     }
     #row(row) { return this.#arrays ? row : Object.setPrototypeOf(row, null); }
     run(...args) {
@@ -244,7 +294,10 @@ class DatabaseSync {
     exec(sql) {
         const id = this.#id();
         if (typeof sql !== 'string') throw invalidArg('The "sql" argument must be a string.');
-        call(ns.exec, id, sql, null);
+        if (!diagnostics.wants('sqlite.db.query')) call(ns.exec, id, sql, null);
+        else for (const text of statementsOf(sql)) {
+            published(this, text, () => call(ns.exec, id, text, null));
+        }
     }
     prepare(sql) {
         const id = this.#id();

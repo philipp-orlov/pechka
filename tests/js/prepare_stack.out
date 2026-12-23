@@ -1,0 +1,9 @@
+own: a,true,number
+kinds: TypeError|t,Error|o,AggregateError|g
+defined: D b
+getter: G c
+captured: string
+sites: named
+no function: Error: e
+an error inside: string
+exit 0

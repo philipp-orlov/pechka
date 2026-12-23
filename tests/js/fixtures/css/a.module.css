@@ -1,0 +1,20 @@
+@import "./b.css";
+.button { color: red; }
+.big.button:hover, .other-one > .inner { color: blue; }
+:global(.glob) .loc { color: green }
+
+#ident { top: 0 }
+@keyframes spin { from { top: 0 } to { top: 1px } }
+@media (min-width: 1px) { .media { animation: spin 1s; } }
+.comp { composes: button big; composes: ext from "./c.module.css"; composes: gg from global; color: red }
+.\31 23 { top: 0 }
+/* .comment { } */
+.str::after { content: ".notme" }
+.url { background: none }
+@layer lay { .inlayer { top: 0 } }
+.nest { .deep { top: 0 } &.amp { top: 1px } }
+@container card (min-width: 1px) { .cont { container-name: card } }
+.grid { grid-area: area1; }
+@font-face { font-family: ff }
+:root { --var: 1px }
+@counter-style cs { system: cyclic }

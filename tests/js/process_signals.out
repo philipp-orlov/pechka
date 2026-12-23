@@ -1,0 +1,9 @@
+on SIGUSR2 true
+once SIGHUP
+on SIGUSR2 true
+EINVAL uv_signal_start
+EINVAL uv_signal_start
+"up\nbye\n" 3 null
+"up\n" null SIGTERM
+"ends\n" 0 null
+exit 0

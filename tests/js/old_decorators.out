@@ -1,0 +1,160 @@
+== order
+eval field
+meta design:type f String
+call field object f undefined
+eval opt
+meta design:type o Svc
+call opt object o undefined
+eval method
+eval mp
+meta design:returntype m Promise
+meta design:paramtypes m [ "String", "Array" ]
+meta design:type m Function
+call mp object m 0
+call method object m [ "value", "writable", "enumerable", "configurable" ]
+eval getter
+meta design:paramtypes g []
+meta design:type g Boolean
+call getter object g [ "get", "set", "enumerable", "configurable" ]
+eval static
+meta design:type s Number
+call static function s undefined
+eval class
+eval p0
+eval p1
+meta design:paramtypes undefined [ "Svc", "Number", "Object" ]
+call p1 function undefined 1
+call p0 function undefined 0
+call class function undefined undefined
+A {
+  svc: Svc {},
+  n: 1,
+  f: "x",
+  m: [Function: m],
+  g: [Getter],
+} A
+R {}
+
+the bundle: the same
+== metadata
+design:type a Object
+design:type b S
+design:type c Object
+design:type d1 {
+  "0": "A",
+  A: 0,
+}
+design:type e Object
+design:type f S
+design:type g String
+design:type h String
+design:type i Object
+design:type j Number
+design:type k String
+design:type l Boolean
+design:type m BigInt
+design:type n Symbol
+design:type o Object
+design:type p Object
+design:type q undefined
+design:type r undefined
+design:type s undefined
+design:type t undefined
+design:type u Function
+design:type v Array
+design:type w Array
+design:type x Object
+design:type y String
+design:type z {
+  "0": "A",
+  A: 0,
+}
+design:type a1 {
+  A: "a",
+}
+design:type a2 Object
+design:type a3 Object
+design:type a4 Map
+design:type a5 Object
+design:type a6 Object
+design:type a7 String
+design:type a8 Object
+design:type a9 Date
+design:type b1 Array
+design:type b4 Object
+design:type b5 Object
+design:type b6 S
+design:type b7 Object
+design:type b8 Number
+design:type b9 Object
+design:type c1 String
+design:type c2 Boolean
+design:type c3 undefined
+design:type c4 Object
+design:type c5 Object
+design:type c6 Object
+design:type c7 S
+design:type c8 String
+design:type c9 Object
+design:returntype m1 undefined
+design:paramtypes m1 [ "String", "Number", "Object" ]
+design:type m1 Function
+design:returntype m2 Promise
+design:paramtypes m2 []
+design:type m2 Function
+design:returntype m3 Object
+design:paramtypes m3 [ "S", "Object" ]
+design:type m3 Function
+design:paramtypes g1 []
+design:type g1 String
+design:type g2 Number
+design:paramtypes g2 [ "Number" ]
+design:paramtypes g3 []
+design:type g3 undefined
+design:returntype m4 Object
+design:paramtypes m4 []
+design:type m4 Function
+design:returntype m5 Object
+design:paramtypes m5 [ "Object" ]
+design:type m5 Function
+design:returntype m7 Object
+design:paramtypes m7 [ "Object" ]
+design:type m7 Function
+design:returntype n0 Object
+design:paramtypes n0 [ "S" ]
+design:type n0 Function
+design:returntype ov undefined
+design:paramtypes ov [ "Object" ]
+design:type ov Function
+design:returntype m6 X
+design:paramtypes m6 []
+design:type m6 Function
+design:paramtypes undefined [ "S", "X", "Object" ]
+
+the bundle: the same
+== injection
+dbtrue
+User {
+  plain: 1,
+  name: "n",
+} {
+  Entity: [
+    [ "id", undefined ]
+  ],
+  User: [
+    [ "name", "Db" ], [ "age", undefined ]
+  ],
+} Map(2) {
+  "design:type:name": [class String],
+  "design:type:age": [class Number],
+}
+[ 5, [ "add3" ] ] [ 5, [ "add3" ] ]
+Map(1) {
+  "design:paramtypes": [
+    [class Db]
+  ],
+}
+true class Fz 
+
+the bundle: the same
+exit 0

@@ -1,0 +1,8 @@
+import { S, En } from './types'; import type { I, T, S as S2 } from './types'; import * as ns from './types'; 
+(Reflect as any).metadata = (k: string, v: any) => (t: any, p?: any) => console.log(k, p, Array.isArray(v) ? v.map((x: any) => x?.name ?? x) : v?.name ?? v);
+const d = (...a: any[]) => {}; enum Loc { A } enum LocS { A = 'a' } type Al = string; class Late0 {}
+class X<G> { 
+ @d a: I; @d b: S; @d c: T; @d d1: En; @d e: S2; @d f: ns.S; @d g: string | null; @d h: string | undefined; @d i: string | number; @d j: 1 | 2; @d k: 'a' | 'b'; @d l: true; @d m: bigint; @d n: symbol; @d o: any; @d p: unknown; @d q: never; @d r: void; @d s: null; @d t: undefined; @d u: () => void; @d v: [1]; @d w: string[]; @d x: { a: 1 }; @d y: `a`; @d z: Loc; @d a1: LocS; @d a2: Al; @d a3: G; @d a4: Map<string, S>; @d a5: S & I; @d a6: typeof d; @d a7: (string); @d a8: object; @d a9: Date | null; @d b1: readonly string[]; @d b4; @d b5 = 1; @d b6: ns.S | null; @d b7: this; @d b8: -1; @d b9: keyof S; @d c1: G extends 1 ? string : string; @d c2: boolean | true; @d c3: undefined | null; @d c4: Partial<S>; @d c5: Missing.Deep.One; @d c6: unique symbol; @d c7: S | S; @d c8: never | string; @d c9: import('./types').S;
+ @d m1(a: string, b?: number, ...r: string[]) {} @d async m2() {} @d m3(this: X<1>, a: S = 1 as any, { b }: I): asserts a {} @d get g1(): string { return '' } @d set g2(v: number) {} @d get g3() { return 1 } set g3(v: string) {} @d m4(): this { return this } @d *m5(...a: any): any {} @d static m6(): X<1> { return null! } @d m7(x): x is string { return true } n0(@d a: S) {} ov(a: string): void; @d ov(a: any) {}
+} class Later {}
+@d class Y { constructor(a: S, public b: X<1>, c?: I) {} } @d class Y2 {} @d class Y3 extends Y {} class Y4 { constructor(a: S) {} }

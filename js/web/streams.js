@@ -46,6 +46,49 @@ function extractSize(strategy) {
 }
 
 // ---- ReadableStream ----
+/// Bun's `type: 'direct'`: `pull` runs once, when the stream is first read, and writes to its controller. The stream ends
+/// with close(), or when what `pull` returned has settled.
+function directSource(source) {
+    let started = false, ended = false, size = 0;
+    return {
+        async pull(c) {
+            if (started) return;
+            started = true;
+            const end = (error) => {
+                if (ended) return 0;
+                ended = true;
+                if (error === undefined) c.close();
+                else c.error(error);
+                const n = size;
+                size = 0;
+                return n;
+            };
+            // (Not awaited here: the stream asks for more only after this returns, and `write` does not wait for that.)
+            const written = (async () => source.pull({
+                write(chunk) {
+                    if (ended) return 0;
+                    const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) :
+                        chunk instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && chunk instanceof SharedArrayBuffer) ? new Uint8Array(chunk).slice() :
+                        ArrayBuffer.isView(chunk) ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice() : null;
+                    if (bytes === null) throw Object.assign(new TypeError('write() expects a string, ArrayBufferView, or ArrayBuffer'), { code: 'ERR_INVALID_ARG_TYPE' });
+                    if (bytes.length) c.enqueue(bytes);
+                    size += bytes.length;
+                    return bytes.length;
+                },
+                flush() { const n = size; size = 0; return n; },
+                end: () => end(),
+                close: (error) => { end(error); },
+                error: (error) => { end(error === undefined ? new TypeError('The stream failed') : error); },
+            }))();
+            written.then(() => end(), (error) => end(error === undefined ? new TypeError('The stream failed') : error));
+        },
+        cancel(reason) {
+            ended = true;
+            return typeof source.cancel === 'function' ? source.cancel(reason) : undefined;
+        },
+    };
+}
+
 class ReadableStream {
     constructor(underlyingSource = undefined, strategy = undefined) {
         this[kState] = 'readable';
@@ -58,7 +101,8 @@ class ReadableStream {
             if (strategy && strategy.size !== undefined) throw new RangeError('The size function must not be given for a byte stream');
             setUpByteController(this, source, extractHighWaterMark(strategy, 0));
         } else if (source.type !== undefined) {
-            throw makeTypeError(`Invalid type: ${source.type}`);
+            if (source.type !== 'direct') throw makeTypeError(`Invalid type: ${source.type}`);
+            setUpDefaultController(this, directSource(source), 0, () => 1);
         } else {
             setUpDefaultController(this, source, extractHighWaterMark(strategy, 1), extractSize(strategy));
         }
@@ -107,6 +151,19 @@ class ReadableStream {
         }, { highWaterMark: 0 });
     }
     get [Symbol.toStringTag]() { return 'ReadableStream'; }
+}
+// Bun's readers of a whole stream.
+const consumer = (read) => function () {
+    const refuse = (code, message) => rejected(Object.assign(new TypeError(message), { code }));
+    if (!(this instanceof ReadableStream)) return refuse('ERR_INVALID_THIS', 'Value of "this" must be of type ReadableStream');
+    if (this.locked && !(this._disturbed && this[kState] === 'closed')) return refuse('ERR_INVALID_STATE', 'Invalid state: ReadableStream is locked');
+    if (this._disturbed) return refuse('ERR_INVALID_STATE', 'Invalid state: ReadableStream has already been used');
+    return require('bun/extras')[read](this);
+};
+for (const [name, read] of [['text', 'readableStreamToText'], ['json', 'readableStreamToJSON'], ['bytes', 'readableStreamToBytes'], ['blob', 'readableStreamToBlob']]) {
+    const value = consumer(read);
+    Object.defineProperty(value, 'name', { value: name });
+    Object.defineProperty(ReadableStream.prototype, name, { value, writable: true, enumerable: true, configurable: true });
 }
 
 // What Response and the runtime use to read a stream whole.

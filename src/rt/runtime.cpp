@@ -69,19 +69,14 @@ script::Context::Options contextOptions()
 }  // namespace
 
 /// How long a worker's loop waits for a message after work before it sleeps (IoLoop::setSpin).
-#if defined(__APPLE__)
-// macOS wakes a sleeping thread late when the thread that wakes it stays on its core: the wait costs more than it
-// saves (8 workers' round trips: 730 ms with 20, 600 ms with 0; one worker: 484 ms and 214 ms).
-constexpr unsigned kWorkerSpinUs = 0;
-#else
 constexpr unsigned kWorkerSpinUs = 20;
-#endif
 
 Runtime::Runtime(Options options)
     : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),
       startNs_(monotonicNs())
 {
-    ctx_.setUnhandledRejectionHandler([this](const script::Value& reason) { rejections_.push_back(reason); });
+    ctx_.setUnhandledRejectionHandler(
+        [this](const script::Value& reason, const script::Value& promise) { rejections_.emplace_back(reason, promise); });
     ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
     if (isWorker()) {
         ctx_.setInterruptHandler([this] { return interrupted_.load(std::memory_order_relaxed); });
@@ -100,7 +95,7 @@ Runtime::~Runtime()
     for (auto it = shutdown_.rbegin(); it != shutdown_.rend(); ++it)
         (*it)();
     shutdown_.clear();
-    hooks = script::Value();
+    hooks = runTicks_ = script::Value();
     flagsArray_ = script::Value();
     rejections_.clear();
     jobErrors_.clear();
@@ -155,6 +150,7 @@ void Runtime::install()
     installSecretsNatives(*this, native);
     installWorkerNatives(*this, native);
     lazyGroup(*this, native, "channel", installChannelNatives);
+    lazyGroup(*this, native, "checker", installCheckNatives);
     // native.wasm: the natives of libwasm's JavaScript API (wasm::js), for js/web/webassembly.js.
     lazyGroup(*this, native, "wasm", [](Runtime& rt, script::Value& holder) {
         holder.set("wasm", wasm::js::natives(rt.context()));
@@ -208,10 +204,12 @@ void Runtime::install()
     if (boot == embed::kSourceCount)
         throw std::runtime_error("the bootstrap module is not embedded");
     hooks = sourceFunction(ctx_, boot).call({native});
+    runTicks_ = hooks.get("runTicks");
 }
 
 int Runtime::run()
 {
+    ctx_.setRuntimeCode(options_.refuseStrings == 0);
     try {
         hooks.get("runMain").call();
     } catch (const script::Exception& e) {
@@ -263,17 +261,19 @@ void Runtime::callback(const script::Value& fn, const std::vector<script::Value>
     afterCallback();
 }
 
-void Runtime::callback(const script::Value& fn, const script::Value* args, std::size_t count)
+script::Value Runtime::callback(const script::Value& fn, const script::Value* args, std::size_t count)
 {
+    script::Value result;
     if (exiting_)
-        return;
+        return result;
     try {
-        fn.call(args, count);
+        result = fn.call(args, count);
     } catch (const script::Exception& e) {
         if (!stoppedByInterrupt())
             hooks.get("onUncaught").call({e.value()});
     }
     afterCallback();
+    return result;
 }
 
 void Runtime::afterCallback()
@@ -294,7 +294,7 @@ void Runtime::afterCallback()
             return;
         if (flags[0]) {
             try {
-                hooks.get("runTicks").call();
+                runTicks_.call(nullptr, 0);
             } catch (const script::Exception& e) {
                 hooks.get("onUncaught").call({e.value()});
             }
@@ -315,7 +315,8 @@ void Runtime::afterCallback()
 
 void Runtime::reportPending()
 {
-    std::vector<script::Value> errors, rejections;
+    std::vector<script::Value> errors;
+    std::vector<std::pair<script::Value, script::Value>> rejections;
     errors.swap(jobErrors_);
     rejections.swap(rejections_);
     for (const script::Value& e : errors) {
@@ -325,9 +326,9 @@ void Runtime::reportPending()
             hooks.get("onUncaught").call({inner.value()});
         }
     }
-    for (const script::Value& r : rejections) {
+    for (const auto& [reason, promise] : rejections) {
         try {
-            hooks.get("onUnhandledRejection").call({r});
+            hooks.get("onUnhandledRejection").call({reason, promise});
         } catch (const script::Exception& inner) {
             hooks.get("onUncaught").call({inner.value()});
         }
@@ -471,6 +472,18 @@ std::string wellFormedUtf8(const script::Value& text)
 {
     // Written straight from the string's cells (a rope a piece at a time; Latin-1 text not widened to UTF-16 first, which
     // would keep twice its length beside it), into a buffer of the exact size.
+    if (const std::size_t length = text.stringLength(); length >= kLatin1Short) {
+        char room[4096];
+        if (length * 3 <= sizeof room) {
+            const std::size_t size = std::size_t(text.putUtf8(room) - room);
+            if (size != length)
+                wellFormUtf8InPlace(room, size);
+            return std::string(room, size);
+        }
+        std::string out(length, '\0');  // ASCII, most likely: checked as it is copied
+        if (text.putAscii(out.data()))
+            return out;
+    }
     if (const std::string_view bytes = text.latin1(); bytes.data()) {
         std::string out;
         out.resize(latin1Utf8Size(bytes));

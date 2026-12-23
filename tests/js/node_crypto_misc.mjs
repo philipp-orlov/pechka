@@ -5,7 +5,8 @@ const fx = (name) => fs.readFileSync(import.meta.dirname + '/fixtures/crypto/' +
 const T = (label, f) => { try { console.log(label, '=>', f()); } catch (e) { console.log(label, 'ERR', e?.constructor?.name, String(e?.code).replace(/^ERR_OSSL_.*/, 'ERR_OSSL'), String(e?.code).startsWith('ERR_OSSL') ? '' : JSON.stringify(e?.message)); } };
 const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
-// Diffie-Hellman
+// Diffie-Hellman. The public key of a random private key is a byte shorter once in 256 times.
+const full = (key) => (key.length === 255 || key.length === 95 ? key.length + 1 : key.length);
 const prime = Buffer.from('ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a63a3620ffffffffffffffff', 'hex');
 const a = crypto.createDiffieHellman(prime), b = crypto.createDiffieHellman(prime.toString('hex'), 'hex', 2);
 a.setPrivateKey(Buffer.alloc(32, 3));
@@ -13,11 +14,11 @@ b.setPrivateKey('0505050505', 'hex');
 console.log(a.getPrime().equals(prime), a.getGenerator(), b.getGenerator('hex'), a.verifyError, a.generateKeys('hex'), b.generateKeys().length, a.getPrivateKey('hex'), a.getPublicKey('base64') === a.generateKeys('base64'));
 console.log(a.computeSecret(b.getPublicKey()).toString('hex'), b.computeSecret(a.getPublicKey('hex'), 'hex', 'hex'));
 const c = crypto.createDiffieHellman(prime, Buffer.from([5]));
-console.log(c.getGenerator(), c.generateKeys().length, c.getPrivateKey().length > 0, c.computeSecret(a.getPublicKey()).equals(a.computeSecret(c.getPublicKey())), Object.keys(c));
+console.log(c.getGenerator(), full(c.generateKeys()), c.getPrivateKey().length > 0, c.computeSecret(a.getPublicKey()).equals(a.computeSecret(c.getPublicKey())), Object.keys(c));
 const small = crypto.createDiffieHellman(64);
 console.log(small.getPrime().length, small.getGenerator(), small.verifyError, crypto.checkPrimeSync(small.getPrime()));
 const m14 = crypto.getDiffieHellman('modp14'), m14b = crypto.createDiffieHellmanGroup('modp14');
-console.log(m14 instanceof crypto.DiffieHellmanGroup, sha(m14.getPrime()), m14.getGenerator('hex'), m14.verifyError, m14.generateKeys().length, m14b.generateKeys().length, m14.computeSecret(m14b.getPublicKey()).equals(m14b.computeSecret(m14.getPublicKey())), typeof m14.setPrivateKey);
+console.log(m14 instanceof crypto.DiffieHellmanGroup, sha(m14.getPrime()), m14.getGenerator('hex'), m14.verifyError, full(m14.generateKeys()), full(m14b.generateKeys()), m14.computeSecret(m14b.getPublicKey()).equals(m14b.computeSecret(m14.getPublicKey())), typeof m14.setPrivateKey);
 for (const g of ['modp1', 'modp2', 'modp5', 'modp15']) T(g, () => sha(crypto.getDiffieHellman(g).getPrime()));
 console.log(crypto.DiffieHellman(prime) instanceof crypto.DiffieHellman, crypto.DiffieHellmanGroup('modp5') instanceof crypto.DiffieHellmanGroup, new crypto.ECDH('prime256v1') instanceof crypto.ECDH);
 T('dh group unknown', () => crypto.getDiffieHellman('nope'));

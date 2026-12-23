@@ -1,0 +1,58 @@
+/utf8 "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 9\r\n\r\nÃ©â¬ð"
+/latin1 "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 1\r\n\r\né"
+/hex "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 3\r\n\r\nABC"
+/bytes "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 2\r\n\r\nAB"
+/header "HTTP/1.1 200 OK\r\nX-L: café\r\nDate: D\r\nConnection: close\r\nContent-Length: 1\r\n\r\nh"
+/chunked "HTTP/1.1 200 OK\r\nX-A: 1\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\na\r\nchunked Ã©\r\n0\r\n\r\n"
+/chunked-empty "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+/length "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nDate: D\r\nConnection: close\r\n\r\nabc"
+/304 "HTTP/1.1 304 Not Modified\r\nDate: D\r\nConnection: close\r\n\r\n"
+/finished "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 1\r\n\r\nf"
+/twice "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 4\r\n\r\nonce"
+/late "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 4\r\n\r\nlate"
+/subclass "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 6\r\n\r\nx true"
+/patched "HTTP/1.1 200 OK\r\nX-Patched: 1\r\nDate: D\r\nConnection: close\r\nContent-Length: 8\r\n\r\npatched!"
+/throw "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+HEAD "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\n\r\n"
+/events "events"
+/state "state"
+/request "r"
+finished undefined
+ERR_STREAM_WRITE_AFTER_END
+ERR_STREAM_WRITE_AFTER_END
+ERR_INVALID_HTTP_TOKEN
+ERR_INVALID_CHAR
+/events
+false,false,false,false
+prefinish true,false,true,true
+true,false,true,true
+callback
+finish true,true,true,true
+added after end
+close true,true,true,true
+/state
+true,false,true,true true false
+/request
+end true true
+request closed
+after true,true,true,true true true true true true 4 close
+late listeners false
+posts ["\r\n\r\n4","\r\n\r\n/a","\r\n\r\n4\r\necho\r\n0\r\n\r\n","\r\n\r\n/end"]
+201 true
+before reading 1
+2 true
+"HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nContent-Length: 3\r\n\r\nown" true
+/two "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nÃ©bc\r\n0\r\n\r\n"
+/length "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nDate: D\r\nConnection: close\r\n\r\nabcdef"
+/turns "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n0\r\n1\r\n1\r\n1\r\n2\r\n0\r\n\r\n"
+/callback "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n1\r\nb\r\n1\r\nc\r\n0\r\n\r\n"
+/hex "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n1\r\nb\r\n1\r\nc\r\n0\r\n\r\n"
+/flush "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nf\r\n0\r\n\r\n"
+/cut "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nDate: D\r\nConnection: close\r\n\r\ncut"
+/state "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n"
+/two HEAD "HTTP/1.1 200 OK\r\nDate: D\r\nConnection: close\r\n\r\n"
+/large s100000tu
+true,true,written,ended,false,false,false,true,true,true
+waits true
+true
+exit 0

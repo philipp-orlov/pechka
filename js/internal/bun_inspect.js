@@ -43,7 +43,9 @@ function functionText(fn) {
     if (typeof name !== 'string' || (name.charCodeAt(0) === 91 && !(internal.namedBySymbol !== undefined && internal.namedBySymbol.has(fn)))) name = '';
     else if (name.startsWith('get ') || name.startsWith('set ')) name = name.slice(4);
     else if (name.startsWith('bound ')) name = name.slice(6);
-    if (/^class\b/.test(src)) {
+    // (The engine's own constructors print as classes too, but for Promise, which JavaScriptCore writes in JavaScript.)
+    const own = Object.getOwnPropertyDescriptor(fn, 'prototype');
+    if (/^class\b/.test(src) || (own !== undefined && own.writable === false && fn !== Promise) || fn === Proxy) {
         const base = Object.getPrototypeOf(fn);
         const ext = typeof base === 'function' && base !== Function.prototype && base.name ? ` extends ${base.name}` : '';
         return `[class ${name || '(anonymous)'}${ext}]`;
@@ -237,7 +239,8 @@ class Formatter {
     object(v, depth, indent) {
         const proto = Object.getPrototypeOf(v);
         let name = '';
-        if (proto === null) name = '[Object: null prototype]';
+        const isModule = proto === null && v[Symbol.toStringTag] === 'Module';
+        if (proto === null) name = isModule ? 'Module' : '[Object: null prototype]';
         else if (proto !== Object.prototype) {
             const ctor = proto.constructor;
             name = typeof ctor === 'function' && ctor.name && ctor.name !== 'Object' ? ctor.name : '';
@@ -255,7 +258,7 @@ class Formatter {
         }
         for (const k of keys) {
             const d = Object.getOwnPropertyDescriptor(v, k);
-            if (d && (d.get || d.set)) {
+            if (d && (d.get || d.set) && !isModule) {
                 list.push([k, { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' }]);
                 continue;
             }
@@ -416,7 +419,7 @@ function formatArgs(args) {
     let i = 0;
     const first = args[0];
     // One formatter for the whole call, as Bun has: its line estimate runs on from one argument to the next.
-    const f = new Formatter();
+    const f = new Formatter(internal.consoleDepth);
     const show = (v) => {
         if (typeof v === 'string') {
             f.est += v.length;

@@ -38,9 +38,9 @@
     } }.waitAsync, writable: true, configurable: true, enumerable: false });
 }
 
-// Error.prepareStackTrace for Error.captureStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text;
-// its lines become V8-style CallSite objects for a program's prepareStackTrace (depd, callsites). `new Error().stack`
-// does not go through it yet (an engine card).
+// Error.prepareStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text; its lines become V8-style
+// CallSite objects for a program's prepareStackTrace (depd, callsites), when an error is made or a stack is captured.
+// (The stacks of the errors that the engine itself throws do not go through it.)
 {
     const capture = Error.captureStackTrace;
     const frameRe = /^\s*at (?:(.*?) \()?(.*?):(\d+)(?::(\d+))?\)?$/;
@@ -65,11 +65,12 @@
         getPromiseIndex() { return null; }
         toString() { return `${this._name} (${this._file}:${this._line}:${this._column})`; }
     }
-    Object.defineProperty(Error, 'captureStackTrace', {
-        value: function captureStackTrace(target, constructorOpt) {
-            capture(target, constructorOpt || captureStackTrace);
-            const prepare = Error.prepareStackTrace;
-            if (typeof prepare !== 'function') return;
+    let busy = false;  // an error made in prepareStackTrace keeps its text
+    const prepared = (target) => {
+        const prepare = busy ? undefined : Error.prepareStackTrace;
+        if (typeof prepare !== 'function') return;
+        busy = true;
+        try {
             const lines = String(target.stack).split('\n');
             const sites = [];
             for (const l of lines.slice(1)) {
@@ -78,8 +79,17 @@
                 if (m[2].startsWith('pechka:internal/')) continue;
                 sites.push(new CallSite(m[1] || '<anonymous>', m[2], Number(m[3]), m[4] === undefined ? 1 : Number(m[4])));
             }
-            const value = prepare(target, sites);
+            const value = Reflect.apply(prepare, Error, [target, sites]);
             Object.defineProperty(target, 'stack', { value, writable: true, configurable: true, enumerable: false });
+        } finally {
+            busy = false;
+        }
+    };
+    native.onErrorMade(prepared);
+    Object.defineProperty(Error, 'captureStackTrace', {
+        value: function captureStackTrace(target, constructorOpt) {
+            capture(target, constructorOpt || captureStackTrace);
+            prepared(target);
         },
         writable: true, configurable: true, enumerable: false,
     });

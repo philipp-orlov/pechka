@@ -301,7 +301,7 @@ json5 "\u0000" THROW SyntaxError "JSON5 Parse error: Unexpected character"
 json5 "1\u0000" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
 json5 "{‌a:1}" THROW SyntaxError "JSON5 Parse error: Unexpected character" 
 json5 "0x" THROW SyntaxError "JSON5 Parse error: Invalid hex number" 
-json5 "0x10000000000000000" THROW SyntaxError "JSON5 Parse error: Invalid hex number" 
+json5 "0x10000000000000000" => 18446744073709552000
 json5 "01" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 
 json5 "00" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 
 json5 "-01" THROW SyntaxError "JSON5 Parse error: Leading zeros are not allowed in JSON5" 

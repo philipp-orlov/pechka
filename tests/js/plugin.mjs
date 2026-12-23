@@ -33,7 +33,10 @@ const r = plugin({
             console.log('resolve', args.path, Object.keys(args).join(','), path.basename(args.importer));
             return { path: path.join(dir, 'target.mjs') };
         });
+        // As Bun 1.5: bare specifiers too, a namespace of the plugin's own, and an onLoad that leaves the file to others.
         build.onResolve({ filter: /^bare:/ }, () => ({ path: path.join(dir, 'target.mjs') }));
+        build.onResolve({ filter: /^@virtual\// }, (args) => ({ path: args.path.slice(9), namespace: 'made' }));
+        build.onLoad({ filter: /.*/, namespace: 'made' }, (args) => ({ contents: 'export default ' + JSON.stringify([args.path, args.namespace]), loader: 'js' }));
     },
 });
 console.log('plugin returned', r);
@@ -44,10 +47,10 @@ const b = await import('virt:code');
 console.log(b.x, b.default());
 for (const [label, spec] of [['custom', dir + '/data.custom'], ['obj', dir + '/data.obj'], ['later', dir + '/data.later'], ['bad', dir + '/data.bad'],
     ['tt', dir + '/data.tt'], ['none', dir + '/data.none'], ['thrower', dir + '/data.thrower'], ['alias', './nothing.alias'], ['bare', 'bare:thing'],
-    ['missing', 'virt:none']]) {
+    ['namespace', '@virtual/thing'], ['namespace by name', 'made:other'], ['missing', 'virt:none']]) {
     try {
         const m = await import(spec);
-        console.log(label, JSON.stringify(m.default), Object.keys(m).sort().join(','));
+        console.log(label, JSON.stringify(m.default).replace(dir, '<dir>'), Object.keys(m).sort().join(','));
     } catch (e) {
         console.log(label, 'ERR', e.name, String(e.message).split(' imported from ')[0], e.code);
     }

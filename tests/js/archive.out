@@ -49,20 +49,19 @@ data "\u0000\u0000\u0000\u0000"
 data "\u0000\u0000\u0000"
 key order ["0","1","b","a"]
 odd names size=10240
-{"at":0,"name":"dir/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000000 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
-{"at":512,"name":"dir2/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
-data "x"
-{"at":1536,"name":"/abs.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":0,"name":"dir/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000000 ","time":true,"sum":true,"type":"5","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":512,"name":"dir2/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000000 ","time":true,"sum":true,"type":"5","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":1024,"name":"/abs.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "a"
-{"at":2560,"name":"../up.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":2048,"name":"../up.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "u"
-{"at":3584,"name":"./dot.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":3072,"name":"./dot.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "d"
-{"at":4608,"name":"a//b","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":4096,"name":"a//b","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "c"
-{"at":5632,"name":"a\\b","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":5120,"name":"a\\b","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "w"
-{"at":6656,"name":"cut","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":6144,"name":"cut","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "n"
 unicode size=10240
 {"at":0,"name":"Ã¼/PaxHeader/æ¥æ¬.txt","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000053 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
@@ -92,29 +91,27 @@ data "4"
 data "21 hdrcharset=BINARY\n212 path=p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/Ã©qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n"
 {"at":8192,"name":"p/Ã©qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq","prefix":"p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p/p","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "5"
-{"at":9216,"name":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
-data "6"
-{"at":10240,"name":"PaxHeader/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000157 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":9216,"name":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000000 ","time":true,"sum":true,"type":"5","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":9728,"name":"PaxHeader/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000157 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "111 path=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/\n"
-{"at":11264,"name":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
-data "7"
-{"at":12288,"name":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":10752,"name":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000000 ","time":true,"sum":true,"type":"5","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":11264,"name":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "8"
-{"at":13312,"name":"PaxHeader/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000157 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":12288,"name":"PaxHeader/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000157 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "111 path=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n"
-{"at":14336,"name":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":13312,"name":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000001 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "9"
-{"at":15360,"name":"PaxHeader/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr","prefix":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000377 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":14336,"name":"PaxHeader/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr","prefix":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000377 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "255 path=mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn/oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/.\n"
-{"at":16384,"name":"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/","prefix":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":15360,"name":"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/","prefix":"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "10"
-{"at":17408,"name":"PaxHeader/Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000203 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":16384,"name":"PaxHeader/Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000203 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "21 hdrcharset=BINARY\n110 path=Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©\n"
-{"at":18432,"name":"Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":17408,"name":"Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©Ã©","prefix":"","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "11"
-{"at":19456,"name":"s/PaxHeader/ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","prefix":"s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000562 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":18432,"name":"s/PaxHeader/ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","prefix":"s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000562 ","time":true,"sum":true,"type":"x","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "370 path=s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/ttttttttttt"
-{"at":20480,"name":"s/tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","prefix":"s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
+{"at":19456,"name":"s/tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","prefix":"s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s/s","mode":"000644 \u0000","uid":"000000 \u0000","gid":"000000 \u0000","size":"00000000002 ","time":true,"sum":true,"type":"0","magic":"ustar\u000000","dev":"000000 \u0000000000 \u0000","rest":false}
 data "12"
 long names read 150:yyyyyy:1 203:bbbbbb:1 125:/x.txt:1 8:日本.txt:1
 sizes 0:10240 1:10240 511:10240 512:10240 513:10240 8704:10240 8705:20480 9216:20480 9217:20480 20000:30720
@@ -125,7 +122,9 @@ getter throws ERR RangeError boom undefined
 inherited ["own"]
 array, map, function ["0","1"] [] []
 copies input hi
-file blob 0 0
+file blob 7
+file blob missing ENOENT
+directory with contents ERR TypeError The argument 'files' must not give contents to a directory. Received 'dir/' ERR_INVALID_ARG_VALUE
 data undefined ERR TypeError Expected an object, Blob, TypedArray, or ArrayBuffer ERR_INVALID_ARG_TYPE
 data null ERR TypeError Expected an object, Blob, TypedArray, or ArrayBuffer ERR_INVALID_ARG_TYPE
 data 1 ERR TypeError Expected an object, Blob, TypedArray, or ArrayBuffer ERR_INVALID_ARG_TYPE
@@ -157,7 +156,7 @@ options {"compress":"gzip","level":1} gzip 1f8b08000000000004ff 10240
 options {"compress":"gzip","level":9} gzip 1f8b08000000000002ff 10240
 options {"compress":"gzip","level":12} gzip 1f8b08000000000002ff 10240
 options first ERR TypeError Archive: options must be an object ERR_INVALID_ARG_TYPE
-gzip default bytes 1f8b08000000000000ffedcd410a80300c04c03c254fd8d224bea7a0e02150a88adf17eacdbb453073d9652f5be87d0060223d013c13d94098b2988adebb254dc4a0018e6d2f8d30e4eb83d6c5bdf2599bcffc874e218410ba0bc03a112b00080000
+gzip default bytes 1f8b08000000000000ff true true
 gzip of tar input 31 true
 gzip of gzip input true
 gzip input kept true
@@ -191,69 +190,69 @@ files glob [] ["./a.txt","./d/b.txt","x/./y//z.txt","/abs/q.txt","../../up.txt",
 extract glob [] 10 .hidden 644 1 | a.txt 644 1 | abs/ 755 | abs/q.txt 644 1 | d/ 755 | d/.hid 644 1 | d/b.txt 644 1 | d/sub/ 755 | up.txt 644 1 | w/ 755 | w/x.txt 644 1 | x/ 755 | x/y/ 755 | x/y/z.txt 644 1
 files glob [""] ["./a.txt","./d/b.txt","x/./y//z.txt","/abs/q.txt","../../up.txt","",".hidden","d/.hid","w\\x.txt"]
 extract glob [""] 10 .hidden 644 1 | a.txt 644 1 | abs/ 755 | abs/q.txt 644 1 | d/ 755 | d/.hid 644 1 | d/b.txt 644 1 | d/sub/ 755 | up.txt 644 1 | w/ 755 | w/x.txt 644 1 | x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "*.txt" ["w\\x.txt"]
+files glob "*.txt" ["./a.txt","../../up.txt"]
 extract glob "*.txt" 2 a.txt 644 1 | up.txt 644 1
-files glob "./*.txt" ["./a.txt"]
-extract glob "./*.txt" 0 
+files glob "./*.txt" ["./a.txt","../../up.txt"]
+extract glob "./*.txt" 2 a.txt 644 1 | up.txt 644 1
 files glob "**/*.txt" ["./a.txt","./d/b.txt","x/./y//z.txt","/abs/q.txt","../../up.txt","w\\x.txt"]
 extract glob "**/*.txt" 6 a.txt 644 1 | abs/ 755 | abs/q.txt 644 1 | d/ 755 | d/b.txt 644 1 | up.txt 644 1 | w/ 755 | w/x.txt 644 1 | x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "d/**" ["d/.hid"]
+files glob "d/**" ["./d/b.txt","d/.hid"]
 extract glob "d/**" 4 d/ 755 | d/.hid 644 1 | d/b.txt 644 1 | d/sub/ 755
-files glob "d/*" ["d/.hid"]
-extract glob "d/*" 3 d/ 755 | d/.hid 644 1 | d/b.txt 644 1
+files glob "d/*" ["./d/b.txt","d/.hid"]
+extract glob "d/*" 4 d/ 755 | d/.hid 644 1 | d/b.txt 644 1 | d/sub/ 755
 files glob "d" []
-extract glob "d" 0 
+extract glob "d" 1 d/ 755
 files glob "d/" []
 extract glob "d/" 1 d/ 755
 files glob "**" ["./a.txt","./d/b.txt","x/./y//z.txt","/abs/q.txt","../../up.txt","",".hidden","d/.hid","w\\x.txt"]
 extract glob "**" 10 .hidden 644 1 | a.txt 644 1 | abs/ 755 | abs/q.txt 644 1 | d/ 755 | d/.hid 644 1 | d/b.txt 644 1 | d/sub/ 755 | up.txt 644 1 | w/ 755 | w/x.txt 644 1 | x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "*" ["",".hidden","w\\x.txt"]
-extract glob "*" 3 .hidden 644 1 | a.txt 644 1 | up.txt 644 1
+files glob "*" ["./a.txt","../../up.txt","",".hidden"]
+extract glob "*" 4 .hidden 644 1 | a.txt 644 1 | d/ 755 | up.txt 644 1
 files glob "**/" [""]
 extract glob "**/" 2 d/ 755 | d/sub/ 755
 files glob "x/**" ["x/./y//z.txt"]
 extract glob "x/**" 1 x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "abs/**" []
+files glob "abs/**" ["/abs/q.txt"]
 extract glob "abs/**" 1 abs/ 755 | abs/q.txt 644 1
-files glob "/abs/**" ["/abs/q.txt"]
+files glob "/abs/**" []
 extract glob "/abs/**" 0 
-files glob "up.txt" []
+files glob "up.txt" ["../../up.txt"]
 extract glob "up.txt" 1 up.txt 644 1
-files glob "../../up.txt" ["../../up.txt"]
+files glob "../../up.txt" []
 extract glob "../../up.txt" 0 
 files glob "**/.*" [".hidden","d/.hid"]
 extract glob "**/.*" 2 .hidden 644 1 | d/ 755 | d/.hid 644 1
 files glob ".*" [".hidden"]
 extract glob ".*" 1 .hidden 644 1
-files glob ["**","!d/**"] ["./a.txt","./d/b.txt","x/./y//z.txt","/abs/q.txt","../../up.txt","",".hidden","w\\x.txt"]
+files glob ["**","!d/**"] ["./a.txt","x/./y//z.txt","/abs/q.txt","../../up.txt","",".hidden","w\\x.txt"]
 extract glob ["**","!d/**"] 6 .hidden 644 1 | a.txt 644 1 | abs/ 755 | abs/q.txt 644 1 | up.txt 644 1 | w/ 755 | w/x.txt 644 1 | x/ 755 | x/y/ 755 | x/y/z.txt 644 1
 files glob ["!**/*.txt"] ["",".hidden","d/.hid"]
 extract glob ["!**/*.txt"] 4 .hidden 644 1 | d/ 755 | d/.hid 644 1 | d/sub/ 755
-files glob ["*.txt","!a.txt"] ["w\\x.txt"]
+files glob ["*.txt","!a.txt"] ["../../up.txt"]
 extract glob ["*.txt","!a.txt"] 1 up.txt 644 1
-files glob ["!a.txt","*.txt","a.txt"] ["w\\x.txt"]
+files glob ["!a.txt","*.txt","a.txt"] ["../../up.txt"]
 extract glob ["!a.txt","*.txt","a.txt"] 1 up.txt 644 1
-files glob "{a,up}.txt" []
+files glob "{a,up}.txt" ["./a.txt","../../up.txt"]
 extract glob "{a,up}.txt" 2 a.txt 644 1 | up.txt 644 1
-files glob "[ab].txt" []
+files glob "[ab].txt" ["./a.txt"]
 extract glob "[ab].txt" 1 a.txt 644 1
-files glob "?.txt" []
+files glob "?.txt" ["./a.txt"]
 extract glob "?.txt" 1 a.txt 644 1
 files glob "./d/b.txt" ["./d/b.txt"]
-extract glob "./d/b.txt" 0 
+extract glob "./d/b.txt" 1 d/ 755 | d/b.txt 644 1
 files glob "**/b.txt" ["./d/b.txt"]
 extract glob "**/b.txt" 1 d/ 755 | d/b.txt 644 1
 files glob "**/y/**" ["x/./y//z.txt"]
 extract glob "**/y/**" 1 x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "x/y/z.txt" []
+files glob "x/y/z.txt" ["x/./y//z.txt"]
 extract glob "x/y/z.txt" 1 x/ 755 | x/y/ 755 | x/y/z.txt 644 1
-files glob "x/./y//z.txt" ["x/./y//z.txt"]
+files glob "x/./y//z.txt" []
 extract glob "x/./y//z.txt" 0 
-files glob "w*" ["w\\x.txt"]
+files glob "w*" []
 extract glob "w*" 0 
 files glob "nomatch" []
 extract glob "nomatch" 0 
-files glob "!!a.txt" []
+files glob "!!a.txt" ["./a.txt"]
 extract glob "!!a.txt" 1 a.txt 644 1
 files bad glob 1 ERR TypeError Archive.files: glob must be a string or array of strings ERR_INVALID_ARG_TYPE
 extract bad glob 1 ERR TypeError Archive.extract: glob must be a string or array of strings ERR_INVALID_ARG_TYPE
@@ -266,23 +265,23 @@ extract bad glob [1] ERR TypeError Archive.extract: glob array must contain only
 files bad glob ["a",null] ERR TypeError Archive.files: glob array must contain only strings ERR_INVALID_ARG_TYPE
 extract bad glob ["a",null] ERR TypeError Archive.extract: glob array must contain only strings ERR_INVALID_ARG_TYPE
 read empty ERR Error Unrecognized archive format undefined
-extract empty ERR Error ReadError {} []
+extract empty ERR Error ReadError {} no directory
 extract glob empty ERR Error ReadError no directory
 read 3 bytes ERR Error Unrecognized archive format undefined
-extract 3 bytes ERR Error ReadError {} []
+extract 3 bytes ERR Error ReadError {} no directory
 extract glob 3 bytes ERR Error ReadError no directory
 read junk ERR Error Unrecognized archive format undefined
-extract junk ERR Error ReadError {} []
+extract junk ERR Error ReadError {} no directory
 extract glob junk ERR Error ReadError no directory
 read zeros 100 ERR Error Unrecognized archive format undefined
-extract zeros 100 ERR Error ReadError {} []
+extract zeros 100 ERR Error ReadError {} no directory
 extract glob zeros 100 ERR Error ReadError no directory
 read zeros 512 []
 extract zeros 512 0 []
 extract glob zeros 512 0 []
 read zeros 513 ERR Error Truncated tar archive detected while reading next header undefined
-extract zeros 513 ERR Error ReadError {} []
-extract glob zeros 513 ERR Error ReadError []
+extract zeros 513 ERR Error ReadError {} no directory
+extract glob zeros 513 ERR Error ReadError no directory
 read zeros 1024 []
 extract zeros 1024 0 []
 extract glob zeros 1024 0 []
@@ -317,19 +316,19 @@ read zero block between ["a","b"]
 extract zero block between 3 [a 644 1 | b 644 1]
 extract glob zero block between 3 [a 644 1 | b 644 1]
 read data cut ERR Error Truncated tar archive detected while reading data undefined
-extract data cut ERR Error ReadError {} [a 644 0]
+extract data cut ERR Error ReadError {} []
 extract glob data cut ERR Error ReadError []
 read padding cut ERR Error Truncated tar archive detected while skipping data undefined
 extract padding cut ERR Error ReadError {} [a 644 1]
-extract glob padding cut ERR Error ReadError []
+extract glob padding cut ERR Error ReadError [a 644 1]
 read big data cut ERR Error Truncated tar archive detected while reading data undefined
-extract big data cut ERR Error ReadError {} [a 644 1188]
+extract big data cut ERR Error ReadError {} []
 extract glob big data cut ERR Error ReadError []
 read big padding cut ERR Error Truncated tar archive detected while skipping data undefined
 extract big padding cut ERR Error ReadError {} [a 644 600]
-extract glob big padding cut ERR Error ReadError []
+extract glob big padding cut ERR Error ReadError [a 644 600]
 read bad checksum first ERR Error Unrecognized archive format undefined
-extract bad checksum first ERR Error ReadError {} []
+extract bad checksum first ERR Error ReadError {} no directory
 extract glob bad checksum first ERR Error ReadError no directory
 read bad checksum later ["a","c"]
 extract bad checksum later 2 [a 644 1 | c 644 1]
@@ -341,25 +340,25 @@ read dir with data ["b"]
 extract dir with data 2 [b 644 1 | dd/ 755]
 extract glob dir with data 2 [b 644 1 | dd/ 755]
 read gzip magic ERR Error Unrecognized archive format undefined
-extract gzip magic ERR Error ReadError {} []
+extract gzip magic ERR Error ReadError {} no directory
 extract glob gzip magic ERR Error ReadError no directory
 read gzip header ERR Error truncated gzip input undefined
-extract gzip header ERR Error ReadError {} []
+extract gzip header ERR Error ReadError {} no directory
 extract glob gzip header ERR Error ReadError no directory
 read gzip cut ERR Error truncated gzip input undefined
-extract gzip cut ERR Error ReadError {} []
+extract gzip cut ERR Error ReadError {} no directory
 extract glob gzip cut ERR Error ReadError no directory
 read gzip bad crc ERR Error gzip trailer mismatch: bad CRC32 or uncompressed size undefined
-extract gzip bad crc ERR Error ReadError {} []
+extract gzip bad crc ERR Error ReadError {} no directory
 extract glob gzip bad crc ERR Error ReadError no directory
 read gzip junk body ERR Error gzip decompression failed undefined
-extract gzip junk body ERR Error ReadError {} []
+extract gzip junk body ERR Error ReadError {} no directory
 extract glob gzip junk body ERR Error ReadError no directory
 read gzip of text ERR Error Unrecognized archive format undefined
-extract gzip of text ERR Error ReadError {} []
+extract gzip of text ERR Error ReadError {} no directory
 extract glob gzip of text ERR Error ReadError no directory
 read gzip of nothing ERR Error Unrecognized archive format undefined
-extract gzip of nothing ERR Error ReadError {} []
+extract gzip of nothing ERR Error ReadError {} no directory
 extract glob gzip of nothing ERR Error ReadError no directory
 read gzip no end ["a","b"]
 extract gzip no end 2 [a 644 1 | b 644 1]
@@ -371,7 +370,7 @@ read gzip trailing bytes ["a.txt","d/b.txt","d/e/c.js"]
 extract gzip trailing bytes 3 [a.txt 644 5 | d/ 755 | d/b.txt 644 2 | d/e/ 755 | d/e/c.js 644 2]
 extract glob gzip trailing bytes 3 [a.txt 644 5 | d/ 755 | d/b.txt 644 2 | d/e/ 755 | d/e/c.js 644 2]
 read deflate ERR Error Unrecognized archive format undefined
-extract deflate ERR Error ReadError {} []
+extract deflate ERR Error ReadError {} no directory
 extract glob deflate ERR Error ReadError no directory
 extract number 3 a.txt 644 5 | d/ 755 | d/b.txt 644 2 | d/e/ 755 | d/e/c.js 644 2 cc
 extract again 3 a.txt 644 5 | d/ 755 | d/b.txt 644 2 | d/e/ 755 | d/e/c.js 644 2 | keep 644 1
@@ -380,49 +379,48 @@ extract nested target 3 n2/ 755 | n2/n3/ 755 | n2/n3/a.txt 644 5 | n2/n3/d/ 755 
 extract relative 3 5
 extract no match 0 true
 extract empty archive 0 true 0
-modes 15 dm2755/ 755 | dm444/ 555 | dm500/ 500 | dm644/ 755 | dm700/ 700 | dm700/f 644 1 | dm777/ 755 | impl/ 755 | impl/deep/ 755 | impl/deep/f 644 1 | m000 644 1 | m200 644 1 | m400 644 1 | m4755 755 1 | m600 644 1 | m755 755 1 | m777 755 1
-modes (glob) 15 dm2755/ 755 | dm444/ 755 | dm500/ 755 | dm644/ 755 | dm700/ 755 | dm700/f 644 1 | dm777/ 755 | impl/ 755 | impl/deep/ 755 | impl/deep/f 600 1 | m000 644 1 | m200 200 1 | m400 400 1 | m4755 755 1 | m600 600 1 | m755 755 1 | m777 755 1
-modes umask 077 6 dm644/ 700 | dm755/ 700 | impl/ 700 | impl/f 600 1 | m400 600 1 | m644 600 1 | m755 700 1
+modes 15 dm2755/ 755 | dm444/ 755 | dm500/ 700 | dm644/ 755 | dm700/ 700 | dm700/f 644 1 | dm777/ 755 | impl/ 755 | impl/deep/ 755 | impl/deep/f 600 1 | m000 600 1 | m200 200 1 | m400 400 1 | m4755 755 1 | m600 600 1 | m755 755 1 | m777 755 1
+modes (glob) 15 dm2755/ 755 | dm444/ 755 | dm500/ 700 | dm644/ 755 | dm700/ 700 | dm700/f 644 1 | dm777/ 755 | impl/ 755 | impl/deep/ 755 | impl/deep/f 600 1 | m000 600 1 | m200 200 1 | m400 400 1 | m4755 755 1 | m600 600 1 | m755 755 1 | m777 755 1
+modes umask 077 6 dm644/ 700 | dm755/ 700 | impl/ 700 | impl/f 600 1 | m400 400 1 | m644 600 1 | m755 700 1
 modes umask 077 (glob) 6 dm644/ 700 | dm755/ 700 | impl/ 700 | impl/f 600 1 | m400 400 1 | m644 600 1 | m755 700 1
 write umask 077 600
-modes umask 0 7 dm755/ 755 | dm777/ 777 | impl/ 755 | impl/f 666 1 | m000 666 1 | m400 666 1 | m644 666 1 | m755 777 1
-modes umask 0 (glob) 7 dm755/ 755 | dm777/ 755 | impl/ 755 | impl/f 644 1 | m000 644 1 | m400 400 1 | m644 644 1 | m755 755 1
+modes umask 0 7 dm755/ 755 | dm777/ 777 | impl/ 777 | impl/f 644 1 | m000 600 1 | m400 400 1 | m644 644 1 | m755 755 1
+modes umask 0 (glob) 7 dm755/ 755 | dm777/ 777 | impl/ 777 | impl/f 644 1 | m000 600 1 | m400 400 1 | m644 644 1 | m755 755 1
 write umask 0 644
 unsafe names 0 
 unsafe names (glob) 0 
 empty names 6 ... 644 2 | b 644 2 | d 644 2 | e/ 755 | f/ 755 | g/ 755
 empty names (glob) 6 ... 644 2 | b 644 2 | d 644 2 | e/ 755 | f/ 755 | g/ 755
-links 21 a/ 755 | a/b/ 755 | a/b/l16 -> ../../x | a/l14 -> .. | l1 -> ok | l12 -> a..b | l13 -> ..a | l18 -> . | l7 -> nonexist | l9 -> ./a/./b | ok 644 4 | q/ 755 | q/l19 -> ./../x | s/ 755 | s/l17 -> ../x | sub/ 755 | sub/l4 -> ../ok
-links (glob) 7 l1 -> ok | l12 -> a..b | l13 -> ..a | l18 -> . | l7 -> nonexist | l9 -> ./a/./b | ok 644 4
-other kinds 7 a 644 1 | contig 644 2 | old 644 2
+links 12 a/ 755 | a/b/ 755 | a/b/l16 -> ../../x | a/l14 -> .. | l1 -> ok | l12 -> a..b | l13 -> ..a | l18 -> . | l7 -> nonexist | l9 -> ./a/./b | ok 644 4 | q/ 755 | q/l19 -> ./../x | s/ 755 | s/l17 -> ../x | sub/ 755 | sub/l4 -> ../ok
+links (glob) 12 a/ 755 | a/b/ 755 | a/b/l16 -> ../../x | a/l14 -> .. | l1 -> ok | l12 -> a..b | l13 -> ..a | l18 -> . | l7 -> nonexist | l9 -> ./a/./b | ok 644 4 | q/ 755 | q/l19 -> ./../x | s/ 755 | s/l17 -> ../x | sub/ 755 | sub/l4 -> ../ok
+other kinds 3 a 644 1 | contig 644 2 | old 644 2
 other kinds (glob) 3 a 644 1 | contig 644 2 | old 644 2
-through a link 5 dlink/ 755 | dlink/inside 644 1 | esc/ 755 | esc/pwn 644 1 | realdir/ 755
-through a link (glob) 4 dlink -> realdir | esc/ 755 | esc/pwn 644 1 | realdir/ 755 | realdir/inside 644 1
-link then file 2 n 644 4
-link then file (glob) 2 n -> t | t 644 4
-file then link 2 n 644 4
+through a link 3 dlink/ 755 | dlink/inside 644 1 | esc/ 755 | esc/pwn 644 1 | realdir/ 755
+through a link (glob) 3 dlink/ 755 | dlink/inside 644 1 | esc/ 755 | esc/pwn 644 1 | realdir/ 755
+link then file 1 n 644 4
+link then file (glob) 1 n 644 4
+file then link 1 n 644 4
 file then link (glob) 1 n 644 4
-link then link 2 n -> t
-link then link (glob) 1 n -> t
-link then directory 2 n/ 755
-link then directory (glob) 2 n -> t
-file under file ERR ReadError a 644 4
-file under file (glob) 2 a 644 4 | z 644 5
-directory then file ERR ReadError c/ 755
-directory then file (glob) 2 c/ 755 | z 644 5
-file then directory 2 c 644 4
-file then directory (glob) 2 c 644 4
+link then link 2 n -> u
+link then link (glob) 2 n -> u
+link then directory 1 n/ 755
+link then directory (glob) 1 n/ 755
+file under file ERR ENOTDIR: not a directory, open 'a/b' a 644 4
+file under file (glob) ERR ENOTDIR: not a directory, open 'a/b' a 644 4
+directory then file ERR EISDIR: illegal operation on a directory, open 'c' c/ 755
+directory then file (glob) ERR EISDIR: illegal operation on a directory, open 'c' c/ 755
+file then directory ERR ENOTDIR: not a directory, open 'c' c 644 4
+file then directory (glob) ERR ENOTDIR: not a directory, open 'c' c 644 4
 same file twice 2 e 644 2
 same file twice (glob) 2 e 644 2
 same directory twice 2 e/ 755
 same directory twice (glob) 2 e/ 755
 pax names 2 l -> über/long.txt | über/ 755 | über/long.txt 644 3
 pax names (glob) 2 l -> über/long.txt | über/ 755 | über/long.txt 644 3
-extract onto a file Error ReadError {}
-extract onto a file (glob) ERR Error ReadError undefined
-extract under a file ERR Error ReadError undefined
-extract to empty path ERR Error ReadError undefined
-extract read-only file ReadError 0 a 444 3
+extract onto a file Error EEXIST
+extract under a file ENOTDIR
+extract to empty path ERR Error ENOENT: no such file or directory, mkdir '' ENOENT
+extract read-only file 1 1 a 644 3
 extract no path ERR TypeError Archive.extract requires a path argument ERR_INVALID_ARG_TYPE
 extract number path ERR TypeError Archive.extract requires a path argument ERR_INVALID_ARG_TYPE
 extract URL path ERR TypeError Archive.extract requires a path argument ERR_INVALID_ARG_TYPE
@@ -451,7 +449,7 @@ write gzip archive, empty options 31
 write gzip archive with gzip 97 10240
 write archive with gzip 31
 write over 10240
-write file blob 0
+write file blob 10240
 write missing directory Error,ENOENT,open,-2,nodir/w.tar
 write to a directory Error,EISDIR,open
 write no args ERR TypeError Archive.write: first argument must be a string path ERR_INVALID_ARG_TYPE
@@ -482,5 +480,23 @@ this extract ERR TypeError Expected this to be instanceof Archive, but received 
 inspect Archive (10.24 KB) { files: 0 } Archive (10.24 KB) { files: 2 } Archive (10.24 KB) { files: 1 } Archive (10.24 KB) { files: 3 } Archive (20.48 KB) { files: 1 } Archive (0.31 MB) { files: 1 } Archive (2.0 MB) { files: 1 }
 inspect bytes Archive (0 KB) { files: 0 } Archive (5 bytes) { files: 0 } Archive (511 bytes) { files: 0 } Archive (0.51 KB) { files: 0 } Archive (1.0 KB) { files: 0 } Archive (1.0 KB) { files: 0 } Archive (1.1 KB) { files: 0 } Archive (1.10 KB) { files: 0 } Archive (2.00 KB) { files: 0 } Archive (4.1 KB) { files: 0 } Archive (0.51 KB) { files: 1 } Archive (1.0 KB) { files: 1 } Archive (2.0 KB) { files: 2 } Archive (2.0 KB) { files: 1 } Archive (1.12 KB) { files: 1 } Archive (2.56 KB) { files: 1 } Archive (40 bytes) { files: 0 }
 inspect counts Archive (4.1 KB) { files: 2 } Archive (5.12 KB) { files: 3 } Archive (3.1 KB) { files: 0 } Archive (3.1 KB) { files: 0 } Archive (2.56 KB) { files: 1 }
-inspect object with directories Archive (10.24 KB) { files: 1 } Archive (10.24 KB) { files: 1 }
+inspect object with directories Archive (10.24 KB) { files: 2 } Archive (10.24 KB) { files: 1 }
+modes of entries 0007550,0007005,0006445,0006440
+mode is a string ERR TypeError Archive: mode must be a number ERR_INVALID_ARG_TYPE
+file on disk 488,5000,384,later
+source on disk is read again ["a.txt","d/b.txt","d/e/c.js"]["other"]
+times 10000 true,20000 true,30000 true
+through a symlink, relative 1 real/ 755 | real/f 644 1 []
+through a symlink, relative and out EXDEV,l/f real/ 755 []
+through a symlink, up and back 1 f 644 1 | real/ 755 []
+through a symlink, to itself ELOOP,l/f real/ 755 []
+through an absolute symlink EXDEV,l/f
+file for a symlink f 644 3 | real/ 755 old
+symlink to the root, then out of it 3 a -> . | c/ 755 | c/up -> ..
+symlink to the root, then out of it (glob) 3 a -> . | c/ 755 | c/up -> ..
+symlinks and a glob 2 src/ 755 | src/a 644 1 | src/in -> a
+directory that the glob leaves out 1 p/ 700 | p/a.txt 644 1
+257 names ENAMETOOLONG
+two layers ["a.txt","d/b.txt","d/e/c.js"]
+layers past the limit ERR Error The archive decompresses to more than 1,032 times its size undefined
 exit 0

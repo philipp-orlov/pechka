@@ -6,16 +6,25 @@
 // server holds the loop open until it closes or is unref'd.
 //   connect(host, port, timeoutMs, done(error, message)) -> socketId     error 0 on success
 //   listen(host, port, onConnection(socketId), tls?) -> [serverId, port], or [-errno] when it cannot listen; with tls
-//     { cert, key, passphrase } as PEM text each connection is a TLS server's (tls.createServer), or [-1, message]
+//     (settings: tls_options.hpp) each connection is a TLS server's (tls.createServer), or [-1, message]
 //   read(socketId, onData)    onData(Uint8Array) for bytes, onData(null) at the end, onData(-errno) on an error
+//   httpHeads(socketId, onHead(method, target, flags, headers, contentLength, rest, bytes), maxBytes, prototype): node:http's server. A read
+//     that starts with a whole head of a request goes to onHead (rest: the bytes behind it, an array with this prototype, or null) unless that does not give true;
+//     undefined for onHead ends it. parseHead(bytes, maxBytes): the same from a byte array
 //   pause(socketId), resume(socketId)
 //   write(socketId, data, done(error)), shutdown(socketId, done(error)) after the writes before it
+//   writeParts(socketId, head, body, tail, done(error)): one write of latin1 text, text or bytes or null, and ASCII text;
+//     gives its error (0: none) when it is done at once, else true
 //   close(socketId), closeServer(serverId), ref(id, on, isServer)
 //   addresses(socketId) -> [localAddress, localPort, remoteAddress, remotePort, family]
 //   setNoDelay(socketId, on), setKeepAlive(socketId, on, delaySeconds)
-//   startTls(socketId, serverName, insecure) -> true, or an error message: from now on the socket's bytes go through
-//   libhttp's TLS client (SNI, the system's roots, the name checked unless insecure); for tls.connect, also over a
-//   socket that spoke plain TCP first (STARTTLS)
+//   startTls(socketId, serverName, settings, asServer, onSession(bytes), session) -> true, or an error message: from now on the socket's bytes go
+//   through libhttp's TLS (the certificate is checked, its name is not: the JavaScript does that); for tls.connect, also
+//   over a socket that spoke plain TCP first (STARTTLS)
+//   tlsInfo(socketId) -> what the handshake settled, or null; tlsCheck(settings, asServer) -> '' or OpenSSL's error
+//   tlsNames(socketId, hook(name)): the handshake waits after the client's hello until tlsUse(socketId, settings | null)
+//   readPfx(bytes, passphrase) -> [cert, key, ca] in PEM, or null
+//   A failed TLS connection gives onData a string: "CODE\nmessage".
 #if defined(_WIN32)
 #include "sys/errno.hpp"
 #include "sys/fs.hpp"
@@ -30,15 +39,24 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
 #include <memory>
 #include <string>
 
+#include "http/http_parser.hpp"
 #include "http/internal/tls_stream.hpp"
+#if !defined(HTTP_TLS_SCHANNEL)
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/pkcs12.h>
+#endif
 #include "net/connect.hpp"
+#include "pechka/native/tls_options.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "resp.hpp"
 
@@ -72,22 +90,67 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+/// Appends a string of characters up to U+00FF as latin1.
+void appendLatin1(std::string& out, const Value& text)
+{
+    if (const std::string_view bytes = text.latin1(); bytes.data()) {
+        out += bytes;
+        return;
+    }
+    const std::u16string_view units = text.units();
+    const std::size_t at = out.size();
+    out.resize(at + units.size());
+    for (std::size_t i = 0; i < units.size(); ++i)
+        out[at + i] = char(units[i]);
+}
+
+/// Appends a string as UTF-8.
+void appendUtf8(std::string& out, const Value& text)
+{
+    if (const std::string_view bytes = text.latin1(); bytes.data() || text.stringLength() > 4096) {
+        out += wellFormedUtf8(text);
+        return;
+    }
+    const std::u16string_view units = text.units();
+    char16_t all = 0;
+    for (const char16_t unit : units)
+        all |= unit;
+    if (all < 0x80)
+        appendLatin1(out, text);
+    else
+        out += wellFormedUtf8(text);
+}
+
+/// The head of an HTTP request.
+struct Head
+{
+    std::size_t size = 0;  ///< its bytes; 0: not all of it is there
+    int error = 0;         ///< the status that answers a head that is wrong, and why it is
+    std::string why;
+    std::string_view method;
+    int flags = 0;         ///< 1 HTTP/1.1, 2 keep-alive, 4 Transfer-Encoding, 8 Upgrade, 16 Expect
+    double length = 0;     ///< Content-Length
+};
+
 struct Write
 {
     std::string bytes;
     Value done;
     bool shutdown = false;  ///< not bytes: the end of the writing side
     bool quiet = false;     ///< 'done' is called only when the write failed
+    int* result = nullptr;  ///< during the call that makes the write: where its error goes, in place of 'done'
 };
 
 struct Sock
 {
     std::shared_ptr<net::TcpConnection> conn;
     std::shared_ptr<http::internal::TlsStream> tls;  ///< after startTls: the bytes go through it
-    bool verifies = false;  ///< a TLS client that checks the certificate: a failed read may be its refusal
     bool shutdownSent = false;  ///< this side ended its writing (TLS: close_notify, and the connection goes)
     std::unique_ptr<net::TcpConnect> connecting;
     Value onData;
+    Value onHead;           ///< node:http: takes the head of a request (httpHeads)
+    Value bufferProto;      ///< its prototype for the bytes behind the head
+    std::size_t maxHead = 0;
     Value respQueue;        ///< Bun.redis: the replies in a read settle its commands here (resp.hpp)
     bool respHeld = false;  ///< the JavaScript holds bytes of a reply not complete: it reads what comes
     bool reading = false, paused = false, readPending = false;
@@ -104,14 +167,152 @@ struct Server
     http::internal::TlsContext tls;  ///< set: each accepted connection speaks TLS as its server
 };
 
+/// Why a TLS connection ended, as "CODE\nmessage" in the form of Bun's errors; empty: not by TLS.
+std::string tlsFailure(const http::internal::TlsStream& tls)
+{
+    unsigned long number = 0;
+    std::string reason = tls.failure(&number);
+    if (reason.empty())
+        return {};
+    if (reason == "certificate verify failed") {
+        const http::TlsDetails details = tls.details();
+        if (!details.verifyCode.empty())
+            return details.verifyCode + "\n" + details.verifyReason;
+    }
+    for (char& c : reason)
+        c = c == ' ' || c == '-' ? '_' : c >= 'a' && c <= 'z' ? char(c - 32) : c;
+    if (reason.compare(0, 13, "TLSV13_ALERT_") == 0)
+        reason.replace(0, 13, "TLSV1_ALERT_");
+    char head[32];
+    std::snprintf(head, sizeof head, "error:%08lx", 0x10000000ul | (number & 0xfff));
+    return "ERR_SSL_" + reason + "\n" + head + ":SSL routines:OPENSSL_internal:" + reason;
+}
+
 struct NetState
 {
     Runtime& rt;
-    http::internal::TlsContext secure, insecure;  ///< client contexts, made when first needed
+    std::map<std::string, http::internal::TlsContext> contexts;  ///< by their settings (contextFor)
     std::map<double, std::shared_ptr<Sock>> sockets;
     std::map<double, std::unique_ptr<Server>> servers;
     double next = 1;
+    std::string out;  ///< the bytes of writeParts; kept for its room
+    http::HttpParser parser;  ///< of readHead
+    http::HttpRequest request;
+    std::string lines;
+    std::string lastMethod, lastTarget;  ///< of the head before, with their strings: most heads have them again
+    Value lastMethodValue, lastTargetValue;
     explicit NetState(Runtime& r) : rt(r) {}
+
+    /// Reads the head at the start of `bytes`. Its target is in `request`; its headers are in `lines`: name, value, name,
+    /// ... with a line feed between, which no header holds. JavaScript takes them apart when the program asks for them.
+    Head readHead(std::string_view bytes, std::size_t maxBytes)
+    {
+        Head head;
+        const std::size_t end = bytes.find("\r\n\r\n");
+        if (end != std::string_view::npos)
+            bytes = bytes.substr(0, end + 4);
+        parser.reset();
+        parser.setMaxHeaderBytes(maxBytes);
+        parser.setMaxBodyBytes(SIZE_MAX);
+        std::size_t consumed = 0;
+        if (parser.parse(bytes, consumed, request, head.why) == http::ParseStatus::Error) {
+            head.error = parser.errorStatus();
+            return head;
+        }
+        if (parser.inHead())
+            return head;
+        for (const char ch : request.rawTarget)
+            if (static_cast<unsigned char>(ch) >= 0x80) {
+                head.error = 400;
+                head.why = "invalid request target";
+                return head;
+            }
+        lines.clear();
+        head.flags = (request.versionMinor ? 1 : 0) | (request.keepAlive ? 2 : 0);
+        for (const auto& [name, value] : request.headers.items()) {
+            if (!lines.empty())
+                lines += '\n';
+            const std::size_t at = lines.size();
+            lines += name;
+            for (std::size_t i = at; i < lines.size(); ++i)
+                lines[i] = lines[i] >= 'A' && lines[i] <= 'Z' ? char(lines[i] + 32) : lines[i];
+            const std::string_view lower = std::string_view(lines).substr(at);
+            if (lower == "content-length")
+                head.length = std::strtod(std::string(value).c_str(), nullptr);
+            else if (lower == "transfer-encoding")
+                head.flags |= 4;
+            else if (lower == "upgrade")
+                head.flags |= 8;
+            else if (lower == "expect")
+                head.flags |= 16;
+            lines += '\n';
+            lines += value;
+        }
+        head.size = bytes.size();
+        head.method = bytes.substr(0, bytes.find(' '));
+        return head;
+    }
+    const Value& methodText(const Head& head)
+    {
+        if (!lastMethodValue.isString() || lastMethod != head.method) {
+            lastMethod = head.method;
+            lastMethodValue = rt.context().str(lastMethod);
+        }
+        return lastMethodValue;
+    }
+    const Value& targetText()
+    {
+        if (!lastTargetValue.isString() || lastTarget != request.rawTarget) {
+            lastTarget = request.rawTarget;
+            lastTargetValue = rt.context().str(lastTarget);
+        }
+        return lastTargetValue;
+    }
+    /// Text as latin1, as Node reads it. (Short ASCII is made as data: see Serve::call.)
+    Value linesText()
+    {
+        const bool ascii = std::none_of(lines.begin(), lines.end(), [](char ch) { return static_cast<unsigned char>(ch) >= 0x80; });
+        return ascii && lines.size() <= 64 ? rt.context().text(lines)
+             : rt.context().strFill8(lines.size(), [this](std::uint8_t* to) { std::memcpy(to, lines.data(), lines.size()); });
+    }
+    /// Gives a head that came in one piece to the socket's onHead, with no byte array between. False: it is not such a
+    /// head, or JavaScript does not take one now (it answers a request, or it holds bytes): the bytes go to onData.
+    bool giveHead(Sock& sock, std::string_view bytes)
+    {
+        if (bytes.empty() || bytes[0] < 'A' || bytes[0] > 'Z')
+            return false;
+        const Head head = readHead(bytes, sock.maxHead);
+        if (head.size == 0)
+            return false;
+        Value rest = Value::null();
+        if (head.size < bytes.size()) {
+            rest = rt.context().newUint8ArrayUncleared(bytes.size() - head.size, sock.bufferProto);
+            std::memcpy(rest.bytes().data, bytes.data() + head.size, bytes.size() - head.size);
+        }
+        const Value args[] = {methodText(head), targetText(), Value(head.flags), linesText(), Value(head.length), rest, Value(double(bytes.size()))};
+        return rt.callback(sock.onHead, args, std::size(args)).toBool();
+    }
+
+    /// The context of these settings, made once. Throws std::runtime_error.
+    http::internal::TlsContext contextFor(const Value& settings, bool server)
+    {
+        const http::TlsSettings s = tlsSettingsOf(settings);
+        std::string key = server ? "s" : "c";
+        for (const std::string* part : {&s.certificate, &s.privateKey, &s.passphrase, &s.ca, &s.extraCa, &s.ciphers, &s.groups})
+            key += std::to_string(part->size()) + ":" + *part;
+        for (const int part : {s.minVersion, s.maxVersion, int(s.verify)})
+            key += std::to_string(part) + ",";
+        for (const std::string& name : s.protocols)
+            key += std::to_string(name.size()) + ":" + name;
+        const auto it = contexts.find(key);
+        if (it != contexts.end())
+            return it->second;
+        auto made = server ? http::internal::makeServerTlsContext(s) : http::internal::makeClientTlsContext(s);
+        if (contexts.size() >= 64)  // the connections keep theirs
+            contexts.clear();
+        contexts.emplace(std::move(key), made);
+        return made;
+    }
 
     void hold(bool& refHeld)
     {
@@ -143,6 +344,8 @@ struct NetState
             s->conn->close();
         letGo(s->refHeld);
         s->onData = Value();
+        s->onHead = Value();
+        s->bufferProto = Value();
         s->respQueue = Value();
         s->writes.clear();
     }
@@ -171,12 +374,10 @@ struct NetState
                 return;
             }
             if (!r.ok) {
-                if (sock->tls && sock->verifies) {
-                    const std::string why = sock->tls->verifyError();
-                    if (!why.empty()) {
-                        rt.callback(sock->onData, {ctx.str("certificate verify failed: " + why)});
-                        return;
-                    }
+                const std::string why = sock->tls ? tlsFailure(*sock->tls) : std::string();
+                if (!why.empty()) {
+                    rt.callback(sock->onData, {ctx.str(why)});
+                    return;
                 }
                 rt.callback(sock->onData, {Value(-(r.errorCode ? r.errorCode : ECONNRESET))});
                 return;
@@ -196,6 +397,10 @@ struct NetState
                     readMore(id);
                     return;
                 }
+            }
+            if (sock->maxHead > 0 && giveHead(*sock, std::string_view(reinterpret_cast<const char*>(r.data), r.bytes))) {
+                readMore(id);
+                return;
             }
             Value chunk = ctx.newUint8Array(r.bytes - used);
             std::memcpy(chunk.bytes().data, reinterpret_cast<const char*>(r.data) + used, r.bytes - used);
@@ -226,8 +431,22 @@ struct NetState
                 err = socketError();
             }
             Value done = w.done;
+            int* const result = w.result;
             s.writes.pop_front();
-            rt.callback(done, {Value(err)});
+            if (result)
+                *result = err;
+            else
+                rt.callback(done, {Value(err)});
+            // The close dropped a read that waited: nothing more comes, and the JavaScript learns it.
+            const auto still = sockets.find(id);
+            if (still != sockets.end() && still->second->tls && still->second->readPending) {
+                still->second->reading = still->second->readPending = false;
+                rt.loop().tryPost([this, id] {
+                    const auto at = sockets.find(id);
+                    if (at != sockets.end())
+                        rt.callback(at->second->onData, {Value::null()});
+                });
+            }
             writeNext(id);
             return;
         }
@@ -240,10 +459,14 @@ struct NetState
             sock->writing = false;
             Value done = sock->writes.front().done;
             const bool quiet = sock->writes.front().quiet;
+            int* const result = sock->writes.front().result;
             sock->writes.pop_front();
+            const int err = r.ok ? 0 : (r.errorCode ? r.errorCode : EPIPE);
             // A quiet write (a client's command) calls back only when it failed.
-            if (!quiet || !r.ok)
-                rt.callback(done, {Value(r.ok ? 0 : (r.errorCode ? r.errorCode : EPIPE))});
+            if (result)
+                *result = err;
+            else if (!quiet || !r.ok)
+                rt.callback(done, {Value(err)});
             writeNext(id);
         };
         const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data());
@@ -269,6 +492,22 @@ struct NetState
             s.tls->asyncWrite(data, w.bytes.size(), std::move(onWritten));
         else
             s.conn->asyncWrite(data, w.bytes.size(), std::move(onWritten));
+    }
+
+    /// Queues a write. What completes at once gives its error (0: none) as the result, not by 'done': a callback would
+    /// run the jobs in the middle of the program's code. Otherwise true, and 'done' comes later.
+    Value write(double id, Write w)
+    {
+        const std::shared_ptr<Sock> sock = sockets.at(id);
+        int result = -1;
+        w.result = &result;
+        sock->writes.push_back(std::move(w));
+        writeNext(id);
+        if (result >= 0)
+            return Value(result);
+        if (!sock->writes.empty())
+            sock->writes.back().result = nullptr;
+        return Value(true);
     }
 
     double adopt(int fd)
@@ -308,6 +547,7 @@ void installNetNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("net", n);
     rt.atShutdown([st] {
+        st->lastMethodValue = st->lastTargetValue = Value();
         for (auto& [id, s] : st->sockets) {
             if (s->connecting)
                 s->connecting->cancel();
@@ -394,8 +634,7 @@ void installNetNatives(Runtime& rt, Value& native)
         const Value tls = ci.arg(3);
         if (tls.isObject()) {
             try {
-                server->tls = http::internal::makeTlsContextFromPem(tls.get("cert").toString(), tls.get("key").toString(),
-                                                                    tls.get("passphrase").isString() ? tls.get("passphrase").toString() : std::string());
+                server->tls = st->contextFor(tls, true);
             } catch (const std::exception& e) {
                 return st->rt.context().array({Value(-1), st->rt.context().str(e.what())});
             }
@@ -438,6 +677,27 @@ void installNetNatives(Runtime& rt, Value& native)
         st->readMore(id);
         return Value(true);
     }, 2);
+    def(ctx, n, "httpHeads", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end()) {
+            it->second->onHead = ci.arg(1);
+            it->second->bufferProto = ci.arg(3);
+            it->second->maxHead = ci.arg(1).isFunction() ? std::size_t(ci.arg(2).toDouble()) : 0;
+        }
+        return Value::undefined();
+    }, 4);
+    // The head of a request: null when it is not all there, [status, message] for an error, or [bytes of the head, method,
+    // target, flags (Head::flags), headers (NetState::readHead), Content-Length].
+    def(ctx, n, "parseHead", [st](CallInfo& ci) -> Value {
+        script::Context& c = st->rt.context();
+        const Value::Bytes b = ci.arg(0).bytes();
+        const Head head = st->readHead(std::string_view(reinterpret_cast<const char*>(b.data), b.size), std::size_t(ci.arg(1).toDouble()));
+        if (head.error)
+            return c.array({Value(head.error), c.str(head.why)});
+        if (head.size == 0)
+            return Value::null();
+        return c.array({Value(double(head.size)), st->methodText(head), st->targetText(), Value(head.flags), st->linesText(), Value(head.length)});
+    }, 2);
     def(ctx, n, "pause", [st](CallInfo& ci) -> Value {
         const auto it = st->sockets.find(ci.arg(0).toDouble());
         if (it != st->sockets.end())
@@ -468,10 +728,40 @@ void installNetNatives(Runtime& rt, Value& native)
         }
         w.done = ci.arg(2);
         w.quiet = ci.arg(3).toBool();
+        if (!w.quiet)
+            return st->write(id, std::move(w));
         it->second->writes.push_back(std::move(w));
         st->writeNext(id);
         return Value(true);
     }, 4);
+    def(ctx, n, "writeParts", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(EPIPE);
+        std::string& out = st->out;
+        out.clear();
+        appendLatin1(out, ci.arg(1));
+        const Value body = ci.arg(2);
+        if (body.isString()) {
+            appendUtf8(out, body);
+        } else if (!body.isNullish()) {
+            const Value::Bytes b = body.bytes();
+            out.append(reinterpret_cast<const char*>(b.data), b.size);
+        }
+        appendLatin1(out, ci.arg(3));
+        // Most often nothing waits and the socket takes it all.
+        Sock& s = *it->second;
+        std::size_t sent = 0;
+        if (s.conn && !s.tls && !s.writing && s.writes.empty())
+            sent = s.conn->tryWrite(reinterpret_cast<const unsigned char*>(out.data()), out.size(), nullptr, 0);
+        if (sent == out.size())
+            return Value(0);
+        Write w;
+        w.bytes.assign(out, sent);
+        w.done = ci.arg(4);
+        return st->write(id, std::move(w));
+    }, 5);
     // Bun.redis. respRead(socketId, queue): the replies read settle the commands of 'queue'. respHold(socketId, on):
     // while on, the bytes read go to onData as they are. respWrite(socketId, list, done): a turn's commands,
     // [name, args, ...]; done(error) only when the write failed.
@@ -508,9 +798,7 @@ void installNetNatives(Runtime& rt, Value& native)
         Write w;
         w.shutdown = true;
         w.done = ci.arg(1);
-        it->second->writes.push_back(std::move(w));
-        st->writeNext(id);
-        return Value(true);
+        return st->write(id, std::move(w));
     }, 2);
     def(ctx, n, "close", [st](CallInfo& ci) -> Value {
         st->closeSocket(ci.arg(0).toDouble());
@@ -573,21 +861,127 @@ void installNetNatives(Runtime& rt, Value& native)
         }
         if (s.writing)
             return st->rt.context().str("the socket is busy writing: TLS starts once the writes are done");
-        const bool insecure = ci.arg(2).toBool();
+        const bool asServer = ci.arg(3).toBool();
         try {
-            http::internal::TlsContext& context = insecure ? st->insecure : st->secure;
-            if (!context)
-                context = http::internal::makeClientTlsContext(!insecure, std::string());
             std::string name = ci.arg(1).isString() ? ci.arg(1).toString() : std::string();
-            if (name.empty())
+            if (asServer)
+                name.clear();
+            else if (name.empty())
                 name = "localhost";
-            s.tls = std::make_shared<http::internal::TlsStream>(s.conn, context, name);
-            s.verifies = !insecure;
+            s.tls = std::make_shared<http::internal::TlsStream>(s.conn, st->contextFor(ci.arg(2), asServer), name, false);
+            if (ci.arg(4).isFunction())
+                s.tls->onSession([st, hook = ci.arg(4)](const std::string& session) {
+                    Value bytes = st->rt.context().newUint8Array(session.size());
+                    std::memcpy(bytes.bytes().data, session.data(), session.size());
+                    st->rt.callback(hook, {bytes});
+                });
+            if (ci.arg(5).isObject()) {
+                const Value::Bytes b = ci.arg(5).bytes();
+                s.tls->resume(std::string(reinterpret_cast<const char*>(b.data), b.size));
+            }
         } catch (const std::exception& e) {
             return st->rt.context().str(e.what());
         }
         return Value(true);
-    }, 3);
+    }, 6);
+    def(ctx, n, "tlsCheck", [st](CallInfo& ci) -> Value {
+        try {
+            st->contextFor(ci.arg(0), ci.arg(1).toBool());
+        } catch (const std::exception& e) {
+            return st->rt.context().str(e.what());
+        }
+        return st->rt.context().str("");
+    }, 2);
+    def(ctx, n, "tlsInfo", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it == st->sockets.end() || !it->second->tls)
+            return Value::null();
+        script::Context& c = st->rt.context();
+        const http::TlsDetails d = it->second->tls->details();
+        const auto bytes = [&c](const std::string& text) {
+            Value out = c.newUint8Array(text.size());
+            if (!text.empty())
+                std::memcpy(out.bytes().data, text.data(), text.size());
+            return out;
+        };
+        std::vector<Value> peer;
+        for (const std::string& der : d.peer)
+            peer.push_back(bytes(der));
+        Value o = c.object();
+        o.set("version", c.str(d.version));
+        o.set("cipher", c.str(d.cipher));
+        o.set("standardName", c.str(d.cipherStandardName));
+        o.set("protocol", c.str(d.protocol));
+        o.set("serverName", c.str(d.serverName));
+        o.set("verifyCode", c.str(d.verifyCode));
+        o.set("verifyReason", c.str(d.verifyReason));
+        o.set("nameChecked", Value(d.nameChecked));
+        o.set("peer", c.array(peer));
+        o.set("own", d.own.empty() ? Value::null() : bytes(d.own));
+        o.set("keyType", c.str(d.keyType));
+        o.set("keyName", c.str(d.keyName));
+        o.set("keyBits", Value(d.keyBits));
+        o.set("resumed", Value(d.resumed));
+        return o;
+    }, 1);
+    def(ctx, n, "tlsNames", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it == st->sockets.end() || !it->second->tls)
+            return Value(false);
+        it->second->tls->onServerName([st, hook = ci.arg(1)](const std::string& name) {
+            st->rt.callback(hook, {st->rt.context().str(name)});
+        });
+        return Value(true);
+    }, 2);
+    def(ctx, n, "tlsUse", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it == st->sockets.end() || !it->second->tls)
+            return st->rt.context().str("");
+        try {
+            const std::shared_ptr<http::internal::TlsStream> tls = it->second->tls;
+            tls->useCertificate(ci.arg(1).isObject() ? st->contextFor(ci.arg(1), true) : http::internal::TlsContext{});
+        } catch (const std::exception& e) {
+            return st->rt.context().str(e.what());
+        }
+        return st->rt.context().str("");
+    }, 2);
+    def(ctx, n, "readPfx", [st](CallInfo& ci) -> Value {
+#if defined(HTTP_TLS_SCHANNEL)
+        (void)ci;
+        return Value::null();
+#else
+        const Value::Bytes b = ci.arg(0).bytes();
+        const auto* at = reinterpret_cast<const unsigned char*>(b.data);
+        std::unique_ptr<PKCS12, decltype(&PKCS12_free)> pfx(d2i_PKCS12(nullptr, &at, long(b.size)), PKCS12_free);
+        EVP_PKEY* key = nullptr;
+        X509* leaf = nullptr;
+        STACK_OF(X509)* others = nullptr;
+        const std::string pass = ci.arg(1).isString() ? ci.arg(1).toString() : std::string();
+        const bool ok = pfx && PKCS12_parse(pfx.get(), pass.c_str(), &key, &leaf, &others) == 1;
+        ERR_clear_error();
+        const auto text = [](auto&& write) {
+            std::unique_ptr<BIO, decltype(&BIO_free)> out(BIO_new(BIO_s_mem()), BIO_free);
+            write(out.get());
+            char* data = nullptr;
+            const long size = BIO_get_mem_data(out.get(), &data);
+            return std::string(data, std::size_t(size));
+        };
+        Value result = Value::null();
+        if (ok) {
+            script::Context& c = st->rt.context();
+            result = c.array({c.str(text([&](BIO* out) { if (leaf) PEM_write_bio_X509(out, leaf); })),
+                              c.str(text([&](BIO* out) { if (key) PEM_write_bio_PKCS8PrivateKey(out, key, nullptr, nullptr, 0, nullptr, nullptr); })),
+                              c.str(text([&](BIO* out) {
+                                  for (int i = 0; others && i < sk_X509_num(others); ++i)
+                                      PEM_write_bio_X509(out, sk_X509_value(others, i));
+                              }))});
+        }
+        EVP_PKEY_free(key);
+        X509_free(leaf);
+        sk_X509_pop_free(others, X509_free);
+        return result;
+#endif
+    }, 2);
     def(ctx, n, "setNoDelay", [st](CallInfo& ci) -> Value {
         const auto it = st->sockets.find(ci.arg(0).toDouble());
         if (it != st->sockets.end() && it->second->conn) {

@@ -60,9 +60,9 @@ for t in *.js *.cjs *.mjs *.ts *.jsx *.tsx; do
         fail=$((fail + 1))
     fi
 done
-# pechka test over tests/bun_test (timings left out).
+# pechka test over tests/bun_test (timings left out; under an agent it would print the failures only).
 n=$((n + 1))
-actual=$(cd ../bun_test && "$PECHKA" test </dev/null 2>&1 | sed -E 's/ \[[0-9.]+ms\]//'; echo "exit $?")
+actual=$(cd ../bun_test && env -u CLAUDECODE -u AGENT -u REPL_ID -u CI "$PECHKA" test </dev/null 2>&1 | sed -E -e 's/ \[[0-9.]+ms\]//' -e 's/^(pechka test) v[^ ]*/\1/' -e "s|$(cd ../bun_test && pwd)/|<tests>/|g"; echo "exit $?")
 if [ "$actual" != "$(cat ../bun_test/expected.out)" ]; then
     echo "FAIL pechka test"
     printf '%s\n' "$actual" | diff ../bun_test/expected.out - | head -20

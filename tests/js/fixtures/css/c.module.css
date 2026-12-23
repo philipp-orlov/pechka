@@ -1,0 +1,1 @@
+.ext { color: red } .extb { composes: ext }
