@@ -141,6 +141,10 @@ void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVer
 bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, std::vector<BundleModule>& out,
                  std::string& why);
 
+/// Whether a source can have a call of import.meta.glob (the rule of `mayCall` in js/internal/import_glob.js): `import.meta`,
+/// and the word `glob` at most 200 bytes after a word `meta`.
+bool mayCallGlob(std::string_view source);
+
 /// `source` of the file `path` with `prefix` in front (a pragma; after a `#!` line), printed as `transpile` does. False,
 /// with `error`, when the file cannot be read or printed.
 /// `text`: the source, when it is not the file's own. A file with calls of import.meta.glob fails with the error

@@ -51,20 +51,36 @@ servers look more alike than they are.
 
 In five more runs of `http_post.mjs` the median was 151,000 for pechka and 145,000 for Bun.
 
-## Linux arm64: pechka
+## Linux arm64: pechka and Bun 1.5.0
 
-2026-12-06, 20 cores (Cortex-X925 at cpus 5-9 and 15-19, Cortex-A725 at the others), Release build, pechka with libscript
-83a9ce0, libhttp da5be52 and libcore 1c615d9. The server runs on cpus 15-19 and the load on cpus 0-14. Each figure is the
-best of two runs. Bun 1.5 was not measured there yet.
+2026-12-23, 20 cores (Cortex-X925 at cpus 5-9 and 15-19, Cortex-A725 at the others), Release build, pechka 46f1816 with
+libscript 35b8531, libhttp c7aa4ee and libcore 850e236. The server runs on cpus 15-19 and the load on cpus 0-14, with a
+thread for each connection. Each figure is the better of two runs.
 
-| Server | 32 connections: requests/s, MB, CPU | 64 connections: requests/s, MB, CPU | one core, 32 connections: requests/s, MB |
-|---|--:|--:|--:|
-| `hello.mjs` | 519,000, 15, 10.4 s | 756,000, 15, 14.3 s | 162,000, 14 |
-| `json.mjs` | 407,000, 16, 9.2 s | 507,000, 16, 11.1 s | 156,000, 15 |
-| `static.mjs` | 918,000, 13, 15.0 s | 948,000, 13, 15.0 s | 180,000, 12 |
+| Server | | 32 connections: requests/s, MB, CPU | 64 connections: requests/s, MB, CPU | one core, 32 connections: requests/s, MB |
+|---|---|--:|--:|--:|
+| `hello.mjs` | pechka | 581,000, 20, 10.5 s | 836,000, 20, 14.5 s | 200,000, 19 |
+| | Bun | 171,000, 27, 3.0 s | 196,000, 27, 3.0 s | 173,000, 27 |
+| `json.mjs` | pechka | 442,000, 21, 9.4 s | 569,000, 21, 11.9 s | 164,000, 20 |
+| | Bun | 165,000, 29, 3.0 s | 166,000, 29, 3.0 s | 179,000, 29 |
+| `static.mjs` | pechka | 1,019,000, 17, 15.0 s | 1,049,000, 17, 14.9 s | 206,000, 17 |
+| | Bun | 180,000, 15, 3.0 s | 188,000, 15, 3.0 s | 189,000, 15 |
 
-Memory over time: 22.6 million requests at 754,000 requests/s (64 connections, 30 s). The resident size stays at 15.8
-MB from the first sample to the last (22.8 MB on 2026-11-30).
+`node:http`, 32 connections, both runs (requests/s). pechka uses 3.0 s of CPU time and 23 to 25 MB, Bun 3.2 s and 62 to 71
+MB.
+
+| Server | pechka | Bun 1.5.0 |
+|---|--:|--:|
+| `http_hello.mjs` | 150,000, 155,000 | 170,000, 154,000 |
+| `http_json.mjs` | 139,000, 145,000 | 153,000, 150,000 |
+| `http_write.mjs` | 139,000, 162,000 | 164,000, 171,000 |
+| `http_body.mjs` | 130,000, 141,000 | 170,000, 167,000 |
+| `http_post.mjs` | 130,000, 144,000 | 154,000, 144,000 |
+| `http_body.mjs`, `BODY=100` | 128,000, 126,000 | 138,000, 143,000 |
+| `http_post.mjs`, `BODY=100` | 126,000, 116,000 | 158,000, 120,000 |
+
+Memory over time: 24.9 million requests at 831,000 requests/s (64 connections, 30 s). The resident size stays at 21.1
+MB from the first sample to the last (15.8 MB on 2026-12-06).
 
 ## How a request is served
 

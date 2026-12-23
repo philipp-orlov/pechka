@@ -43,8 +43,10 @@ int main(int argc, char** argv)
         try {
             script::ModuleInfo info;
             info.hostScope = true;  // a script's `class Error` or `let Map` is none of these sources' business
+            // Not lazy: the engine leaves the functions of a source of 64 KB or more to their first call, and the image would
+            // hold them without code.
             const script::Assembly a = ctx.compileModule(std::string_view(s.data, s.size), embed::moduleName(s.name), info,
-                                                         embed::moduleParams(s.name), script::Language::JavaScript);
+                                                         embed::moduleParams(s.name), script::Language::JavaScript, /*lazy=*/false);
             // An ES module needs its ModuleInfo, which an image does not hold: the sources are scripts.
             if (!info.isModule)
                 image = a.serialize();

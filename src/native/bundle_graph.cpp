@@ -16,6 +16,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <atomic>
 #include <condition_variable>
@@ -1478,6 +1479,42 @@ void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVer
         names(0, false);
 }
 
+bool mayCallGlob(std::string_view source)
+{
+    constexpr std::size_t kNone = std::string_view::npos;
+    const auto inWord = [source](std::size_t at) { return at < source.size() && (std::isalnum(static_cast<unsigned char>(source[at])) || source[at] == '_'); };
+    // The next `word` that is no part of a longer one.
+    const auto find = [&](std::string_view word, std::size_t from) {
+        std::size_t at = source.find(word, from);
+        while (at != kNone && ((at > 0 && inWord(at - 1)) || inWord(at + word.size())))
+            at = source.find(word, at + 1);
+        return at;
+    };
+    const auto skipSpace = [source](std::size_t at) {
+        while (at < source.size() && std::isspace(static_cast<unsigned char>(source[at])))
+            ++at;
+        return at;
+    };
+    std::size_t glob = find("glob", 0);
+    bool follows = false;
+    for (std::size_t meta = find("meta", 0); meta != kNone && glob != kNone && !follows; meta = find("meta", meta + 4)) {
+        if (glob < meta + 4)
+            glob = find("glob", meta + 4);
+        follows = glob != kNone && glob - (meta + 4) <= 200;
+    }
+    if (!follows)
+        return false;
+    for (std::size_t at = find("import", 0); at != kNone; at = find("import", at + 6)) {
+        const std::size_t dot = skipSpace(at + 6);
+        if (dot < source.size() && source[dot] == '.') {
+            const std::size_t meta = skipSpace(dot + 1);
+            if (source.compare(meta, 4, "meta") == 0 && !inWord(meta + 4))
+                return true;
+        }
+    }
+    return false;
+}
+
 bool transpileFile(const std::string& path, const std::string& prefix, const script::TranspileOptions& options,
                    script::TranspileResult& result, std::string& error, const std::string* text)
 {
@@ -1487,7 +1524,7 @@ bool transpileFile(const std::string& path, const std::string& prefix, const scr
     } else if (!readText(path, source)) {
         error = "cannot read " + path;
         return false;
-    } else if (const std::size_t meta = source.find("import.meta"); meta != std::string::npos && source.find("glob", meta) != std::string::npos) {
+    } else if (mayCallGlob(source)) {
         error = "import.meta.glob";
         return false;
     }
