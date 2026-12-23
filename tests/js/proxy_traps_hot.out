@@ -1,0 +1,18 @@
+first: 5000 4999
+replaced: 10000 -4999
+removed: 0 4999
+back: 5000 4999
+nullish: 0 4999
+no function: TypeError TypeError
+inherited: 5000
+prototype changed: 5001
+hidden: 5002
+none: 4999
+getter: 5000 4999
+handler is a proxy: set,5000 getOwnPropertyDescriptor,5000 defineProperty,5000 has,5000
+free: 1 false
+fixed: TypeError same value TypeError
+refused: 5000 false
+revoked: TypeError TypeError object
+function: 4999 true false function
+exit 0
