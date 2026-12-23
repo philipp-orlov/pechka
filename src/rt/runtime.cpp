@@ -45,6 +45,7 @@ script::Value sourceFunction(script::Context& ctx, std::size_t index)
         if (script::Assembly a = ctx.loadImage(image.data, image.size, text, name, /*bytesStay=*/true))  // static data
             return ctx.run(a);
     script::ModuleInfo info;
+    info.hostScope = true;  // (as in its image, tools/mkimage.cpp)
     return ctx.run(ctx.compileModule(text, name, info, embed::moduleParams(s.name), script::Language::JavaScript));
 }
 

@@ -1,0 +1,18 @@
+plain 60000
+target changed 180000
+trap changed 600000 200
+trap removed 180000
+not a proxy 70 NaN
+arguments 60000 [ "h2,3,true,a,true" ]
+read-only TypeError: 'get' on proxy: property is a read-only 
+read-only again TypeError: 'get' on proxy: property is a read-only 
+no getter TypeError: 'get' on proxy: property is a non-config
+same value 300000
+revoked TypeError: Cannot perform 'get' on a proxy that has
+throws RangeError: stop a 0
+replaces itself 60297
+several 240000
+nested 360000
+objects 240000
+chain 60000
+exit 0

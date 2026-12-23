@@ -788,6 +788,14 @@ How these got here, and what is left:
 pechka states what it has not reached. The figures are of 2026-12-22, macOS, against Bun 1.5.0, unless an item says
 something else.
 
+**Whole programs of pure JavaScript.** Over 51 programs of JetStream 3 (2026-12-23), Bun is 3.0 times as fast in later
+iterations, 2.2 times in the first iteration and 2.7 times over the whole run (geometric means; best of three rounds,
+20 iterations each). In later iterations it is ahead in all 51. In the first iteration pechka is ahead in two
+(gaussian-blur, base64). Nearest: base64 1.14, gaussian-blur 1.25, regex-dna 1.4, navier-stokes 1.6. Furthest:
+date-format-tofte 7.0, crypto-aes 6.3, splay 6.0, proxy-mobx 5.2, Basic 4.8, js-tokens 4.8, async-fs 4.7. The build of
+2026-12-22 (4a30612) was 3.4 times behind in later iterations. Some work is left in compiled code (a read that does not change stays in its
+loop), some in objects (each one is counted and freed alone; JSC frees in bulk).
+
 1. Buffers (base64, hex and UTF-8 of 32 MB, and 100,000 short Buffers): 42 ms and 221 MB, pechka 49 ms and 270 MB. The
    short `Buffer.from` calls take most of the difference: 4.3 ms, pechka 10.2 ms.
 2. gzip of data below 128 KB: 64 KB of text 93 us, pechka 142 us; 4 KB 5.8 us, pechka 7.9 us; 1 KB 2.2 us, pechka 3.8 us. Unpacking: gzip of 32 MB
@@ -819,7 +827,7 @@ something else.
 
    Small things a program does in its loops (`bench/extra/small_ops.mjs`), ns for each:
 
-   | Operation | pechka | Bun 1.5.0 | pechka, last commit |
+   | Operation | pechka | Bun 1.5.0 | pechka, before 2026-12-22 |
    |---|--:|--:|--:|
    | `[a, b] = [b, a]` | **0.6** | 5.3 | 9.2 |
    | `x % 1.5` | **1.0** | 10.2 | 10.2 |
@@ -833,11 +841,13 @@ something else.
    | `delete o.b` of a new object | 30 | **0.2** | 103 |
    | `String(i * 1.1)` | 34 | **21** | 1,027 |
    | `x.toPrecision(5)` | 217 | **49** | 3,329 |
-   | `date.getHours()` | 16 | **0.2** | 100 |
-   | `new Date(ms).getHours()` | 57 | **13** | 143 |
+   | `date.getHours()` | 5.9 | **0.2** | 100 |
+   | `new Date(ms).getHours()` | 51 | **13** | 143 |
 
-   Of 113 small kernels, pechka is ahead in 10 (last commit 7) and within 1.5 times of Bun in 35 (30). At the median Bun is
-   2.2 times as fast (2.5). `Proxy`, `Reflect`, `trim` and `replace` with a constant text, and `BigInt` are the furthest behind.
+   Of 113 small kernels, pechka is ahead in 10 and within 1.5 times of Bun in 37. At the median Bun is 2.1 times as fast.
+   `Reflect`, `Proxy`, and `trim` and `replace` with a constant text are the furthest behind. A `get` trap of a proxy takes
+   16 to 19 ns (Bun 0.8), a `set` trap 26 to 29 (0.7), `new Proxy` 115 (5.3). BigInts of 256 bits: a product 25 ns (Bun 7.3),
+   a sum 20 (5.1), a product modulo a prime 87 (17; Node 163).
 10. `structuredClone`: 100 objects with a Date and a Map 7.1 us, pechka 9.1 us; a small object 52 ns, pechka 99 ns.
 11. `HTMLRewriter` is JavaScript: 1 MB of HTML with 5,000 matches 1.4 ms, pechka 5.9 ms. An FFI call of `abs` takes 3.7
     ns, pechka 4.6 ns (15.4 ns in the last commit).

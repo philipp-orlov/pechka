@@ -1,0 +1,17 @@
+hidden numbernumber21
+intl 1,234.5
+dtf 1/1/1970
+temporal 2020-01-03
+events 1
+path b
+util { a: [ 1, 2, Map(1) { 1 => 2 } ] }
+headers 1
+url 1
+clone 1
+buffer 616263
+stream object
+assert ERR_ASSERTION
+sort 2,3,4
+crypto ca978112
+fetch hi
+exit 0

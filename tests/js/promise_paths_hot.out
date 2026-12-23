@@ -1,0 +1,141 @@
+resolved/nothing t1 t2 t3 t4 a=1 t5 end t6 end2 t7
+resolved/value t1 t2 t3 t4 a=1 t5 end t6 end2 t7
+resolved/object t1 t2 t3 t4 a=1 t5 end t6 end2 t7
+resolved/promise t1 t2 t3 t4 a=1 t5 end t6 end2 t7
+resolved/slow t1 t2 t3 t4 t5 a=1 t6 end t7 end2
+resolved/throws t1 t2 a!f t3 end b!f t4 end2 t5 t6 t7
+resolved/rejects t1 t2 t3 t4 a!r t5 end b!r t6 end2 t7
+resolved/thenable t1 t2 then t3 then t4 t5 a=1 t6 end t7 end2
+resolved/sub t1 t2 t3 t4 t5 t6 a=1 t7 end end2
+rejected/nothing t1 t2 t3 t4 a!no t5 end t6 end2 t7
+rejected/value t1 t2 t3 t4 a!no t5 end t6 end2 t7
+rejected/object t1 t2 t3 t4 a!no t5 end t6 end2 t7
+rejected/promise t1 t2 t3 t4 a!no t5 end t6 end2 t7
+rejected/slow t1 t2 t3 t4 t5 a!no t6 end t7 end2
+rejected/throws t1 t2 a!f t3 end b!f t4 end2 t5 t6 t7
+rejected/rejects t1 t2 t3 t4 a!r t5 end b!r t6 end2 t7
+rejected/thenable t1 t2 then t3 then t4 t5 a!no t6 end t7 end2
+rejected/sub t1 t2 t3 t4 t5 t6 a!no t7 end end2
+pending/nothing t1 t2 t3 t4 t5 a=2 t6 end t7 end2
+pending/value t1 t2 t3 t4 t5 a=2 t6 end t7 end2
+pending/object t1 t2 t3 t4 t5 a=2 t6 end t7 end2
+pending/promise t1 t2 t3 t4 t5 a=2 t6 end t7 end2
+pending/slow t1 t2 t3 t4 t5 t6 a=2 t7 end end2
+pending/throws t1 t2 t3 a!f t4 end b!f t5 end2 t6 t7
+pending/rejects t1 t2 t3 t4 t5 a!r t6 end b!r t7 end2
+pending/thenable t1 t2 t3 then t4 then t5 t6 a=2 t7 end end2
+pending/sub t1 t2 t3 t4 t5 t6 t7 a=2 end end2
+late/nothing t1 t2 t3 t4 t5 a!late t6 end t7 end2
+late/value t1 t2 t3 t4 t5 a!late t6 end t7 end2
+late/object t1 t2 t3 t4 t5 a!late t6 end t7 end2
+late/promise t1 t2 t3 t4 t5 a!late t6 end t7 end2
+late/slow t1 t2 t3 t4 t5 t6 a!late t7 end end2
+late/throws t1 t2 t3 a!f t4 end b!f t5 end2 t6 t7
+late/rejects t1 t2 t3 t4 t5 a!r t6 end b!r t7 end2
+late/thenable t1 t2 t3 then t4 then t5 t6 a!late t7 end end2
+late/sub t1 t2 t3 t4 t5 t6 t7 a!late end end2
+sub/nothing t1 t2 t3 t4 a=3 t5 end t6 end2 t7
+sub/value t1 t2 t3 t4 a=3 t5 end t6 end2 t7
+sub/object t1 t2 t3 t4 a=3 t5 end t6 end2 t7
+sub/promise t1 t2 t3 t4 t5 t6 a=3 t7 end end2
+sub/slow t1 t2 t3 t4 t5 t6 a=3 t7 end end2
+sub/throws t1 t2 a!f t3 end b!f t4 end2 t5 t6 t7
+sub/rejects t1 t2 t3 t4 t5 t6 a!r t7 end b!r end2
+sub/thenable t1 t2 then t3 then t4 t5 a=3 t6 end t7 end2
+sub/sub t1 t2 t3 t4 a=3 t5 end t6 end2 t7
+object/nothing t1 t2 t3 t4 a=obj t5 end t6 end2 t7
+object/value t1 t2 t3 t4 a=obj t5 end t6 end2 t7
+object/object t1 t2 t3 t4 a=obj t5 end t6 end2 t7
+object/promise t1 t2 t3 t4 a=obj t5 end t6 end2 t7
+object/slow t1 t2 t3 t4 t5 a=obj t6 end t7 end2
+object/throws t1 t2 a!f t3 end b!f t4 end2 t5 t6 t7
+object/rejects t1 t2 t3 t4 a!r t5 end b!r t6 end2 t7
+object/thenable t1 t2 then t3 then t4 t5 a=obj t6 end t7 end2
+object/sub t1 t2 t3 t4 t5 t6 a=obj t7 end end2
+plain/all/Promise/false t1 t2 =[1,"x",null] t3 t4 t5 t6
+plain/all/Sub/true t1 t2 =[1,"x",null] t3 t4 t5 t6
+plain/allSettled/Promise/false t1 t2 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":"x"},{"status":"fulfilled"}] t3 t4 t5 t6
+plain/allSettled/Sub/true t1 t2 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":"x"},{"status":"fulfilled"}] t3 t4 t5 t6
+plain/any/Promise/false t1 t2 =1 t3 t4 t5 t6
+plain/any/Sub/true t1 t2 =1 t3 t4 t5 t6
+plain/race/Promise/false t1 t2 =1 t3 t4 t5 t6
+plain/race/Sub/true t1 t2 =1 t3 t4 t5 t6
+mixed/all/Promise/false t1 t2 t3 =[1,2,3] t4 t5 t6
+mixed/all/Sub/true t1 t2 t3 t4 =[1,2,3] t5 t6
+mixed/allSettled/Promise/false t1 t2 t3 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":2},{"status":"fulfilled","value":3}] t4 t5 t6
+mixed/allSettled/Sub/true t1 t2 t3 t4 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":2},{"status":"fulfilled","value":3}] t5 t6
+mixed/any/Promise/false t1 t2 =1 t3 t4 t5 t6
+mixed/any/Sub/true t1 t2 =1 t3 t4 t5 t6
+mixed/race/Promise/false t1 t2 =1 t3 t4 t5 t6
+mixed/race/Sub/true t1 t2 =1 t3 t4 t5 t6
+rejects/all/Promise/false t1 t2 !"e1" t3 t4 t5 t6
+rejects/all/Sub/true t1 t2 t3 t4 !"e1" t5 t6
+rejects/allSettled/Promise/false t1 t2 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"e1"},{"status":"rejected","reason":"e2"}] t3 t4 t5 t6
+rejects/allSettled/Sub/true t1 t2 t3 t4 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"e1"},{"status":"rejected","reason":"e2"}] t5 t6
+rejects/any/Promise/false t1 t2 =1 t3 t4 t5 t6
+rejects/any/Sub/true t1 t2 t3 t4 =1 t5 t6
+rejects/race/Promise/false t1 t2 =1 t3 t4 t5 t6
+rejects/race/Sub/true t1 t2 t3 t4 =1 t5 t6
+thenables/all/Promise/false t1 then then t2 t3 =[1,2,3] t4 t5 t6
+thenables/all/Sub/true t1 then then t2 t3 =[1,2,3] t4 t5 t6
+thenables/allSettled/Promise/false t1 then then t2 t3 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":2},{"status":"fulfilled","value":3}] t4 t5 t6
+thenables/allSettled/Sub/true t1 then then t2 t3 =[{"status":"fulfilled","value":1},{"status":"fulfilled","value":2},{"status":"fulfilled","value":3}] t4 t5 t6
+thenables/any/Promise/false t1 then then t2 =2 t3 t4 t5 t6
+thenables/any/Sub/true t1 then then t2 =2 t3 t4 t5 t6
+thenables/race/Promise/false t1 then then t2 =2 t3 t4 t5 t6
+thenables/race/Sub/true t1 then then t2 =2 t3 t4 t5 t6
+bad/all/Promise/false t1 then t2 !"first" t3 t4 t5 t6
+bad/all/Sub/true t1 then t2 t3 !"second" t4 t5 t6
+bad/allSettled/Promise/false t1 then t2 t3 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"first"},{"status":"rejected","reason":"second"}] t4 t5 t6
+bad/allSettled/Sub/true t1 then t2 t3 t4 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"first"},{"status":"rejected","reason":"second"}] t5 t6
+bad/any/Promise/false t1 then t2 t3 =1 t4 t5 t6
+bad/any/Sub/true t1 then t2 t3 =1 t4 t5 t6
+bad/race/Promise/false t1 then t2 !"first" t3 t4 t5 t6
+bad/race/Sub/true t1 then t2 t3 =1 t4 t5 t6
+subs/all/Promise/false t1 t2 t3 t4 !"s" t5 t6
+subs/all/Sub/true t1 t2 !"s" t3 t4 t5 t6
+subs/allSettled/Promise/false t1 t2 t3 t4 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"s"}] t5 t6
+subs/allSettled/Sub/true t1 t2 =[{"status":"fulfilled","value":1},{"status":"rejected","reason":"s"}] t3 t4 t5 t6
+subs/any/Promise/false t1 t2 t3 t4 =1 t5 t6
+subs/any/Sub/true t1 t2 =1 t3 t4 t5 t6
+subs/race/Promise/false t1 t2 t3 t4 =1 t5 t6
+subs/race/Sub/true t1 t2 =1 t3 t4 t5 t6
+empty/all/Promise/false t1 =[] t2 t3 t4 t5 t6
+empty/all/Sub/true t1 =[] t2 t3 t4 t5 t6
+empty/allSettled/Promise/false t1 =[] t2 t3 t4 t5 t6
+empty/allSettled/Sub/true t1 =[] t2 t3 t4 t5 t6
+empty/any/Promise/false t1 !agg: t2 t3 t4 t5 t6
+empty/any/Sub/true t1 !agg: t2 t3 t4 t5 t6
+empty/race/Promise/false t1 t2 t3 t4 t5 t6
+empty/race/Sub/true t1 t2 t3 t4 t5 t6
+iterator/all/Promise/false t1 !"it" t2 t3 t4 t5 t6
+iterator/all/Sub/true t1 !"it" t2 t3 t4 t5 t6
+iterator/allSettled/Promise/false t1 !"it" t2 t3 t4 t5 t6
+iterator/allSettled/Sub/true t1 !"it" t2 t3 t4 t5 t6
+iterator/any/Promise/false t1 !"it" t2 t3 t4 t5 t6
+iterator/any/Sub/true t1 !"it" t2 t3 t4 t5 t6
+iterator/race/Promise/false t1 !"it" t2 t3 t4 t5 t6
+iterator/race/Sub/true t1 !"it" t2 t3 t4 t5 t6
+none/all/Promise/false t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/all/Sub/true t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/allSettled/Promise/false t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/allSettled/Sub/true t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/any/Promise/false t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/any/Sub/true t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/race/Promise/false t1 !"5 is not iterable" t2 t3 t4 t5 t6
+none/race/Sub/true t1 !"5 is not iterable" t2 t3 t4 t5 t6
+executor then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then then p=1
+executor p!x
+executor p=3
+executor p!early
+executor p=2
+executor p=2
+executor p=undefined
+executor p=5
+executor then p=6
+executor p!8
+patched then T T T T T T
+patched resolve R R R
+array then arr q=from array
+array q=1
+exit 0

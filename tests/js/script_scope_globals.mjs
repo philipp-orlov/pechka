@@ -1,0 +1,23 @@
+// A script's top-level `let`, `const` and `class` hide the globals of these names from scripts, not from pechka's own code.
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { String, Object: O, Uint8Array: U8, Date: D } = globalThis;
+const r = (n, f) => { try { console.log(n, f()); } catch (e) { console.log(n, 'THROWS', String(e && e.message || e).slice(0, 80)); } };
+vm.runInThisContext(`let Math = 1, Object = 2, Array = 3, Map = 4, Set = 5, Number = 6, String = 7, Symbol = 8, Promise = 9, RegExp = 10, Reflect = 11, JSON = 12, Date = 13, WeakMap = 14, Uint8Array = 15, TypeError = 16, Error = 17, Buffer = 18, URL = 19, process = 20, console2 = 21;`);
+r('hidden', () => typeof Map + typeof Error + vm.runInThisContext('Map + Error'));
+r('intl', () => new Intl.NumberFormat('en-US').format(1234.5));
+r('dtf', () => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).format(new D(0)));
+r('temporal', () => globalThis.Temporal ? Temporal.PlainDate.from('2020-01-02').add({ days: 1 }).toString() : 'none');
+r('events', () => { const E = require('events'); const e = new E(); let n = 0; e.on('x', () => n++); e.emit('x'); return n; });
+r('path', () => require('path').join('a', '..', 'b'));
+r('util', () => require('util').inspect({ a: [1, 2, new globalThis.Map([[1, 2]])] }));
+r('headers', () => new Headers({ a: '1' }).get('a'));
+r('url', () => new globalThis.URL('http://a/b?c=1').searchParams.get('c'));
+r('clone', () => structuredClone({ a: [1] }).a[0]);
+r('buffer', () => globalThis.Buffer.from('abc').toString('hex'));
+r('stream', () => typeof new (require('stream').PassThrough)());
+r('assert', () => { try { require('assert').deepStrictEqual({ a: 1 }, { a: 2 }); } catch (e) { return e.code; } });
+r('sort', () => [3, 1, 2].sort().map(x => x + 1).join());
+r('crypto', () => require('crypto').createHash('sha256').update('a').digest('hex').slice(0, 8));
+setTimeout(() => { fetch('data:text/plain,hi').then(x => x.text()).then(t => console.log('fetch', t), e => console.log('fetch THROWS', e.message)); }, 1);

@@ -42,6 +42,7 @@ int main(int argc, char** argv)
         std::vector<std::uint8_t> image;
         try {
             script::ModuleInfo info;
+            info.hostScope = true;  // a script's `class Error` or `let Map` is none of these sources' business
             const script::Assembly a = ctx.compileModule(std::string_view(s.data, s.size), embed::moduleName(s.name), info,
                                                          embed::moduleParams(s.name), script::Language::JavaScript);
             // An ES module needs its ModuleInfo, which an image does not hold: the sources are scripts.
