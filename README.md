@@ -711,15 +711,15 @@ How these got here, and what is left:
 
 ## 🔍 Where Bun is ahead
 
-pechka states what it has not reached. The figures are of 2026-12-23, against Bun 1.5.0, on the machine of
-[the numbers](#against-bun-15-and-tsc).
+pechka states what it has not reached. The figures are of 2026-12-23, those of whole programs of 2026-12-24,
+against Bun 1.5.0, on the machine of [the numbers](#against-bun-15-and-tsc).
 
-**Whole programs of pure JavaScript.** Over 49 programs of JetStream 3, Bun is 2.8 times as fast in later iterations, 2.3
+**Whole programs of pure JavaScript.** Over 49 programs of JetStream 3, Bun is 2.8 times as fast in later iterations, 2.2
 times in the first iteration and 2.5 times over the whole run (geometric means; best of four rounds; "later" is the
-median of the second half; pechka built with `tests/scripts/release_pgo.sh`, 2.8, 2.35 and 2.6 without it). In later
-iterations pechka is ahead in one (stanford-crypto-aes, 0.59 of Bun's time). In the first iteration it is ahead in two
-(gaussian-blur, stanford-crypto-aes). Nearest after these: navier-stokes 1.5, gaussian-blur 1.5, crypto 1.9, richards 2.0.
-Furthest: splay 5.4, async-fs 4.8, FlightPlanner 4.4, UniPoker 4.3, Air 4.2, raytrace-private-class-fields 4.0. Some work is left in compiled
+median of the second half; pechka built with `tests/scripts/release_pgo.sh`, 2.8, 2.3 and 2.6 without it). In later
+iterations pechka is ahead in none. In the first iteration it is ahead in two (gaussian-blur, stanford-crypto-aes).
+Nearest: stanford-crypto-aes 1.1 (Bun takes 4 to 28 ms from run to run, pechka 7), navier-stokes 1.5, gaussian-blur 1.5, crypto 1.9, bigint-noble-bls12-381 2.0, richards 2.0.
+Furthest: splay 5.6, js-tokens 4.8, Basic 4.6, Air 4.1, raytrace-private-class-fields 4.0, doxbee-async 4.0. Some work is left in compiled
 code (a read that does not change stays in its loop), some in objects (each one is counted and freed alone; JSC frees in
 bulk). The programs that load binary resources, and those of WebAssembly, are not among the 49.
 Bun's JavaScriptCore is faster than the one of Linux packages: against `jsc` 2.52.6 of Ubuntu's WebKitGTK, with both on one
