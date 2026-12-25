@@ -52,6 +52,7 @@
 #include "script/transpile.hpp"
 #include "script/zone.hpp"
 #include "sys/fs.hpp"
+#include "sys/proc.hpp"
 
 #if defined(_WIN32)
 #define environ _environ
@@ -282,6 +283,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, native, "gc", [&ctx](CallInfo&) -> Value {
         ctx.collectGarbage();
+        sys::trimHeap();  // what the cells held outside the engine's heap goes back to the system too
         return Value::undefined();
     });
 

@@ -56,7 +56,9 @@ let instrumented = false;
 try { instrumented = Number(/^VmSize:\s*(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'))[1]) > 1e9; } catch { }
 // Without what is tested here the three loops below keep 433, 25 and 43 MB; with it 0, 0 and 1 MB.
 const within = (grown) => instrumented || grown < 16 * 1024 * 1024;
-const settle = () => { if (globalThis.Bun) Bun.gc(true); else if (globalThis.gc) gc(); };
+const collect = () => { if (globalThis.Bun) Bun.gc(true); else if (globalThis.gc) gc(); };
+// The engine keeps the pages of freed blocks for a moment (250 ms, small ones up to a second), for the next to use.
+const settle = async () => { collect(); await new Promise((r) => setTimeout(r, 1100)); collect(); };
 
 // Values that go in and come out, and values that replace each other in one place: none stays behind.
 let sum = 0;
@@ -70,10 +72,10 @@ const round = (n) => {
   }
 };
 round(200000);
-settle();
+await settle();
 const before = rss();
 round(1500000);
-settle();
+await settle();
 console.log('externref churn', sum, within(rss() - before));
 
 // Instances that put their function in a table of the host's, one after another.
@@ -87,10 +89,10 @@ const link = (n) => {
   }
 };
 link(2000);
-settle();
+await settle();
 const mid = rss();
 link(20000);
-settle();
+await settle();
 console.log('linked instances', got, within(rss() - mid));
 // One table, many instances in turn: each takes the place of the one before.
 const shared = new WebAssembly.Table({ element: 'anyfunc', initial: 1 });
@@ -99,7 +101,7 @@ for (let i = 0; i < 20000; i++) {
   new WebAssembly.Instance(m, { env: { t: shared } });
   calls += shared.get(0)();
 }
-settle();
+await settle();
 console.log('one table', calls, within(rss() - mid));
 
 // ---- JavaScript functions that WebAssembly imports.
@@ -143,7 +145,7 @@ const check = (got, want) => { n++; if (got === want) ok++; else console.log('MI
   const t = new WebAssembly.Table({ element: 'anyfunc', initial: 1 });
   for (let i = 0; i < 300; i++) {
     (() => { new WebAssembly.Instance(mcaller, { env: { h: () => 100 + i, t } }); })();
-    if (i % 50 === 0) { settle(); junk(); settle(); }
+    if (i % 50 === 0) { collect(); junk(); collect(); }
     check(t.get(0)(), 100 + i);
   }
 }
@@ -152,7 +154,7 @@ const check = (got, want) => { n++; if (got === want) ok++; else console.log('MI
   const a = new WebAssembly.Instance(mo);
   for (let i = 0; i < 300; i++) {
     (() => { new WebAssembly.Instance(mcaller, { env: { h: () => 200 + i, t: a.exports.t } }); })();
-    if (i % 50 === 0) { settle(); junk(); settle(); }
+    if (i % 50 === 0) { collect(); junk(); collect(); }
     check(a.exports.call0(), 200 + i);
   }
 }
@@ -163,7 +165,7 @@ const check = (got, want) => { n++; if (got === want) ok++; else console.log('MI
     const h = (() => { const first = new WebAssembly.Instance(mc, { env: { h: () => 300 + i } }); return first.exports.h; })();
     later.push(new WebAssembly.Instance(mc, { env: { h } }));
   }
-  settle(); junk(); settle();
+  collect(); junk(); collect();
   for (let i = 0; i < later.length; i++) check(later[i].exports.run(), 300 + i);
 }
 // A global that holds a function, and a table element set from JavaScript.
@@ -177,12 +179,12 @@ const check = (got, want) => { n++; if (got === want) ok++; else console.log('MI
     t.set(1, f);
     tables.push(t);
   }
-  settle(); junk(); settle();
+  collect(); junk(); collect();
   for (let i = 0; i < globals.length; i++) { check(globals[i].value(), 400 + i); check(tables[i].get(1)(), 400 + i); }
   // What a place lets go of is no longer kept by it; what it takes instead is.
   const values = globals.map((g) => g.value);
   for (let i = 0; i < globals.length; i++) { globals[i].value = values[(i + 1) % values.length]; tables[i].set(1, null); }
-  settle(); junk(); settle();
+  collect(); junk(); collect();
   for (let i = 0; i < globals.length; i++) check(globals[i].value(), 400 + (i + 1) % globals.length);
 }
 console.log('kept', ok + '/' + n);
@@ -206,10 +208,10 @@ const cycles = (count) => {
   }
 };
 cycles(1000);
-settle();
+await settle();
 const level = rss();
 cycles(6000);
-settle();
+await settle();
 console.log('cycles', hits, within(rss() - level));
 
 // The same through an externref: an object in a table or a global that reaches the table, the global or the instance
@@ -235,7 +237,7 @@ const held = (count) => {
   }
 };
 held(1000);
-settle();
+await settle();
 const floor = rss();
 const stay = new WebAssembly.Instance(mrefs).exports;
 const many = new WebAssembly.Table({ element: 'externref', initial: 2000 });
@@ -243,11 +245,11 @@ for (let i = 0; i < 2000; i++) many.set(i, { n: i, text: 'v' + i });
 stay.setg({ n: -1 });
 stay.set(0, { n: -2 });
 held(6000);
-settle();
+await settle();
 let same = 0;
 for (let i = 0; i < 2000; i++) same += many.get(i).n === i && many.get(i).text === 'v' + i ? 1 : 0;
 for (let r = 0; r < 50; r++)
   for (let i = 0; i < 2000; i++) many.set(i, { n: r + i });
-settle();
+await settle();
 for (let i = 0; i < 2000; i++) same += many.get(i).n === 49 + i ? 1 : 0;
 console.log('externref cycles', found, within(rss() - floor), same, stay.g.value.n, stay.t.get(0).n, stay.swap(null).n, stay.g.value);
