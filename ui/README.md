@@ -16,7 +16,7 @@ One page, made with React and Vite. The tabs come from [web-ui-kit](../../web-ui
 | `src/data/tools.ts`, `src/data/apis.ts` | The text for each tool and API |
 | `src/data/figures.ts` | The benchmark figures, copied from the main README |
 | `src/tiles.tsx` | The painted tiles |
-| `src/styles.css` | The four themes (at the top) and the styles |
+| `src/styles.css` | The three themes (at the top) and the styles |
 
 ## After a change of pechka
 

@@ -4,8 +4,7 @@ import { useState } from 'react';
 export const glazes = [
   { id: 'white', name: 'White enamel' },
   { id: 'cobalt', name: 'Cobalt' },
-  { id: 'green', name: 'Green glaze' },
-  { id: 'ochre', name: 'Polychrome' },
+  { id: 'black', name: 'Black and blue' },
 ] as const;
 
 export type Glaze = (typeof glazes)[number]['id'];
