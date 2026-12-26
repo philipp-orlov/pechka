@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-// Each theme is a glaze that Slavic stove tiles had. With no choice, the setting of the system picks white or cobalt.
+// Each theme is a glaze that Slavic stove tiles had. With no choice, the setting of the system picks white or black.
 export const glazes = [
   { id: 'white', name: 'White enamel' },
   { id: 'cobalt', name: 'Cobalt' },
@@ -11,7 +11,7 @@ export type Glaze = (typeof glazes)[number]['id'];
 
 const KEY = 'pechka.glaze';
 
-const byDefault = (): Glaze => (matchMedia('(prefers-color-scheme: dark)').matches ? 'cobalt' : 'white');
+const byDefault = (): Glaze => (matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'white');
 
 function stored(): Glaze | undefined {
   try {
