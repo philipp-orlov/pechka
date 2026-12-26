@@ -1,0 +1,10 @@
+{
+  width: 256,
+  height: 256,
+  format: "png",
+}
+{
+  width: 64,
+  height: 64,
+  format: "jpeg",
+}

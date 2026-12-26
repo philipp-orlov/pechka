@@ -1,0 +1,24 @@
+{
+  stove: {
+    tiles: 18,
+    glaze: [ "cobalt", "white" ],
+  },
+}
+{
+  title: "pechka",
+  build: {
+    minify: true,
+  },
+}
+{
+  warm: true,
+  months: 6,
+}
+[
+  {
+    id: 1,
+  }, {
+    id: 2,
+  }
+]
+true

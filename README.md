@@ -17,7 +17,7 @@ runner in one executable. Link it as `bun`, and your projects, scripts and CI ke
 <a href="#-the-numbers">below</a>. Bun is faster at the start, in <code>node:http</code>, <code>install</code>, whole programs of pure
 JavaScript and other places: <a href="#-where-bun-is-ahead">the list</a>.</sub>
 
-Pechka (PETCH-ka) is Russian for a little stove: small, and it keeps the house warm for months.
+Pechka (PETCH-ka) is a Slavic word for a little stove: small, and it keeps the house warm for months.
 
 pechka runs your `Bun.serve` servers, your `bun:test` suites, Express, Koa and React on the server. It has every
 name of Bun 1.5.0's `Bun` object (118), all 157 of its globals, and all 76 of its built-in modules. It installs from

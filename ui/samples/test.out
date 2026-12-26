@@ -1,0 +1,11 @@
+pechka test v1.0.26.1205 (bun:test)
+
+basket.test.ts:
+(pass) adds up the prices [time]
+(pass) refuses a negative price [time]
+(pass) mocks are built in [time]
+
+ 3 pass
+ 0 fail
+ 3 expect() calls
+Ran 3 tests across 1 file. [time]
