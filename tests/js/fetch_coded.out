@@ -1,0 +1,12 @@
+one first 
+two first second
+twoparts first second
+zeros first 
+junk first 
+junkpart first 
+deflate zlib
+raw raw
+deflate junk zlib
+empty 
+headcut first 
+exit 0

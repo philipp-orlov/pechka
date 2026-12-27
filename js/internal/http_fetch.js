@@ -123,6 +123,7 @@ class Exchange {
         this.id = 0;
         this.incoming = null;  // the body of the response being received
         this.inflater = null;  // of a compressed body: inflated as it comes
+        this.inflated = false;  // a byte of it has come: a body of none is not compressed
         this.response = null;
         this.settled = false;
         this.answer = Promise.withResolvers();
@@ -130,6 +131,7 @@ class Exchange {
     cancel() { nclient.cancel(this.id, this.session); }
     /// A piece of a compressed body through the inflater; null after a bad one, which errors the body.
     inflate(chunk, flush) {
+        this.inflated = true;
         const out = native.zip.streamWrite(this.inflater, chunk, flush);
         if (!Array.isArray(out)) return out;
         const e = new Error(`Decompression error: ${out[1]}`);
@@ -146,7 +148,8 @@ function onReply(x, status, reason, flat, chunk, ended) {
     if (coding !== null) {
         const encoding = coding.trim().toLowerCase();
         if (encoding === 'gzip' || encoding === 'x-gzip' || encoding === 'deflate' || encoding === 'zstd' || encoding === 'br')
-            x.inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1);
+            x.inflater = native.zip.stream(false, encoding === 'deflate' ? 3 : encoding === 'zstd' ? 4 : encoding === 'br' ? 5 : 1,
+                undefined, undefined, undefined, undefined, undefined, null, null, true);
     }
     // The body's pieces are kept as they arrive; a stream is made of them only if the program asks for one.
     x.incoming = request.method === 'HEAD' || status === 204 || status === 304 ? null : new IncomingBody(x);
@@ -166,7 +169,7 @@ function onMore(x, chunk, ended) {
         if (chunk !== null && chunk.length) x.incoming.push(chunk);
     }
     if (!ended) return;
-    if (x.incoming !== null && x.inflater !== null) {
+    if (x.incoming !== null && x.inflater !== null && x.inflated) {
         const rest = x.inflate(null, 4);
         if (rest === null) return;
         if (rest.length) x.incoming.push(rest);

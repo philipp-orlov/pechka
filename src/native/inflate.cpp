@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <memory>
 
 namespace pechka {
 
@@ -16,6 +17,7 @@ static_assert(std::endian::native == std::endian::little);
 
 constexpr unsigned kMaxBits = 11;                     // of a table's index
 constexpr unsigned kMaxMatch = 258;
+constexpr unsigned kMostBits = 48;                    // of a length and its distance
 constexpr std::size_t kRead = 40;                     // what a round reads
 constexpr std::size_t kCopy = 32;                     // what a step of the fast loop copies at once
 constexpr std::size_t kSpare = 4 * (kMaxMatch + kCopy);  // the room that one round of the fast loop asks for
@@ -387,19 +389,40 @@ struct State
     return done ? 0 : e;
 }
 
+enum class Stop : std::uint8_t { End, Input, Room, Fault };
+
 struct Decoder
 {
     Codes codes;
+    // Where a stream that comes in parts goes on: in a block with these codes, in one with none that has so many bytes more, or at
+    // the begin of one.
+    const Codes* now = nullptr;
+    std::size_t stored = 0;
+    std::uint32_t pending = 0;  ///< the length whose distance comes next
+    unsigned skip = 0;          ///< the bits of the first byte that are done
+    bool final = false;         ///< this block is the last
+    const char* fault = "";
 
-    Inflated run(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t room) noexcept;
+    std::size_t used = 0;           ///< what `run` has read
+    std::uint8_t* made = nullptr;   ///< where its output ends
+
+    void restart() noexcept
+    {
+        now = nullptr;
+        stored = pending = skip = 0;
+        final = false;
+    }
+    /// Decodes to `out`; a match reaches back to `begin`. With `kParts` the input can end anywhere, and what the decoder could not
+    /// use yet comes again at the begin of the next part; there is room when `kSpare` bytes are left. Without, the stream is whole.
+    template <bool kParts>
+    Stop run(const std::uint8_t* data, std::size_t size, const std::uint8_t* begin, std::uint8_t* out, std::uint8_t* outEnd) noexcept;
 };
 
-Inflated Decoder::run(const std::uint8_t* const data, const std::size_t size, std::uint8_t* const begin, const std::size_t room) noexcept
+template <bool kParts>
+Stop Decoder::run(const std::uint8_t* const data, const std::size_t size, const std::uint8_t* const begin, std::uint8_t* out, std::uint8_t* const outEnd) noexcept
 {
     static constexpr std::uint8_t kOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
     const std::uint8_t *in = data, *inEnd = data + size;
-    std::uint8_t* out = begin;
-    std::uint8_t* const outEnd = begin + room;
     // The last bytes are read from a copy that zeros follow. `gone`: what was before it.
     std::uint8_t last[96] = {};
     std::size_t gone = 0;
@@ -431,133 +454,200 @@ Inflated Decoder::run(const std::uint8_t* const data, const std::size_t size, st
         drop(n);
         return v;
     };
-    // What was taken of the stream, in whole bytes.
-    const auto consumed = [&] { return (gone ? gone - 1 + std::size_t(in - last) : std::size_t(in - data)) - count / 8; };
-
-    for (bool final = false; !final;) {
-        if (!near())
-            return {};
+    // What was taken of the stream, in bits and in whole bytes.
+    const auto place = [&] { return 8 * (gone ? gone - 1 + std::size_t(in - last) : std::size_t(in - data)) - count; };
+    const auto consumed = [&] { return (place() + 7) / 8; };
+    const auto leave = [&](Stop why, std::size_t at) {
+        used = at / 8;
+        skip = at % 8;
+        made = out;
+        return why;
+    };
+    if (kParts && skip) {
+        if (!size)
+            return leave(Stop::Input, skip);
+        near();
         refill();
-        final = take(1);
-        const unsigned type = take(2);
-        if (type == 3)
-            return {};
-        if (type == 0) {
-            const std::size_t at = consumed();
-            if (at + 4 > size)
-                return {};
-            const std::size_t n = data[at] | data[at + 1] << 8;
-            if ((n ^ 0xFFFF) != std::size_t(data[at + 2] | data[at + 3] << 8) || n > size - at - 4 || n > std::size_t(outEnd - out))
-                return {};
-            std::memcpy(out, data + at + 4, n);
+        drop(skip);
+    }
+
+    while (now || stored || !final) {
+        if (stored) {
+            const std::size_t at = consumed(), n = std::min({stored, size - at, std::size_t(outEnd - out)});
+            std::memcpy(out, data + at, n);
             out += n;
-            in = data + at + 4 + n;
+            stored -= n;
+            in = data + at + n;
             inEnd = data + size;
             gone = held = count = 0;
             std::memset(last, 0, sizeof last);
+            if (stored)
+                return leave(at + n == size ? Stop::Input : Stop::Room, 8 * (at + n));
             continue;
         }
-        const Codes* now = &kFixed;
-        if (type == 2) {
-            const unsigned literals = take(5) + 257, distances = take(5) + 1, orders = take(4) + 4;
-            if (literals > 286 || distances > 30)
-                return {};
-            std::uint8_t runLength[19] = {}, length[286 + 30 + 144];
-            std::uint16_t names[286 + 30 + 8];
-            for (unsigned i = 0; i < orders; ++i) {
-                if (i == 13)
-                    refill();  // (19 lengths take 57 bits: 14 and 39 of the first 56)
-                runLength[kOrder[i]] = std::uint8_t(take(3));
-            }
+        if (!now) {
+            const std::size_t block = place();
+            // (With bits that are not there: the block is begun again with the next part.)
+            const auto wait = [&] {
+                final = false;
+                return kParts ? leave(Stop::Input, block) : Stop::Fault;
+            };
+            const auto bad = [&](const char* message) {
+                if (kParts && place() > 8 * size)
+                    return wait();
+                fault = message;
+                return Stop::Fault;
+            };
             if (!near())
-                return {};
-            Code<19> run;
-            Entry runTable[128];
-            unsigned used = 0;
-            for (unsigned k = 0; k < 19; ++k) {
-                names[used] = std::uint16_t(k);
-                used += runLength[k] != 0;
-            }
-            if (!run.make(runLength, names, used) || run.longest == 0 || (run.longest == 1 && run.count[1] == 1))
-                return {};
-            run.tabulate(runTable, 7, kRunEntries.data());
-            const unsigned all = literals + distances;
-            if (runTable[held & 127] & kAgain)
-                return {};
-            using Eight [[gnu::vector_size(16)]] = std::uint16_t;
-            used = 0;
-            for (unsigned i = 0, before = 0; i < all;) {
-                if (!near())
-                    return {};
-                refill();
-                // (Four take 56 bits at most.)
-                for (int k = 0; k < 4 && i < all; ++k) {
-                    const Entry e = runTable[held & 127];
-                    const unsigned n = unsigned(e >> 32) + unsigned(right(held & ~left(~std::uint64_t(0), e), e >> 8));
-                    before = e & kAgain ? before : e >> 16 & 15;
-                    held = right(held, e);
-                    count -= e & 63;
-                    const std::uint64_t eight = before * 0x0101010101010101u;
-                    std::memcpy(length + i, &eight, 8);
-                    for (unsigned at = 8; at < n; at += 8)
-                        std::memcpy(length + i + at, &eight, 8);
-                    // (No more than six that are not 0 come at once.)
-                    const Eight some = std::uint16_t(i) + Eight{0, 1, 2, 3, 4, 5, 6, 7};
-                    std::memcpy(names + used, &some, 16);
-                    used += before ? n : 0;
-                    i += n;
+                return wait();
+            refill();
+            final = take(1);
+            const unsigned type = take(2);
+            if (kParts && place() > 8 * size)
+                return wait();
+            if (type == 3)
+                return bad("invalid block type");
+            if (type == 0) {
+                const std::size_t at = consumed();
+                if (at + 4 > size)
+                    return wait();
+                stored = data[at] | data[at + 1] << 8;
+                if ((stored ^ 0xFFFF) != std::size_t(data[at + 2] | data[at + 3] << 8) || (!kParts && (stored > size - at - 4 || stored > std::size_t(outEnd - out)))) {
+                    fault = "invalid stored block lengths";
+                    return Stop::Fault;
                 }
-                if (i > all)
-                    return {};
+                in = data + at + 4;
+                inEnd = data + size;
+                gone = held = count = 0;
+                std::memset(last, 0, sizeof last);
+                continue;
             }
-            unsigned split = used;
-            while (split && names[split - 1] >= literals)
-                --split;
-            if (!length[256])
-                return {};
-            // (A large table is worth its making for a long stream.)
-            const std::size_t left = size - consumed();
-            if (!codes.make(length, literals, names, split, used, left < 200 ? 8 : left < 1000 ? 9 : left < 5000 ? 10 : kMaxBits))
-                return {};
-            now = &codes;
+            now = &kFixed;
+            if (type == 2) {
+                now = nullptr;
+                const unsigned literals = take(5) + 257, distances = take(5) + 1, orders = take(4) + 4;
+                if (literals > 286 || distances > 30)
+                    return bad("too many length or distance symbols");
+                std::uint8_t runLength[19] = {}, length[286 + 30 + 144];
+                std::uint16_t names[286 + 30 + 8];
+                for (unsigned i = 0; i < orders; ++i) {
+                    if (i == 13)
+                        refill();  // (19 lengths take 57 bits: 14 and 39 of the first 56)
+                    runLength[kOrder[i]] = std::uint8_t(take(3));
+                }
+                if (!near())
+                    return wait();
+                Code<19> run;
+                Entry runTable[128];
+                unsigned used = 0;
+                for (unsigned k = 0; k < 19; ++k) {
+                    names[used] = std::uint16_t(k);
+                    used += runLength[k] != 0;
+                }
+                if (!run.make(runLength, names, used) || (run.longest == 1 && run.count[1] == 1))
+                    return bad("invalid code lengths set");
+                const unsigned all = literals + distances;
+                if (run.longest == 0)  // (zlib reads a bit for each length)
+                    return kParts && place() + all > 8 * size ? wait() : bad("invalid code -- missing end-of-block");
+                run.tabulate(runTable, 7, kRunEntries.data());
+                if (const Entry e = runTable[held & 127]; e & kAgain) {
+                    drop(e & 63);
+                    return bad("invalid bit length repeat");
+                }
+                using Eight [[gnu::vector_size(16)]] = std::uint16_t;
+                used = 0;
+                for (unsigned i = 0, before = 0; i < all;) {
+                    if (!near())
+                        return wait();
+                    refill();
+                    // (Four take 56 bits at most.)
+                    for (int k = 0; k < 4 && i < all; ++k) {
+                        const Entry e = runTable[held & 127];
+                        const unsigned n = unsigned(e >> 32) + unsigned(right(held & ~left(~std::uint64_t(0), e), e >> 8));
+                        before = e & kAgain ? before : e >> 16 & 15;
+                        held = right(held, e);
+                        count -= e & 63;
+                        const std::uint64_t eight = before * 0x0101010101010101u;
+                        std::memcpy(length + i, &eight, 8);
+                        for (unsigned at = 8; at < n; at += 8)
+                            std::memcpy(length + i + at, &eight, 8);
+                        // (No more than six that are not 0 come at once.)
+                        const Eight some = std::uint16_t(i) + Eight{0, 1, 2, 3, 4, 5, 6, 7};
+                        std::memcpy(names + used, &some, 16);
+                        used += before ? n : 0;
+                        i += n;
+                    }
+                    if (i > all)
+                        return bad("invalid bit length repeat");
+                }
+                unsigned split = used;
+                while (split && names[split - 1] >= literals)
+                    --split;
+                if (!length[256])
+                    return bad("invalid code -- missing end-of-block");
+                // (A large table is worth its making for a long stream.)
+                const std::size_t left = kParts ? std::max<std::size_t>(size, 5000) : size - consumed();
+                if (!codes.make(length, literals, names, split, used, left < 200 ? 8 : left < 1000 ? 9 : left < 5000 ? 10 : kMaxBits))
+                    return bad(codes.lit.make(length, names, split) ? "invalid distances set" : "invalid literal/lengths set");
+                if (kParts && place() > 8 * size)
+                    return wait();
+                now = &codes;
+            }
         }
 
         const std::uint64_t mask = (1u << now->bits) - 1;
-        std::uint32_t pending = 0;  // the length whose distance comes next
         const auto entry = [&](Entry before) { return entryAt(now->table[0], mask, before, held); };
         // The end of the block, or what the table does not have: a longer code, or none.
         const auto rare = [&](Entry& e) {
             if (!(e & kStop))
                 e = pending ? now->dist.longer(held, now->bits, kDistEntries.data()) : now->lit.longer(held, now->bits, kLitEntries.data());
         };
+        const auto wrong = [&] {
+            fault = pending ? "invalid distance code" : "invalid literal/length code";
+            return Stop::Fault;
+        };
+        const auto tooFar = [&] {
+            fault = "invalid distance too far back";
+            return Stop::Fault;
+        };
         const auto extraOf = [&](Entry e) { return std::uint32_t((held & ~(~std::uint64_t(0) << (e & 63))) >> (e >> 8 & 63)); };
-        for (bool more = true; more;) {
+        while (now) {
+            if (kParts && outEnd - out < std::ptrdiff_t(kSpare))
+                return leave(Stop::Room, place());
             if (!near())
-                return {};
+                return Stop::Fault;
             refill();
             const std::uint8_t* const inStop = gone ? last + sizeof last - kRead : inEnd - kRead;
             Entry e = entry(pending ? kDistance : 0);
-            if (outEnd - out < std::ptrdiff_t(kSpare)) {
-                // Near the end of the room: one step, with a look at each byte's place.
+            if (kParts ? gone != 0 : outEnd - out < std::ptrdiff_t(kSpare)) {
+                // Near the end of the room, or of a part: one step, with a look at each byte's place.
                 if (isRare(e))
                     rare(e);
+                if (const std::size_t left = 8 * size - place(); kParts && left < kMostBits) {
+                    // (Of the symbols of the entry the first can be there.)
+                    if ((e & 63) > left)
+                        e = pending ? now->dist.longer(held, 0, kDistEntries.data()) : now->lit.longer(held, 0, kLitEntries.data());
+                    if ((e & 63) > left || (isRare(e) && !(e & kStop) && left < 15))
+                        return leave(Stop::Input, place());
+                }
                 if (isRare(e) && !(e & kStop))
-                    return {};
+                    return wrong();
                 const unsigned n = e >> 6 & 3;
                 const std::size_t distance = (e >> 48) + extraOf(e), length = pending + (isRare(e) ? 0 : e >> 32 & 511);
                 if (n > std::size_t(outEnd - out))
-                    return {};
+                    return Stop::Fault;
                 for (unsigned i = 0; i < n; ++i)
                     *out++ = std::uint8_t(e >> (16 + 8 * i));
                 drop(e & 63);
                 if (length) {
                     if (distance > std::size_t(out - begin) || length > std::size_t(outEnd - out))
-                        return {};
+                        return tooFar();
                     for (const std::uint8_t* const end = out + length; out != end; ++out)
                         *out = *(out - distance);
                 }
                 pending = e & kDistance ? std::uint32_t(distance - kFar) : 0;
-                more = !(e & kStop);
+                if (e & kStop)
+                    now = nullptr;
                 continue;
             }
             const Lookup by{now->table[0], mask, begin, outEnd - kSpare, inStop};
@@ -569,16 +659,16 @@ Inflated Decoder::run(const std::uint8_t* const data, const std::size_t size, st
                     break;
                 // `e` is the next entry, whose step has not been done.
                 if (!isRare(e))
-                    return {};
+                    return tooFar();
                 refill();
                 rare(e);
                 if (isRare(e)) {
                     if (!(e & kStop))
-                        return {};
+                        return wrong();
                     out[0] = std::uint8_t(e >> 16);
                     out += e >> 6 & 3;
                     drop(e & 63);
-                    more = false;
+                    now = nullptr;
                     break;
                 }
                 // (`steps` looks at the ends only after a round. Codes that the table does not have can come one after another.)
@@ -588,20 +678,92 @@ Inflated Decoder::run(const std::uint8_t* const data, const std::size_t size, st
             }
         }
     }
-    const std::size_t used = consumed();
-    if (used > size)
-        return {};
-    return {true, used, std::size_t(out - begin)};
+    return consumed() > size ? Stop::Fault : leave(Stop::End, 8 * consumed());
 }
 
+constexpr std::size_t kWindow = 32768;
+
 }  // namespace
+
+struct Inflater::Work
+{
+    Decoder decoder;
+    std::uint8_t room[kWindow + 65536 + kSpare];  ///< the last of what was made, which matches reach, and what is made now
+};
+/// The room of a stream that ended is there for the next one.
+thread_local std::unique_ptr<Inflater::Work> Inflater::kept_;
+
+Inflater::Inflater() = default;
+Inflater::~Inflater() = default;
+
+Inflater::Status Inflater::next(std::string_view& data, std::string_view& made)
+{
+    if (!work_) {
+        work_ = kept_ ? std::move(kept_) : std::make_unique_for_overwrite<Work>();
+        work_->decoder.restart();
+        end_ = 0;
+    }
+    std::uint8_t* const room = work_->room;
+    if (sizeof work_->room - end_ < kSpare) {
+        std::memmove(room, room + end_ - kWindow, kWindow);
+        end_ = kWindow;
+    }
+    Decoder& d = work_->decoder;
+    const auto run = [&](std::string_view from) {
+        const Stop stop = d.run<true>(reinterpret_cast<const std::uint8_t*>(from.data()), from.size(), room, room + end_, room + sizeof work_->room);
+        made = {};
+        if (stop == Stop::Fault) {
+            message_ = d.fault;
+            return Status::Fault;
+        }
+        made = {reinterpret_cast<const char*>(room) + end_, std::size_t(d.made - (room + end_))};
+        end_ += made.size();
+        return stop == Stop::End ? Status::End : stop == Stop::Room ? Status::More : Status::Input;
+    };
+    Status status;
+    if (rest_.empty()) {
+        status = run(data);
+        data.remove_prefix(status == Status::Fault ? 0 : d.used);
+    } else {
+        // (More than the head of a block has, which is the most that can wait.)
+        const std::size_t before = rest_.size();
+        rest_.append(data.substr(0, 1024));
+        status = run(rest_);
+        if (status == Status::Fault)
+            return status;
+        const bool all = rest_.size() - before == data.size();
+        if (d.used >= before) {
+            data.remove_prefix(d.used - before);
+            rest_.clear();
+            if (status == Status::Input && !all)
+                return Status::More;
+        } else if (status == Status::Input) {
+            rest_.erase(0, d.used);
+            data = {};
+            return status;
+        } else {
+            rest_.resize(before);
+            rest_.erase(0, d.used);
+        }
+    }
+    if (status == Status::Input) {
+        rest_.assign(data);
+        data = {};
+    } else if (status == Status::End) {
+        kept_ = std::move(work_);
+    }
+    return status;
+}
 
 Inflated inflateWhole(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t room) noexcept
 {
     if (!size)
         return {};
     thread_local Decoder decoder;
-    return decoder.run(data, size, out, room);
+    decoder.restart();
+    if (decoder.run<false>(data, size, out, out, out + room) != Stop::End)
+        return {};
+    return {true, decoder.used, std::size_t(decoder.made - out)};
 }
 
 }  // namespace pechka

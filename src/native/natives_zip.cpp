@@ -4,8 +4,9 @@
 // Compression natives on libcore's libzip (zlib, libdeflate, zstd, brotli): one-shot and streaming deflate and
 // inflate, CRC-32.
 //   deflate(format, data, level, windowBits, memLevel, strategy, params) -> Uint8Array
-//   inflate(format, data, maxOutput, params) -> Uint8Array | [-1, message] on bad data | [-2, message] past the cap
-//   stream(deflate, format, level, windowBits, memLevel, strategy, maxOutput, dictionary, params) -> s
+//   inflate(format, data, maxOutput, params, lenient) -> Uint8Array | [-1, message] on bad data | [-2, message] past the cap
+//   stream(deflate, format, level, windowBits, memLevel, strategy, maxOutput, dictionary, params, lenient) -> s
+//     lenient: see InflateStream
 //   zstdStream(params, size) -> s: packs with zstd's own parameters, and refuses other than `size` bytes when it is a
 //     number; or undefined: a parameter was refused
 //   zstdError(message) -> the number of zstd's error with this text, or 0
@@ -49,6 +50,7 @@
 
 #include "deflate.hpp"
 #include "inflate.hpp"
+#include "zip_streams.hpp"
 #include "zstd_decode.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
@@ -124,43 +126,84 @@ void paramsOf(const Value& v, zip::Options& o)
 /// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
 constexpr std::size_t kCheckApart = std::size_t(4) << 20;
 
-/// The head of a gzip file, as zlib writes it.
-constexpr std::string_view kGzipHead{"\x1f\x8b\x08\0\0\0\0\0\0\xff", 10};
-
-void appendGzipTail(std::string& out, std::uint32_t check, std::size_t size)
+/// Whether the encoder of our own is meant: nobody asked for more than the usual level, or for something else. (It is as fast as the
+/// levels below, and what it makes is no larger.)
+bool isUsual(const zip::Options& o)
 {
-    for (const std::uint32_t v : {check, std::uint32_t(size)})
-        for (int i = 0; i < 4; ++i)
-            out += char(v >> 8 * i);
+    const zip::Options usual;
+    return (o.level == -1 || (o.level >= 1 && o.level <= usual.level)) && o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
 }
 
-/// Up to 64 KB at the usual level, by `deflateSmall`. False: `out` has nothing.
-bool deflateFew(zip::Format format, std::string_view data, std::string& out)
+/// Data of a kind that `zip::deflate` packs in less time than `deflate`, as its beginning shows: that has few matches, or that
+/// is the same line again and again.
+bool isSpecial(std::string_view data)
 {
-    if (!kHasDeflate || data.size() < kDeflateLeast || data.size() > kDeflateMost)
+    constexpr std::size_t kLook = 16384, kLarge = 8 * kLook;
+    if (data.size() < kLarge)
         return false;
-    const auto* const p = reinterpret_cast<const std::uint8_t*>(data.data());
-    const std::string_view packed = deflateSmall(p, data.size());
-    if (packed.empty())
+    std::string some;
+    deflate(data.substr(0, kLook), {}, true, some);
+    return some.size() > kLook / 3 * 2 || some.size() < kLook / 64;
+}
+
+/// Data at the usual level, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.
+bool deflateUsual(zip::Format format, int level, std::string_view data, std::string& out, unsigned threads)
+{
+    // (Even parts, whose number depends on the size only: the output is the same on every machine.)
+    constexpr std::size_t kLeastPart = 128 * 1024, kMostPart = 512 * 1024;
+    const std::size_t size = data.size();
+    if (!kHasDeflate || size < kDeflateLeast || isSpecial(data))
         return false;
-    out.reserve(packed.size() + 18);
-    out.append(format == zip::Format::Gzip ? kGzipHead : format == zip::Format::Zlib ? "\x78\x9c" : "").append(packed);
-    if (format == zip::Format::Gzip)
-        appendGzipTail(out, zip::crc32(data), data.size());
-    else if (format == zip::Format::Zlib)
-        for (std::uint32_t v = adler32(p, data.size()), i = 0; i < 4; ++i, v <<= 8)
-            out += char(v >> 24);
+    const std::size_t count = (size - 1) / std::clamp((size + 3) / 4, kLeastPart, kMostPart) + 1;
+    std::vector<std::string> pieces(count);
+    std::uint32_t check = 0;
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> good{true};
+    const auto sum = [&] { check = format == zip::Format::Gzip ? zip::crc32(data) : format == zip::Format::Zlib ? adler32(data) : 0; };
+    const auto work = [&]() noexcept {
+        for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) <= count;) {
+            if (i == count) {
+                sum();
+                break;
+            }
+            const std::size_t from = size * i / count, end = size * (i + 1) / count;
+            try {
+                if (!deflate(data.substr(from, end - from), data.substr(0, from), i + 1 == count, pieces[i]))
+                    good = false;
+            } catch (const std::bad_alloc&) {
+                good = false;
+            }
+        }
+    };
+    std::vector<std::thread> helpers;
+    try {
+        while (helpers.size() + 1 < std::min<std::size_t>(threads, count))
+            helpers.emplace_back(work);
+    } catch (const std::system_error&) {
+        // No more threads: those there are do the work.
+    }
+    work();
+    for (std::thread& t : helpers)
+        t.join();
+    if (!good)
+        return false;
+    std::size_t total = 18;
+    for (const std::string& piece : pieces)
+        total += piece.size();
+    out.reserve(total);
+    appendHead(format, level, '\xff', out);
+    for (const std::string& piece : pieces)
+        out.append(piece);
+    appendTail(format, check, size, out);
     return true;
 }
 
-/// `zip::deflate`: a few bytes by an encoder of our own, and of many the checksum of a gzip file made meanwhile.
+/// `zip::deflate`: at the usual level by an encoder of our own, and of much data the checksum of a gzip file made meanwhile.
 zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, const zip::Options& o)
 {
-    const zip::Options usual;
-    const bool plain = o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
-    if (plain && (o.level == -1 || o.level == 6) && format <= zip::Format::Raw && deflateFew(format, data, out))
+    if (isUsual(o) && format <= zip::Format::Raw && deflateUsual(format, o.level, data, out, o.threads))
         return zip::Status::Ok;
-    if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || !plain)
+    if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || o.windowBits != 15 || o.memLevel != 8 || o.strategy || !o.params.empty())
         return zip::deflate(format, data, out, o);
     std::uint32_t check = 0;
     std::thread sum;
@@ -178,7 +221,7 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
         throw;
     }
     sum.join();
-    appendGzipTail(out, check, data.size());
+    appendTail(format, check, data.size(), out);
     return status;
 }
 
@@ -254,11 +297,16 @@ Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view d
         return Value::undefined();
     if (zlib) {
         const std::uint8_t* const sum = p + head + r.used;
-        if (adler32(room.get(), r.made) != (std::uint32_t(sum[0]) << 24 | sum[1] << 16 | sum[2] << 8 | sum[3]))
+        if (adler32({reinterpret_cast<const char*>(room.get()), r.made}) != (std::uint32_t(sum[0]) << 24 | sum[1] << 16 | sum[2] << 8 | sum[3]))
             return Value::undefined();
     }
     return made(r.made);
 }
+
+const int kDeflateKey = 0;
+void freeDeflate(void* p) { delete static_cast<DeflateStream*>(p); }
+const int kInflateKey = 0;
+void freeInflate(void* p) { delete static_cast<InflateStream*>(p); }
 
 const int kStreamKey = 0;
 void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
@@ -958,6 +1006,11 @@ void installZipNatives(Runtime& rt, Value& native)
         if (Value whole = inflateAtOnce(ctx, zip::Format(ci.arg(0).toInt()), data, o); !whole.isUndefined())
             return whole;
         const char* message = "";
+        if (kHasDeflate && zip::Format(ci.arg(0).toInt()) <= zip::Format::Auto) {
+            InflateStream s(zip::Format(ci.arg(0).toInt()), o.maxOutput, ci.arg(4).toBool());
+            const zip::Status st = s.write(data, true, out);
+            return st == zip::Status::End ? bytes(ctx, out) : ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s.message())});
+        }
         const zip::Status st = zip::inflate(zip::Format(ci.arg(0).toInt()), data, out, o, &message);
         if (st == zip::Status::Ok)
             return bytes(ctx, out);
@@ -971,12 +1024,16 @@ void installZipNatives(Runtime& rt, Value& native)
         o.dictionary = viewOf(ci.arg(7), scratch);  // the stream keeps its own copy
         paramsOf(ci.arg(8), o);
         const zip::Format f = zip::Format(ci.arg(1).toInt());
+        if (kHasDeflate && ci.arg(0).toBool() && f <= zip::Format::Raw && o.dictionary.empty() && isUsual(o))
+            return ctx.native(&kDeflateKey, new DeflateStream(f, o.level), freeDeflate);
+        if (kHasDeflate && !ci.arg(0).toBool() && f <= zip::Format::Auto && o.dictionary.empty() && o.windowBits == zip::Options{}.windowBits)
+            return ctx.native(&kInflateKey, new InflateStream(f, o.maxOutput, ci.arg(9).toBool()), freeInflate);
         std::unique_ptr<zip::Stream> made = ci.arg(0).toBool() ? zip::Stream::deflater(f, o) : zip::Stream::inflater(f, o);
         if (!made)
             ci.fail(script::ErrorCode::Exception, "could not make the stream");
         zip::Stream* s = made.release();
         return ctx.native(&kStreamKey, s, freeStream);
-    }, 9);
+    }, 10);
     def(ctx, n, "zstdStream", [&ctx](CallInfo& ci) -> Value {
         std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> c(ZSTD_createCCtx(), ZSTD_freeCCtx);
         zip::Options o;
@@ -1003,20 +1060,32 @@ void installZipNatives(Runtime& rt, Value& native)
                 return ctx.array({Value(-1), ctx.str(out)});
             return bytes(ctx, out);
         }
-        auto* s = static_cast<zip::Stream*>(ci.arg(0).nativeHandle(&kStreamKey));
-        if (!s)
-            ci.fail(script::ErrorCode::TypeError, "not a zlib stream");
         std::string scratch, out;
         const std::string_view data = viewOf(ci.arg(1), scratch);
         const int f = ci.arg(2).toInt();
-        const zip::Flush flush = f == 4 ? zip::Flush::Finish : f == 3 ? zip::Flush::Full : f == 2 ? zip::Flush::Sync : zip::Flush::None;
+        const zip::Flush flush = f == 4 ? zip::Flush::Finish : f == 3 ? zip::Flush::Full : f ? zip::Flush::Sync : zip::Flush::None;
+        if (auto* d = static_cast<DeflateStream*>(ci.arg(0).nativeHandle(&kDeflateKey))) {
+            if (!d->write(data, flush, out))
+                throw std::bad_alloc();
+            return bytes(ctx, out);
+        }
+        const auto fault = [&](zip::Status st, const char* message) { return ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(message)}); };
+        if (auto* i = static_cast<InflateStream*>(ci.arg(0).nativeHandle(&kInflateKey))) {
+            const zip::Status st = i->write(data, flush == zip::Flush::Finish, out);
+            return st == zip::Status::Error || st == zip::Status::TooLarge ? fault(st, i->message()) : bytes(ctx, out);
+        }
+        auto* s = static_cast<zip::Stream*>(ci.arg(0).nativeHandle(&kStreamKey));
+        if (!s)
+            ci.fail(script::ErrorCode::TypeError, "not a zlib stream");
         const zip::Status st = s->write(data.data(), data.size(), flush, out);
         if (st == zip::Status::Error || st == zip::Status::TooLarge)
-            return ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s->message())});
+            return fault(st, s->message());
         return bytes(ctx, out);
     }, 3);
     // streamTrailing(handle) -> the bytes of input after the end of an inflated stream
     def(ctx, n, "streamTrailing", [](CallInfo& ci) -> Value {
+        if (auto* i = static_cast<InflateStream*>(ci.arg(0).nativeHandle(&kInflateKey)))
+            return Value(double(i->trailing()));
         auto* s = static_cast<zip::Stream*>(ci.arg(0).nativeHandle(&kStreamKey));
         return Value(s ? double(s->trailing()) : 0.0);
     }, 1);

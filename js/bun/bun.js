@@ -88,7 +88,7 @@ function oneShot(format, compress, data, options) {
         if (typeof level !== 'number' || !(level === -1 || (level >= 0 && level <= 9))) return undefined;
         return native.zip.deflate(format, bytes, level);
     }
-    const r = native.zip.inflate(format, bytes);
+    const r = native.zip.inflate(format, bytes, undefined, null, true);
     return Array.isArray(r) ? undefined : r;
 }
 /// Bun.zstdCompressSync and zstdDecompressSync: a Buffer; Bun's error on bad data.

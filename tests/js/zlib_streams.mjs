@@ -1,0 +1,11 @@
+// The bytes and the flushes of streams that pack: what can be unpacked after each step, and what the output ends with.
+import zlib from 'node:zlib'; import { createHash } from 'node:crypto';
+const h = (b) => createHash('md5').update(b).digest('hex').slice(0, 8);
+const drive = (make, steps) => new Promise((ok) => { const g = make(), got = [], log = []; g.on('data', (c) => got.push(c)); g.on('error', (e) => ok('error ' + e.code)); g.on('end', () => ok([log, Buffer.concat(got)])); 
+  const next = async () => { for (const s of steps) { if (typeof s === 'number') await new Promise((r) => g.flush(s, r)); else await new Promise((r) => g.write(s, r)); const all = Buffer.concat(got); let seen; try { seen = zlib[make === zlib.createDeflateRaw ? 'inflateRawSync' : 'unzipSync'](all, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).length; } catch (e) { seen = e.code; } log.push(seen, all.length < 12 ? all.toString('hex') : all.subarray(-4).toString('hex')); } g.end(); }; next(); });
+const { Z_SYNC_FLUSH: S, Z_FULL_FLUSH: F, Z_NO_FLUSH: N } = zlib.constants;
+const big = Buffer.from(Array.from({ length: 50000 }, (_, i) => 'line ' + (i * 7919 % 10007) + '\n').join(''));
+for (const [n, make, un] of [['gzip', zlib.createGzip, zlib.gunzipSync], ['deflate', zlib.createDeflate, zlib.inflateSync], ['raw', zlib.createDeflateRaw, zlib.inflateRawSync]])
+  for (const [m, steps] of Object.entries({ none: [], empty: [''], sync: [S], syncs: [S, S, 'abc', S, S], text: ['hello', S, 'hello', F, 'hello', S], no: ['hello', N, 'a'], big: [big, big, S, big.subarray(0, 1000), big, big], bytes: Array.from('stream of bytes, stream of bytes') })) {
+    const [log, all] = await drive(make, steps), text = un(all); console.log(n, m, m === 'big' || m === 'bytes' ? '' : log.join(' '), text.length, h(text)); }
+for (const s of [[], [new Uint8Array(0)], [big], [big, big.subarray(5)]]) for (const k of ['gzip', 'deflate', 'deflate-raw']) { const c = new CompressionStream(k), w = c.writable.getWriter(); (async () => { for (const x of s) await w.write(x); await w.close(); })(); const all = Buffer.from(await new Response(c.readable).arrayBuffer()); const back = (k === 'gzip' ? zlib.gunzipSync : k === 'deflate' ? zlib.inflateSync : zlib.inflateRawSync)(all); console.log(k, s.length, back.length, h(back)); }

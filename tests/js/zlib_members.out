@@ -1,0 +1,111 @@
+gunzip two end first second 52
+gunzip twoParts end first second 52
+gunzip byByte end first second 52
+gunzip zeros end first  26
+gunzip zerosThen end first  26
+gunzip junk 0 Z_DATA_ERROR -3 incorrect header check
+gunzip junkPart 6 Z_DATA_ERROR -3 incorrect header check
+gunzip d 0 Z_DATA_ERROR -3 incorrect header check
+gunzip dj 0 Z_DATA_ERROR -3 incorrect header check
+gunzip dd 0 Z_DATA_ERROR -3 incorrect header check
+gunzip r 0 Z_DATA_ERROR -3 incorrect header check
+gunzip rj 0 Z_DATA_ERROR -3 incorrect header check
+gunzip none 0 Z_BUF_ERROR -5 unexpected end of file
+gunzip empty 0 Z_BUF_ERROR -5 unexpected end of file
+gunzip cut 1 Z_BUF_ERROR -5 unexpected end of file
+gunzip cutTail 6 Z_BUF_ERROR -5 unexpected end of file
+gunzip cutHead 0 Z_BUF_ERROR -5 unexpected end of file
+gunzip badSum 0 Z_DATA_ERROR -3 incorrect data check
+gunzip badLen 0 Z_DATA_ERROR -3 incorrect length check
+gunzip j 0 Z_DATA_ERROR -3 incorrect header check
+gunzip method 0 Z_DATA_ERROR -3 unknown compression method
+gunzip flags 0 Z_DATA_ERROR -3 unknown header flags set
+gunzip big 0 Z_DATA_ERROR -3 incorrect header check
+inflate two 0 Z_DATA_ERROR -3 incorrect header check
+inflate twoParts 0 Z_DATA_ERROR -3 incorrect header check
+inflate byByte 0 Z_DATA_ERROR -3 incorrect header check
+inflate zeros 0 Z_DATA_ERROR -3 incorrect header check
+inflate zerosThen 0 Z_DATA_ERROR -3 incorrect header check
+inflate junk 0 Z_DATA_ERROR -3 incorrect header check
+inflate junkPart 0 Z_DATA_ERROR -3 incorrect header check
+inflate d end zlib 12
+inflate dj end zlib 12
+inflate dd end zlib 12
+inflate r 0 Z_DATA_ERROR -3 incorrect header check
+inflate rj 0 Z_DATA_ERROR -3 incorrect header check
+inflate none 0 Z_BUF_ERROR -5 unexpected end of file
+inflate empty 0 Z_BUF_ERROR -5 unexpected end of file
+inflate cut 0 Z_DATA_ERROR -3 incorrect header check
+inflate cutTail 0 Z_DATA_ERROR -3 incorrect header check
+inflate cutHead 0 Z_DATA_ERROR -3 incorrect header check
+inflate badSum 0 Z_DATA_ERROR -3 incorrect header check
+inflate badLen 0 Z_DATA_ERROR -3 incorrect header check
+inflate j 0 Z_DATA_ERROR -3 incorrect header check
+inflate method 0 Z_DATA_ERROR -3 incorrect header check
+inflate flags 0 Z_DATA_ERROR -3 incorrect header check
+inflate big 0 Z_DATA_ERROR -3 incorrect header check
+raw two 0 Z_DATA_ERROR -3 invalid block type
+raw twoParts 0 Z_DATA_ERROR -3 invalid block type
+raw byByte 0 Z_DATA_ERROR -3 invalid block type
+raw zeros 0 Z_DATA_ERROR -3 invalid block type
+raw zerosThen 0 Z_DATA_ERROR -3 invalid block type
+raw junk 0 Z_DATA_ERROR -3 invalid block type
+raw junkPart 0 Z_DATA_ERROR -3 invalid block type
+raw d 0 Z_DATA_ERROR -3 invalid stored block lengths
+raw dj 0 Z_DATA_ERROR -3 invalid stored block lengths
+raw dd 0 Z_DATA_ERROR -3 invalid stored block lengths
+raw r end raw 5
+raw rj end raw 5
+raw none 0 Z_BUF_ERROR -5 unexpected end of file
+raw empty 0 Z_BUF_ERROR -5 unexpected end of file
+raw cut 0 Z_DATA_ERROR -3 invalid block type
+raw cutTail 0 Z_DATA_ERROR -3 invalid block type
+raw cutHead 0 Z_DATA_ERROR -3 invalid block type
+raw badSum 0 Z_DATA_ERROR -3 invalid block type
+raw badLen 0 Z_DATA_ERROR -3 invalid block type
+raw j 3 Z_BUF_ERROR -5 unexpected end of file
+raw method 0 Z_DATA_ERROR -3 invalid block type
+raw flags 0 Z_DATA_ERROR -3 invalid block type
+raw big 0 Z_DATA_ERROR -3 invalid stored block lengths
+unzip two end first second 52
+unzip twoParts end first second 52
+unzip byByte end first second 52
+unzip zeros end first  26
+unzip zerosThen end first  26
+unzip junk 0 Z_DATA_ERROR -3 incorrect header check
+unzip junkPart 6 Z_DATA_ERROR -3 incorrect header check
+unzip d end zlib 12
+unzip dj end zlib 12
+unzip dd end zlib 12
+unzip r 0 Z_DATA_ERROR -3 incorrect header check
+unzip rj 0 Z_DATA_ERROR -3 incorrect header check
+unzip none 0 Z_BUF_ERROR -5 unexpected end of file
+unzip empty 0 Z_BUF_ERROR -5 unexpected end of file
+unzip cut 1 Z_BUF_ERROR -5 unexpected end of file
+unzip cutTail 6 Z_BUF_ERROR -5 unexpected end of file
+unzip cutHead 0 Z_BUF_ERROR -5 unexpected end of file
+unzip badSum 0 Z_DATA_ERROR -3 incorrect data check
+unzip badLen 0 Z_DATA_ERROR -3 incorrect length check
+unzip j 0 Z_DATA_ERROR -3 incorrect header check
+unzip method 0 Z_DATA_ERROR -3 unknown compression method
+unzip flags 0 Z_DATA_ERROR -3 unknown header flags set
+unzip big 0 Z_DATA_ERROR -3 incorrect header check
+gzip one first 
+gzip junk TypeError undefined inflate failed
+gzip junkIn TypeError undefined inflate failed
+gzip two first first 
+gzip cut TypeError undefined unexpected end of file
+gzip none TypeError undefined unexpected end of file
+deflate one zlib
+deflate junk TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate junkIn TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate two TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate cut TypeError undefined unexpected end of file
+deflate none TypeError undefined unexpected end of file
+deflate-raw one raw
+deflate-raw junk TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate-raw junkIn TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate-raw two TypeError ERR_TRAILING_JUNK_AFTER_STREAM_END Trailing junk found after the end of the compressed stream
+deflate-raw cut TypeError undefined unexpected end of file
+deflate-raw none TypeError undefined unexpected end of file
+exit 0
