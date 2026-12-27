@@ -107,6 +107,7 @@ struct WorkerLink
     std::vector<std::string> childBox;
     std::vector<std::pair<int, std::string>> parentBox;
     bool terminated = false;
+    unsigned spinUs = 0;  ///< how long the worker's loop waits for a message after work before it sleeps (`spinWorkers`)
 };
 
 namespace {
@@ -251,6 +252,7 @@ void workerThread(void* p)
         {
             std::lock_guard<std::mutex> g(link->m);
             link->child = cs;
+            rt.loop().setSpin(link->spinUs);
             wakeChild(link);  // what was sent before the worker ran: after its program's first turn
             terminated = link->terminated;
         }
@@ -288,6 +290,21 @@ struct ParentState
     Value inbox;  ///< where a worker's message is put for `onEvent` (`messageBytes`)
     int nextId = 1;
 };
+
+/// A worker trades messages with its parent: after work its loop waits a little for the next one before it sleeps, so that
+/// neither thread makes a system call to wake the other (8 workers' round trips on 20 cores: 496 ms to 362 ms). Only while
+/// each of the threads has a core: one that waits takes the core of the thread that has the message (on two cores the same
+/// round trips took 1.9 s, and 0.7 without).
+constexpr unsigned kWorkerSpinUs = 20;
+void spinWorkers(ParentState& ps)
+{
+    const unsigned us = ps.workers.size() < os::usableCores() ? kWorkerSpinUs : 0;
+    for (auto& [id, e] : ps.workers) {
+        std::lock_guard<std::mutex> g(e.link->m);
+        if (std::exchange(e.link->spinUs, us) != us && e.link->child)
+            e.link->child->rt->loop().setSpin(us);
+    }
+}
 
 }  // namespace
 
@@ -340,6 +357,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
         start->link = link;
         const int id = ps->nextId++;
         ps->workers[id] = ParentState::Entry{link, ci.arg(1), true};
+        spinWorkers(*ps);
         // Events come on this thread (the parent's loop); the entry goes with the exit event.
         std::weak_ptr<ParentState> weak = ps;
         link->onParent = [weak, id](int kind, std::string payload) {
@@ -360,6 +378,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
                     it->second.link->parentLoop = nullptr;
                 }
                 ps->workers.erase(it);
+                spinWorkers(*ps);
                 if (ps->workers.empty() && !prt.isWorker())
                     prt.loop().setSpin(0);
             }

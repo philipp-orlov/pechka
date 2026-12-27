@@ -71,9 +71,6 @@ script::Context::Options contextOptions()
 
 }  // namespace
 
-/// How long a worker's loop waits for a message after work before it sleeps (IoLoop::setSpin).
-constexpr unsigned kWorkerSpinUs = 20;
-
 Runtime::Runtime(Options options)
     : options_(std::move(options)), ctx_(contextOptions()), startNs_(monotonicNs())
 {
@@ -82,9 +79,6 @@ Runtime::Runtime(Options options)
     ctx_.setJobErrorHandler([this](const script::Value& error) { jobErrors_.push_back(error); });
     if (isWorker()) {
         ctx_.setInterruptHandler([this] { return interrupted_.load(std::memory_order_relaxed); });
-        // A worker trades messages with its parent: after work it waits a little for the next one before it sleeps, so
-        // that neither thread makes a system call to wake the other (8 workers' round trips: 496 ms to 362 ms).
-        loop().setSpin(kWorkerSpinUs);
     }
     install();
 }
