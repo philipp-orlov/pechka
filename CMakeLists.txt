@@ -189,6 +189,7 @@ add_library(pechka_rt STATIC
     src/native/natives_pkey.cpp
     src/native/natives_zip.cpp
     src/native/deflate.cpp
+    src/native/inflate.cpp
     src/native/packages.cpp
     src/native/natives_pass.cpp
     src/native/natives_net.cpp

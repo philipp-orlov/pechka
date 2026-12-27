@@ -41,9 +41,8 @@
 #include <thread>
 #include <vector>
 
-#include <libdeflate.h>
-
 #include "deflate.hpp"
+#include "inflate.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -176,43 +175,71 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
     return status;
 }
 
-/// The data of a gzip file that has one member, or of a small zlib or raw stream: decoded by a decoder that is kept (a new one makes
-/// the tables of the fixed codes each time, 1.5 us) into the array itself. Undefined: `zip::inflate` is to do it, and has the
-/// messages.
+/// How long the head of a gzip member is; 0: it is none, or not whole.
+std::size_t gzipHead(std::string_view data)
+{
+    const auto at = [&](std::size_t i) { return static_cast<unsigned char>(data[i]); };
+    if (data.size() < 18 || at(0) != 0x1f || at(1) != 0x8b || at(2) != 8 || (at(3) & 0xE0))
+        return 0;
+    std::size_t n = 10;
+    if (at(3) & 4)
+        n += 2 + (at(n) | std::size_t(at(n + 1)) << 8);
+    for (const int text : {8, 16})  // (a name, a comment)
+        if (at(3) & text)
+            n = n < data.size() ? data.find('\0', n) + 1 : 0;
+    if (at(3) & 2)
+        n += 2;
+    return n >= 10 && n + 8 < data.size() ? n : 0;
+}
+
+/// The data of a gzip file that has one member, or of a small zlib or raw stream, by the decoder of our own. Undefined:
+/// `zip::inflate` is to do it, and has the messages.
 Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, std::size_t maxOutput)
 {
-    struct Free
-    {
-        void operator()(libdeflate_decompressor* d) const { libdeflate_free_decompressor(d); }
+    constexpr std::size_t kRoom = 65536;
+    thread_local const std::unique_ptr<std::uint8_t[]> room(new std::uint8_t[kRoom]);
+    const auto* const p = reinterpret_cast<const std::uint8_t*>(data.data());
+    const auto made = [&](std::size_t size) {
+        Value out = ctx.newUint8ArrayUncleared(size);
+        if (size)
+            std::memcpy(out.bytes().data, room.get(), size);
+        return out;
     };
-    thread_local const std::unique_ptr<libdeflate_decompressor, Free> decoder(libdeflate_alloc_decompressor());
-    std::size_t used = 0, made = 0;
-    if (!decoder || data.size() < 2)
-        return Value::undefined();
     if (format == zip::Format::Gzip) {
-        if (data.size() < 18)
+        const std::size_t head = gzipHead(data);
+        if (!head)
             return Value::undefined();
-        std::size_t size = 0;
-        for (int i = 4; i > 0; --i)
-            size = size << 8 | static_cast<unsigned char>(data[data.size() - 5 + std::size_t(i)]);
+        std::uint32_t tail[2];
+        std::memcpy(tail, p + data.size() - 8, 8);
+        const std::size_t size = tail[1], packed = data.size() - head - 8;
         // (Deflate packs at most 1032 bytes into one.)
         if (!size || size > data.size() * 1032 || (maxOutput && size > maxOutput))
             return Value::undefined();
-        Value out = ctx.newUint8ArrayUncleared(size);
-        const bool good = libdeflate_gzip_decompress_ex(decoder.get(), data.data(), data.size(), out.bytes().data, size, &used, &made) == LIBDEFLATE_SUCCESS;
-        return good && used == data.size() && made == size ? out : Value::undefined();
+        // (A few are copied: with room after them the decoder has no end to look for.)
+        const bool few = size <= kRoom / 8;
+        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size);
+        std::uint8_t* const to = few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data);
+        const Inflated r = inflateWhole(p + head, packed, to, few ? kRoom : size);
+        if (!r.good || r.used != packed || r.made != size || zip::crc32({reinterpret_cast<const char*>(to), size}) != tail[0])
+            return Value::undefined();
+        return few ? made(size) : out;
     }
-    constexpr std::size_t kRoom = 65536;
-    if ((format != zip::Format::Zlib && format != zip::Format::Raw) || data.size() > kRoom / 4)
+    const bool zlib = format == zip::Format::Zlib;
+    if ((!zlib && format != zip::Format::Raw) || data.size() > kRoom / 4 || data.size() < (zlib ? 7u : 1u))
         return Value::undefined();
-    thread_local const std::unique_ptr<char[]> room(new char[kRoom]);
-    const auto decode = format == zip::Format::Zlib ? libdeflate_zlib_decompress_ex : libdeflate_deflate_decompress_ex;
-    if (decode(decoder.get(), data.data(), data.size(), room.get(), kRoom, &used, &made) != LIBDEFLATE_SUCCESS || (maxOutput && made > maxOutput))
+    // (A window of up to 32 KB, and no dictionary.)
+    if (zlib && (!kHasDeflate || (p[0] & 15) != 8 || p[0] >> 4 > 7 || (p[0] << 8 | p[1]) % 31 || (p[1] & 32)))
         return Value::undefined();
-    Value out = ctx.newUint8ArrayUncleared(made);
-    if (made)
-        std::memcpy(out.bytes().data, room.get(), made);
-    return out;
+    const std::size_t head = zlib ? 2 : 0, tail = zlib ? 4 : 0;
+    const Inflated r = inflateWhole(p + head, data.size() - head - tail, room.get(), kRoom);
+    if (!r.good || (maxOutput && r.made > maxOutput))
+        return Value::undefined();
+    if (zlib) {
+        const std::uint8_t* const sum = p + head + r.used;
+        if (adler32(room.get(), r.made) != (std::uint32_t(sum[0]) << 24 | sum[1] << 16 | sum[2] << 8 | sum[3]))
+            return Value::undefined();
+    }
+    return made(r.made);
 }
 
 const int kStreamKey = 0;
