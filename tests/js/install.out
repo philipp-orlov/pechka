@@ -133,4 +133,6 @@ changed false true true
 package.json true true true true
 odd 0 1.0.0 1.2.0 200 302 302
 odd 0 1.0.0 1.2.0 304 true
+fails 1 No version matching "^9.0.0" false
+fails 1 Integrity check failed false
 exit 0

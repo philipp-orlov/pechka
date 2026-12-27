@@ -11,9 +11,10 @@
 //   brotli -> whether this build has brotli
 //   extractTarballs([[bytes, dir], ...]) -> [true, or a message]: each a .tgz (or a .tar), unpacked into its dir
 //     without the first part of each path (npm's "package/"), on as many threads as there are cores
-//   linkTrees([[from, to, copy], ...]) -> [whether the package may have an install script, or a message]: each directory
-//     tree made again at `to` of hard links to the files of `from` (copies when `copy`, or where a link cannot be made;
-//     node_modules and .git are left out of a copy), on as many threads as there are cores
+//   linkLater([[from, to, copy], ...]): each directory tree made again at `to` of hard links to the files of `from` (copies
+//     when `copy`, or where a link cannot be made; node_modules and .git are left out of a copy), on other threads, as many
+//     as there are cores; linkDone() -> [whether the package may have an install script, or a message], for each since the
+//     last time, once all are made (this thread works too)
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -31,6 +32,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -175,34 +177,28 @@ std::string safeRelative(std::string_view name, int strip)
 class WorkShare
 {
 public:
-    /// Runs `work` on `threads` threads, this one among them, then the parts given meanwhile.
-    void run(std::size_t threads, const std::function<void()>& work)
+    /// Starts `threads` threads that do what is given, until `close`.
+    explicit WorkShare(std::size_t threads)
     {
-        busy_ = threads;
-        const auto body = [&] {
-            work();
+        for (std::size_t t = 0; t < threads; ++t)
+            pool_.emplace_back([this] {
+                std::unique_lock<std::mutex> lock(m_);
+                serve(lock);
+            });
+    }
+    ~WorkShare() { close(); }
+    /// Nothing more is given but by parts that run: this thread does what is left with the others, and all is done after it.
+    void close()
+    {
+        if (closed_)
+            return;
+        closed_ = true;
+        {
             std::unique_lock<std::mutex> lock(m_);
-            for (;;) {
-                if (--busy_ == 0 && parts_.empty())
-                    changed_.notify_all();
-                ++idle_;
-                changed_.wait(lock, [&] { return !parts_.empty() || busy_ == 0; });
-                if (parts_.empty())
-                    return;
-                --idle_;
-                ++busy_;
-                const std::function<void()> part = std::move(parts_.back());
-                parts_.pop_back();
-                lock.unlock();
-                part();
-                lock.lock();
-            }
-        };
-        std::vector<std::thread> pool;
-        for (std::size_t t = 1; t < threads; ++t)
-            pool.emplace_back(body);
-        body();
-        for (std::thread& t : pool)
+            leave();
+            serve(lock);
+        }
+        for (std::thread& t : pool_)
             t.join();
     }
     /// Whether a thread waits for something to do.
@@ -215,11 +211,49 @@ public:
     }
 
 private:
+    void leave()
+    {
+        if (--busy_ == 0 && parts_.empty())
+            changed_.notify_all();
+    }
+    void serve(std::unique_lock<std::mutex>& lock)
+    {
+        for (;;) {
+            ++idle_;
+            changed_.wait(lock, [&] { return !parts_.empty() || busy_ == 0; });
+            if (parts_.empty())
+                return;
+            --idle_;
+            ++busy_;
+            const std::function<void()> part = std::move(parts_.back());
+            parts_.pop_back();
+            lock.unlock();
+            part();
+            lock.lock();
+            leave();
+        }
+    }
+
     std::mutex m_;
     std::condition_variable changed_;
     std::vector<std::function<void()>> parts_;
-    std::size_t busy_ = 0;  ///< threads that may still give a part
+    std::size_t busy_ = 1;  ///< threads that may still give a part: the one that made this is one until `close`
     std::atomic<std::size_t> idle_{0};
+    bool closed_ = false;
+    std::vector<std::thread> pool_;
+};
+
+/// The packages of an install on their way from the cache to node_modules, and what came of each.
+struct LinkWork
+{
+    struct Job
+    {
+        std::string from, to, error;
+        bool copy = false, scripts = false;
+    };
+    std::deque<Job> jobs;  ///< (each stays in its place)
+    WorkShare share;       ///< (its threads end before the jobs do)
+    explicit LinkWork(std::size_t threads) : share(threads) {}
 };
 
 void makeDirs(const std::string& dir, std::set<std::string>& made)
@@ -878,40 +912,39 @@ void installZipNatives(Runtime& rt, Value& native)
         rt.runBlocking(unpack, [results, done] { done.call({results()}); });
         return Value::undefined();
     }, 2);
-    def(ctx, n, "linkTrees", [&ctx](CallInfo& ci) -> Value {
-        struct Job
-        {
-            std::string from, to, error;
-            bool copy = false, scripts = false;
-        };
+    // (The threads meet at the locks of a few directories: with more than eight the whole takes longer.)
+    const auto work = std::make_shared<std::unique_ptr<LinkWork>>();
+    def(ctx, n, "linkLater", [work](CallInfo& ci) -> Value {
         const Value list = ci.arg(0);
-        std::vector<Job> jobs(list.length());
-        for (std::uint32_t i = 0; i < jobs.size(); ++i) {
+        if (!*work)
+            *work = std::make_unique<LinkWork>(std::min(os::usableCores(), std::size_t(8)) - 1);
+        for (std::uint32_t i = 0; i < list.length(); ++i) {
             const Value item = list.get(i);
-            jobs[i].from = item.get(std::uint32_t(0)).toString();
-            jobs[i].to = item.get(std::uint32_t(1)).toString();
-            jobs[i].copy = item.get(std::uint32_t(2)).toBool();
-        }
-        std::atomic<std::size_t> next{0};
-        WorkShare share;
-        // (The threads meet at the locks of a few directories: with more than eight the whole takes longer.)
-        share.run(std::min({jobs.size(), os::usableCores(), std::size_t(8)}), [&] {
-            std::string text;
-            for (std::size_t i = next++; i < jobs.size(); i = next++) {
-                Job& j = jobs[i];
+            LinkWork::Job& j = (*work)->jobs.emplace_back();
+            j.from = item.get(std::uint32_t(0)).toString();
+            j.to = item.get(std::uint32_t(1)).toString();
+            j.copy = item.get(std::uint32_t(2)).toBool();
+            (*work)->share.give([&j, &share = (*work)->share] {
+                std::string text;
                 readText(j.from + "/package.json", text);
                 // "preinstall" and "postinstall" end in install": one search finds all three.
                 j.scripts = text.find("install\"") != std::string::npos;
                 // (linkTree makes the directories above it when they are missing: a package nested under another may
                 // be made before it, in another job.)
                 linkTree(j.from, j.to, j.error, j.copy, share);
-            }
-        });
-        Value out = ctx.array();
-        for (const Job& j : jobs)
-            out.push(j.error.empty() ? Value(j.scripts) : ctx.str(j.error));
-        return out;
+            });
+        }
+        return Value();
     }, 1);
+    def(ctx, n, "linkDone", [&ctx, work](CallInfo&) -> Value {
+        Value out = ctx.array();
+        if (const std::unique_ptr<LinkWork> done = std::move(*work)) {
+            done->share.close();
+            for (const LinkWork::Job& j : done->jobs)
+                out.push(j.error.empty() ? Value(j.scripts) : ctx.str(j.error));
+        }
+        return out;
+    }, 0);
     // packageList(nodeModulesDir) -> what is installed, as text: see listPackages. `install` keeps the text of its
     // last run and compares: the same text, package.json and lockfile mean that nothing is to do.
     def(ctx, n, "packageList", [&ctx](CallInfo& ci) -> Value {

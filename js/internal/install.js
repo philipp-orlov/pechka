@@ -82,6 +82,7 @@ class Registry {
         this.config = config;
         this.packuments = new Map();  // name -> Promise<packument>
         this.ensuring = new Map();    // name@version -> Promise of its directory in the cache
+        this.present = new Set();     // directories of the cache known to be there
         this.unpacking = [];          // downloaded tarballs waiting to be unpacked together
         this.unpackingNow = false;    // a batch is being unpacked
         this.active = 0;
@@ -192,9 +193,21 @@ class Registry {
     warm(name, version, meta) {
         if (!this.has(this.cacheDir(name, version))) this.ensure(name, version, meta).catch(() => {});
     }
-    has(dir) { return fs.existsSync(path.join(dir, 'package.json')); }
+    has(dir) {
+        if (this.present.has(dir)) return true;
+        if (!fs.existsSync(dir + path.sep + 'package.json')) return false;
+        this.present.add(dir);
+        return true;
+    }
+    /// The same for each of `nodes`, those not known yet asked in one native call.
+    hasEach(nodes) {
+        const dirs = nodes.map((n) => this.cacheDir(n.meta.realName, n.meta.version));
+        const ask = dirs.filter((d) => !this.present.has(d));
+        native.zip.filesExist(ask.map((d) => d + path.sep + 'package.json')).forEach((there, i) => { if (there) this.present.add(ask[i]); });
+        return dirs.map((d) => this.present.has(d));
+    }
     /// Where the cache keeps a package's files.
-    cacheDir(name, version) { return path.join(this.config.cache, `${name.replace('/', '+')}@${version}`); }
+    cacheDir(name, version) { return `${this.config.cache}${path.sep}${name.replace('/', '+')}@${version}`; }
     async fetchAndUnpack(name, version, meta) {
         const dir = this.cacheDir(name, version);
         if (this.has(dir)) return dir;
@@ -394,11 +407,9 @@ class Node {
         return names.join('/');
     }
     dir(root) {
-        const parts = [];
-        for (let n = this; n.parent; n = n.parent) parts.unshift(n.name);
-        let d = root;
-        for (const p of parts) d = path.join(d, 'node_modules', p);
-        return d;
+        let d = '';
+        for (let n = this; n.parent; n = n.parent) d = `/node_modules/${n.name}${d}`;
+        return root + (path.sep === '/' ? d : d.replaceAll('/', path.sep));
     }
     /// The package `name` resolves to from here, as Node's lookup walks up.
     visible(name) {
@@ -518,7 +529,8 @@ function localNode(name, range, parent, fromDir) {
     return new Node(name, parent, { local: kind, spec: rel, dir, version: pkg.version || '0.0.0', info, realName: name });
 }
 
-async function resolveTree(rootPkg, registry, production, workspaces, rootDir) {
+/// `settled` is told of the packages of each level once they have their place, which stays theirs.
+async function resolveTree(rootPkg, registry, production, workspaces, rootDir, settled) {
     const overrides = overridesOf(rootPkg);
     // Below the root and the workspaces, an override's range replaces the one asked for.
     const rangeFor = (node, d) => (node.parent && !node.meta.workspace && overrides[d.name] !== undefined ? overrides[d.name] : d.range);
@@ -628,6 +640,7 @@ async function resolveTree(rootPkg, registry, production, workspaces, rootDir) {
             }
             for (const child of placed) next.push({ node: child, deps: dependenciesOf(child.meta.info, false, production) });
         }
+        if (settled) settled(next.map((n) => n.node));
         level = next;
     }
     return root;
@@ -1053,25 +1066,53 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     let savedLock = false;
     const lockFile = path.join(root, 'bun.lock');
     let lock = null;
-    try { lock = parseJsonc(fs.readFileSync(lockFile, 'utf8')); } catch {}
+    let lockBefore = null;
+    try { lock = parseJsonc(lockBefore = fs.readFileSync(lockFile, 'utf8')); } catch {}
     const workspaces = findWorkspaces(root, pkg);
     let tree = lock && !opts.force ? treeFromLock(lock, pkg, opts.production, config, workspaces, root) : null;
     // A tree read from the lockfile writes that lockfile again: no new text to make and compare.
     const fromLock = tree !== null && !changing;
-    const lockBefore = lock ? fs.readFileSync(lockFile, 'utf8') : null;
+    if (!lock) lockBefore = null;
+    // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads. (A `file:`
+    // directory is copied, as Bun does.)
+    const fresh = !fs.existsSync(path.join(root, 'node_modules'));
+    const given = new Map();  // package -> its number in what `linkDone` gives
+    const link = (list) => {
+        for (const n of list) given.set(n, given.size);
+        native.zip.linkLater(list.map((n) => [n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version), n.dir(root), Boolean(n.meta.local)]));
+    };
+    // Where there is no node_modules yet, that begins while the rest is resolved and fetched: as soon as a package has its
+    // place and the cache its files. (Not with workspaces: what is below one goes through its link, made first.)
+    let early = fresh && !workspaces.length;
+    const settled = (placed) => {
+        const list = placed.filter((n) => !n.meta.local);
+        const present = registry.hasEach(list);
+        list.forEach((n, i) => {
+            if (!present[i]) registry.ensure(n.meta.realName, n.meta.version, n.meta).then(() => { if (early) link([n]); }, () => {});
+        });
+        link(list.filter((n, i) => present[i]));
+    };
+    const giveUp = (e) => {
+        early = false;
+        native.zip.linkDone();
+        if (fresh) fs.rmSync(path.join(root, 'node_modules'), { recursive: true, force: true });
+        throw e;
+    };
     if (!tree) {
         if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
         err('Resolving dependencies\n');
-        tree = await resolveTree(pkg, registry, opts.production, workspaces, root);
+        tree = await resolveTree(pkg, registry, opts.production, workspaces, root, early ? settled : null).catch(giveUp);
+    } else if (early) {
+        settled(allNodes(tree));
     }
     registry.packuments.clear();  // what resolution needed; the rest of the work does not
     const nodes = allNodes(tree);
     // The lockfile keeps every dependency, dev ones too, even for --production.
-    const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces, root) : opts.production ? null : tree;
+    const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces, root).catch(giveUp) : opts.production ? null : tree;
     if (lockTree && !fromLock) {
         const text = lockText(pkg, lockTree, workspaces);
         if (text !== lockBefore) {
-            if (opts.frozen) throw new InstallError('error: lockfile had changes, but lockfile is frozen');
+            if (opts.frozen) giveUp(new InstallError('error: lockfile had changes, but lockfile is frozen'));
             fs.writeFileSync(lockFile, text);
             savedLock = true;  // said after what was extracted, as Bun says it
         }
@@ -1094,28 +1135,26 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     }
     // (The version each package has on disk, all read in one native call: most runs find nothing to do.)
     const packages = nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link');
-    const fresh = !fs.existsSync(path.join(root, 'node_modules'));
     const onDisk = fresh ? [] : native.zip.packageVersions(packages.map((n) => path.join(n.dir(root), 'package.json')));
     const todoSet = new Set(packages.filter((n, i) => onDisk[i] !== n.meta.version));
     for (const n of nodes) for (let p = n.parent; p && p.parent; p = p.parent) if (todoSet.has(p)) { todoSet.add(n); break; }
     const todo = nodes.filter((n) => todoSet.has(n));
     let removed = 0;
-    try {
+    if (!fresh) try {
         const before = fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0;
         removeStale(root, tree);
         removed = Math.max(0, before - (fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0));
     } catch {}
     let linked;  // for each of `todo`, whether it may have an install script
     if (todo.length) {
-        // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads.
-        // What the cache has already is found in one native call; only the rest is fetched (as `ensure` would).
-        const cached = todo.map((n) => (n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version)));
-        const present = native.zip.filesExist(cached.map((d) => path.join(d, 'package.json')));
-        const missing = todo.filter((n, i) => !n.meta.local && !present[i]);
-        if (missing.length) await Promise.all(missing.map((n) => registry.ensure(n.meta.realName, n.meta.version, n.meta)));
+        const rest = todo.filter((n) => !n.meta.local && !given.has(n)), present = registry.hasEach(rest);
+        const missing = rest.filter((n, i) => !present[i]);
+        if (missing.length) await Promise.all(missing.map((n) => registry.ensure(n.meta.realName, n.meta.version, n.meta))).catch(giveUp);
+        early = false;
         if (!fresh) for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
-        // A `file:` directory is copied, as Bun does; the cache's files are linked.
-        linked = native.zip.linkTrees(todo.map((n, i) => [cached[i], n.dir(root), Boolean(n.meta.local)]));
+        link(todo.filter((n) => !given.has(n)));
+        const results = native.zip.linkDone();
+        linked = todo.map((n) => results[given.get(n)]);
         linked.forEach((r, i) => {
             if (typeof r === 'string') throw new InstallError(`error: installing ${todo[i].meta.realName}@${todo[i].meta.version}: ${r}`);
         });

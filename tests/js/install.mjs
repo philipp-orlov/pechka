@@ -42,6 +42,8 @@ const packages = {
     'needs-b2': { '1.0.0': { deps: { 'lib-b': '^2.0.0' } } },
     'tool': { '1.0.0': { bin: { tool: 'cli.js' } } },
     'broken': { '1.0.0': { badIntegrity: true } },
+    'deep-broken': { '1.0.0': { deps: { 'lib-a': '^1.0.0', middle: '^1.0.0' } } },
+    'middle': { '1.0.0': { deps: { 'lib-b': '^9.0.0' } }, '1.5.0': { deps: { broken: '^1.0.0' } } },
     'odd': { '1.0.0': { deps: { 'lib-b': '^1.0.0' }, bin: { 'a "tool"': 'cli.js' } } },
     // More packages than one batch of tarballs (32).
     'many': { '1.0.0': { deps: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`leaf-${i}`, '^1.0.0'])) } },
@@ -229,6 +231,16 @@ console.log(JSON.parse(readFileSync(join(fl, 'app/node_modules/local/package.jso
     rmSync(join(app, 'bun.lock'));
     oddAnswers.length = 0;
     console.log('odd', await spawned(), here(), oddAnswers.join(' '), Number(/"fetched":(\d+)/.exec(readFileSync(kept, 'utf8'))[1]) > 1000);
+}
+
+// A package is linked while the rest is resolved and fetched: what failed after that leaves nothing behind.
+for (const middle of ['1.0.0', '1.5.0']) {
+    const app = join(dir, 'fails' + middle);
+    mkdirSync(app);
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'deep-broken': '1.0.0', middle } }, null, 2));
+    const p = Bun.spawn([process.execPath, 'install'], { cwd: app, env, stdout: 'ignore', stderr: 'pipe' });
+    const text = await p.stderr.text();
+    console.log('fails', await p.exited, /No version matching "[^"]*"|Integrity check failed/.exec(text)?.[0], existsSync(join(app, 'node_modules')));
 }
 
 server.stop(true);
