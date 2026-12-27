@@ -165,6 +165,7 @@ void installClientNatives(Runtime& rt, script::Value& native);
 void installCryptoNatives(Runtime& rt, script::Value& native);
 void installPkeyNatives(Runtime& rt, script::Value& native);
 void installZipNatives(Runtime& rt, script::Value& native);
+void installHtmlNatives(Runtime& rt, script::Value& native);
 void installPassNatives(Runtime& rt, script::Value& native);
 void installNetNatives(Runtime& rt, script::Value& native);
 void installDnsNatives(Runtime& rt, script::Value& native);

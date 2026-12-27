@@ -119,8 +119,8 @@ void appendUtf8(std::string& out, std::uint32_t cp)
     }
 }
 
-/// WHATWG UTF-8 decode: `in` made valid, each maximal bad subpart one U+FFFD. False (with `fatal`) at the first error.
-/// `pending` gets the bytes of an incomplete sequence at the end when `stream` is set, instead of a U+FFFD.
+}  // namespace
+
 bool sanitizeUtf8(std::string_view in, std::string& out, bool fatal, bool stream, std::string* pending)
 {
     out.reserve(out.size() + in.size());
@@ -202,6 +202,8 @@ bool sanitizeUtf8(std::string_view in, std::string& out, bool fatal, bool stream
     return true;
 }
 
+namespace {
+
 /// The code points of valid UTF-8.
 template <class F>
 void eachCodePoint(std::string_view s, F&& f)
@@ -274,6 +276,8 @@ void eachUnitCodePoint(std::u16string_view in, F&& f)
     }
 }
 
+}  // namespace
+
 bool isAscii(std::string_view in)
 {
     // Eight bytes at a time: any high bit is a byte of 0x80 or more.
@@ -296,6 +300,8 @@ bool isAscii(std::string_view in)
         any |= static_cast<unsigned char>(*p);
     return (any & 0x8080808080808080ull) == 0;
 }
+
+namespace {
 
 #if defined(__x86_64__)
 /// What this machine has past SSE2 for code that shuffles bytes: 2 with AVX2 and POPCNT, 1 with SSSE3, else 0.

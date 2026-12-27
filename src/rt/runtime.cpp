@@ -135,6 +135,7 @@ void Runtime::install()
     installCryptoNatives(*this, native);
     lazyGroup(*this, native, "pkey", installPkeyNatives);
     installZipNatives(*this, native);
+    lazyGroup(*this, native, "html", installHtmlNatives);
     installPassNatives(*this, native);
     installNetNatives(*this, native);
     installDnsNatives(*this, native);

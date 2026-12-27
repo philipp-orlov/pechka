@@ -1,0 +1,12 @@
+<p Data-X="&quot;q&quot;" b=2 new="é">
+3  null true
+<p A="3" a=2 C>
+[["a","2"],["b","3"]]
+<p a=2 b=3>
+{"value":["a","1"],"done":false}
+true [] [["a","1"],["b","new"],["c","3"]]
+[]
+<p a=1 b="new" c=3>
+<p a=1>
+undefined null undefined
+exit 0
