@@ -64,6 +64,8 @@ script::Context::Options contextOptions()
     // An error's `stack` is a property of its own, as in Bun and Node (the engine's default is the accessor of the
     // proposal): programs list it with getOwnPropertyNames and store values to it that are no strings.
     o.ownErrorStack = true;
+    // Garbage waits for a collection: a small budget keeps a small program small. (It grows where collections are dear.)
+    o.gcThreshold = std::size_t(4) << 20;
     return o;
 }
 

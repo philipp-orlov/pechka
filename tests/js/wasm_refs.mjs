@@ -236,7 +236,7 @@ const held = (count) => {
     found += g.value.g === g ? 1 : 0;
   }
 };
-held(1000);
+held(8000);  // (garbage waits for a collection: so much of it is there at any time)
 await settle();
 const floor = rss();
 const stay = new WebAssembly.Instance(mrefs).exports;

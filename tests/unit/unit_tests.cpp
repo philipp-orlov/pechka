@@ -45,8 +45,8 @@ void globCalls()
 /// A function that an image holds without its code is parsed and compiled at each start.
 void images()
 {
-    // These have none: the engine cannot write them yet. A module that gets an image leaves this list.
-    std::set<std::string> without = {"node/fs_promises.js", "node/stream.js", "node/stream_consumers.js", "node/undici.js"};
+    // The modules that have none, because the engine cannot write them: none now. A module that gets an image leaves this list.
+    std::set<std::string> without;
     script::Context ctx;
     for (std::size_t i = 0; i < embed::kSourceCount; ++i) {
         const embed::Source& s = embed::kSources[i];

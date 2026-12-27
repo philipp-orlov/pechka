@@ -62,3 +62,24 @@ const nans = (n) => { let x; const a = [0]; for (let i = 0; i < n; i++) { x = na
 console.log(nans(20000));
 const pick = (f, n) => { let s = 0; for (let i = 0; i < n; i++) s = (s + f(i, 3)) | 0; return s; };
 console.log(pick(add, 20000), pick(div, 20000), pick(Math.max, 20000), pick((a, b) => a * b, 20000), pick(add, 20000), pick(e.add, 5));
+
+// calls that fail between values that live across them, from the thread's own code and from a function the module calls
+const across = (n) => {
+    const out = []; let a = 1, b = 2, c = 0.5, d = 1.25, x = 3, y = 0.75;
+    for (let i = 0; i < n; i++) {
+        try { a = (a * 5 + div(i, i % 97 === 96 ? 0 : 3)) | 0; c = c * 0.5 + mulAdd(d, y, i); store(i % 701 === 700 ? 65533 : 16, i); }
+        catch (e) { b = (b * 3 + e.message.length % 1) | 0; x ^= i; y = -y; }
+        d = d * 0.25 + (x & 7);
+    }
+    return [a, b, c.toFixed(3), d.toFixed(3), x, y];
+};
+console.log(across(50).join(), across(100000).join());
+let inside = 0;
+const nested = new WebAssembly.Instance(wasm, { m: { back: () => { try { inside += div(9, inside % 5) + add(inside & 1, 1); } catch { inside += 100; } return inside & 3; } } }).exports;
+let total = 0;
+for (let i = 0; i < 60000; i++) { total = (total + nested.ask(i) + nested.add(i, 1)) | 0; if (i % 1000 === 0) try { nested.div(1, 0); } catch { total++; } }
+console.log(total, inside);
+// more instances than have room for a way in of their own
+let many = 0;
+for (let k = 0; k < 60; k++) { const x = new WebAssembly.Instance(wasm, { m: { back: () => 1 } }).exports; for (let i = 0; i < 3000; i++) many = (many + x.div(i, 7) + x.add(k, i)) | 0; many += x.deep(5) + x.sum8(1, 2, 3, 4, 5, 6, 7, 8); }
+console.log(many);
