@@ -4,14 +4,25 @@
 
 const context = require('internal/async_context');
 
-const empty = Object.freeze(new Map());
-const storesNow = () => context.get() || empty;
+function placeOf(list, storage) {
+    if (list !== undefined)
+        for (let i = 0; i < list.length; i += 2)
+            if (list[i] === storage) return i;
+    return -1;
+}
 
-function withStore(map, key, value) {
-    const next = new Map(map);
-    if (value === undefined) next.delete(key);
-    else next.set(key, value);
-    return next.size ? next : undefined;
+function withStore(list, storage, store) {
+    if (list === undefined || (list.length === 2 && list[0] === storage)) return [storage, store];
+    const next = list.slice(), at = placeOf(list, storage);
+    if (at < 0) next.push(storage, store);
+    else next[at + 1] = store;
+    return next;
+}
+
+function withoutStore(list, storage) {
+    const at = placeOf(list, storage);
+    if (at < 0) return list;
+    return list.length === 2 ? undefined : list.toSpliced(at, 2);
 }
 
 function runIn(snapshot, fn, thisArg, args) {
@@ -36,36 +47,40 @@ class AsyncLocalStorage {
     }
     getStore() {
         if (!this._enabled) return undefined;
-        const m = context.get();
-        return m === undefined ? undefined : m.get(this);
+        const list = context.get(), at = placeOf(list, this);
+        return at < 0 ? undefined : list[at + 1];
     }
     run(store, callback, ...args) {
         this._enabled = true;
-        return runIn(withStore(storesNow(), this, store === undefined ? null : store), callback, undefined, args);
+        const around = context.enter(withStore(context.get(), this, store));
+        try {
+            return callback(...args);
+        } finally {
+            context.set(around);
+        }
     }
     exit(callback, ...args) {
-        return runIn(withStore(storesNow(), this, undefined), callback, undefined, args);
+        return runIn(withoutStore(context.get(), this), callback, undefined, args);
     }
     enterWith(store) {
         this._enabled = true;
-        context.set(withStore(storesNow(), this, store === undefined ? null : store));
+        context.set(withStore(context.get(), this, store));
     }
     /// Enters the store until the object it returns is disposed of.
     withScope(store) {
-        const m = context.get(), before = this._enabled && m !== undefined ? m.get(this) : undefined;
+        const had = this._enabled && placeOf(context.get(), this) >= 0, before = this.getStore();
         this.enterWith(store);
         let entered = true;
         return {
             [Symbol.dispose]: () => {
-                if (entered) context.set(withStore(storesNow(), this, before));
+                if (entered) context.set(had ? withStore(context.get(), this, before) : withoutStore(context.get(), this));
                 entered = false;
             },
         };
     }
     disable() {
         this._enabled = false;
-        const m = context.get();
-        if (m !== undefined && m.has(this)) context.set(withStore(m, this, undefined));
+        context.set(withoutStore(context.get(), this));
     }
 }
 

@@ -553,11 +553,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     });
 #endif
     // The engine's async context (AsyncLocalStorage, js/internal/async_context.js): promise jobs carry it themselves.
-    def(ctx, native, "getAsyncContext", [&ctx](CallInfo&) -> Value { return ctx.asyncContext(); });
-    def(ctx, native, "setAsyncContext", [&ctx](CallInfo& ci) -> Value {
-        ctx.setAsyncContext(ci.arg(0));
-        return Value::undefined();
-    }, 1);
+    native.set("asyncContext", ctx.asyncContextFunction());
     // watchPromise(promise, onFulfilled, onRejected): `then` that leaves a rejection as unhandled as it was.
     def(ctx, native, "watchPromise", [&ctx](CallInfo& ci) -> Value {
         ctx.watchPromise(ci.arg(0), ci.arg(1), ci.arg(2));

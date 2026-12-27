@@ -21,6 +21,8 @@ note('after run');
 let bound;
 als.run('bound', () => { bound = AsyncResource.bind(() => note('bound')); });
 const snapshot = als.run('snap', () => AsyncLocalStorage.snapshot());
+// A store of undefined or null is a store: inside another it hides that one.
+als.run('outer', () => { als.run(undefined, () => note('undefined')); als.run(null, () => note('null')); other.run('o', () => als.exit(() => note('left'))); });
 als.enterWith('entered');
 note('enterWith');
 done.then(() => {

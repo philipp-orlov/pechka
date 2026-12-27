@@ -70,7 +70,7 @@ class FakeTimeout {
         this._ref = true;
         this._idleTimeout = delay;
         this._repeat = repeat ? delay : null;
-        this._context = asyncContext.used ? native.getAsyncContext() : undefined;
+        this._context = asyncContext.used ? native.asyncContext() : undefined;
         this._clock = clock;
         this._immediate = immediate;
         this._when = 0;
@@ -120,7 +120,7 @@ class Clock {
         this.running++;
         try { fn.apply(self, args); } finally {
             this.running--;
-            if (asyncContext.used) native.setAsyncContext(around);
+            if (asyncContext.used) native.asyncContext(around);
         }
     }
     runTicks() {
@@ -207,7 +207,7 @@ const kFakes = {
     clearTimeout(t) { clear(t); }, clearInterval(t) { clear(t); }, clearImmediate(t) { clear(t); }, cancelAnimationFrame(t) { clear(t); }, cancelIdleCallback(t) { clear(t); },
     queueMicrotask(callback) { tick(checked(callback), []); },
 };
-function tick(callback, args) { clock.ticks.push({ callback, args, context: asyncContext.used ? native.getAsyncContext() : undefined }); }
+function tick(callback, args) { clock.ticks.push({ callback, args, context: asyncContext.used ? native.asyncContext() : undefined }); }
 // (Testing libraries look for this name.)
 Object.defineProperty(kFakes.setTimeout, 'clock', { value: true });
 const kOnlyWithDom = new Set(['requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']);

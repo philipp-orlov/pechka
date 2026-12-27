@@ -26,7 +26,7 @@ class Timeout {
         this._when = 0;
         this._seq = 0;
         this._index = -1;
-        this._context = asyncContext.used ? native.getAsyncContext() : undefined;
+        this._context = asyncContext.used ? native.asyncContext() : undefined;
         refCount++;
         schedule(this, native.now() + delay);
     }
@@ -142,7 +142,7 @@ function onTimer() {
         } catch (e) {
             internal.onUncaught(e);
         }
-        if (asyncContext.used) native.setAsyncContext(around);
+        if (asyncContext.used) native.asyncContext(around);
         if (runMicrotasks) runMicrotasks();
     }
     rearm();
@@ -163,7 +163,7 @@ class Immediate {
     constructor(callback, args) {
         this._onImmediate = callback;
         this._argv = args;
-        this._context = asyncContext.used ? native.getAsyncContext() : undefined;
+        this._context = asyncContext.used ? native.asyncContext() : undefined;
         this._destroyed = false;
         this._ref = true;
     }
@@ -201,7 +201,7 @@ function onImmediate() {
         } catch (e) {
             internal.onUncaught(e);
         }
-        if (asyncContext.used) native.setAsyncContext(around);
+        if (asyncContext.used) native.asyncContext(around);
         if (runMicrotasks) runMicrotasks();
     }
     if (immediates.length) native.scheduleImmediate(immediateRefs > 0);

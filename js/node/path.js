@@ -69,6 +69,50 @@ function normalizeString(path, allowAboveRoot, separator = '/', isSeparator = is
     return res;
 }
 
+/// `path` for path.posix: without empty segments, "." and "..", but for a ".." of a relative path that nothing is left of to go
+/// up from. A run of segments that stay is one slice, so a path that is normal already is itself.
+function normalPosix(path, absolute) {
+    const length = path.length;
+    let res = '';
+    let start = 0, end = 0;  // what is kept so far: `res`, and after it path.slice(start, end)
+    for (let from = 0, i = 0; i <= length; ++i) {
+        if (i < length && path.charCodeAt(i) !== 47) continue;
+        const size = i - from;
+        let keep = size > 0;
+        if (keep && size <= 2 && path.charCodeAt(from) === 46 && path.charCodeAt(i - 1) === 46) {
+            keep = false;
+            if (size === 2) {
+                if (end > start && !endsUp(path, start, end)) {
+                    do --end; while (end > start && path.charCodeAt(end) !== 47);
+                } else if (end === start && res !== '' && !endsUp(res, 0, res.length)) {
+                    res = res.slice(0, Math.max(0, res.lastIndexOf('/')));
+                } else {
+                    keep = !absolute;
+                }
+            }
+        }
+        if (keep) {
+            if (end === start || from !== end + 1) {
+                if (end > start) res = res === '' ? path.slice(start, end) : `${res}/${path.slice(start, end)}`;
+                start = from;
+            }
+            end = i;
+        }
+        from = i + 1;
+    }
+    if (end > start) {
+        if (res === '') return path.slice(absolute ? start - 1 : start, end);
+        res = `${res}/${path.slice(start, end)}`;
+    }
+    return absolute ? `/${res}` : res;
+}
+
+/// Whether the last segment of text.slice(start, end) is "..".
+function endsUp(text, start, end) {
+    return end - start >= 2 && text.charCodeAt(end - 1) === 46 && text.charCodeAt(end - 2) === 46 &&
+        (end - start === 2 || text.charCodeAt(end - 3) === 47);
+}
+
 /// The current directory as path.posix sees it: on Windows with "/" and without the drive, as Node has it.
 function posixCwd() {
     if (process.platform !== 'win32') return process.cwd();
@@ -89,8 +133,7 @@ const posix = {
             resolvedPath = `${path}/${resolvedPath}`;
             resolvedAbsolute = path.charCodeAt(0) === 47;
         }
-        resolvedPath = normalizeString(resolvedPath, !resolvedAbsolute);
-        if (resolvedAbsolute) return `/${resolvedPath}`;
+        resolvedPath = normalPosix(resolvedPath, resolvedAbsolute);
         return resolvedPath.length > 0 ? resolvedPath : '.';
     },
     normalize(path) {
@@ -98,13 +141,9 @@ const posix = {
         if (path.length === 0) return '.';
         const isAbsolute = path.charCodeAt(0) === 47;
         const trailingSeparator = path.charCodeAt(path.length - 1) === 47;
-        path = normalizeString(path, !isAbsolute);
-        if (path.length === 0) {
-            if (isAbsolute) return '/';
-            return trailingSeparator ? './' : '.';
-        }
-        if (trailingSeparator) path += '/';
-        return isAbsolute ? `/${path}` : path;
+        path = normalPosix(path, isAbsolute);
+        if (path.length === 0) return trailingSeparator ? './' : '.';
+        return trailingSeparator && path !== '/' ? `${path}/` : path;
     },
     isAbsolute(path) {
         assertPath(path);

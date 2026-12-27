@@ -249,7 +249,7 @@ process.nextTick = function nextTick(callback, ...args) {
         throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('callback', 'function', callback);
     }
     // A bare function when there is nothing else to keep: most ticks.
-    const context = asyncContext.used ? native.getAsyncContext() : undefined;
+    const context = asyncContext.used ? native.asyncContext() : undefined;
     ticks[tickEnd++] = args.length || context !== undefined ? { callback, args, context } : callback;
     flags[0] = 1;
 };
@@ -257,7 +257,7 @@ const ownNextTick = process.nextTick;
 /// nextTick for the modules of node: with up to two arguments (the callback always gets two), and no array made for them.
 internal.tick = function tick(callback, a, b) {
     if (process.nextTick !== ownNextTick) { process.nextTick(callback, a, b); return; }  // (a test's own)
-    ticks[tickEnd++] = { callback, args: undefined, context: asyncContext.used ? native.getAsyncContext() : undefined, a, b };
+    ticks[tickEnd++] = { callback, args: undefined, context: asyncContext.used ? native.asyncContext() : undefined, a, b };
     flags[0] = 1;
 };
 function runTicks() {
@@ -272,7 +272,7 @@ function runTicks() {
         } catch (e) {
             onUncaught(e);
         }
-        if (asyncContext.used) native.setAsyncContext(around);
+        if (asyncContext.used) native.asyncContext(around);
         if (tickHead > 1024 && tickHead * 2 > tickEnd) {
             ticks = ticks.slice(tickHead, tickEnd);
             tickEnd -= tickHead;
