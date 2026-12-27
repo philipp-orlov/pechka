@@ -119,6 +119,7 @@ struct State
     std::vector<Stmt*> stmtById;  ///< the statements of `stmts` by id, for the calls of each step (no tree to walk)
     double next = 1;
     std::vector<Value> cells;  ///< the values of the row being made
+    std::vector<script::Context::RowCell> rowCells;  ///< the same where the row goes straight into the array of all
     std::vector<Value> blank;  ///< undefined values, for the object that gives rows their shape
     Value counts;  ///< 16 bytes: the changes and the last insert rowid of the last `step` in mode 0
     unsigned char* countsData = nullptr;  ///< where `counts` keeps them (its buffer lives as long as `counts`)
@@ -691,6 +692,29 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 // The row's values, then the row in one call (an object by the column names, or an array).
                 const std::size_t width = row.size();
                 cells.resize(width);
+                // Of many rows with the shape known: straight into the array (Context::appendRow).
+                if (!first && !(objects && s->likeWidth != width)) {
+                    using Cell = script::Context::RowCell;
+                    st->rowCells.resize(width);
+                    for (std::size_t i = 0; i < width; ++i) {
+                        Cell& c = st->rowCells[i];
+                        const sql::Value& v = row[i];
+                        switch (v.type()) {
+                            case sql::Type::Null: c.kind = Cell::Null; break;
+                            case sql::Type::Real: c.kind = Cell::Number, c.number = v.real(); break;
+                            case sql::Type::Text: c.kind = Cell::Text, c.text = v.text(); break;
+                            case sql::Type::Integer:
+                                if (!safe) {
+                                    c.kind = Cell::Number, c.number = double(v.integer());
+                                    break;
+                                }
+                                [[fallthrough]];
+                            default: cells[i] = toJs(ctx, v, safe), c.kind = Cell::Held, c.held = &cells[i];
+                        }
+                    }
+                    if (ctx.appendRow(rows, objects ? &s->like : nullptr, st->rowCells.data(), width))
+                        return true;
+                }
                 for (std::size_t i = 0; i < width; ++i)
                     cells[i] = toJs(ctx, row[i], safe);
                 while (objects && s->keys.size() < width)
