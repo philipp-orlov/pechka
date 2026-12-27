@@ -497,15 +497,13 @@ const kSearchParams = Symbol('searchParams');
 const kDotSegment = /(^|\/)(\.|%2e){1,2}(\/|$)/i;
 const kIPv4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 // Character classes of the fast path, as bits by code: 1 host label, 2 path, 4 query, 8 fragment.
-const kChars = new Uint8Array(128);
-(() => {
-    const mark = (chars, bit) => { for (const ch of chars) kChars[ch.charCodeAt(0)] |= bit; };
-    const alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    mark(alnum + '-', 1);
-    mark(alnum + "-._~!$&'()*+,;=:@%/", 2);
-    mark(alnum + '-._~!$&()*+,;=:@%/?', 4);
-    mark(alnum + "-._~!$&'()*+,;=:@%/?#", 8);
-})();
+// (Written out, as a loop would run at the start of every program with a URL.) Letters and digits have all four, `-` too,
+// ._~!$&()*+,;=:@%/ 2, 4 and 8, ' 2 and 8, ? 4 and 8, # 8.
+const kChars = Uint8Array.fromHex(
+    '0000000000000000000000000000000000000000000000000000000000000000' +
+    '000e00080e0e0e0a0e0e0e0e0e0f0e0e0f0f0f0f0f0f0f0f0f0f0e0e000e000c' +
+    '0e0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f000000000e' +
+    '000f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0000000e00');
 const kSchemes = { http: 'http:', https: 'https:', ws: 'ws:', wss: 'wss:' };
 
 /// A URL that needs none of the parser's rules: an http, https, ws or wss scheme in lower case, a host of letters,
