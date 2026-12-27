@@ -110,18 +110,17 @@ struct Bytes
     }
 };
 
-/// A digest as the caller asked for it: bytes (0), hex text (1) or base64 text (2).
-Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form);
-
-Value bytesValue(script::Context& ctx, const unsigned char* data, std::size_t size)
+/// `prototype`: Buffer's, or none for a plain Uint8Array.
+Value bytesValue(script::Context& ctx, const unsigned char* data, std::size_t size, const Value& prototype = Value())
 {
-    Value u8 = ctx.newUint8Array(size);
+    Value u8 = ctx.newUint8ArrayUncleared(size, prototype);
     if (size)
         std::memcpy(u8.bytes().data, data, size);
     return u8;
 }
 
-Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form)
+/// Bytes as the caller asked for them: an array (0), hex text (1) or base64 text (2).
+Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form, const Value& prototype = Value())
 {
     if (form == 1)
         return ctx.strFill8(size * 2, [&](std::uint8_t* out) {
@@ -150,7 +149,7 @@ Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t s
                 *out++ = '=';
             }
         });
-    return bytesValue(ctx, data, size);
+    return bytesValue(ctx, data, size, prototype);
 }
 
 #ifndef _WIN32
@@ -257,9 +256,14 @@ void installCryptoNatives(Runtime& rt, Value& native)
         }
         return ctx.native(digestKey(), d, freeDigest);
     }, 2);
+    // hmac(name, key, spare) -> an HMAC: `spare` (one that gave its digest) when it is of the same name.
     def(ctx, n, "hmac", [&ctx](CallInfo& ci) -> Value {
-        const std::string name = digestName(ci.arg(0).toString());
-        const EVP_MD* md = digestOf(name);
+        const std::string given = ci.arg(0).toString();
+        auto* spare = static_cast<Digest*>(ci.arg(2).nativeHandle(digestKey()));
+        if (spare && (!spare->kind || spare->name != given))
+            spare = nullptr;
+        const std::string name = spare ? std::string() : digestName(given);
+        const EVP_MD* md = spare ? spare->kind : digestOf(name);
         if (!md)
             return Value::null();
         const Bytes key(ci.arg(1));
@@ -275,16 +279,22 @@ void installCryptoNatives(Runtime& rt, Value& native)
             } else if (key.size) {
                 std::memcpy(k, key.data, key.size);
             }
-            auto* d = new Digest();
+            auto* d = spare ? spare : new Digest();
             for (int i = 0; i < block; ++i) {
                 inner[i] = k[i] ^ 0x36;
                 d->outer[i] = k[i] ^ 0x5c;
             }
             d->outerSize = unsigned(block);
-            d->md = EVP_MD_CTX_new();
+            if (!spare) {
+                d->name = given;
+                d->kind = md;
+                d->md = EVP_MD_CTX_new();
+            }
             const bool ok = d->md && EVP_DigestInit_ex(d->md, md, nullptr) == 1 && EVP_DigestUpdate(d->md, inner, std::size_t(block)) == 1;
             OPENSSL_cleanse(k, sizeof k);
             OPENSSL_cleanse(inner, sizeof inner);
+            if (spare)
+                return ok ? ci.arg(2) : Value::null();
             if (!ok) {
                 delete d;
                 return Value::null();
@@ -303,7 +313,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
             return Value::null();
         }
         return ctx.native(digestKey(), d, freeDigest);
-    }, 2);
+    }, 3);
     def(ctx, n, "hashUpdate", [](CallInfo& ci) -> Value {
         auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
         if (!d)
@@ -325,7 +335,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (d->md5) {
             hash::Md5 last = *d->md5;  // as EVP_DigestFinal_ex on OpenSSL's: the caller refuses a second digest
             last.finish(out);
-            return digestValue(ctx, out, hash::Md5::kDigestBytes, form);
+            return digestValue(ctx, out, hash::Md5::kDigestBytes, form, ci.arg(3));
         }
         if (d->md) {
             unsigned int len = 0;
@@ -337,7 +347,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
                 const std::size_t want = ci.arg(1).isNumber() ? std::size_t(ci.arg(1).toInt()) : std::size_t(own);
                 std::string buf(want, '\0');
                 EVP_DigestFinalXOF(d->md, reinterpret_cast<unsigned char*>(&buf[0]), want);
-                return digestValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want, form);
+                return digestValue(ctx, reinterpret_cast<const unsigned char*>(buf.data()), want, form, ci.arg(3));
             }
             EVP_DigestFinal_ex(d->md, out, &len);
             if (d->outerSize) {
@@ -346,12 +356,15 @@ void installCryptoNatives(Runtime& rt, Value& native)
                 EVP_DigestUpdate(d->md, d->outer, d->outerSize);
                 EVP_DigestUpdate(d->md, out, len);
                 EVP_DigestFinal_ex(d->md, out, &len);
+                // (Nothing of the key stays, for this one may wait for another key.)
+                OPENSSL_cleanse(d->outer, sizeof d->outer);
+                EVP_DigestInit_ex(d->md, md, nullptr);
             }
-            return digestValue(ctx, out, len, form);
+            return digestValue(ctx, out, len, form, ci.arg(3));
         }
         std::size_t len = 0;
         EVP_MAC_final(d->mac, out, &len, sizeof out);
-        return digestValue(ctx, out, len, form);
+        return digestValue(ctx, out, len, form, ci.arg(3));
     }, 3);
     def(ctx, n, "hashCopy", [&ctx](CallInfo& ci) -> Value {
         auto* d = static_cast<Digest*>(ci.arg(0).nativeHandle(digestKey()));
@@ -454,8 +467,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
         int len = 0;
         if (EVP_CipherUpdate(c->ctx, reinterpret_cast<unsigned char*>(&out[0]), &len, data.data, int(data.size)) != 1)
             ci.fail(script::ErrorCode::Exception, "cipher update failed");
-        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), std::size_t(len));
-    }, 2);
+        return digestValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), std::size_t(len), ci.arg(2).isNumber() ? ci.arg(2).toInt() : 0, ci.arg(3));
+    }, 4);
     def(ctx, n, "cipherFinal", [&ctx](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
         if (!c)
@@ -464,8 +477,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
         int len = 0;
         if (EVP_CipherFinal_ex(c->ctx, out, &len) != 1)
             return Value::null();
-        return bytesValue(ctx, out, std::size_t(len));
-    }, 1);
+        return digestValue(ctx, out, std::size_t(len), ci.arg(1).isNumber() ? ci.arg(1).toInt() : 0, ci.arg(2));
+    }, 3);
     def(ctx, n, "cipherSetAAD", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
         const Bytes data(ci.arg(1));
