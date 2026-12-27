@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // fetch's transport: http::Client (libhttp) on the runtime's loop.
-//   request(options, onHead, onBody, onEnd, onError) -> id
-//     options: { method, host, port, tls, insecure, target, headers: [name, value, ...], body: string | Uint8Array | null,
-//                timeout }
-//     onHead(status, reason, headers flat), onBody(Uint8Array), onEnd(), onError(errno, message)
-//     An exchange with `insecure` (no certificate check) goes through a client of its own; its ids are negative.
+//   request(exchange, [reply, more, fail], method, host, port, flags, target, headers, body, timeout, session) -> id
+//     flags: 1 https, 2 `insecure` (no certificate check), 4 the connection is kept
+//     headers: [name, value, ...]; or the text for accept-encoding (null: none), and the client sends its own (`requestOf`)
+//     body: string | Uint8Array | null
+//     reply(exchange, status, reason, headers flat, Uint8Array | null, whether that is all), more(exchange, Uint8Array | null,
+//     whether that is all), fail(exchange, errno, message). What came in one read is told in one call.
+//     An exchange with `insecure` goes through a client of its own; its ids are negative.
 //     `session`: the pool it goes through (below), whose ids are its own.
 //   cancel(id)
 // While an exchange is under way, the next ones go to a client on a thread of its own (ClientThread below), as Bun's
@@ -96,19 +98,56 @@ private:
     bool scheduled_ = false;
 };
 
-/// A loop on a thread of its own with the clients that run there. Only that thread touches `client`, `insecure` and
-/// `ids`; it reports to the program's thread through `toProgram`.
+/// What came of an exchange since the last report of it.
+struct Report
+{
+    double id = 0;
+    bool hasHead = false, ended = false, failed = false;
+    int error = 0;  ///< of one that failed
+    http::ClientResponseHead head;
+    std::string body, message;
+    bool over() const { return ended || failed; }
+    bool empty() const { return !hasHead && !over() && body.empty(); }
+};
+
+/// A loop on a thread of its own with the clients that run there. Only that thread touches `client`, `insecure`, `ids` and
+/// `reports`; it reports to the program's thread through `toProgram`.
 struct ClientThread
 {
     net::IoLoop loop;
     std::shared_ptr<Mailbox> toThread = std::make_shared<Mailbox>(loop), toProgram;
     std::unique_ptr<http::Client> client, insecure;
     std::unordered_map<double, std::pair<http::Client*, std::uint64_t>> ids;  ///< the program's id -> the client's
+    std::vector<Report> reports;                         ///< of the loop's turn, sent to the program at its end
+    std::shared_ptr<const std::function<void(std::vector<Report>&)>> deliver;  ///< runs on the program's thread
     std::thread thread;
 
     explicit ClientThread(net::IoLoop& program) : toProgram(std::make_shared<Mailbox>(program))
     {
         thread = std::thread([this] { loop.run(); });
+    }
+    http::Client* clientFor(bool unchecked)
+    {
+        std::unique_ptr<http::Client>& c = unchecked ? insecure : client;
+        if (!c) {
+            http::ClientOptions options;
+            options.verifyPeer = !unchecked;
+            c = std::make_unique<http::Client>(loop, options);
+        }
+        return c.get();
+    }
+    /// The report to add to for exchange `id`: the last one, or a new one.
+    Report& report(double id)
+    {
+        constexpr std::size_t kMost = std::size_t(1) << 18;  // (a body that grows is copied again and again)
+        if (reports.empty())
+            loop.postControl([this] {
+                toProgram->send([to = deliver, now = std::move(reports)]() mutable { (*to)(now); });
+                reports.clear();
+            });
+        if (reports.empty() || reports.back().id != id || reports.back().over() || reports.back().body.size() > kMost)
+            reports.emplace_back().id = id;
+        return reports.back();
     }
     ~ClientThread()
     {
@@ -133,6 +172,52 @@ struct ClientThread
     }
 };
 
+Value headValue(script::Context& c, const http::ClientResponseHead& head)
+{
+    std::vector<Value> flat;
+    flat.reserve(head.headers.size() * 2);
+    for (const auto& [k, v] : head.headers) {
+        flat.push_back(c.str(k));   // a name: the same ones again and again
+        flat.push_back(c.text(v));  // a value (a date, a length): data
+    }
+    return c.array(flat.data(), flat.size());
+}
+
+/// The program's side of an exchange: the object its functions are called with, and the array of them.
+struct Listener
+{
+    Value exchange, functions;
+
+    static Value bytesOf(Runtime& rt, std::string_view bytes)
+    {
+        Value u8 = rt.context().newUint8Array(bytes.size());
+        if (!bytes.empty())
+            std::memcpy(u8.bytes().data, bytes.data(), bytes.size());
+        return u8;
+    }
+    void piece(Runtime& rt, std::string_view bytes) const
+    {
+        const Value args[3] = {exchange, bytesOf(rt, bytes), Value(false)};
+        rt.callback(functions.get(1u), args, 3);
+    }
+    void tell(Runtime& rt, const Report& r) const
+    {
+        script::Context& c = rt.context();
+        const Value body = r.body.empty() ? Value::null() : bytesOf(rt, r.body);
+        if (r.hasHead) {
+            const Value args[6] = {exchange, Value(r.head.status), c.str(r.head.reason), headValue(c, r.head), body, Value(r.ended)};
+            rt.callback(functions.get(0u), args, 6);
+        } else if (r.ended || !r.body.empty()) {
+            const Value args[3] = {exchange, body, Value(r.ended)};
+            rt.callback(functions.get(1u), args, 3);
+        }
+        if (r.failed) {
+            const Value args[3] = {exchange, Value(r.error), c.str(r.message)};
+            rt.callback(functions.get(2u), args, 3);
+        }
+    }
+};
+
 struct ClientState
 {
     std::unique_ptr<http::Client> client;
@@ -140,8 +225,9 @@ struct ClientState
     std::unique_ptr<ClientThread> thread;     ///< made when two exchanges are first under way at once
     std::size_t local = 0;  ///< exchanges under way on the runtime's loop
     std::size_t moved = 0;  ///< and on the thread
-    /// The callbacks of the thread's exchanges, by id: JavaScript values stay on the program's thread.
-    std::unordered_map<double, std::vector<Value>> callbacks;
+    /// Who listens to the thread's exchanges, by id: JavaScript values stay on the program's thread.
+    std::unordered_map<double, Listener> callbacks;
+    std::string agent;  ///< `userAgent`
     double nextMoved = kMovedIds;
     /// The client outside of sessions.
     http::Client* plain(net::IoLoop& loop, bool unchecked)
@@ -197,6 +283,48 @@ struct RequestKeys
     {}
 };
 
+/// The request of a call of `request`. Headers the program left to the client are what Bun sends, in its order.
+http::ClientRequest requestOf(const CallInfo& ci, const std::string& agent)
+{
+    http::ClientRequest r;
+    const int flags = ci.arg(5).toInt();
+    r.method = ci.arg(2).toString();
+    r.host = ci.arg(3).toString();
+    r.port = std::uint16_t(ci.arg(4).toInt());
+    r.tls = (flags & 1) != 0;
+    r.keepAlive = (flags & 4) != 0;
+    r.target = ci.arg(6).toString();
+    const Value& body = ci.arg(8);
+    if (body.isString()) {
+        r.body = body.toString();
+    } else if (!body.isNullish()) {
+        const Value::Bytes b = body.bytes();
+        r.body.assign(reinterpret_cast<const char*>(b.data), b.size);
+    }
+    if (const Value& headers = ci.arg(7); headers.isObject()) {
+        const std::uint32_t len = headers.length();
+        r.headers.reserve(len / 2);
+        for (std::uint32_t i = 0; i + 1 < len; i += 2)
+            r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
+    } else {
+        std::string host = r.host.find(':') == std::string::npos ? r.host : "[" + r.host + "]";
+        if (r.port != (r.tls ? 443 : 80))
+            host += ":" + std::to_string(r.port);
+        r.headers.reserve(6);
+        r.headers.emplace_back("connection", "keep-alive");
+        r.headers.emplace_back("user-agent", agent);
+        r.headers.emplace_back("accept", "*/*");
+        r.headers.emplace_back("host", std::move(host));
+        if (headers.isString())
+            r.headers.emplace_back("accept-encoding", headers.toString());
+        if (!body.isNullish())
+            r.headers.emplace_back("content-length", std::to_string(r.body.size()));
+    }
+    if (const Value& timeout = ci.arg(9); timeout.isNumber())
+        r.timeout = std::chrono::milliseconds(std::int64_t(timeout.toDouble()));
+    return r;
+}
+
 http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
 {
     http::ClientRequest r;
@@ -227,19 +355,14 @@ http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
 void startOnThread(ClientThread* t, double id, bool insecure, http::ClientRequest request, http::ClientHandlers handlers)
 {
     t->toThread->send([t, id, insecure, r = std::move(request), h = std::move(handlers)]() mutable {
-        std::unique_ptr<http::Client>& client = insecure ? t->insecure : t->client;
-        if (!client) {
-            http::ClientOptions options;
-            options.verifyPeer = !insecure;
-            client = std::make_unique<http::Client>(t->loop, options);
-        }
+        http::Client* const client = t->clientFor(insecure);
         // The end or an error forgets the id (the handlers run later, never from inside `request`).
         const auto forget = [t, id] { t->ids.erase(id); };
         auto end = std::move(h.onEnd);
         auto error = std::move(h.onError);
         h.onEnd = [forget, end] { forget(); end(); };
         h.onError = [forget, error](int code, std::string message) { forget(); error(code, std::move(message)); };
-        t->ids[id] = {client.get(), client->request(std::move(r), std::move(h))};
+        t->ids[id] = {client, client->request(std::move(r), std::move(h))};
     });
 }
 
@@ -329,17 +452,6 @@ struct Download
     }
 };
 
-Value headValue(script::Context& c, const http::ClientResponseHead& head)
-{
-    std::vector<Value> flat;
-    flat.reserve(head.headers.size() * 2);
-    for (const auto& [k, v] : head.headers) {
-        flat.push_back(c.str(k));   // a name: the same ones again and again
-        flat.push_back(c.text(v));  // a value (a date, a length): data
-    }
-    return c.array(flat.data(), flat.size());
-}
-
 }  // namespace
 
 void installClientNatives(Runtime& rt, Value& native)
@@ -358,10 +470,15 @@ void installClientNatives(Runtime& rt, Value& native)
         *keys = RequestKeys(Value());
     });
 
-    def(ctx, n, "request", [&rt, state, keys](CallInfo& ci) -> Value {
-        const Value o = ci.arg(0);
-        const bool insecure = o.get(keys->insecure).toBool();
-        const Value sid = o.get(keys->session);
+    // The user-agent of requests that leave the headers to the client.
+    def(ctx, n, "userAgent", [state](CallInfo& ci) -> Value {
+        state->agent = ci.arg(0).toString();
+        return Value::undefined();
+    }, 1);
+    def(ctx, n, "request", [&rt, state](CallInfo& ci) -> Value {
+        const int flags = ci.arg(5).toInt();
+        const bool insecure = (flags & 2) != 0;
+        const Value sid = ci.arg(10);
         const auto sit = sid.isNumber() ? state->sessions.find(sid.toDouble()) : state->sessions.end();
         ClientState::Session* session = sit == state->sessions.end() ? nullptr : &sit->second;
         Runtime* rtp = &rt;
@@ -372,80 +489,99 @@ void installClientNatives(Runtime& rt, Value& native)
             if (!state->thread)
                 state->thread = std::make_unique<ClientThread>(rt.loop());
             ClientThread* t = state->thread.get();
+            if (!t->deliver)
+                t->deliver = std::make_shared<const std::function<void(std::vector<Report>&)>>([rtp, state](std::vector<Report>& reports) {
+                    // The program's side of an exchange is looked up by its id.
+                    for (Report& r : reports) {
+                        const auto it = state->callbacks.find(r.id);
+                        if (it == state->callbacks.end())
+                            continue;
+                        const Listener to = it->second;
+                        if (r.over()) {
+                            state->callbacks.erase(it);
+                            --state->moved;
+                            rtp->unref();
+                        }
+                        to.tell(*rtp, r);
+                    }
+                });
             const double id = state->nextMoved++;
             ++state->moved;
-            state->callbacks.emplace(id, std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4)});
-            // What the client reports is posted to the program's thread, where the callback is looked up by id.
-            const auto finish = [rtp, state, id](std::size_t which, std::vector<Value> args) {
-                const auto it = state->callbacks.find(id);
-                if (it == state->callbacks.end())
-                    return;
-                const Value cb = it->second[which];
-                if (which >= 2) {  // the end, or an error: the exchange is over
-                    state->callbacks.erase(it);
-                    --state->moved;
-                    rtp->unref();
-                }
-                rtp->callback(cb, args.data(), args.size());
-            };
+            state->callbacks.emplace(id, Listener{ci.arg(0), ci.arg(1)});
             http::ClientHandlers h;
-            std::shared_ptr<Mailbox> back = t->toProgram;
-            h.onHead = [back, rtp, finish](http::ClientResponseHead&& head) {
-                back->send([rtp, finish, head = std::move(head)] {
-                    script::Context& c = rtp->context();
-                    finish(0, {Value(head.status), c.str(head.reason), headValue(c, head)});
-                });
+            h.onHead = [t, id](http::ClientResponseHead&& head) {
+                Report& r = t->report(id);
+                r.hasHead = true;
+                r.head = std::move(head);
             };
-            h.onBody = [back, rtp, finish](std::string_view bytes) {
-                back->send([rtp, finish, data = std::string(bytes)] {
-                    Value u8 = rtp->context().newUint8Array(data.size());
-                    if (!data.empty())
-                        std::memcpy(u8.bytes().data, data.data(), data.size());
-                    finish(1, {u8});
-                });
+            h.onBody = [t, id](std::string_view bytes) { t->report(id).body.append(bytes); };
+            h.onEnd = [t, id] {
+                t->ids.erase(id);
+                t->report(id).ended = true;
             };
-            h.onEnd = [back, finish] { back->send([finish] { finish(2, {}); }); };
-            h.onError = [back, rtp, finish](int code, std::string message) {
-                back->send([rtp, finish, code, message = std::move(message)] {
-                    finish(3, {Value(code), rtp->context().str(message)});
-                });
+            h.onError = [t, id](int code, std::string message) {
+                t->ids.erase(id);
+                Report& r = t->report(id);
+                r.error = code;
+                r.failed = true;
+                r.message = std::move(message);
             };
-            startOnThread(t, id, insecure, requestOf(o, *keys), std::move(h));
+            t->toThread->send([t, id, insecure, r = requestOf(ci, state->agent), h = std::move(h)]() mutable {
+                http::Client* const client = t->clientFor(insecure);
+                t->ids[id] = {client, client->request(std::move(r), std::move(h))};
+            });
             return Value(insecure ? -id : id);
         }
         http::Client* client = session ? session->get(rt.loop(), insecure) : state->plain(rt.loop(), insecure);
-        // The callbacks hold the JavaScript functions; the client lets go of them when the exchange ends.
-        auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4)});
+        // The client lets go of the program's values when the exchange ends.
+        struct Local
+        {
+            Listener to;
+            Report report;
+        };
+        auto local = std::make_shared<Local>(Local{{ci.arg(0), ci.arg(1)}, {}});
+        const auto tell = [rtp, state](Local& l) {
+            if (l.report.empty())
+                return;
+            const Report now = std::exchange(l.report, Report());
+            const Listener to = l.to;
+            if (now.over()) {
+                l.to = Listener();
+                --state->local;
+                rtp->unref();
+            }
+            to.tell(*rtp, now);
+        };
         http::ClientHandlers h;
-        h.onHead = [rtp, fns](http::ClientResponseHead&& head) {
-            script::Context& c = rtp->context();
-            const Value args[3] = {Value(head.status), c.str(head.reason), headValue(c, head)};
-            rtp->callback((*fns)[0], args, 3);
+        // The head waits for what came with it: it is told at the end, or else in the loop's next turn.
+        h.onHead = [rtp, local, tell](http::ClientResponseHead&& head) {
+            local->report.hasHead = true;
+            local->report.head = std::move(head);
+            rtp->loop().postControl([tell, weak = std::weak_ptr<Local>(local)] {
+                if (const std::shared_ptr<Local> l = weak.lock())
+                    tell(*l);
+            });
         };
-        h.onBody = [rtp, fns](std::string_view bytes) {
-            Value u8 = rtp->context().newUint8Array(bytes.size());
-            std::memcpy(u8.bytes().data, bytes.data(), bytes.size());
-            rtp->callback((*fns)[1], &u8, 1);
+        h.onBody = [rtp, local](std::string_view bytes) {
+            if (local->report.hasHead)
+                local->report.body.append(bytes);
+            else
+                local->to.piece(*rtp, bytes);
         };
-        h.onEnd = [rtp, state, fns] {
-            --state->local;
-            rtp->unref();
-            const Value cb = (*fns)[2];
-            fns->clear();
-            rtp->callback(cb);
+        h.onEnd = [local, tell] {
+            local->report.ended = true;
+            tell(*local);
         };
-        h.onError = [rtp, state, fns](int code, std::string message) {
-            --state->local;
-            rtp->unref();
-            const Value cb = (*fns)[3];
-            fns->clear();
-            const Value args[2] = {Value(code), rtp->context().str(message)};
-            rtp->callback(cb, args, 2);
+        h.onError = [local, tell](int code, std::string message) {
+            local->report.error = code;
+            local->report.failed = true;
+            local->report.message = std::move(message);
+            tell(*local);
         };
         ++state->local;
-        const double id = double(client->request(requestOf(o, *keys), std::move(h)));
+        const double id = double(client->request(requestOf(ci, state->agent), std::move(h)));
         return Value(insecure ? -id : id);
-    }, 5);
+    }, 11);
     // download(options, dir | null, scratch | file, integrity, done): a file of a registry for `install`, fetched, checked
     // and unpacked (or made a slim manifest and written) with the program's thread in no part of it. done(status, result):
     // whether the files are in place, or the manifest's handle; status 0 for an exchange that failed.
@@ -465,13 +601,13 @@ void installClientNatives(Runtime& rt, Value& native)
         ClientThread* t = state->thread.get();
         const double id = state->nextMoved++;
         ++state->moved;
-        state->callbacks.emplace(id, std::vector<Value>{ci.arg(4)});
+        state->callbacks.emplace(id, Listener{Value(), ci.arg(4)});
         std::shared_ptr<Mailbox> back = t->toProgram;
         const std::function<void()> finish = [&rt, state, id, d] {
             const auto it = state->callbacks.find(id);
             if (it == state->callbacks.end())
                 return;
-            const Value cb = it->second[0];
+            const Value cb = it->second.functions;
             state->callbacks.erase(it);
             --state->moved;
             rt.unref();

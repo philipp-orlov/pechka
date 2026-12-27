@@ -1,0 +1,15 @@
+/whole 200 false whole
+/empty 204 false 
+/moved 200 true whole
+/pieces 200 false onetwosix
+/big 200 false 3000000 APD
+/gzip 200 false packed text
+/broken ECONNRESET
+/close 200 false to the end
+/big stream 3000000
+/pieces stream 9
+/hang 200 AbortError
+/pieces node 200 9 true
+/big node 200 3000000 true
+true
+exit 0

@@ -339,13 +339,14 @@ function URLSearchParamsClass() { return require('web/url').URLSearchParams; }
 /// A body that arrives from the network in pieces (fetch over http). Read whole (`text`, `json`, `bytes`), the pieces
 /// are joined with no stream between; `body` makes a stream of them when a program asks for one.
 class IncomingBody {
-    constructor(cancel) {
+    /// `exchange`: what fetches it, with a function `cancel`.
+    constructor(exchange) {
         this.chunks = [];
         this.done = false;
         this.error = null;       // { reason } once the body failed
         this.controller = null;  // of the stream, once there is one
         this.waiter = null;      // [resolve, reject] of `all()` while the body is not complete
-        this.cancel = cancel;
+        this.exchange = exchange;
     }
     push(chunk) {
         if (this.done || this.error !== null) return;
@@ -394,7 +395,7 @@ class IncomingBody {
                 if (self.done) c.close();
                 else self.controller = c;
             },
-            cancel() { self.controller = null; self.cancel(); },
+            cancel() { self.controller = null; self.exchange.cancel(); },
         });
     }
 }

@@ -774,10 +774,16 @@ class ClientRequest extends OutgoingMessage {
             this._session = require('internal/tls_options').poolFor(settings.checked, undefined, false, settings);
         }
         diagnostics.publish('http.client.request.start', { request: this });
-        this._id = nclient.request(
-            { method: this.method, host: this.host, port: this.port, tls: this._tls, insecure: this._insecure, target: this.path,
-              session: this._session, headers: outgoing[0], keepAlive: outgoing[1], body, timeout: this._timeout },
-            (status, reason, flat) => {
+        const onMore = (_, chunk, ended) => {
+            if (chunk !== null) res.push(adopt(chunk));
+            if (!ended) return;
+            done = true;
+            res.complete = true;
+            res.push(null);
+            this.emit('close');
+        };
+        this._id = nclient.request(this, [
+            (_, status, reason, flat, chunk, ended) => {
                 res.statusCode = status;
                 res.statusMessage = reason;
                 res.rawHeaders = flat;
@@ -786,15 +792,10 @@ class ClientRequest extends OutgoingMessage {
                 diagnostics.publish('http.client.response.finish', { request: this, response: res });
                 this.emit('response', res);
                 if (this.listenerCount('response') === 0) res.resume();
+                if (chunk !== null || ended) onMore(null, chunk, ended);
             },
-            (chunk) => res.push(adopt(chunk)),
-            () => {
-                done = true;
-                res.complete = true;
-                res.push(null);
-                this.emit('close');
-            },
-            (code, message) => {
+            onMore,
+            (_, code, message) => {
                 if (done) return;
                 const [name] = native.fs.errname(-code);
                 const refused = code === native.fs.errno.ECONNREFUSED;
@@ -817,7 +818,9 @@ class ClientRequest extends OutgoingMessage {
                 if (this.res) this.res.destroy(e);
                 else this.emit('error', e);
                 this.emit('close');
-            });
+            }],
+            this.method, this.host, this.port, (this._tls ? 1 : 0) | (this._insecure ? 2 : 0) | (outgoing[1] ? 4 : 0), this.path, outgoing[0],
+            body, this._timeout, this._session);
     }
     abort() { this.destroy(); }
     destroy(err) {
