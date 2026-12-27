@@ -17,6 +17,10 @@ namespace os {
 /// False when no thread could be made (the caller runs `fn` itself, or fails).
 bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join);
 
+/// Runs `fn(arg)` on this thread, on a stack with `stackBytes` reserved (not committed). (A thread for it starts on another
+/// core, with cold caches: 0.4 ms of a start.) False where it cannot be done.
+bool runOnStack(std::size_t stackBytes, void (*fn)(void*), void* arg);
+
 /// The path of the running executable ("/proc/self/exe" where the system has it).
 std::string exePath();
 

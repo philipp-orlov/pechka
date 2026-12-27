@@ -75,8 +75,7 @@ script::Context::Options contextOptions()
 constexpr unsigned kWorkerSpinUs = 20;
 
 Runtime::Runtime(Options options)
-    : options_(std::move(options)), ctx_(contextOptions()), loop_(std::make_unique<net::IoLoop>(4096, 8192)),
-      startNs_(monotonicNs())
+    : options_(std::move(options)), ctx_(contextOptions()), startNs_(monotonicNs())
 {
     ctx_.setUnhandledRejectionHandler(
         [this](const script::Value& reason, const script::Value& promise) { rejections_.emplace_back(reason, promise); });
@@ -85,7 +84,7 @@ Runtime::Runtime(Options options)
         ctx_.setInterruptHandler([this] { return interrupted_.load(std::memory_order_relaxed); });
         // A worker trades messages with its parent: after work it waits a little for the next one before it sleeps, so
         // that neither thread makes a system call to wake the other (8 workers' round trips: 496 ms to 362 ms).
-        loop_->setSpin(kWorkerSpinUs);
+        loop().setSpin(kWorkerSpinUs);
     }
     install();
 }
@@ -224,7 +223,7 @@ int Runtime::run()
         if (exiting_)
             break;
         if (refs_ > 0 && !stopping_)
-            loop_->runWhile([this] { return refs_ > 0 && !exiting_; });
+            loop().runWhile([this] { return refs_ > 0 && !exiting_; });
         if (stoppedByInterrupt())
             break;
         // No work is left: `beforeExit` may make more.
@@ -353,6 +352,7 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
         owned->done();
         owned->rt->afterCallback();
     };
+    net::IoLoop* const loop = &this->loop();
     // The pool starts with the first work for it: most programs never ask, and four threads take a fifth of a start.
     if (!pool_) {
         sched::ThreadPoolOptions po;
@@ -360,13 +360,13 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
         po.namePrefix = "pechka";
         pool_ = std::make_unique<sched::ThreadPool>(po);
     }
-    const bool queued = pool_->tryEnqueue([op, finish] {
+    const bool queued = pool_->tryEnqueue([op, finish, loop] {
         op->work();
-        op->rt->loop_->post(finish);
+        loop->post(finish);
     });
     if (!queued) {
         // The pool is full: the work runs on the loop thread, after the callback that asked for it.
-        loop_->post([op, finish] {
+        loop->post([op, finish] {
             op->work();
             finish();
         });
@@ -401,7 +401,7 @@ void Runtime::armTimer(double deadlineMs, bool keepsAlive)
         delay = 0;
     timerDeadline_ = deadlineMs;
     // The loop's timers have whole milliseconds: round up, so a timer never fires before its time.
-    timerId_ = loop_->addTimer(std::chrono::milliseconds(std::int64_t(delay) + (delay > std::int64_t(delay) ? 1 : 0)), [this] {
+    timerId_ = loop().addTimer(std::chrono::milliseconds(std::int64_t(delay) + (delay > std::int64_t(delay) ? 1 : 0)), [this] {
         timerId_ = 0;
         timerDeadline_ = -1;
         if (timerRef_) {
@@ -421,7 +421,7 @@ void Runtime::scheduleImmediate(bool keepsAlive)
     if (immediatePosted_)
         return;
     immediatePosted_ = true;
-    loop_->post([this] { runImmediates(); });
+    loop().post([this] { runImmediates(); });
 }
 
 void Runtime::runImmediates()

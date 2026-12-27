@@ -455,6 +455,7 @@ struct Io
 {
     Runtime& rt;
     std::map<int, std::unique_ptr<Pipe>> pipes;
+    std::unique_ptr<unsigned char[]> scratch;  // (`readSome`)
     explicit Io(Runtime& r) : rt(r) {}
 
     Pipe& pipe(int fd)
@@ -532,8 +533,10 @@ struct Io
                 return;
             Pipe& p = *it->second;
             // One scratch buffer for every read; a chunk gets an array of its own size.
-            static thread_local unsigned char scratch[65536];
-            const ssize_t n = ::read(fd, scratch, sizeof scratch);
+            constexpr std::size_t kScratch = 65536;
+            if (!scratch)
+                scratch.reset(new unsigned char[kScratch]);
+            const ssize_t n = ::read(fd, scratch.get(), kScratch);
             if (n < 0) {
                 if (errno == EAGAIN || errno == EINTR)
                     return;
@@ -552,7 +555,7 @@ struct Io
                 return;
             }
             Value view = rt.context().newUint8Array(std::size_t(n));
-            std::memcpy(view.bytes().data, scratch, std::size_t(n));
+            std::memcpy(view.bytes().data, scratch.get(), std::size_t(n));
             const Value cb = p.onData;
             rt.callback(cb, {view});
         }

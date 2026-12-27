@@ -67,7 +67,13 @@ public:
     int run();
 
     script::Context& context() noexcept { return ctx_; }
-    net::IoLoop& loop() noexcept { return *loop_; }
+    /// Made by the first use, on the runtime's thread: many programs only compute.
+    net::IoLoop& loop()
+    {
+        if (!loop_)
+            loop_ = std::make_unique<net::IoLoop>(4096, 8192);
+        return *loop_;
+    }
     const Options& options() const noexcept { return options_; }
 
     /// Hold the loop open, and let it go. The loop stops when the count reaches zero.

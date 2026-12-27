@@ -654,13 +654,15 @@ function withJsx(source, filename) {
     return pragma === '' ? source : source.startsWith('#!') ? source.replace(/^.*/, (l) => l + pragma) : pragma + source;
 }
 
+/// (Few sources have the word: the module that reads them is loaded for those.)
+const mayCallGlob = (source) => source.includes('glob') && require('internal/import_glob').mayCall(source);
+
 /// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs. `as`: the extension
 /// to read it by, when it is not the file's (a plugin names a loader).
 function compileInto(m, source, filename, as) {
     const ext = as || path.extname(filename);
-    const glob = require('internal/import_glob');
-    if (glob.mayCall(source)) {
-        const r = glob.expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || native.compile(source, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+    if (mayCallGlob(source)) {
+        const r = require('internal/import_glob').expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || native.compile(source, filename, kTsExtensions.has(ext), kScriptParams).isModule);
         source = r.source;
         m.globs = r.replaced;
     }
@@ -1520,9 +1522,8 @@ function runEval(source, name = '[eval]', print = false) {
     const m = new Module(filename, null);
     m.isMain = true;
     mainModule = m;
-    const glob = require('internal/import_glob');
-    if (glob.mayCall(source)) {
-        const r = glob.expand(source, filename, module.exports, () => compileBare(source, name, process.cwd())[0].isModule);
+    if (mayCallGlob(source)) {
+        const r = require('internal/import_glob').expand(source, filename, module.exports, () => compileBare(source, name, process.cwd())[0].isModule);
         source = r.source;
         m.globs = r.replaced;
     }

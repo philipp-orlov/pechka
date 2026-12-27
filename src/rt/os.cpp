@@ -15,6 +15,10 @@
 #include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
+#if defined(__GLIBC__)
+#include <sys/mman.h>
+#include <ucontext.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 
@@ -25,6 +29,9 @@
 
 #include <algorithm>
 #include <thread>
+
+#include "script/context.hpp"
+#include "wasm/wasm.hpp"
 
 namespace pechka {
 namespace os {
@@ -62,6 +69,8 @@ bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join
     ::CloseHandle(HANDLE(h));
     return true;
 }
+
+bool runOnStack(std::size_t, void (*)(void*), void*) { return false; }
 
 std::string exePath()
 {
@@ -239,6 +248,49 @@ bool startThread(std::size_t stackBytes, void (*fn)(void*), void* arg, bool join
         pthread_join(thread, nullptr);
     return true;
 }
+
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+namespace {
+
+struct OnStack
+{
+    void (*fn)(void*);
+    void* arg;
+    ucontext_t from, on;
+};
+
+/// (`makecontext` passes numbers.)
+void enterStack(unsigned high, unsigned low)
+{
+    auto* s = reinterpret_cast<OnStack*>(std::uintptr_t(high) << 32 | low);
+    s->fn(s->arg);
+}
+
+}  // namespace
+
+bool runOnStack(std::size_t stackBytes, void (*fn)(void*), void* arg)
+{
+    constexpr std::size_t kGuard = std::size_t(64) << 10;
+    void* const low = ::mmap(nullptr, stackBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (low == MAP_FAILED)
+        return false;
+    OnStack s{fn, arg, {}, {}};
+    if (::mprotect(low, kGuard, PROT_NONE) != 0 || ::getcontext(&s.on) != 0) {
+        ::munmap(low, stackBytes);
+        return false;
+    }
+    script::setThreadStack(static_cast<char*>(low) + kGuard, stackBytes - kGuard);
+    wasm::setThreadStack(static_cast<char*>(low) + kGuard);
+    s.on.uc_stack.ss_sp = low;
+    s.on.uc_stack.ss_size = stackBytes;
+    s.on.uc_link = &s.from;
+    const auto at = reinterpret_cast<std::uintptr_t>(&s);
+    ::makecontext(&s.on, reinterpret_cast<void (*)()>(enterStack), 2, unsigned(at >> 32), unsigned(at));
+    return ::swapcontext(&s.from, &s.on) == 0;
+}
+#else
+bool runOnStack(std::size_t, void (*)(void*), void*) { return false; }
+#endif
 
 #if defined(__APPLE__)
 std::string exePath()

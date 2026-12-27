@@ -391,8 +391,9 @@ int main(int argc, char** argv)
     for (; i < args.size(); ++i)
         job.options.argv.push_back(args[i]);
 
-    // JavaScript recursion is deep: a thread with a large stack (reserved, not committed) runs the program.
-    if (!pechka::os::startThread(std::size_t(256) << 20, runJob, &job, true))
+    // JavaScript recursion is deep: the program runs on a large stack (reserved, not committed).
+    if (!pechka::os::runOnStack(std::size_t(256) << 20, runJob, &job) &&
+        !pechka::os::startThread(std::size_t(256) << 20, runJob, &job, true))
         runJob(&job);
     return job.code;
 }
