@@ -2,6 +2,6 @@
 // made (Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength) costs a typed array more).
 'use strict';
 
-const proto = Buffer.prototype;
+let proto;
 
-module.exports = (u8) => Object.setPrototypeOf(u8, proto);
+module.exports = (u8) => Object.setPrototypeOf(u8, proto || (proto = require('node/buffer').Buffer.prototype));

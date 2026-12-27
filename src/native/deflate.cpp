@@ -24,6 +24,8 @@ constexpr unsigned kMostRowBits = 13;
 constexpr std::size_t kLanes = 4;           // the parts that are searched in turn
 constexpr std::size_t kOneLane = 4096;      // data below this is one part
 constexpr std::size_t kTail = kLeastMatch;  // no match begins in the last bytes of a part
+constexpr std::uint32_t kLong = 16;         // a match that is compared by its length alone
+constexpr std::uint32_t kPatience = 128;    // no longer match is looked for after one as long
 constexpr unsigned kLitLenSymbols = 286, kDistSymbols = 30, kEnd = 256;
 
 inline std::uint64_t load64(const std::uint8_t* p) noexcept
@@ -37,12 +39,10 @@ inline std::uint64_t load64(const std::uint8_t* p) noexcept
 inline std::size_t matchLength(const std::uint8_t* a, const std::uint8_t* b, std::size_t most) noexcept
 {
     std::size_t n = 0;
-    for (; n + 8 <= most; n += 8)
-        if (const std::uint64_t d = load64(a + n) ^ load64(b + n))
-            return n + unsigned(std::countr_zero(d)) / 8;
-    while (n < most && a[n] == b[n])
-        ++n;
-    return n;
+    for (; n < most; n += 16)
+        if (const std::uint64_t d = ~vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(vceqq_u8(vld1q_u8(a + n), vld1q_u8(b + n))), 4)), 0))
+            return std::min(most, n + unsigned(std::countr_zero(d)) / 4);
+    return most;
 }
 
 // ------------------------------------------------------------------ codes ---
@@ -346,8 +346,17 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
     }
 }
 
-/// The longest match at `at` (the low half) and at `at + 1`, each its length (0 to 15, 255: 16 or more) above the complement of
-/// its distance less one: of two as long the nearer one is the greater number. `places`: the candidates of both.
+/// What a match saves, in bits about: four for each byte, less those that its distance less one (`away`) takes above its
+/// highest one. One that saves less than `kWorth` is none.
+constexpr std::uint32_t kWorth = 20;
+constexpr std::uint32_t worth(std::uint32_t length, std::uint32_t away) noexcept
+{
+    return std::min(length, kLong) * 4 + unsigned(std::countl_zero(std::uint16_t(away)));
+}
+
+/// The best match at `at` (the low half) and at `at + 1`, each what it is worth, its length (16: that or more) and the complement
+/// of its distance less one, in 8, 8 and 16 bits: of two as good the nearer one is the greater number. `places`: the candidates
+/// of both.
 inline std::uint64_t search(const std::uint8_t* data, std::size_t at, const std::uint16_t* places) noexcept
 {
     static constexpr std::uint8_t kIndex[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
@@ -357,35 +366,60 @@ inline std::uint64_t search(const std::uint8_t* data, std::size_t at, const std:
     const auto differs = [&](unsigned k, uint8x16_t bytes) { return vorrq_u8(vceqq_u8(vld1q_u8(data + places[k]), bytes), index); };
     const uint8x16_t a = vpminq_u8(vpminq_u8(differs(0, here), differs(1, here)), vpminq_u8(differs(2, here), differs(3, here)));
     const uint8x16_t b = vpminq_u8(vpminq_u8(differs(4, there), differs(5, there)), vpminq_u8(differs(6, there), differs(7, there)));
-    const uint8x16_t both = vpminq_u8(a, b);
+    const uint8x16_t both = vminq_u8(vpminq_u8(a, b), vdupq_n_u8(kLong));
     const uint16x8_t length = vmovl_u8(vget_low_u8(vpminq_u8(both, both)));
     // (A place that is none is 0: too far, or as good as any other.)
     const uint16x8_t away = vsubq_u16(vsubq_u16(vdupq_n_u16(std::uint16_t(at)), vld1q_u16(kLess)), vld1q_u16(places));
-    const uint16x8_t good = vandq_u16(length, vcltq_u16(away, vdupq_n_u16(std::uint16_t(std::min<std::size_t>(at, kWindow)))));
-    const uint16x8_t near = vmvnq_u16(away);
-    const uint32x4_t best = vpmaxq_u32(vreinterpretq_u32_u16(vzip1q_u16(near, good)), vreinterpretq_u32_u16(vzip2q_u16(near, good)));
+    const uint16x8_t worth = vsliq_n_u16(length, vaddq_u16(vclzq_u16(away), vshlq_n_u16(length, 2)), 8);
+    const uint16x8_t near = vcltq_u16(away, vdupq_n_u16(std::uint16_t(std::min<std::size_t>(at, kWindow))));
+    const uint16x8_t good = vandq_u16(worth, vandq_u16(near, vcgeq_u16(length, vdupq_n_u16(kLeastMatch))));
+    const uint16x8_t below = vmvnq_u16(away);
+    const uint32x4_t best = vpmaxq_u32(vreinterpretq_u32_u16(vzip1q_u16(below, good)), vreinterpretq_u32_u16(vzip2q_u16(below, good)));
     return vgetq_lane_u64(vreinterpretq_u64_u32(vpmaxq_u32(best, best)), 0);
 }
 
-/// Looks for a match at the place of a lane and at the one after it, and takes the longer. One of less than 16 bytes waits for the
-/// next look, which may find a longer one. Without a match the lane goes on by two literals.
-inline void step(const std::uint8_t* data, const std::uint64_t* before, Lane& lane) noexcept
+/// Of the eight candidates of `at` and `at + 1` the longest match above `length`, 15 or more, whose place and distance it puts.
+inline void longest(const std::uint8_t* data, std::size_t at, const std::uint16_t* places, std::uint32_t& length, std::uint32_t& distance, std::size_t& from) noexcept
+{
+    for (unsigned k = 0; k < 8; ++k) {
+        const std::size_t here = at + k / 4;
+        const std::uint32_t away = std::uint32_t(here) - places[k];
+        // (What does not go on where the longest one so far ends is shorter.)
+        if (load64(data + places[k] + length - 7) != load64(data + here + length - 7) || away - 1 >= kWindow)
+            continue;
+        const auto n = std::uint32_t(matchLength(data + here, data + places[k], kMaxMatch));
+        if (n > length) {
+            length = n;
+            distance = away;
+            from = here;
+        }
+    }
+}
+
+/// Looks for a match at the place of a lane and at the one after it, and takes the better one. It waits for the next look, which
+/// may find a better one: a short one once, one of 16 bytes or more until it has `kPatience`. Without a match the lane goes on by
+/// two literals.
+[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint64_t* before, Lane& lane) noexcept
 {
     const std::size_t at = lane.at;
     const auto* const places = reinterpret_cast<const std::uint16_t*>(before + at);
     const std::uint64_t both = search(data, at, places);
     const std::uint32_t first = std::uint32_t(both), second = std::uint32_t(both >> 32);
-    const std::uint32_t late = second >> 16 > first >> 16, best = late ? second : first;
-    std::uint32_t length = best >> 16, distance = std::uint16_t(~best) + 1u;
-    const std::size_t from = at + late;
-    if (length > 15)
-        length = 16 + matchLength(data + from + 16, data + from + 16 - distance, kMaxMatch - 16);
+    const std::uint32_t late = second >> 24 > first >> 24, best = late ? second : first;
+    std::uint32_t length = best >> 16 & 0xFF, distance = std::uint16_t(~best) + 1u;
+    std::size_t from = at + late;
+    const std::uint64_t held = lane.held;
+    const auto heldLength = std::uint32_t(held >> 32 & 0xFFFF);
+    const bool isLong = length >= kLong;
+    if (isLong) {
+        length = std::max(heldLength, kLong - 1);
+        longest(data, at, places, length, distance, from);
+    }
     length = std::min(length, lane.end - std::uint32_t(from));
     // (With no branch on what was found, and few words written: one store goes in a cycle.)
-    const bool match = length >= kLeastMatch;
-    const std::uint64_t found = match ? from | std::uint64_t(length) << 32 | std::uint64_t(distance - 1) << 48 : 0;
-    const std::uint64_t held = lane.held, chosen = (match ? length : 0) > (held >> 32 & 0xFFFF) ? found : held;
-    const bool wait = match && !held && length < 16, out = chosen && !wait;
+    const bool better = isLong ? length > heldLength : best >> 24 > std::max(worth(heldLength, std::uint32_t(held >> 48)), kWorth - 1);
+    const std::uint64_t found = from | std::uint64_t(length) << 32 | std::uint64_t(distance - 1) << 48, chosen = better ? found : held;
+    const bool wait = better && (isLong ? length < kPatience : !held), out = chosen && !wait;
     const std::uint64_t sequence = chosen - lane.written;
     std::memcpy(lane.next, &sequence, 8);
     lane.next += out;
@@ -569,7 +603,7 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
 std::size_t Deflater::run(const std::uint8_t* given, std::size_t size) noexcept
 {
     std::memcpy(data, given, size);
-    std::memset(data + size, 0, 48);
+    std::memset(data + size, 0, sizeof(this->data) - kDeflateMost);
     const unsigned rowBits = std::min(kMostRowBits, unsigned(std::bit_width(size)));
     std::memset(rows[0], 0, sizeof(std::uint32_t) << rowBits);
     std::memset(rows[1], 0, sizeof(std::uint32_t) << rowBits);

@@ -15,10 +15,12 @@
 //   digestNames() -> [names]   cipherNames() -> [names]
 // On Windows the same natives are on CNG and libhash (natives_crypto_cng.inc): no OpenSSL there.
 #ifndef _WIN32
+#define OPENSSL_SUPPRESS_DEPRECATED  // (`SHA256_CTX` and its like: a state with nothing to allocate)
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/rand.h>
+#include <openssl/sha.h>
 #else
 #include <windows.h>
 #include <bcrypt.h>
@@ -36,6 +38,7 @@
 
 #include "hash/md5.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "text_codec.hpp"
 
 namespace pechka {
 
@@ -122,33 +125,11 @@ Value bytesValue(script::Context& ctx, const unsigned char* data, std::size_t si
 /// Bytes as the caller asked for them: an array (0), hex text (1) or base64 text (2).
 Value digestValue(script::Context& ctx, const unsigned char* data, std::size_t size, int form, const Value& prototype = Value())
 {
+    const std::string_view in(reinterpret_cast<const char*>(data), size);
     if (form == 1)
-        return ctx.strFill8(size * 2, [&](std::uint8_t* out) {
-            static const char digits[] = "0123456789abcdef";
-            for (std::size_t i = 0; i < size; ++i) {
-                *out++ = std::uint8_t(digits[data[i] >> 4]);
-                *out++ = std::uint8_t(digits[data[i] & 15]);
-            }
-        });
+        return ctx.strFill8(size * 2, [&](std::uint8_t* out) { encodeHexBytes(in, out); });
     if (form == 2)
-        return ctx.strFill8((size + 2) / 3 * 4, [&](std::uint8_t* out) {
-            static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            std::size_t i = 0;
-            for (; i + 3 <= size; i += 3) {
-                const std::uint32_t v = (std::uint32_t(data[i]) << 16) | (std::uint32_t(data[i + 1]) << 8) | data[i + 2];
-                *out++ = std::uint8_t(alphabet[v >> 18]);
-                *out++ = std::uint8_t(alphabet[(v >> 12) & 63]);
-                *out++ = std::uint8_t(alphabet[(v >> 6) & 63]);
-                *out++ = std::uint8_t(alphabet[v & 63]);
-            }
-            if (i < size) {
-                const std::uint32_t v = (std::uint32_t(data[i]) << 16) | (i + 1 < size ? std::uint32_t(data[i + 1]) << 8 : 0);
-                *out++ = std::uint8_t(alphabet[v >> 18]);
-                *out++ = std::uint8_t(alphabet[(v >> 12) & 63]);
-                *out++ = i + 1 < size ? std::uint8_t(alphabet[(v >> 6) & 63]) : std::uint8_t('=');
-                *out++ = '=';
-            }
-        });
+        return ctx.strFill8((size + 2) / 3 * 4, [&](std::uint8_t* out) { encodeBase64Into(in, false, out); });
     return bytesValue(ctx, data, size, prototype);
 }
 
@@ -197,6 +178,57 @@ bool start(Digest& d)
     return d.md && EVP_DigestInit_ex(d.md, d.kind, nullptr) == 1;
 }
 
+/// The digests of `hashOnce` and `macOnce`, by the number that crypto.js has for them: the state is a plain structure, so that a
+/// short text needs no handle and no context of OpenSSL.
+struct Once
+{
+    enum Kind { Md5 = 1, Sha1, Sha224, Sha256, Sha384, Sha512 };
+
+    explicit Once(int number) : kind(Kind(number))
+    {
+        switch (kind) {
+        case Md5: new (&md5) hash::Md5(); break;
+        case Sha1: SHA1_Init(&sha1); break;
+        case Sha224: SHA224_Init(&sha256); break;
+        case Sha256: SHA256_Init(&sha256); break;
+        case Sha384: SHA384_Init(&sha512); break;
+        case Sha512: SHA512_Init(&sha512); break;
+        }
+    }
+    void update(const unsigned char* data, std::size_t size)
+    {
+        switch (kind) {
+        case Md5: md5.update(data, size); break;
+        case Sha1: SHA1_Update(&sha1, data, size); break;
+        case Sha224: case Sha256: SHA256_Update(&sha256, data, size); break;
+        case Sha384: case Sha512: SHA512_Update(&sha512, data, size); break;
+        }
+    }
+    /// How many bytes it is.
+    std::size_t finish(unsigned char* out)
+    {
+        switch (kind) {
+        case Md5: md5.finish(out); return 16;
+        case Sha1: SHA1_Final(out, &sha1); return 20;
+        case Sha224: SHA224_Final(out, &sha256); return 28;
+        case Sha256: SHA256_Final(out, &sha256); return 32;
+        case Sha384: SHA384_Final(out, &sha512); return 48;
+        case Sha512: SHA512_Final(out, &sha512); return 64;
+        }
+        return 0;
+    }
+    std::size_t block() const { return kind == Sha384 || kind == Sha512 ? 128 : 64; }
+
+    Kind kind;
+    union
+    {
+        hash::Md5 md5;
+        SHA_CTX sha1;
+        SHA256_CTX sha256;
+        SHA512_CTX sha512;
+    };
+};
+
 /// The cipher of a name, fetched once for each name on this thread.
 const EVP_CIPHER* cipherOf(std::string name)
 {
@@ -238,6 +270,40 @@ void installCryptoNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("crypto", n);
 
+    // hashOnce(number, data, form, prototype) -> the digest of one text. macOnce(number, key, data, form, prototype): an HMAC.
+    def(ctx, n, "hashOnce", [&ctx](CallInfo& ci) -> Value {
+        const Bytes data(ci.arg(1));
+        unsigned char out[EVP_MAX_MD_SIZE];
+        Once h(ci.arg(0).toInt());
+        h.update(data.data, data.size);
+        return digestValue(ctx, out, h.finish(out), ci.arg(2).toInt(), ci.arg(3));
+    }, 4);
+    def(ctx, n, "macOnce", [&ctx](CallInfo& ci) -> Value {
+        const int kind = ci.arg(0).toInt();
+        const Bytes key(ci.arg(1)), data(ci.arg(2));
+        unsigned char k[128] = {0}, out[EVP_MAX_MD_SIZE];
+        Once inner(kind), outer(kind);
+        const std::size_t block = inner.block();
+        if (key.size > block) {
+            Once h(kind);
+            h.update(key.data, key.size);
+            h.finish(k);
+        } else if (key.size) {
+            std::memcpy(k, key.data, key.size);
+        }
+        for (std::size_t i = 0; i < block; ++i)
+            k[i] ^= 0x36;
+        inner.update(k, block);
+        inner.update(data.data, data.size);
+        const std::size_t size = inner.finish(out);
+        for (std::size_t i = 0; i < block; ++i)
+            k[i] ^= 0x36 ^ 0x5c;
+        outer.update(k, block);
+        outer.update(out, size);
+        outer.finish(out);
+        OPENSSL_cleanse(k, sizeof k);
+        return digestValue(ctx, out, size, ci.arg(3).toInt(), ci.arg(4));
+    }, 5);
     // hash(name, spare) -> a hash: `spare` (one that gave its digest) when it is of the same name and no HMAC.
     def(ctx, n, "hash", [&ctx](CallInfo& ci) -> Value {
         const std::string name = ci.arg(0).toString();
@@ -431,6 +497,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
         return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), length);
     }, 7);
 
+    // cipher(name, key, iv, decrypt, spare) -> a cipher: `spare`, one that is done, begins again.
     def(ctx, n, "cipher", [&ctx](CallInfo& ci) -> Value {
         const EVP_CIPHER* cipher = cipherOf(ci.arg(0).toString());
         if (!cipher)
@@ -439,6 +506,12 @@ void installCryptoNatives(Runtime& rt, Value& native)
         const bool decrypt = ci.arg(3).toBool();
         if (int(key.size) != EVP_CIPHER_get_key_length(cipher))
             ci.fail(script::ErrorCode::RangeError, "Invalid key length");
+        auto* const spare = static_cast<Cipher*>(ci.arg(4).nativeHandle(cipherKey()));
+        if (spare && EVP_CIPHER_CTX_get0_cipher(spare->ctx) == cipher && !spare->aead && int(iv.size) == EVP_CIPHER_get_iv_length(cipher)) {
+            EVP_CIPHER_CTX_set_padding(spare->ctx, 1);
+            if (EVP_CipherInit_ex(spare->ctx, nullptr, nullptr, key.data, iv.size ? iv.data : nullptr, decrypt ? 0 : 1) == 1)
+                return ci.arg(4);
+        }
         auto* c = new Cipher();
         c->ctx = EVP_CIPHER_CTX_new();
         c->aead = (EVP_CIPHER_get_flags(cipher) & EVP_CIPH_FLAG_AEAD_CIPHER) != 0;
@@ -457,7 +530,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
             return Value::null();
         }
         return ctx.native(cipherKey(), c, freeCipher);
-    }, 4);
+    }, 5);
     def(ctx, n, "cipherUpdate", [&ctx](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
         if (!c)

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Philipp Orlov
 // SPDX-License-Identifier: Apache-2.0
 
-// A deflate encoder for data of up to 64 KB: half the time of zlib's level 6 and less, for some 3% more bytes. It works on
+// A deflate encoder for data of up to 64 KB: half the time of zlib's level 6 and less, for 2% more bytes about. It works on
 // four parts of the data in turn, so that the processor has the next part's search to do while it waits for one's.
 #pragma once
 

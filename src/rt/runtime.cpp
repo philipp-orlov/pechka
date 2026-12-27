@@ -67,6 +67,8 @@ script::Context::Options contextOptions(bool worker)
     // Garbage waits for a collection: a small budget keeps a small program small, and a program of many workers has one for each.
     // (It grows where collections are dear.)
     o.gcThreshold = std::size_t(worker ? 1 : 2) << 20;
+    // A program that prints a line needs a little more than one.
+    o.smallSegments = 2;
     return o;
 }
 
@@ -133,6 +135,7 @@ void Runtime::install()
     installCryptoNatives(*this, native);
     lazyGroup(*this, native, "pkey", installPkeyNatives);
     installZipNatives(*this, native);
+    lazyGroup(*this, native, "html", installHtmlNatives);
     installPassNatives(*this, native);
     installNetNatives(*this, native);
     installDnsNatives(*this, native);
@@ -207,6 +210,8 @@ void Runtime::install()
 int Runtime::run()
 {
     ctx_.setRuntimeCode(options_.refuseStrings == 0);
+    if (!isWorker())
+        script::Context::programBegins();
     try {
         hooks.get("runMain").call();
     } catch (const script::Exception& e) {

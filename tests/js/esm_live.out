@@ -1,0 +1,10 @@
+400100000 400100000 0 0 0
+400140000 1 1 1 1 1 1
+200170000 6 6
+-200010000 -200010000
+19999 Box,all,bump,count,double,n,other,twice
+true string
+5000
+0 true
+5000
+exit 0

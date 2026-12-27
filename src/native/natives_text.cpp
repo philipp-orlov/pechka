@@ -24,6 +24,7 @@
 
 #include "base/encoding.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "text_codec.hpp"
 
 namespace pechka {
 
@@ -118,8 +119,8 @@ void appendUtf8(std::string& out, std::uint32_t cp)
     }
 }
 
-/// WHATWG UTF-8 decode: `in` made valid, each maximal bad subpart one U+FFFD. False (with `fatal`) at the first error.
-/// `pending` gets the bytes of an incomplete sequence at the end when `stream` is set, instead of a U+FFFD.
+}  // namespace
+
 bool sanitizeUtf8(std::string_view in, std::string& out, bool fatal, bool stream, std::string* pending)
 {
     out.reserve(out.size() + in.size());
@@ -201,6 +202,8 @@ bool sanitizeUtf8(std::string_view in, std::string& out, bool fatal, bool stream
     return true;
 }
 
+namespace {
+
 /// The code points of valid UTF-8.
 template <class F>
 void eachCodePoint(std::string_view s, F&& f)
@@ -273,6 +276,8 @@ void eachUnitCodePoint(std::u16string_view in, F&& f)
     }
 }
 
+}  // namespace
+
 bool isAscii(std::string_view in)
 {
     // Eight bytes at a time: any high bit is a byte of 0x80 or more.
@@ -295,6 +300,8 @@ bool isAscii(std::string_view in)
         any |= static_cast<unsigned char>(*p);
     return (any & 0x8080808080808080ull) == 0;
 }
+
+namespace {
 
 #if defined(__x86_64__)
 /// What this machine has past SSE2 for code that shuffles bytes: 2 with AVX2 and POPCNT, 1 with SSSE3, else 0.
@@ -1570,7 +1577,8 @@ std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
     return i;
 }
 
-/// `in` as lower case hex digits into `out`, two characters (a byte each) for each byte.
+}  // namespace
+
 void encodeHexBytes(std::string_view in, std::uint8_t* out)
 {
     static constexpr char kDigits[] = "0123456789abcdef";
@@ -1604,6 +1612,8 @@ void encodeHexBytes(std::string_view in, std::uint8_t* out)
         out[2 * i + 1] = std::uint8_t(kDigits[b & 15]);
     }
 }
+
+namespace {
 
 #if defined(__aarch64__)
 /// Whole groups of 48 bytes as 64 base64 characters (a byte each); the count of bytes taken.
@@ -1959,7 +1969,8 @@ std::size_t decodeBase64Text(std::basic_string_view<C> in, unsigned char* out)
     return o;
 }
 
-/// `in` as base64 into `out`, which has room for it (base64url: no padding).
+}  // namespace
+
 void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
 {
     const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -1994,6 +2005,8 @@ void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
         }
     }
 }
+
+namespace {
 
 /// A string argument as bytes when it is kept so (`Value::latin1`), else as its UTF-16 units; a value that is no
 /// string as the units of its text, in `owned`.

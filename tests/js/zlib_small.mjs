@@ -49,3 +49,37 @@ console.log(zlib.gunzipSync(zlib.gzipSync(new Uint8Array(text.buffer, text.byteO
 console.log(zlib.gunzipSync(zlib.gzipSync('h\u00e9llo '.repeat(50))).toString() === 'h\u00e9llo '.repeat(50));
 const all = await Promise.all([1, 2, 3].map((k) => new Promise((done) => zlib.gzip(text.subarray(k), (e, b) => done(zlib.gunzipSync(b).equals(text.subarray(k)))))));
 console.log(all);
+{
+    // What unpacks at once: each level and strategy, heads with more in them, and files that are not whole.
+    const body = Buffer.alloc(30000);
+    kinds.lines(body);
+    let good = 0;
+    for (let level = 0; level <= 9; level++)
+        for (const strategy of [0, 1, 2, 3, 4])
+            for (const size of [5, 300, 9000, 30000]) {
+                const part = body.subarray(0, size), o = { level, strategy, memLevel: 1 + (level + strategy) % 9 };
+                good += zlib.gunzipSync(zlib.gzipSync(part, o)).equals(part) + zlib.inflateRawSync(zlib.deflateRawSync(part, o)).equals(part) + zlib.inflateSync(zlib.deflateSync(part, o)).equals(part);
+            }
+    console.log(good);
+    const plain = zlib.gzipSync(body), rest = plain.subarray(10);
+    const head = (flags, ...more) => Buffer.concat([Buffer.from([0x1f, 0x8b, 8, flags, 1, 2, 3, 4, 0, 3]), ...more, rest]);
+    const extra = Buffer.from([3, 0, 7, 0, 9]), name = Buffer.from('a.txt\0'), comment = Buffer.from('\0');
+    for (const file of [head(0), head(8, name), head(16, comment), head(4, extra), head(28, extra, name, comment), head(1)])
+        console.log(zlib.gunzipSync(file).equals(body));
+    const tries = (what, f) => { try { const r = f(); console.log(what, r.length); } catch (e) { console.log(what, e.code ?? e.name); } };
+    const changed = (at) => { const c = Buffer.from(plain); c[at < 0 ? c.length + at : at] ^= 0x10; return c; };
+    tries('two members', () => zlib.gunzipSync(Buffer.concat([plain, plain])));
+    tries('zeros after', () => zlib.gunzipSync(Buffer.concat([plain, Buffer.alloc(9)])));
+    tries('checksum', () => zlib.gunzipSync(changed(-7)));
+    tries('size', () => zlib.gunzipSync(changed(-2)));
+    tries('cut', () => zlib.gunzipSync(plain.subarray(0, 500)));
+    tries('no end', () => zlib.gunzipSync(plain.subarray(0, -8)));
+    tries('magic', () => zlib.gunzipSync(changed(1)));
+    tries('most', () => zlib.gunzipSync(plain, { maxOutputLength: 29999 }));
+    tries('most fits', () => zlib.gunzipSync(plain, { maxOutputLength: 30000 }));
+    const sum = zlib.deflateSync(body);
+    sum[sum.length - 1] ^= 1;
+    tries('adler', () => zlib.inflateSync(sum));
+    tries('raw most', () => zlib.inflateRawSync(zlib.deflateRawSync(body), { maxOutputLength: 100 }));
+    tries('raw cut', () => zlib.inflateRawSync(zlib.deflateRawSync(body).subarray(0, 700)));
+}

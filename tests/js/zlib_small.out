@@ -6,4 +6,23 @@ true
 true
 true
 [ true, true, true ]
+600
+true
+true
+true
+true
+true
+true
+two members 60000
+zeros after 30000
+checksum Z_DATA_ERROR
+size Z_DATA_ERROR
+cut Z_BUF_ERROR
+no end Z_BUF_ERROR
+magic Z_DATA_ERROR
+most ERR_BUFFER_TOO_LARGE
+most fits 30000
+adler Z_DATA_ERROR
+raw most ERR_BUFFER_TOO_LARGE
+raw cut Z_BUF_ERROR
 exit 0
