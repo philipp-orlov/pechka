@@ -50,3 +50,9 @@ console.log(await Promise.all(settled));
 // A source that closes with its chunks queued.
 const queued = new ReadableStream({ start(c) { c.enqueue(full.gzip.subarray(0, 10)); c.enqueue(full.gzip.subarray(10)); c.close(); } });
 console.log(await new Response(queued.pipeThrough(new DecompressionStream('gzip'))).text() === sample);
+// A large gzip file, whose checksum is made on another thread: the same bytes for every length around the border.
+for (const size of [(4 << 20) - 1, 4 << 20, (5 << 20) + 3]) for (const level of [undefined, 1, 9]) {
+  const large = Buffer.alloc(size, 'one line, and again\n'); large.write('another', size - 100);
+  const packed = Buffer.from(Bun.gzipSync(large, { level })), raw = Buffer.from(Bun.deflateSync(large, { level }));
+  console.log(packed.subarray(10, -8).equals(raw), packed.readUInt32LE(packed.length - 8) === Bun.hash.crc32(large), packed.readUInt32LE(packed.length - 4) === size, Buffer.from(Bun.gunzipSync(packed)).equals(large));
+}

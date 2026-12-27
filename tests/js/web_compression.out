@@ -35,4 +35,13 @@ undefined TypeError: The "chunk" argument must be of type BufferSource. Received
 true 01000200030000000000000074657874
 [ "write rejected inflate failed", "close rejected inflate failed", "read rejected inflate failed" ]
 true
+true true true true
+true true true true
+true true true true
+true true true true
+true true true true
+true true true true
+true true true true
+true true true true
+true true true true
 exit 0

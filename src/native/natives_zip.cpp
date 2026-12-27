@@ -110,6 +110,38 @@ const int kStreamKey = 0;
 void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
 
 
+/// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
+constexpr std::size_t kCheckApart = std::size_t(4) << 20;
+
+/// `zip::deflate`, with the checksum of a large gzip file made meanwhile. The bytes are the same.
+zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, const zip::Options& o)
+{
+    const zip::Options usual;
+    if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 ||
+        o.windowBits != usual.windowBits || o.memLevel != usual.memLevel || o.strategy != usual.strategy || !o.params.empty())
+        return zip::deflate(format, data, out, o);
+    std::uint32_t check = 0;
+    std::thread sum;
+    try {
+        sum = std::thread([&] { check = zip::crc32(data); });
+    } catch (const std::system_error&) {
+        return zip::deflate(format, data, out, o);
+    }
+    out.append("\x1f\x8b\x08\0\0\0\0\0", 8).append({o.level == 0 || o.level == 1 ? '\x04' : o.level < 8 ? '\0' : '\x02', '\xff'});
+    zip::Status status;
+    try {
+        status = zip::deflate(zip::Format::Raw, data, out, o);
+    } catch (...) {
+        sum.join();
+        throw;
+    }
+    sum.join();
+    for (const std::uint32_t v : {check, std::uint32_t(data.size())})
+        for (int i = 0; i < 4; ++i)
+            out += char(v >> 8 * i);
+    return status;
+}
+
 /// `name` without its first `strip` parts; empty when nothing is left or when it would leave the directory.
 std::string safeRelative(std::string_view name, int strip)
 {
@@ -628,7 +660,7 @@ void installZipNatives(Runtime& rt, Value& native)
         zip::Options o = optionsOf(ci, 2);
         o.threads = unsigned(os::usableCores());
         paramsOf(ci.arg(6), o);
-        if (zip::deflate(zip::Format(ci.arg(0).toInt()), data, out, o) != zip::Status::Ok)
+        if (deflateAtOnce(zip::Format(ci.arg(0).toInt()), data, out, o) != zip::Status::Ok)
             ci.fail(script::ErrorCode::Exception, "deflate failed");
         return bytes(ctx, out);
     }, 7);
