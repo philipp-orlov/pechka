@@ -3,7 +3,10 @@
 // into bytes once, when it is read.
 'use strict';
 
-const { ReadableStream, readAll } = require('web/streams');
+// web/streams, once something has loaded it: a program without a stream does without its classes.
+let streams;
+const isStream = (v) => (streams !== undefined || (streams = internal.loaded('web/streams')) !== undefined) && v instanceof streams.ReadableStream;
+const readAll = (stream) => require('web/streams').readAll(stream);
 const text = native.text;
 const enc = (s) => text.encodeUtf8(s);
 const dec = (b) => text.decodeUtf8(b, 0, b.length, false, false);
@@ -79,7 +82,7 @@ class Blob {
     stream() {
         const bytes = this._bytes();
         let sent = false;
-        return new ReadableStream({
+        return new (require('web/streams').ReadableStream)({
             type: 'bytes',
             pull(c) {
                 if (!sent && bytes.length) c.enqueue(bytes);
@@ -319,13 +322,13 @@ function extractBody(init, keepalive) {
         const { bytes, type } = encodeMultipart(init);
         return { source: bytes, type };
     }
-    if (init instanceof ReadableStream) {
+    if (isStream(init)) {
         if (keepalive) throw new TypeError('A keepalive request cannot have a stream body');
         if (init.locked || require('web/streams').isDisturbed(init)) throw new TypeError('The body stream is locked or was read');
         return { source: init, type: null };
     }
     if (typeof init === 'object' && (typeof init[Symbol.asyncIterator] === 'function')) {
-        return { source: ReadableStream.from(init), type: null };
+        return { source: require('web/streams').ReadableStream.from(init), type: null };
     }
     // A Bun.Image pipeline (the hook is there once the module is loaded).
     if (internal.imageBody !== undefined && typeof init === 'object') {
@@ -386,7 +389,7 @@ class IncomingBody {
     /// A byte stream of the pieces: those that are here, then the rest as they arrive.
     stream() {
         const self = this;
-        return new ReadableStream({
+        return new (require('web/streams').ReadableStream)({
             type: 'bytes',
             start(c) {
                 if (self.error !== null) { c.error(self.error.reason); return; }
@@ -428,12 +431,12 @@ const bodyMixin = {
         if (!b || b.source === null) return null;
         if (b.stream === null) {
             const src = b.source;
-            if (src instanceof ReadableStream) b.stream = src;
+            if (isStream(src)) b.stream = src;
             else if (src instanceof IncomingBody) b.stream = src.stream();
             else {
                 const bytes = src instanceof Blob ? null : src;
                 let sent = false;
-                b.stream = new ReadableStream({
+                b.stream = new (require('web/streams').ReadableStream)({
                     type: 'bytes',
                     async pull(c) {
                         if (!sent) {
@@ -463,7 +466,7 @@ async function consumeBody(obj) {
     if (b.stream !== null) return readAll(b.stream);
     const src = b.source;
     if (src instanceof IncomingBody) return src.all();
-    if (src instanceof ReadableStream) return readAll(src);
+    if (isStream(src)) return readAll(src);
     if (src instanceof Blob) return src._bytes();
     return src;
 }
@@ -666,7 +669,7 @@ ServerRequest.prototype = Request.prototype;
 function cloneBody(obj) {
     const b = obj._bodyState;
     if (!b || b.source === null) return new BodyState(null);
-    if (b.source instanceof ReadableStream || b.source instanceof IncomingBody || b.stream !== null) {
+    if (isStream(b.source) || b.source instanceof IncomingBody || b.stream !== null) {
         const [a, c] = obj.body.tee();
         b.stream = a;
         b.source = a;

@@ -3,9 +3,6 @@
 'use strict';
 
 const { Blob, Request, Response, Headers, requestFromServer } = require('web/fetch_types');
-const { readAll, ReadableStream } = require('web/streams');
-const { DOMException } = require('web/events');
-const { controlPayload } = require('web/websocket');
 const nserve = native.serve;
 const text = native.text;
 
@@ -78,6 +75,7 @@ function joined(chunks) {
 /// Bun.serve's `tls` as the settings of the native side, or null without tls. Of an array of tls objects the first is the
 /// one for the clients whose name (SNI) no other has.
 function tlsOptions(tls) {
+    if (!tls) return null;
     const { bunSettings, checkKeys, kVerify } = require('internal/tls_options');
     const list = (Array.isArray(tls) ? tls : [tls]).map((one) => {
         if (!one || typeof one !== 'object') return null;
@@ -101,7 +99,7 @@ nserve.onStream((requestId, closed) => {
     const w = watched.get(requestId);
     if (w === undefined) return;
     if (closed) {
-        const reason = new DOMException('The connection was closed.', 'AbortError');
+        const reason = new (require('web/events').DOMException)('The connection was closed.', 'AbortError');
         w.closed = reason;
         if (w.controller !== null) w.controller.abort(reason);
         if (w.gone !== null) w.gone(reason);
@@ -324,7 +322,7 @@ function serve(options) {
             return sendStream(requestId, new Response(part.stream(), { status, headers: pairs }), request);
         }
         let bytes;
-        try { bytes = await readAll(part.stream()); } catch (e) { return send(requestId, await failure(e), request); }
+        try { bytes = await require('web/streams').readAll(part.stream()); } catch (e) { return send(requestId, await failure(e), request); }
         reply(bytes);
     }
 
@@ -575,7 +573,7 @@ function serve(options) {
         ping(data) { return this._control(2, 'ping', data); }
         pong(data) { return this._control(3, 'pong', data); }
         _control(what, name, data) {
-            const bytes = controlPayload(name, data);
+            const bytes = require('web/websocket').controlPayload(name, data);
             return this.readyState === 1 ? nserve.wsControl(this._id, what, bytes) : 0;
         }
         /// No message arrives until resume(), and the peer is held back.
@@ -699,4 +697,4 @@ function serve(options) {
 }
 
 module.exports = { serve };
-void ReadableStream; void Headers;
+void Headers;

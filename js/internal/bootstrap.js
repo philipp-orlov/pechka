@@ -8,6 +8,8 @@ const internalCache = new Map();
 const internal = {
     native,
     require: internalRequire,
+    /// What the module exports when something has loaded it: before that no value is of a class of it.
+    loaded(id) { const m = internalCache.get(id); return m === undefined ? undefined : m.exports; },
     // Set below and by the modules that own them.
     process: null,
     onUncaught: null,
@@ -226,7 +228,8 @@ return {
             return;
         }
         // --check: a type error, and nothing runs.
-        const several = native.evalSource === undefined ? internalRequire('internal/scripts').runSeveral(native.argv.slice(1), options) : undefined;
+        const many = native.evalSource === undefined && (options.filters.length !== 0 || options.workspaces || options.parallel || options.sequential);
+        const several = many ? internalRequire('internal/scripts').runSeveral(native.argv.slice(1), options) : undefined;
         if (several !== undefined) {
             several.then((code) => { process.exitCode = code; }, (e) => internal.onUncaught(e));
             return;
@@ -248,12 +251,12 @@ return {
             return;
         }
         // "pechka run build" and "pechka build-docs": a script of package.json when no file has that name, as Bun.
-        const scripts = internalRequire('internal/scripts');
-        if (scripts.isFile(native.argv[1])) {
+        const name = native.argv[1];
+        if ((name && native.fs.kind(name) === 1) || internalRequire('internal/scripts').isFile(name)) {
             if (!passes(native.argv[1].endsWith('.sh') ? { wholeProject: true } : { entries: [native.argv[1]] })) return;
         } else {
             if (!passes({ wholeProject: true })) return;
-            const code = scripts.runScript(native.argv[1], native.argv.slice(2), options);
+            const code = internalRequire('internal/scripts').runScript(native.argv[1], native.argv.slice(2), options);
             if (code !== undefined) {
                 process.exitCode = code;
                 return;
