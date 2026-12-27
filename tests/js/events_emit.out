@@ -1,0 +1,12 @@
+130000 true 130012 false
+first,second,first
+true
+Error ERR_UNHANDLED_ERROR Unhandled error. true true false
+Error ERR_UNHANDLED_ERROR Unhandled error. (text) true true false
+Error ERR_UNHANDLED_ERROR Unhandled error. true true false
+Error ERR_UNHANDLED_ERROR Unhandled error. (obj) true true false
+monitor a b
+Unhandled error. (a)
+caught late 5
+own go 5,6
+exit 0

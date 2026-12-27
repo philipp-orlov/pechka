@@ -45,34 +45,38 @@ EventEmitter.prototype.getMaxListeners = function getMaxListeners() {
     return this._maxListeners === undefined ? defaultMaxListeners : this._maxListeners;
 };
 
+// (The arguments are only ever passed on: the engine then makes no array of them.)
 EventEmitter.prototype.emit = function emit(type, ...args) {
     const events = this._events;
     if (type === 'error' && events !== undefined && events[errorMonitor] !== undefined)
         this.emit(errorMonitor, ...args);
     const handler = events === undefined ? undefined : events[type];
     if (handler === undefined) {
-        if (type === 'error') {
-            const er = args[0];
-            if (er instanceof Error) throw er;
-            const err = new Error('Unhandled error.' + (er === undefined ? '' : ` (${er})`));
-            err.code = 'ERR_UNHANDLED_ERROR';
-            err.context = er;
-            throw err;
-        }
+        if (type === 'error') throw unhandled(...args);
         return false;
     }
     if (typeof handler === 'function') {
         const r = handler.apply(this, args);
-        if (r !== undefined && r !== null && this[kCapture]) addCatch(this, r, type, args);
+        if (r !== undefined && r !== null && this[kCapture]) addCatch(this, r, type, ...args);
     } else {
         const listeners = handler.slice();
         for (let i = 0; i < listeners.length; ++i) {
             const r = listeners[i].apply(this, args);
-            if (r !== undefined && r !== null && this[kCapture]) addCatch(this, r, type, args);
+            if (r !== undefined && r !== null && this[kCapture]) addCatch(this, r, type, ...args);
         }
     }
     return true;
 };
+
+/// What an 'error' event with nobody to hear it throws.
+function unhandled(er) {
+    if (er instanceof Error) return er;
+    const err = new Error('Unhandled error.' + (er === undefined ? '' : ` (${er})`));
+    Error.captureStackTrace(err, unhandled);
+    err.code = 'ERR_UNHANDLED_ERROR';
+    err.context = er;
+    return err;
+}
 
 /// emitter.emit(type), emit(type, a) and emit(type, a, b) for the modules of node, with no array of arguments: most of
 /// their events have no listener, or one. (Not for 'error'.)
@@ -104,7 +108,7 @@ internal.emit2 = function emit2(emitter, type, a, b) {
     return true;
 };
 
-function addCatch(that, promise, type, args) {
+function addCatch(that, promise, type, ...args) {
     if (typeof promise.then !== 'function') return;
     promise.then(undefined, (err) => {
         process.nextTick(() => {
