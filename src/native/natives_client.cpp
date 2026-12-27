@@ -17,7 +17,14 @@
 //   webSocket(options, onOpen, onMessage, onClose, onError) -> id     options as request's, the method and body aside
 //     onOpen(headers flat), onMessage(data: string | Uint8Array), onClose(code, reason), onError(errno, message)
 //   wsSend(id, data: string | Uint8Array) -> bool, wsClose(id, code, reason), wsBuffered(id) -> bytes
+#if !defined(_WIN32)
+#include <openssl/evp.h>
+#endif
+
+#include <algorithm>
+#include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -26,9 +33,17 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/encoding.hpp"
+#include "hash/digests.hpp"
 #include "http/client.hpp"
+#include "http/http_types.hpp"
+#include "pechka/native/packages.hpp"
 #include "pechka/native/tls_options.hpp"
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "sched/thread_pool.hpp"
+#include "sys/fs.hpp"
+#include "zip/zip.hpp"
 
 namespace pechka {
 
@@ -208,6 +223,112 @@ http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
     return r;
 }
 
+/// Starts an exchange on the client thread, as the program's `id`.
+void startOnThread(ClientThread* t, double id, bool insecure, http::ClientRequest request, http::ClientHandlers handlers)
+{
+    t->toThread->send([t, id, insecure, r = std::move(request), h = std::move(handlers)]() mutable {
+        std::unique_ptr<http::Client>& client = insecure ? t->insecure : t->client;
+        if (!client) {
+            http::ClientOptions options;
+            options.verifyPeer = !insecure;
+            client = std::make_unique<http::Client>(t->loop, options);
+        }
+        // The end or an error forgets the id (the handlers run later, never from inside `request`).
+        const auto forget = [t, id] { t->ids.erase(id); };
+        auto end = std::move(h.onEnd);
+        auto error = std::move(h.onError);
+        h.onEnd = [forget, end] { forget(); end(); };
+        h.onError = [forget, error](int code, std::string message) { forget(); error(code, std::move(message)); };
+        t->ids[id] = {client.get(), client->request(std::move(r), std::move(h))};
+    });
+}
+
+/// Whether the digest of `bytes` is the one that `integrity` names first (`sha512-<base64>`), or it names none.
+bool integrityHolds(std::string_view bytes, std::string_view integrity)
+{
+    while (!integrity.empty()) {
+        const std::string_view part = integrity.substr(0, integrity.find(' '));
+        integrity.remove_prefix(std::min(integrity.size(), part.size() + 1));
+        const std::size_t dash = part.find('-');
+        const std::string_view name = part.substr(0, dash);
+        if (dash == std::string_view::npos || (name != "sha512" && name != "sha256" && name != "sha1"))
+            continue;
+        std::uint8_t digest[64];
+        std::size_t size = 0;
+#if defined(_WIN32)
+        const auto digestOf = [&](auto&& h, std::size_t n) {
+            h.update(bytes.data(), bytes.size());
+            h.finish(digest);
+            size = n;
+        };
+        if (name == "sha512")
+            digestOf(hash::Sha512(), 64);
+        else if (name == "sha256")
+            digestOf(hash::Sha256(), 32);
+        else
+            digestOf(hash::Sha1(), 20);
+#else
+        unsigned made = 0;
+        if (EVP_Digest(bytes.data(), bytes.size(), digest, &made, name == "sha512" ? EVP_sha512() : name == "sha256" ? EVP_sha256() : EVP_sha1(),
+                       nullptr) == 1)
+            size = made;
+#endif
+        return size && base::base64Encode(digest, size) == part.substr(dash + 1);
+    }
+    return true;
+}
+
+/// A file of a registry that `install` fetches: what `download` takes, and what came of it. The program's thread fills it in,
+/// then the client thread, then a thread of the pool.
+struct Download
+{
+    std::string dir, scratch, integrity;  ///< a tarball: where its files go, unpacked in `scratch` first
+    std::string file;                     ///< or a packument: where its slim manifest is kept
+    int status = 0;
+    std::string coding, etag, body;
+    bool ok = false;
+    std::unique_ptr<SlimManifest> manifest;
+
+    void work()
+    {
+        std::string plain;
+        if (!coding.empty() && !http::equalsIgnoreCase(coding, "identity")) {
+            const auto is = [&](std::string_view name) { return http::equalsIgnoreCase(coding, name); };
+            const zip::Format format = is("deflate") ? zip::Format::Auto : is("zstd") ? zip::Format::Zstd : is("br") ? zip::Format::Brotli : zip::Format::Gzip;
+            if (zip::inflate(format, body, plain) != zip::Status::Ok)
+                return;
+            body.swap(plain);
+        }
+        if (!dir.empty()) {
+            ok = integrityHolds(body, integrity) && extractTarball(body, scratch).empty() && sys::fs::rename(scratch.c_str(), dir.c_str()) == 0;
+            return;
+        }
+        // The head line says when it came, and its ETag.
+        std::string more = ",\"fetched\":" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                              std::chrono::system_clock::now().time_since_epoch()).count()) + ",\"etag\":";
+        if (etag.empty()) {
+            more += "null";
+        } else {
+            more += '"';
+            for (const char c : etag) {
+                if (c == '"' || c == '\\')
+                    more += '\\';
+                more += c;
+            }
+            more += '"';
+        }
+        manifest = slimManifest(body, more);
+        if (!manifest)
+            return;
+        const std::string part = file + ".tmp";
+        if (FILE* f = std::fopen(part.c_str(), "wb")) {
+            const bool whole = std::fwrite(manifest->text.data(), 1, manifest->text.size(), f) == manifest->text.size();
+            if (std::fclose(f) == 0 && whole)
+                sys::fs::rename(part.c_str(), file.c_str());
+        }
+    }
+};
+
 Value headValue(script::Context& c, const http::ClientResponseHead& head)
 {
     std::vector<Value> flat;
@@ -289,21 +410,7 @@ void installClientNatives(Runtime& rt, Value& native)
                     finish(3, {Value(code), rtp->context().str(message)});
                 });
             };
-            t->toThread->send([t, id, insecure, r = requestOf(o, *keys), h = std::move(h)]() mutable {
-                std::unique_ptr<http::Client>& client = insecure ? t->insecure : t->client;
-                if (!client) {
-                    http::ClientOptions options;
-                    options.verifyPeer = !insecure;
-                    client = std::make_unique<http::Client>(t->loop, options);
-                }
-                // The end or an error forgets the id (the handlers run later, never from inside `request`).
-                const auto forget = [t, id] { t->ids.erase(id); };
-                auto end = std::move(h.onEnd);
-                auto error = std::move(h.onError);
-                h.onEnd = [forget, end] { forget(); end(); };
-                h.onError = [forget, error](int code, std::string message) { forget(); error(code, std::move(message)); };
-                t->ids[id] = {client.get(), client->request(std::move(r), std::move(h))};
-            });
+            startOnThread(t, id, insecure, requestOf(o, *keys), std::move(h));
             return Value(insecure ? -id : id);
         }
         http::Client* client = session ? session->get(rt.loop(), insecure) : state->plain(rt.loop(), insecure);
@@ -338,6 +445,67 @@ void installClientNatives(Runtime& rt, Value& native)
         ++state->local;
         const double id = double(client->request(requestOf(o, *keys), std::move(h)));
         return Value(insecure ? -id : id);
+    }, 5);
+    // download(options, dir | null, scratch | file, integrity, done): a file of a registry for `install`, fetched, checked
+    // and unpacked (or made a slim manifest and written) with the program's thread in no part of it. done(status, result):
+    // whether the files are in place, or the manifest's handle; status 0 for an exchange that failed.
+    def(ctx, n, "download", [&rt, state, keys](CallInfo& ci) -> Value {
+        const Value o = ci.arg(0);
+        auto d = std::make_shared<Download>();
+        if (ci.arg(1).isString()) {
+            d->dir = ci.arg(1).toString();
+            d->scratch = ci.arg(2).toString();
+            d->integrity = ci.arg(3).toString();
+        } else {
+            d->file = ci.arg(2).toString();
+        }
+        rt.ref();
+        if (!state->thread)
+            state->thread = std::make_unique<ClientThread>(rt.loop());
+        ClientThread* t = state->thread.get();
+        const double id = state->nextMoved++;
+        ++state->moved;
+        state->callbacks.emplace(id, std::vector<Value>{ci.arg(4)});
+        std::shared_ptr<Mailbox> back = t->toProgram;
+        const std::function<void()> finish = [&rt, state, id, d] {
+            const auto it = state->callbacks.find(id);
+            if (it == state->callbacks.end())
+                return;
+            const Value cb = it->second[0];
+            state->callbacks.erase(it);
+            --state->moved;
+            rt.unref();
+            const Value args[2] = {Value(d->status), d->manifest ? manifestHandle(rt.context(), std::move(d->manifest)) : Value(d->ok)};
+            rt.callback(cb, args, 2);
+        };
+        http::ClientHandlers h;
+        h.onHead = [d](http::ClientResponseHead&& head) {
+            d->status = head.status;
+            for (const auto& [k, v] : head.headers)
+                if (http::equalsIgnoreCase(k, "content-encoding"))
+                    d->coding = v;
+                else if (http::equalsIgnoreCase(k, "etag"))
+                    d->etag = v;
+        };
+        h.onBody = [d](std::string_view bytes) { d->body.append(bytes); };
+        sched::ThreadPool* const pool = &rt.pool(std::clamp<std::size_t>(os::usableCores(), 2, 8));
+        h.onEnd = [d, back, finish, pool] {
+            const auto last = [d, back, finish] {
+                if (d->status == 200)
+                    d->work();
+                back->send(finish);
+            };
+            // (A packument is read at once: what it names is asked for next, and the pool may have many tarballs to unpack.)
+            const bool quick = d->dir.empty() && d->body.size() < (std::size_t(1) << 20);
+            if (quick || !pool->tryEnqueueBoxed(last))
+                last();
+        };
+        h.onError = [d, back, finish](int, std::string) {
+            d->status = 0;
+            back->send(finish);
+        };
+        startOnThread(t, id, o.get(keys->insecure).toBool(), requestOf(o, *keys), std::move(h));
+        return Value::undefined();
     }, 5);
     // A WebSocket keeps the loop alive from its start to its end, as in Bun.
     def(ctx, n, "webSocket", [&rt, state](CallInfo& ci) -> Value {

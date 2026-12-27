@@ -347,14 +347,7 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
         owned->rt->afterCallback();
     };
     net::IoLoop* const loop = &this->loop();
-    // The pool starts with the first work for it: most programs never ask, and four threads take a fifth of a start.
-    if (!pool_) {
-        sched::ThreadPoolOptions po;
-        po.threads = 4;
-        po.namePrefix = "pechka";
-        pool_ = std::make_unique<sched::ThreadPool>(po);
-    }
-    const bool queued = pool_->tryEnqueue([op, finish, loop] {
+    const bool queued = pool().tryEnqueue([op, finish, loop] {
         op->work();
         loop->post(finish);
     });
@@ -365,6 +358,18 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
             finish();
         });
     }
+}
+
+sched::ThreadPool& Runtime::pool(std::size_t threads)
+{
+    // It starts with the first work for it: most programs never ask, and four threads take a fifth of a start.
+    if (!pool_) {
+        sched::ThreadPoolOptions po;
+        po.threads = threads;
+        po.namePrefix = "pechka";
+        pool_ = std::make_unique<sched::ThreadPool>(po);
+    }
+    return *pool_;
 }
 
 double Runtime::nowMs() const noexcept { return double(monotonicNs() - startNs_) / 1e6; }

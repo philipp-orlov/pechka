@@ -9,11 +9,11 @@
 //   streamWrite(s, data, flush) -> Uint8Array, or [code, message] on an error; flush 0 none, 2 sync, 3 full, 4 finish
 //   crc32(data, initial) -> number
 //   brotli -> whether this build has brotli
-//   extractTarballs([[bytes, dir], ...]) -> [files written, or a message]: each a .tgz (or a .tar), unpacked into its dir
+//   extractTarballs([[bytes, dir], ...]) -> [true, or a message]: each a .tgz (or a .tar), unpacked into its dir
 //     without the first part of each path (npm's "package/"), on as many threads as there are cores
-//   linkTrees([[from, to, copy], ...]) -> [files, or a message]: each directory tree made again at `to` of hard links to
-//     the files of `from` (copies when `copy`, or where a link cannot be made; node_modules and .git are left out of a
-//     copy), on as many threads as there are cores
+//   linkTrees([[from, to, copy], ...]) -> [whether the package may have an install script, or a message]: each directory
+//     tree made again at `to` of hard links to the files of `from` (copies when `copy`, or where a link cannot be made;
+//     node_modules and .git are left out of a copy), on as many threads as there are cores
 // format: 0 zlib, 1 gzip, 2 raw, 3 auto, 4 zstd, 5 brotli. params: brotli's, a flat array [key, value, ...].
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -29,13 +29,17 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "tar/tar.hpp"
@@ -106,10 +110,6 @@ void paramsOf(const Value& v, zip::Options& o)
         o.params.emplace_back(v.get(std::uint32_t(i)).toInt(), std::uint32_t(v.get(std::uint32_t(i + 1)).toDouble()));
 }
 
-const int kStreamKey = 0;
-void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
-
-
 /// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
 constexpr std::size_t kCheckApart = std::size_t(4) << 20;
 
@@ -142,6 +142,10 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
     return status;
 }
 
+const int kStreamKey = 0;
+void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
+
+
 /// `name` without its first `strip` parts; empty when nothing is left or when it would leave the directory.
 std::string safeRelative(std::string_view name, int strip)
 {
@@ -167,23 +171,98 @@ std::string safeRelative(std::string_view name, int strip)
     return out;
 }
 
+/// Threads that share their work: one with a long piece gives parts of it to those that have nothing left.
+class WorkShare
+{
+public:
+    /// Runs `work` on `threads` threads, this one among them, then the parts given meanwhile.
+    void run(std::size_t threads, const std::function<void()>& work)
+    {
+        busy_ = threads;
+        const auto body = [&] {
+            work();
+            std::unique_lock<std::mutex> lock(m_);
+            for (;;) {
+                if (--busy_ == 0 && parts_.empty())
+                    changed_.notify_all();
+                ++idle_;
+                changed_.wait(lock, [&] { return !parts_.empty() || busy_ == 0; });
+                if (parts_.empty())
+                    return;
+                --idle_;
+                ++busy_;
+                const std::function<void()> part = std::move(parts_.back());
+                parts_.pop_back();
+                lock.unlock();
+                part();
+                lock.lock();
+            }
+        };
+        std::vector<std::thread> pool;
+        for (std::size_t t = 1; t < threads; ++t)
+            pool.emplace_back(body);
+        body();
+        for (std::thread& t : pool)
+            t.join();
+    }
+    /// Whether a thread waits for something to do.
+    bool wanted() const noexcept { return idle_.load(std::memory_order_relaxed) != 0; }
+    void give(std::function<void()> part)
+    {
+        const std::lock_guard<std::mutex> lock(m_);
+        parts_.push_back(std::move(part));
+        changed_.notify_one();
+    }
+
+private:
+    std::mutex m_;
+    std::condition_variable changed_;
+    std::vector<std::function<void()>> parts_;
+    std::size_t busy_ = 0;  ///< threads that may still give a part
+    std::atomic<std::size_t> idle_{0};
+};
+
 void makeDirs(const std::string& dir, std::set<std::string>& made)
 {
-    if (dir.empty() || made.count(dir))
+    if (dir.empty() || !made.insert(dir).second)
+        return;
+#if defined(_WIN32)
+    const auto make = [&] { return sys::fs::makeDirectory(dir.c_str(), 0755, false); };
+#else
+    const auto make = [&] { return ::mkdir(dir.c_str(), 0755) == 0 ? 0 : errno; };
+#endif
+    if (make() != ENOENT)
         return;
     const std::size_t slash = dir.rfind('/');
     if (slash != std::string::npos && slash > 0)
         makeDirs(dir.substr(0, slash), made);
-#if defined(_WIN32)
-    sys::fs::makeDirectory(dir.c_str(), 0755, false);
-#else
-    ::mkdir(dir.c_str(), 0755);
-#endif
-    made.insert(dir);
+    make();
 }
 
-/// Unpacks `bytes` (gzip or plain tar) into `dir`. Files get the archive's mode, readable by all, as npm does.
-std::string extractTarball(std::string_view bytes, const std::string& dir, std::size_t& files)
+#if !defined(_WIN32)
+/// The bits of a new file's mode that the process leaves out (its umask), or all of them where that cannot be read.
+mode_t maskOfNewFiles()
+{
+    static const mode_t mask = [] {
+        char line[256];
+        mode_t found = 0777;
+        if (FILE* f = std::fopen("/proc/self/status", "rb")) {
+            while (std::fgets(line, sizeof line, f))
+                if (std::strncmp(line, "Umask:", 6) == 0) {
+                    found = mode_t(std::strtoul(line + 6, nullptr, 8));
+                    break;
+                }
+            std::fclose(f);
+        }
+        return found;
+    }();
+    return mask;
+}
+#endif
+
+}  // namespace
+
+std::string extractTarball(std::string_view bytes, const std::string& dir)
 {
     std::string inflated;
     std::string_view tarBytes = bytes;
@@ -215,7 +294,6 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
 #if defined(_WIN32)
             if (const int err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), (e.mode | 0644) & 0777))
                 return "cannot write " + path + ": " + sys::fs::errorText(err);
-            ++files;
             continue;
 #else
             const mode_t mode = (e.mode | 0644) & 0777;
@@ -235,9 +313,9 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
                 p += n;
                 left -= std::size_t(n);
             }
-            ::fchmod(fd, mode);
+            if (mode & maskOfNewFiles())
+                ::fchmod(fd, mode);
             ::close(fd);
-            ++files;
 #endif
         }
     } catch (const std::exception& ex) {
@@ -246,12 +324,13 @@ std::string extractTarball(std::string_view bytes, const std::string& dir, std::
     return {};
 }
 
+namespace {
 
 #if defined(_WIN32)
 
 /// `to` made again as `from`, by path (Windows has no calls relative to a directory's descriptor): directories made,
 /// files hard-linked (or copied: `copy`, or another volume), links made again.
-std::string linkDir(const std::string& from, const std::string& to, std::size_t& files, bool copy)
+std::string linkDir(const std::string& from, const std::string& to, bool copy)
 {
     std::vector<sys::fs::DirEntry> entries;
     if (const int e = sys::fs::readDirectory(from.c_str(), entries))
@@ -263,7 +342,7 @@ std::string linkDir(const std::string& from, const std::string& to, std::size_t&
         if (entry.type == sys::fs::EntryType::Directory) {
             if (const int e = sys::fs::makeDirectory(t.c_str(), 0755, false); e && e != EEXIST)
                 return "cannot make " + t + ": " + sys::fs::errorText(e);
-            const std::string error = linkDir(f, t, files, copy);
+            const std::string error = linkDir(f, t, copy);
             if (!error.empty())
                 return error;
         } else if (entry.type == sys::fs::EntryType::Symlink) {
@@ -279,18 +358,18 @@ std::string linkDir(const std::string& from, const std::string& to, std::size_t&
             }
             if (e && (e = sys::fs::copyFile(f.c_str(), t.c_str(), false)) != 0)
                 return "cannot write " + t + ": " + sys::fs::errorText(e);
-            ++files;
         }
     }
     return {};
 }
 
 /// `to` made again as `from` (see linkDir). The directories above `to` are made when they are not there.
-std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
+void linkTree(const std::string& from, const std::string& to, std::string& error, bool copy, WorkShare&)
 {
     if (const int e = sys::fs::makeDirectory(to.c_str(), 0755, true); e)
-        return "cannot make " + to + ": " + sys::fs::errorText(e);
-    return linkDir(from, to, files, copy);
+        error = "cannot make " + to + ": " + sys::fs::errorText(e);
+    else
+        error = linkDir(from, to, copy);
 }
 
 #else
@@ -323,13 +402,35 @@ std::string copyFile(const std::string& from, const std::string& to, mode_t mode
     return {};
 }
 
-/// The open source directory `in` made again at `rel` under the open destination root `toRoot` (`rel` empty: the root
-/// itself, already made): directories made, files hard-linked (or copied), symbolic links made again. The source is
-/// read with getdents64 (no fdopendir: no fcntl, fstat or allocation); the destination is never opened, each call
-/// names its place relative to the root. The kind of an entry comes from the directory itself, so a file costs one
-/// `linkat`. The paths `from` and `to` are kept only for the copy and for messages.
-std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std::string& to, std::size_t& files, bool copy)
+/// The open root of a directory tree that linkDir makes, for all that have a part of it.
+struct LinkedTree
 {
+    int root = -1;
+    std::string& error;  ///< the first fault, or empty
+    std::mutex m;
+    explicit LinkedTree(std::string& e) : error(e) {}
+    ~LinkedTree()
+    {
+        if (root >= 0)
+            ::close(root);
+    }
+    void fail(const std::string& message)
+    {
+        const std::lock_guard<std::mutex> lock(m);
+        if (error.empty())
+            error = message;
+    }
+};
+
+/// The open source directory `in` made again at `rel` under the open destination root `toRoot` (`rel` empty: the root
+/// itself, already made): directories made, files hard-linked (or copied), symbolic links made again. A directory in it
+/// is given away when another thread has nothing to do. The source is read with getdents64 (no fdopendir: no fcntl,
+/// fstat or allocation); the destination is never opened, each call names its place relative to the root. The kind of an
+/// entry comes from the directory itself, so a file costs one `linkat`. The paths `from` and `to` are kept only for the
+/// copy and for messages.
+std::string linkDir(int in, const std::shared_ptr<LinkedTree>& tree, std::string& rel, std::string& from, std::string& to, bool copy, WorkShare& share)
+{
+    const int toRoot = tree->root;
     struct Dirent64
     {
         std::uint64_t ino;
@@ -413,8 +514,14 @@ std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std
                 } else {
                     if (::mkdirat(toRoot, rel.c_str(), 0755) != 0 && errno != EEXIST)
                         error = "cannot make " + to + ": " + std::strerror(errno);
-                    else
-                        error = linkDir(sub, toRoot, rel, from, to, files, copy);
+                    else if (share.wanted()) {
+                        share.give([sub, tree, rel, from, to, copy, &share]() mutable {
+                            tree->fail(linkDir(sub, tree, rel, from, to, copy, share));
+                            ::close(sub);
+                        });
+                        continue;
+                    } else
+                        error = linkDir(sub, tree, rel, from, to, copy, share);
                     ::close(sub);
                 }
             } else if (type == DT_LNK) {
@@ -431,17 +538,14 @@ std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std
                 } else if (::linkat(in, name, toRoot, rel.c_str(), 0) != 0) {
                     if (errno == EEXIST) {
                         ::unlinkat(toRoot, rel.c_str(), 0);
-                        if (::linkat(in, name, toRoot, rel.c_str(), 0) == 0) {
-                            ++files;
+                        if (::linkat(in, name, toRoot, rel.c_str(), 0) == 0)
                             continue;
-                        }
                     }
                     // Another file system, or too many links: a copy, with the file's mode.
                     if (::fstatat(in, name, &st, 0) != 0)
                         st.st_mode = 0644;
                     error = copyFile(from, to, st.st_mode & 0777);
                 }
-                ++files;
             }
         }
         if (!error.empty())
@@ -457,34 +561,28 @@ std::string linkDir(int in, int toRoot, std::string& rel, std::string& from, std
     return error;
 }
 
-/// `to` made again as `from` (see linkDir). The directories above `to` are made when they are not there.
-std::string linkTree(const std::string& from, const std::string& to, std::size_t& files, bool copy = false)
+/// `to` made again as `from` (see linkDir). The directories above `to` are made when they are not there. `error` gets the
+/// first fault, also of the parts given to `share`.
+void linkTree(const std::string& from, const std::string& to, std::string& error, bool copy, WorkShare& share)
 {
-    if (::mkdir(to.c_str(), 0755) != 0 && errno == ENOENT) {
-        std::set<std::string> made;
-        const std::size_t slash = to.rfind('/');
-        if (slash != std::string::npos && slash > 0)
-            makeDirs(to.substr(0, slash), made);
-        ::mkdir(to.c_str(), 0755);
-    }
+    const auto tree = std::make_shared<LinkedTree>(error);
     const int in = ::open(from.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (in < 0)
-        return "cannot read " + from + ": " + std::strerror(errno);
+        return tree->fail("cannot read " + from + ": " + std::strerror(errno));
+    std::set<std::string> made;
+    makeDirs(to, made);
 #if defined(__APPLE__)  // (macOS has no O_PATH)
-    const int root = ::open(to.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    tree->root = ::open(to.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #else
-    const int root = ::open(to.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+    tree->root = ::open(to.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
 #endif
-    if (root < 0) {
-        const std::string error = "cannot make " + to + ": " + std::strerror(errno);
-        ::close(in);
-        return error;
+    if (tree->root < 0) {
+        tree->fail("cannot make " + to + ": " + std::strerror(errno));
+    } else {
+        std::string fromPath = from, toPath = to, rel;
+        tree->fail(linkDir(in, tree, rel, fromPath, toPath, copy, share));
     }
-    std::string fromPath = from, toPath = to, rel;
-    std::string error = linkDir(in, root, rel, fromPath, toPath, files, copy);
-    ::close(root);
     ::close(in);
-    return error;
 }
 
 #endif
@@ -646,6 +744,20 @@ void listPackages(int parent, const char* name, const std::string& prefix, std::
 }
 #endif
 
+/// The text of `file` in `text`; false when it cannot be opened.
+bool readText(const std::string& file, std::string& text)
+{
+    text.clear();
+    FILE* f = std::fopen(file.c_str(), "rb");
+    if (!f)
+        return false;
+    char chunk[8192];
+    for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+        text.append(chunk, got);
+    std::fclose(f);
+    return true;
+}
+
 }  // namespace
 
 void installZipNatives(Runtime& rt, Value& native)
@@ -717,7 +829,6 @@ void installZipNatives(Runtime& rt, Value& native)
         {
             std::string_view bytes;
             std::string dir, error;
-            std::size_t files = 0;
         };
         struct Batch
         {
@@ -739,7 +850,7 @@ void installZipNatives(Runtime& rt, Value& native)
             std::atomic<std::size_t> next{0};
             auto work = [&] {
                 for (std::size_t i = next++; i < jobs.size(); i = next++)
-                    jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir, jobs[i].files);
+                    jobs[i].error = extractTarball(jobs[i].bytes, jobs[i].dir);
             };
             // As many threads as the cores this process may use (not the machine's: pinned to five of twenty, twenty threads
         // only take turns on the directory locks of the kernel).
@@ -755,7 +866,7 @@ void installZipNatives(Runtime& rt, Value& native)
         const auto results = [&ctx, batch] {
             Value out = ctx.array();
             for (const Job& j : batch->jobs)
-                out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+                out.push(j.error.empty() ? Value(true) : ctx.str(j.error));
             batch->keep.clear();
             return out;
         };
@@ -771,8 +882,7 @@ void installZipNatives(Runtime& rt, Value& native)
         struct Job
         {
             std::string from, to, error;
-            std::size_t files = 0;
-            bool copy = false;
+            bool copy = false, scripts = false;
         };
         const Value list = ci.arg(0);
         std::vector<Job> jobs(list.length());
@@ -783,23 +893,23 @@ void installZipNatives(Runtime& rt, Value& native)
             jobs[i].copy = item.get(std::uint32_t(2)).toBool();
         }
         std::atomic<std::size_t> next{0};
-        auto work = [&] {
+        WorkShare share;
+        // (The threads meet at the locks of a few directories: with more than eight the whole takes longer.)
+        share.run(std::min({jobs.size(), os::usableCores(), std::size_t(8)}), [&] {
+            std::string text;
             for (std::size_t i = next++; i < jobs.size(); i = next++) {
+                Job& j = jobs[i];
+                readText(j.from + "/package.json", text);
+                // "preinstall" and "postinstall" end in install": one search finds all three.
+                j.scripts = text.find("install\"") != std::string::npos;
                 // (linkTree makes the directories above it when they are missing: a package nested under another may
                 // be made before it, in another job.)
-                jobs[i].error = linkTree(jobs[i].from, jobs[i].to, jobs[i].files, jobs[i].copy);
+                linkTree(j.from, j.to, j.error, j.copy, share);
             }
-        };
-        const std::size_t threads = std::min<std::size_t>(jobs.size(), std::max(1u, std::thread::hardware_concurrency()));
-        std::vector<std::thread> pool;
-        for (std::size_t t = 1; t < threads; ++t)
-            pool.emplace_back(work);
-        work();
-        for (std::thread& t : pool)
-            t.join();
+        });
         Value out = ctx.array();
         for (const Job& j : jobs)
-            out.push(j.error.empty() ? Value(double(j.files)) : ctx.str(j.error));
+            out.push(j.error.empty() ? Value(j.scripts) : ctx.str(j.error));
         return out;
     }, 1);
     // packageList(nodeModulesDir) -> what is installed, as text: see listPackages. `install` keeps the text of its
@@ -821,16 +931,10 @@ void installZipNatives(Runtime& rt, Value& native)
         Value out = ctx.array(count);
         std::string text;
         for (std::uint32_t i = 0; i < count; ++i) {
-            text.clear();
             const std::string file = list.get(i).toString();
             std::string version;
-            if (FILE* f = std::fopen(file.c_str(), "rb")) {
-                char chunk[8192];
-                for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
-                    text.append(chunk, got);
-                std::fclose(f);
+            if (readText(file, text))
                 version = topLevelVersion(text);
-            }
             out.push(version.empty() ? Value::null() : ctx.str(version));
         }
         return out;
@@ -846,28 +950,6 @@ void installZipNatives(Runtime& rt, Value& native)
 #else
             out.push(Value(::access(list.get(i).toString().c_str(), F_OK) == 0));
 #endif
-        return out;
-    }, 1);
-    // installScripts(files) -> for each package.json whether it may have an install script: its text names
-    // "preinstall", "install" or "postinstall" (the caller parses those few to be sure). No file: false.
-    def(ctx, n, "installScripts", [&ctx](CallInfo& ci) -> Value {
-        const Value list = ci.arg(0);
-        const std::uint32_t count = list.length();
-        Value out = ctx.array(count);
-        std::string text;
-        for (std::uint32_t i = 0; i < count; ++i) {
-            text.clear();
-            bool maybe = false;
-            if (FILE* f = std::fopen(list.get(i).toString().c_str(), "rb")) {
-                char chunk[8192];
-                for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
-                    text.append(chunk, got);
-                std::fclose(f);
-                // "preinstall" and "postinstall" end in install": one search finds all three.
-                maybe = text.find("install\"") != std::string::npos;
-            }
-            out.push(Value(maybe));
-        }
         return out;
     }, 1);
     def(ctx, n, "crc32", [](CallInfo& ci) -> Value {

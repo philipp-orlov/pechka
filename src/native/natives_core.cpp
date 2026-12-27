@@ -45,10 +45,10 @@
 #include <vector>
 
 #include "pechka/native/bundle_graph.hpp"
+#include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "pechka/rt/standalone.hpp"
-#include "json/json.hpp"
 #include "script/transpile.hpp"
 #include "script/zone.hpp"
 #include "sys/fs.hpp"
@@ -194,7 +194,14 @@ Value rowsValue(script::Context& ctx, const BundleRows& rows)
     return ctx.array(row, 5);
 }
 
+const char kManifestKey = 0;
+
 }  // namespace
+
+Value manifestHandle(script::Context& ctx, std::unique_ptr<SlimManifest> m)
+{
+    return ctx.native(&kManifestKey, m.release(), [](void* p) { delete static_cast<SlimManifest*>(p); });
+}
 
 void installCoreNatives(Runtime& rt, Value& native)
 {
@@ -725,17 +732,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.set("dynamicImports", dynamic);
         return out;
     }, 8);
-    // A slim manifest (what slimManifest makes) kept as its bytes, for the package manager: the text of a large
+    // A slim manifest (packages.hpp) kept as its bytes, for the package manager: the text of a large
     // package is megabytes, and what is read of it is the head line, the versions and one version's line.
     //   manifestOpen(file | null, text) -> handle | null   from the cache file, or from a text just made
     //   manifestHead(handle) -> the first line; manifestVersions(handle) -> [version, ...] in the text's order
     //   manifestLine(handle, version) -> its JSON text | undefined; manifestBody(handle) -> the lines after the head
-    struct SlimManifest
-    {
-        std::string text;
-        std::size_t body = 0;  ///< where the version lines start
-    };
-    static const char kManifestKey = 0;
     def(ctx, native, "manifestOpen", [&ctx](CallInfo& ci) -> Value {
         auto m = std::make_unique<SlimManifest>();
         if (ci.arg(0).isString()) {
@@ -754,7 +755,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         if (nl == std::string::npos)
             return Value::null();
         m->body = nl + 1;
-        return ctx.native(&kManifestKey, m.release(), [](void* p) { delete static_cast<SlimManifest*>(p); });
+        return manifestHandle(ctx, std::move(m));
     }, 2);
     const auto manifestOf = [](CallInfo& ci) -> SlimManifest& {
         auto* m = static_cast<SlimManifest*>(ci.arg(0).nativeHandle(&kManifestKey));
@@ -796,61 +797,6 @@ void installCoreNatives(Runtime& rt, Value& native)
         const std::size_t from = at + needle.size(), end = t.find('\n', from);
         return ctx.str(t.substr(from, end == std::string_view::npos ? std::string_view::npos : end - from));
     }, 2);
-    // slimManifest(bytes) -> text | null: an npm packument (JSON) as one line of {"name", "dist-tags"} and then one line
-    // per version, `version<TAB>{json}`, with only what installing reads; null when it is not JSON. The package manager
-    // keeps that text and parses a version's line when it is chosen: a large packument costs no objects.
-    // (The work of slimManifest and manifestParse: false when `text` is not a JSON object.)
-    static const auto slimText = [](std::string_view text, std::string& out) -> bool {
-        json::Json doc;
-        std::string error;
-        // A packument is trusted more than a request: typescript's is 9 MB of 400,000 values.
-        json::Json::Limits limits;
-        limits.maxBytes = std::size_t(256) << 20;
-        limits.maxValues = std::size_t(50) << 20;
-        if (!json::Json::parse(text, doc, error, limits) || doc.type() != json::Json::Type::Object)
-            return false;
-        json::Json head = json::Json::object();
-        if (const json::Json* name = doc.find("name"))
-            head["name"] = *name;
-        if (const json::Json* tags = doc.find("dist-tags"))
-            head["dist-tags"] = *tags;
-        out = head.dump();
-        out += '\n';
-        static const char* const kFields[] = {"dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
-                                              "bin", "os", "cpu"};
-        if (const json::Json* versions = doc.find("versions"); versions && versions->type() == json::Json::Type::Object) {
-            for (const auto& [version, record] : versions->asObject()) {
-                if (record.type() != json::Json::Type::Object || version.find_first_of("\t\n") != std::string::npos)
-                    continue;
-                json::Json slim = json::Json::object();
-                json::Json dist = json::Json::object();
-                if (const json::Json* d = record.find("dist")) {
-                    if (const json::Json* t = d->find("tarball"))
-                        dist["tarball"] = *t;
-                    if (const json::Json* i = d->find("integrity"))
-                        dist["integrity"] = *i;
-                }
-                slim["dist"] = std::move(dist);
-                for (const char* f : kFields)
-                    if (const json::Json* v = record.find(f))
-                        slim[f] = *v;
-                if (const json::Json* h = record.find("hasInstallScript"); h && h->type() == json::Json::Type::Bool && h->asBool())
-                    slim["hasInstallScript"] = true;
-                out += version;
-                out += '\t';
-                slim.dump(out);
-                out += '\n';
-            }
-        }
-        return true;
-    };
-    def(ctx, native, "slimManifest", [&ctx](CallInfo& ci) -> Value {
-        const Value::Bytes b = ci.arg(0).bytes();
-        std::string out;
-        if (!slimText(std::string_view(reinterpret_cast<const char*>(b.data), b.size), out))
-            return Value::null();
-        return ctx.str(out);
-    }, 1);
     // manifestParse(bytes, done): a packument made slim off the loop's thread (a large one is megabytes of JSON, and
     // the requests for the others wait while the loop parses); done(handle | null), the handle as manifestOpen's.
     def(ctx, native, "manifestParse", [&ctx, &rt](CallInfo& ci) -> Value {
@@ -865,19 +811,9 @@ void installCoreNatives(Runtime& rt, Value& native)
         const Value::Bytes b = job->keep.bytes();
         job->json = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
         const Value done = ci.arg(1);
-        rt.runBlocking([job] {
-            auto m = std::make_unique<SlimManifest>();
-            if (slimText(job->json, m->text)) {
-                m->body = m->text.find('\n') + 1;
-                job->made = std::move(m);
-            }
-        }, [&ctx, job, done] {
+        rt.runBlocking([job] { job->made = slimManifest(job->json); }, [&ctx, job, done] {
             job->keep = Value();
-            if (!job->made) {
-                done.call({Value::null()});
-                return;
-            }
-            done.call({ctx.native(&kManifestKey, job->made.release(), [](void* p) { delete static_cast<SlimManifest*>(p); })});
+            done.call({job->made ? manifestHandle(ctx, std::move(job->made)) : Value::null()});
         });
         return Value::undefined();
     }, 2);

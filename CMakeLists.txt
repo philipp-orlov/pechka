@@ -188,6 +188,7 @@ add_library(pechka_rt STATIC
     src/native/natives_crypto.cpp
     src/native/natives_pkey.cpp
     src/native/natives_zip.cpp
+    src/native/packages.cpp
     src/native/natives_pass.cpp
     src/native/natives_net.cpp
     src/native/natives_dns.cpp

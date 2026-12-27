@@ -91,6 +91,8 @@ public:
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
     /// what it needs; `work` must not touch a Value.
     void runBlocking(std::function<void()> work, std::function<void()> done);
+    /// The pool, made with `threads` threads by the first call.
+    sched::ThreadPool& pool(std::size_t threads = 4);
 
     /// The deadline of the next JavaScript timer, in milliseconds of `nowMs`, or a negative value for none; `keepsAlive`
     /// says whether it holds the loop open.

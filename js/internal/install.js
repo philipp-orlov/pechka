@@ -99,22 +99,49 @@ class Registry {
     packument(name) {
         let p = this.packuments.get(name);
         if (!p) {
-            p = this.limited(() => this.fetchPackument(name));
+            const cached = this.savedPackument(name);
+            p = cached && Date.now() - cached.fetched < 300000 ? Promise.resolve(cached) : this.limited(() => this.fetchPackument(name, cached));
             this.packuments.set(name, p);
         }
         return p;
     }
-    /// A manifest from the disk cache when it is younger than five minutes (as the registry's max-age says), else
-    /// from the registry, asking with the cached ETag so that an unchanged one costs no body.
-    async fetchPackument(name) {
-        const file = path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.txt');
-        let cached = null;
-        try {
-            cached = new Manifest(file, null);
-            if (Date.now() - cached.fetched < 300000) return cached;
-        } catch { cached = null; }
+    /// `url` fetched by a native, with no part of it on this thread (native.client.download): [status, result], or null
+    /// when it did not give what was asked for: then `fetch` does it again, with redirects, and has the words for a fault.
+    async download(url, extra, dir, file, integrity) {
+        const u = new URL(url);
+        const tls = u.protocol === 'https:';
+        const insecure = tls && process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0';
+        if (tls && require('internal/tls_options').poolFor(undefined, undefined, insecure)) return null;
+        const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
+        const port = u.port ? Number(u.port) : tls ? 443 : 80;
+        const auth = authHeader(this.config, url);
+        const user = auth ? [...extra, 'authorization', auth] : extra;
+        const host = u.hostname[0] === '[' ? u.hostname.slice(1, -1) : u.hostname;
+        const [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), 'gzip, deflate, br, zstd', null);
+        const options = { method: 'GET', host, port, tls, insecure, target: u.pathname + u.search, headers, body: null, keepAlive };
+        return new Promise((resolve) => native.client.download(options, dir, file, integrity,
+            (status, result) => resolve(result || status === 304 ? [status, result] : null)));
+    }
+    manifestFile(name) { return path.join(this.config.cache, '.manifests', name.replace('/', '+') + '.txt'); }
+    /// The manifest in the disk cache, or null. One younger than five minutes is used as it is (as the registry's
+    /// max-age says).
+    savedPackument(name) {
+        try { return new Manifest(this.manifestFile(name), null); } catch { return null; }
+    }
+    /// A manifest from the registry, asking with the ETag of the `cached` one so that an unchanged one costs no body.
+    async fetchPackument(name, cached) {
+        const file = this.manifestFile(name);
         const url = registryFor(this.config, name) + name.replace('/', '%2f');
-        const headers = { accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8' };
+        const accept = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8';
+        this.makeManifestDir(file);
+        const got = await this.download(url, cached && cached.etag ? ['accept', accept, 'if-none-match', cached.etag] : ['accept', accept], null, file, '');
+        if (got !== null && got[0] === 200) return new Manifest(null, null, got[1]);
+        if (got !== null && cached) {
+            cached.fetched = Date.now();
+            this.save(file, cached);
+            return cached;
+        }
+        const headers = { accept };
         const auth = authHeader(this.config, url);
         if (auth) headers.authorization = auth;
         if (cached && cached.etag) headers['if-none-match'] = cached.etag;
@@ -140,10 +167,13 @@ class Registry {
         this.save(file, manifest);
         return manifest;
     }
+    makeManifestDir(file) {
+        if (!this.madeManifestDir) try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch {}
+        this.madeManifestDir = true;
+    }
     save(file, manifest) {
         try {
-            if (!this.madeManifestDir) fs.mkdirSync(path.dirname(file), { recursive: true });
-            this.madeManifestDir = true;
+            this.makeManifestDir(file);
             if (manifest.save(file + '.tmp')) fs.renameSync(file + '.tmp', file);
         } catch {}
     }
@@ -159,13 +189,20 @@ class Registry {
         return p;
     }
     /// The same, started while resolution goes on.
-    warm(name, version, meta) { this.ensure(name, version, meta).catch(() => {}); }
+    warm(name, version, meta) {
+        if (!this.has(this.cacheDir(name, version))) this.ensure(name, version, meta).catch(() => {});
+    }
+    has(dir) { return fs.existsSync(path.join(dir, 'package.json')); }
     /// Where the cache keeps a package's files.
     cacheDir(name, version) { return path.join(this.config.cache, `${name.replace('/', '+')}@${version}`); }
     async fetchAndUnpack(name, version, meta) {
         const dir = this.cacheDir(name, version);
-        if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+        if (this.has(dir)) return dir;
         const url = meta.tarball;
+        const scratch = `${dir}.tmp-${process.pid}`;
+        if (await this.limited(() => this.download(url, [], dir, scratch, meta.integrity || ''))) return dir;
+        fs.rmSync(scratch, { recursive: true, force: true });
+        if (this.has(dir)) return dir;  // another install put it there first
         const headers = {};
         const auth = authHeader(this.config, url);
         if (auth) headers.authorization = auth;
@@ -646,10 +683,11 @@ function lockText(rootPkg, root, workspaces) {
     s += '  "packages": {\n';
     // As Bun orders them: the top level first, then each deeper level, by name within one.
     const depth = (n) => { let d = 0; for (let x = n; x.parent; x = x.parent) d++; return d; };
-    const nodes = allNodes(root).sort((a, b) => depth(a) - depth(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    nodes.forEach((n, i) => {
+    const nodes = allNodes(root).map((n) => ({ n, depth: depth(n), key: n.key }))
+        .sort((a, b) => a.depth - b.depth || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    nodes.forEach(({ n, key }, i) => {
         if (n.meta.workspace) {
-            s += `    ${j(n.key)}: [${j(`${n.meta.realName}@workspace:${n.meta.workspace}`)}],\n`;
+            s += `    ${j(key)}: [${j(`${n.meta.realName}@workspace:${n.meta.workspace}`)}],\n`;
             if (i + 1 < nodes.length) s += '\n';
             return;
         }
@@ -658,7 +696,7 @@ function lockText(rootPkg, root, workspaces) {
             const parts = [];
             for (const f of kFieldOrder) if (info[f] && Object.keys(info[f]).length) parts.push(`${j(f)}: ${inline(sortKeys(info[f]))}`);
             if (info.bin) parts.push(`"bin": ${inline(info.bin)}`);
-            s += `    ${j(n.key)}: [${j(`${n.meta.realName}@${n.meta.local}:${n.meta.spec}`)}, ${parts.length ? `{ ${parts.join(', ')} }` : '{}'}],\n`;
+            s += `    ${j(key)}: [${j(`${n.meta.realName}@${n.meta.local}:${n.meta.spec}`)}, ${parts.length ? `{ ${parts.join(', ')} }` : '{}'}],\n`;
             if (i + 1 < nodes.length) s += '\n';
             return;
         }
@@ -671,7 +709,7 @@ function lockText(rootPkg, root, workspaces) {
         // The tarball's URL when it is not where npm's registry keeps it (as Bun writes it); else "".
         const npmUrl = `https://registry.npmjs.org/${n.meta.realName}/-/${n.meta.realName.replace(/^@[^/]+\//, '')}-${n.meta.version}.tgz`;
         const resolved = n.meta.tarball && n.meta.tarball !== npmUrl ? n.meta.tarball : '';
-        s += `    ${j(n.key)}: [${j(`${n.meta.realName}@${n.meta.version}`)}, ${j(resolved)}, ${infoText}, ${j(n.meta.integrity || '')}],\n`;
+        s += `    ${j(key)}: [${j(`${n.meta.realName}@${n.meta.version}`)}, ${j(resolved)}, ${infoText}, ${j(n.meta.integrity || '')}],\n`;
         if (i + 1 < nodes.length) s += '\n';
     });
     s += '  }\n}\n';
@@ -1056,7 +1094,8 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     }
     // (The version each package has on disk, all read in one native call: most runs find nothing to do.)
     const packages = nodes.filter((n) => !n.meta.workspace && n.meta.local !== 'link');
-    const onDisk = native.zip.packageVersions(packages.map((n) => path.join(n.dir(root), 'package.json')));
+    const fresh = !fs.existsSync(path.join(root, 'node_modules'));
+    const onDisk = fresh ? [] : native.zip.packageVersions(packages.map((n) => path.join(n.dir(root), 'package.json')));
     const todoSet = new Set(packages.filter((n, i) => onDisk[i] !== n.meta.version));
     for (const n of nodes) for (let p = n.parent; p && p.parent; p = p.parent) if (todoSet.has(p)) { todoSet.add(n); break; }
     const todo = nodes.filter((n) => todoSet.has(n));
@@ -1066,16 +1105,18 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
         removeStale(root, tree);
         removed = Math.max(0, before - (fs.existsSync(path.join(root, 'node_modules')) ? countPackages(path.join(root, 'node_modules')) : 0));
     } catch {}
+    let linked;  // for each of `todo`, whether it may have an install script
     if (todo.length) {
         // Each package unpacked once in the cache, then its files hard-linked into node_modules, on many threads.
         // What the cache has already is found in one native call; only the rest is fetched (as `ensure` would).
         const cached = todo.map((n) => (n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version)));
         const present = native.zip.filesExist(cached.map((d) => path.join(d, 'package.json')));
-        const dirs = await Promise.all(todo.map((n, i) => (n.meta.local || present[i] ? cached[i] : registry.ensure(n.meta.realName, n.meta.version, n.meta))));
-        for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
+        const missing = todo.filter((n, i) => !n.meta.local && !present[i]);
+        if (missing.length) await Promise.all(missing.map((n) => registry.ensure(n.meta.realName, n.meta.version, n.meta)));
+        if (!fresh) for (const n of todo) fs.rmSync(n.dir(root), { recursive: true, force: true });
         // A `file:` directory is copied, as Bun does; the cache's files are linked.
-        const results = native.zip.linkTrees(todo.map((n, i) => [dirs[i], n.dir(root), Boolean(n.meta.local)]));
-        results.forEach((r, i) => {
+        linked = native.zip.linkTrees(todo.map((n, i) => [cached[i], n.dir(root), Boolean(n.meta.local)]));
+        linked.forEach((r, i) => {
             if (typeof r === 'string') throw new InstallError(`error: installing ${todo[i].meta.realName}@${todo[i].meta.version}: ${r}`);
         });
         err(`Resolved, downloaded and extracted [${todo.length}]\n`);
@@ -1089,11 +1130,9 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     let blocked = 0;
     if (!opts.ignoreScripts) {
         const trusted = new Set(pkg.trustedDependencies || []);
-        // Which packages may have an install script, from their package.json texts in one native call.
-        const maybe = native.zip.installScripts(todo.map((n) => path.join(n.dir(root), 'package.json')));
         for (let i = 0; i < todo.length; i++) {
             const n = todo[i];
-            if (!n.meta.hasInstallScript && (!maybe[i] || !hasScripts(n.dir(root)))) continue;
+            if (!n.meta.hasInstallScript && (!linked[i] || !hasScripts(n.dir(root)))) continue;
             if (!trusted.has(n.meta.realName)) {
                 blocked++;
                 continue;

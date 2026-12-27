@@ -42,6 +42,7 @@ const packages = {
     'needs-b2': { '1.0.0': { deps: { 'lib-b': '^2.0.0' } } },
     'tool': { '1.0.0': { bin: { tool: 'cli.js' } } },
     'broken': { '1.0.0': { badIntegrity: true } },
+    'odd': { '1.0.0': { deps: { 'lib-b': '^1.0.0' }, bin: { 'a "tool"': 'cli.js' } } },
     // More packages than one batch of tarballs (32).
     'many': { '1.0.0': { deps: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`leaf-${i}`, '^1.0.0'])) } },
 };
@@ -61,6 +62,24 @@ function packument(name) {
     const all = Object.keys(versions);
     return { name, 'dist-tags': { latest: all[all.length - 1] }, versions };
 }
+// A packument with white space and members that install does not read, compressed and with an ETag; a tarball elsewhere.
+const oddAnswers = [];
+function odd(req, parts) {
+    if (parts[1] === '-') {
+        oddAnswers.push(302);
+        return new Response(null, { status: 302, headers: { location: `/other/-/${parts[2]}` } });
+    }
+    const etag = 'W/"a\\b"';
+    if (req.headers.get('if-none-match') === etag) {
+        oddAnswers.push(304);
+        return new Response(null, { status: 304, headers: { etag } });
+    }
+    oddAnswers.push(200);
+    const p = packument('odd');
+    p.versions['1.0.0'] = { scripts: { test: 'echo "]}" \\' }, keywords: ['{', [], {}], ...p.versions['1.0.0'], hasInstallScript: false };
+    const text = JSON.stringify({ readme: 'a \\" quote \\', time: { created: null }, ...p, versions: p.versions, last: [1.5e3, true] }, null, 4);
+    return new Response(Bun.gzipSync(text), { headers: { etag, 'content-encoding': 'gzip' } });
+}
 let requests = 0;
 const server = Bun.serve({
     port: 0,
@@ -68,6 +87,7 @@ const server = Bun.serve({
         requests++;
         const url = new URL(req.url);
         const parts = url.pathname.slice(1).split('/');
+        if (parts[0] === 'odd') return odd(req, parts);
         if (parts.length === 1 && packages[parts[0]]) return Response.json(packument(parts[0]));
         if (parts[1] === '-' && tarballs.has(parts[2])) return new Response(tarballs.get(parts[2]));
         return new Response('not found', { status: 404 });
@@ -192,6 +212,23 @@ console.log(JSON.parse(readFileSync(join(fl, 'app/node_modules/local/package.jso
     console.log('changed', unchanged(install()), JSON.parse(readFileSync(pj, 'utf8')).version !== '0.0.1', unchanged(install()));
     writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', version: '2.0.0', dependencies: { local: 'file:../local' } }, null, 2));
     console.log('package.json', unchanged(install()), unchanged(install()), unchanged(install('--force')), unchanged(install()));
+}
+
+// Answers that are not the usual ones: see `odd`.
+{
+    const app = join(dir, 'odd');
+    mkdirSync(app);
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', dependencies: { odd: '^1.0.0' } }, null, 2));
+    const here = () => ['odd', 'lib-b'].map((n) => JSON.parse(readFileSync(join(app, 'node_modules', n, 'package.json'), 'utf8')).version).join(' ');
+    const spawned = async () => (await Bun.spawn([process.execPath, 'install'], { cwd: app, env, stdout: 'ignore', stderr: 'ignore' }).exited);
+    console.log('odd', await spawned(), here(), oddAnswers.join(' '));
+    // The manifest in the cache is old, and the registry says that it still holds.
+    const kept = join(cache, '.manifests/odd.txt');
+    writeFileSync(kept, readFileSync(kept, 'utf8').replace(/"fetched":\d+/, '"fetched":1000'));
+    rmSync(join(app, 'node_modules'), { recursive: true });
+    rmSync(join(app, 'bun.lock'));
+    oddAnswers.length = 0;
+    console.log('odd', await spawned(), here(), oddAnswers.join(' '), Number(/"fetched":(\d+)/.exec(readFileSync(kept, 'utf8'))[1]) > 1000);
 }
 
 server.stop(true);
