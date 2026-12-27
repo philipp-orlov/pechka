@@ -80,7 +80,7 @@ function authHeader(config, url) {
 class Registry {
     constructor(config) {
         this.config = config;
-        this.packuments = new Map();  // name -> Promise<packument>
+        this.packuments = new Map();  // name -> packument, or a promise of it
         this.ensuring = new Map();    // name@version -> Promise of its directory in the cache
         this.present = new Set();     // directories of the cache known to be there
         this.unpacking = [];          // downloaded tarballs waiting to be unpacked together
@@ -97,11 +97,12 @@ class Registry {
             if (next) next();
         }
     }
+    /// The packument, or a promise of it when the registry must be asked.
     packument(name) {
         let p = this.packuments.get(name);
         if (!p) {
             const cached = this.savedPackument(name);
-            p = cached && Date.now() - cached.fetched < 300000 ? Promise.resolve(cached) : this.limited(() => this.fetchPackument(name, cached));
+            p = cached && Date.now() - cached.fetched < 300000 ? cached : this.limited(() => this.fetchPackument(name, cached));
             this.packuments.set(name, p);
         }
         return p;
@@ -541,7 +542,7 @@ async function resolveTree(rootPkg, registry, production, workspaces, rootDir, s
         const [real, r] = aliasOf(name, range);
         if (kUnsupported.test(r) || asked.has(real + '@' + r)) return;
         asked.add(real + '@' + r);
-        registry.packument(real).then((pk) => {
+        const found = (pk) => {
             const version = pick(pk, r);
             if (!version) return;
             const v = pk.get(version);
@@ -549,12 +550,19 @@ async function resolveTree(rootPkg, registry, production, workspaces, rootDir, s
             const optional = v.peerDependenciesMeta || {};
             for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
                 for (const n of Object.keys(v[field] || {})) if (!(field === 'peerDependencies' && optional[n] && optional[n].optional)) prefetch(n, overrides[n] !== undefined ? overrides[n] : v[field][n]);
-        }, () => {});
+        };
+        const p = registry.packument(real);
+        p instanceof Promise ? p.then(found, () => {}) : found(p);
     };
     workspaces = workspaces || [];
     const workspaceNames = new Set(workspaces.map((w) => w.pkg.name));
-    for (const d of dependenciesOf(rootPkg, true, production)) if (!workspaceNames.has(d.name)) prefetch(d.name, d.range);
-    for (const w of workspaces) for (const d of dependenciesOf(w.pkg, true, production)) if (!workspaceNames.has(d.name)) prefetch(d.name, d.range);
+    // (Only once a manifest is missing: with all of them in the cache no level waits for anything.)
+    let ahead = false;
+    const goAhead = () => {
+        ahead = true;
+        for (const d of dependenciesOf(rootPkg, true, production)) if (!workspaceNames.has(d.name)) prefetch(d.name, d.range);
+        for (const w of workspaces) for (const d of dependenciesOf(w.pkg, true, production)) if (!workspaceNames.has(d.name)) prefetch(d.name, d.range);
+    };
     const root = new Node('', null, null);
     let level = [{ node: root, deps: dependenciesOf(rootPkg, true, production) }];
     // The workspaces in the order of their names, as Bun takes them (which version gets the top level depends on it).
@@ -575,10 +583,16 @@ async function resolveTree(rootPkg, registry, production, workspaces, rootDir, s
                     wanted.push(real);
             }
         }
-        const packuments = new Map();
-        await Promise.all([...new Set(wanted)].map(async (name) => {
-            try { packuments.set(name, await registry.packument(name)); } catch (e) { packuments.set(name, e); }
-        }));
+        const packuments = new Map(), asking = [];
+        for (const name of new Set(wanted)) {
+            const p = registry.packument(name);
+            packuments.set(name, p);
+            if (p instanceof Promise) asking.push(p.then((pk) => packuments.set(name, pk), (e) => packuments.set(name, e)));
+        }
+        if (asking.length) {
+            if (!ahead) goAhead();
+            await Promise.all(asking);
+        }
         const next = [];
         for (const { node, deps } of level) {
             const placed = [];
