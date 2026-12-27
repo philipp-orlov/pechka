@@ -66,7 +66,7 @@ script::Context::Options contextOptions(bool worker)
     o.ownErrorStack = true;
     // Garbage waits for a collection: a small budget keeps a small program small, and a program of many workers has one for each.
     // (It grows where collections are dear.)
-    o.gcThreshold = std::size_t(worker ? 1 : 4) << 20;
+    o.gcThreshold = std::size_t(worker ? 1 : 2) << 20;
     return o;
 }
 
