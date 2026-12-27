@@ -5,68 +5,177 @@
 const asyncContext = require('internal/async_context');
 
 const kMaxDelay = 2 ** 31 - 1;
+const flags = new Int32Array(native.flags.buffer);  // [1]: the timers and immediates that hold the loop (read by C++)
 let nextId = 1;
 let seq = 0;
-const heap = [];
-let refCount = 0;  // active timers that keep the loop alive
-let armedFor = -1;
-let armedRef = false;
+const lists = new Map();  // delay -> its TimerList
+const heap = [];          // the lists by the first timer of each; one that ran empty stays until its time comes
+let empty = 0;            // how many of the heap have no timer
+let armedFor = -1;        // when the native timer fires: at the first deadline or before it
+
+/// The timers of one delay, first to last due: a program's timers have few delays, and a timer made later is due later.
+class TimerList {
+    constructor(delay) {
+        this.delay = delay;
+        this.head = null;
+        this.tail = null;
+        this.when = 0;  // of `head`
+        this.seq = 0;
+        this.index = -1;  // in the heap
+    }
+}
+let add, remove, isTimer, closeById, running;
 
 class Timeout {
+    #delay; #callback; #args; #repeat; #id; #context;
+    #ref = true;
+    #destroyed = false;  // it has run, or was cleared
+    #cleared = false;
+    #when = 0;
+    #seq = 0;
+    #list = null;
+    #prev = null;
+    #next = null;
     constructor(callback, delay, args, repeat) {
         delay = Number(delay);
         if (!(delay >= 1 && delay <= kMaxDelay)) delay = 1;
-        this._idleTimeout = delay;
-        this._onTimeout = callback;
-        this._timerArgs = args;
-        this._repeat = repeat ? delay : null;
-        this._destroyed = false;
-        this._ref = true;
-        this._id = nextId++;
-        this._when = 0;
-        this._seq = 0;
-        this._index = -1;
-        this._context = asyncContext.used ? native.asyncContext() : undefined;
-        refCount++;
-        schedule(this, native.now() + delay);
+        this.#delay = delay;
+        this.#callback = callback;
+        this.#args = args;
+        this.#repeat = repeat ? delay : null;
+        this.#id = nextId++;
+        this.#context = asyncContext.used ? native.asyncContext() : undefined;
+        flags[1]++;
+        add(this, native.now() + delay);
     }
     ref() {
-        if (!this._ref) {
-            this._ref = true;
-            if (!this._destroyed) { refCount++; rearm(); }
+        if (!this.#ref) {
+            this.#ref = true;
+            if (!this.#destroyed) flags[1]++;
         }
         return this;
     }
     unref() {
-        if (this._ref) {
-            this._ref = false;
-            if (!this._destroyed) { refCount--; rearm(); }
+        if (this.#ref) {
+            this.#ref = false;
+            if (!this.#destroyed) flags[1]--;
         }
         return this;
     }
-    hasRef() { return this._ref; }
+    hasRef() { return this.#ref && !this.#destroyed; }
+    /// (One that has run runs again.)
     refresh() {
-        if (!this._destroyed) {
+        if (!this.#cleared) {
+            if (this.#destroyed) {
+                this.#destroyed = false;
+                if (this.#ref) flags[1]++;
+            }
             remove(this);
-            schedule(this, native.now() + this._idleTimeout);
+            add(this, native.now() + this.#delay);
         }
         return this;
     }
-    close() { clear(this); return this; }
-    [Symbol.toPrimitive]() { return this._id; }
-    [Symbol.dispose]() { clear(this); }
+    close() {
+        this.#cleared = true;
+        if (!this.#destroyed) {
+            this.#destroyed = true;
+            if (this.#ref) flags[1]--;
+            remove(this);
+        }
+        return this;
+    }
+    get _idleTimeout() { return this.#delay; }
+    set _idleTimeout(delay) { this.#delay = delay; }
+    get _onTimeout() { return this.#callback; }
+    set _onTimeout(callback) { this.#callback = callback; }
+    get _repeat() { return this.#repeat; }
+    set _repeat(delay) { this.#repeat = delay; }
+    get _destroyed() { return this.#destroyed; }
+    [Symbol.toPrimitive]() { return this.#id; }
+    [Symbol.dispose]() { this.close(); }
+    [Symbol.for('nodejs.util.inspect.custom')]() { return `Timeout (#${this.#id}${this.#repeat === null ? '' : ', repeats'})`; }
+
+    static {
+        add = (t, when) => {
+            let list = lists.get(t.#delay);
+            if (list === undefined) lists.set(t.#delay, list = new TimerList(t.#delay));
+            t.#when = when;
+            t.#seq = seq++;
+            t.#list = list;
+            let prev = list.tail;
+            while (prev !== null && prev.#when > when) prev = prev.#prev;  // (an interval may run a little early)
+            const next = prev === null ? list.head : prev.#next;
+            t.#prev = prev;
+            t.#next = next;
+            if (next === null) list.tail = t;
+            else next.#prev = t;
+            if (prev !== null) { prev.#next = t; return; }
+            list.head = t;
+            list.when = when;
+            list.seq = t.#seq;
+            if (list.index < 0) {
+                list.index = heap.length;
+                heap.push(list);
+            } else if (next === null) {
+                empty--;
+                down(list.index);
+            }
+            up(list.index);
+            arm();
+        };
+        remove = (t) => {
+            const list = t.#list, prev = t.#prev, next = t.#next;
+            if (list === null) return;
+            t.#list = t.#prev = t.#next = null;
+            if (next === null) list.tail = prev;
+            else next.#prev = prev;
+            if (prev !== null) { prev.#next = next; return; }
+            list.head = next;
+            if (next !== null) {
+                list.when = next.#when;
+                list.seq = next.#seq;
+                down(list.index);
+                return;
+            }
+            if (++empty > 64 && empty * 2 > heap.length) dropEmpty();
+        };
+        isTimer = (t) => typeof t === 'object' && #id in t;
+        closeById = (id) => {
+            for (const list of heap) for (let t = list.head; t !== null; t = t.#next) if (t.#id === id) return void t.close();
+        };
+        /// The first timer, which is due, is taken out (or goes back for its next time) and runs.
+        running = (now) => {
+            const t = heap[0].head, when = t.#when;
+            remove(t);
+            if (t.#repeat !== null) add(t, Math.max(now, when) + t.#repeat);
+            const around = asyncContext.used ? asyncContext.enter(t.#context) : undefined;
+            try {
+                const args = t.#args;
+                if (args === undefined) t._onTimeout();
+                else t._onTimeout(...args);
+            } catch (e) {
+                internal.onUncaught(e);
+            }
+            if (asyncContext.used) native.asyncContext(around);
+            if (t.#list === null && !t.#destroyed) {
+                t.#destroyed = true;
+                if (t.#ref) flags[1]--;
+            }
+        };
+    }
 }
+Object.defineProperty(Timeout.prototype, Symbol.toStringTag, { value: 'Timeout', configurable: true });
 
 // ---- the heap, by (when, seq) ----
-function less(a, b) { return a._when < b._when || (a._when === b._when && a._seq < b._seq); }
+function less(a, b) { return a.when < b.when || (a.when === b.when && a.seq < b.seq); }
 function up(i) {
     const t = heap[i];
     while (i > 0) {
         const p = (i - 1) >> 1;
         if (!less(t, heap[p])) break;
-        heap[i] = heap[p]; heap[i]._index = i; i = p;
+        heap[i] = heap[p]; heap[i].index = i; i = p;
     }
-    heap[i] = t; t._index = i;
+    heap[i] = t; t.index = i;
 }
 function down(i) {
     const t = heap[i], n = heap.length;
@@ -75,49 +184,44 @@ function down(i) {
         if (c >= n) break;
         if (c + 1 < n && less(heap[c + 1], heap[c])) c++;
         if (!less(heap[c], t)) break;
-        heap[i] = heap[c]; heap[i]._index = i; i = c;
+        heap[i] = heap[c]; heap[i].index = i; i = c;
     }
-    heap[i] = t; t._index = i;
+    heap[i] = t; t.index = i;
 }
-function schedule(t, when) {
-    t._when = when;
-    t._seq = seq++;
-    heap.push(t);
-    up(heap.length - 1);
-    rearm();
-}
-function remove(t) {
-    const i = t._index;
-    if (i < 0) return;
-    const last = heap.pop();
-    if (i < heap.length) {
-        heap[i] = last; last._index = i;
-        up(i); down(last._index);
+/// The first list, which has no timer, goes out of the heap. (Lists of many delays are not kept.)
+function dropFirst() {
+    const list = heap[0], last = heap.pop();
+    list.index = -1;
+    empty--;
+    if (last !== list) {
+        heap[0] = last;
+        down(0);
     }
-    t._index = -1;
+    if (lists.size > 64) lists.delete(list.delay);
+}
+/// All that have no timer go out of it.
+function dropEmpty() {
+    let n = 0;
+    for (const list of heap) {
+        if (list.head === null) { list.index = -1; lists.delete(list.delay); } else { heap[n] = list; list.index = n++; }
+    }
+    heap.length = n;
+    empty = 0;
+    for (let i = n >> 1; i-- > 0;) down(i);
 }
 
-function rearm() {
-    const when = heap.length ? heap[0]._when : -1;
-    const keep = refCount > 0;
-    if (when === armedFor && keep === armedRef) return;
+/// The native timer fires at the first deadline, or before it when that timer was cleared: `onTimer` then arms it again.
+function arm() {
+    if (heap.length === 0) return;
+    const when = heap[0].when;
+    if (armedFor >= 0 && armedFor <= when) return;
     armedFor = when;
-    armedRef = keep;
-    native.armTimer(when, keep && when >= 0);
+    native.armTimer(when);
 }
 
 function clear(t) {
-    if (!(t instanceof Timeout) || t._destroyed) {
-        if (typeof t === 'number' || typeof t === 'string') {
-            const id = Number(t);
-            for (const x of heap) if (x._id === id) return clear(x);
-        }
-        return;
-    }
-    t._destroyed = true;
-    if (t._ref) refCount--;
-    remove(t);
-    rearm();
+    if (isTimer(t)) t.close();
+    else if (typeof t === 'number' || typeof t === 'string') closeById(Number(t));
 }
 
 let runMicrotasks = null;  // set by process: runs nextTicks and promise jobs
@@ -125,27 +229,12 @@ let runMicrotasks = null;  // set by process: runs nextTicks and promise jobs
 function onTimer() {
     armedFor = -1;
     const now = native.now();
-    while (heap.length && heap[0]._when <= now + 0.5) {
-        const t = heap[0];
-        remove(t);
-        if (t._repeat !== null) {
-            schedule(t, Math.max(now, t._when) + t._repeat);
-        } else {
-            t._destroyed = true;
-            if (t._ref) refCount--;
-        }
-        const around = asyncContext.used ? asyncContext.enter(t._context) : undefined;
-        try {
-            const args = t._timerArgs;
-            if (args === undefined) t._onTimeout();
-            else t._onTimeout(...args);
-        } catch (e) {
-            internal.onUncaught(e);
-        }
-        if (asyncContext.used) native.asyncContext(around);
+    while (heap.length !== 0 && heap[0].when <= now + 0.5) {
+        if (heap[0].head === null) { dropFirst(); continue; }
+        running(now);
         if (runMicrotasks) runMicrotasks();
     }
-    rearm();
+    arm();
 }
 
 function setTimeout(callback, delay, ...args) {
@@ -159,52 +248,73 @@ function setInterval(callback, delay, ...args) {
 function clearTimeout(t) { if (t != null) clear(t); }
 
 // ---- setImmediate ----
+let runImmediate, closeImmediate;
 class Immediate {
+    #callback; #args; #context;
+    #id = nextId++;
+    #destroyed = false;
+    #ref = true;
     constructor(callback, args) {
-        this._onImmediate = callback;
-        this._argv = args;
-        this._context = asyncContext.used ? native.asyncContext() : undefined;
-        this._destroyed = false;
-        this._ref = true;
+        this.#callback = callback;
+        this.#args = args;
+        this.#context = asyncContext.used ? native.asyncContext() : undefined;
+        flags[1]++;
     }
-    ref() { if (!this._ref) { this._ref = true; immediateRefs++; native.scheduleImmediate(true); } return this; }
-    unref() { if (this._ref) { this._ref = false; immediateRefs--; } return this; }
-    hasRef() { return this._ref; }
-    [Symbol.dispose]() { clearImmediate(this); }
+    ref() {
+        if (!this.#ref) {
+            this.#ref = true;
+            if (!this.#destroyed) flags[1]++;
+        }
+        return this;
+    }
+    unref() {
+        if (this.#ref) {
+            this.#ref = false;
+            if (!this.#destroyed) flags[1]--;
+        }
+        return this;
+    }
+    hasRef() { return this.#ref && !this.#destroyed; }
+    get _destroyed() { return this.#destroyed; }
+    [Symbol.dispose]() { closeImmediate(this); }
+    [Symbol.for('nodejs.util.inspect.custom')]() { return `Immediate (#${this.#id})`; }
+    static {
+        closeImmediate = (im) => {
+            if (typeof im !== 'object' || im === null || !(#ref in im) || im.#destroyed) return false;
+            im.#destroyed = true;
+            if (im.#ref) flags[1]--;
+            return true;
+        };
+        runImmediate = (im) => {
+            const around = asyncContext.used ? asyncContext.enter(im.#context) : undefined;
+            const callback = im.#callback, args = im.#args;
+            try {
+                if (args === undefined) callback.call(im);
+                else callback.call(im, ...args);
+            } catch (e) {
+                internal.onUncaught(e);
+            }
+            if (asyncContext.used) native.asyncContext(around);
+        };
+    }
 }
+Object.defineProperty(Immediate.prototype, Symbol.toStringTag, { value: 'Immediate', configurable: true });
 let immediates = [];
-let immediateRefs = 0;
 function setImmediate(callback, ...args) {
     if (typeof callback !== 'function') throw invalidCallback(callback);
     const im = new Immediate(callback, args.length ? args : undefined);
-    immediates.push(im);
-    immediateRefs++;
-    native.scheduleImmediate(true);
+    if (immediates.push(im) === 1) native.scheduleImmediate();
     return im;
 }
-function clearImmediate(im) {
-    if (!(im instanceof Immediate) || im._destroyed) return;
-    im._destroyed = true;
-    if (im._ref) immediateRefs--;
-}
+function clearImmediate(im) { closeImmediate(im); }
 function onImmediate() {
     const queue = immediates;
     immediates = [];
     for (const im of queue) {
-        if (im._destroyed) continue;
-        im._destroyed = true;
-        if (im._ref) immediateRefs--;
-        const around = asyncContext.used ? asyncContext.enter(im._context) : undefined;
-        try {
-            if (im._argv === undefined) im._onImmediate();
-            else im._onImmediate(...im._argv);
-        } catch (e) {
-            internal.onUncaught(e);
-        }
-        if (asyncContext.used) native.asyncContext(around);
+        if (!closeImmediate(im)) continue;  // (cleared meanwhile)
+        runImmediate(im);
         if (runMicrotasks) runMicrotasks();
     }
-    if (immediates.length) native.scheduleImmediate(immediateRefs > 0);
 }
 
 function invalidCallback(callback) {

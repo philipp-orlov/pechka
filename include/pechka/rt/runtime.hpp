@@ -94,13 +94,12 @@ public:
     /// The pool, made with `threads` threads by the first call.
     sched::ThreadPool& pool(std::size_t threads = 4);
 
-    /// The deadline of the next JavaScript timer, in milliseconds of `nowMs`, or a negative value for none; `keepsAlive`
-    /// says whether it holds the loop open.
-    void armTimer(double deadlineMs, bool keepsAlive);
+    /// The deadline of the next JavaScript timer, in milliseconds of `nowMs`. (`flags[1]` says whether one holds the loop open.)
+    void armTimer(double deadlineMs);
     /// Milliseconds since the runtime started, from the monotonic clock, with fractions.
     double nowMs() const noexcept;
     /// `setImmediate`'s queue has callbacks: run them on the next round of the loop.
-    void scheduleImmediate(bool keepsAlive);
+    void scheduleImmediate();
 
     /// Flush what is buffered and leave the process with `code`. In a worker: end the worker, not the process (the
     /// program stops at the engine's next interrupt check, the loop at once).
@@ -121,12 +120,14 @@ public:
 
     /// The hooks the bootstrap module returned.
     script::Value hooks;
-    /// What JavaScript sets to tell C++ that work waits: [0] nextTick callbacks queued.
+    /// What JavaScript sets to tell C++ that work waits: [0] nextTick callbacks queued, [1] how many timers and immediates
+    /// hold the loop open.
     std::int32_t* flags = nullptr;
 
 private:
     void install();
     void runImmediates();
+    bool held() const noexcept { return refs_ > 0 || flags[1] > 0; }
     void reportPending();
 
     Options options_;
@@ -135,11 +136,8 @@ private:
     std::unique_ptr<sched::ThreadPool> pool_;
     std::int64_t refs_ = 0;
     std::uint64_t timerId_ = 0;
-    double timerDeadline_ = -1;
-    bool timerRef_ = false;
     bool immediatePosted_ = false;
     bool inAfterCallback_ = false;  ///< afterCallback runs: a callback inside it leaves its jobs to it
-    bool immediateRef_ = false;
     std::int64_t startNs_ = 0;
     std::vector<std::pair<script::Value, script::Value>> rejections_;  ///< the reason and the promise
     std::vector<script::Value> jobErrors_;

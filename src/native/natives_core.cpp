@@ -258,13 +258,13 @@ void installCoreNatives(Runtime& rt, Value& native)
         return Value();
     }, 2);
     def(ctx, native, "armTimer", [&rt](CallInfo& ci) -> Value {
-        rt.armTimer(ci.arg(0).toDouble(), ci.arg(1).toBool());
-        return Value::undefined();
-    }, 2);
-    def(ctx, native, "scheduleImmediate", [&rt](CallInfo& ci) -> Value {
-        rt.scheduleImmediate(ci.arg(0).toBool());
+        rt.armTimer(ci.arg(0).toDouble());
         return Value::undefined();
     }, 1);
+    def(ctx, native, "scheduleImmediate", [&rt](CallInfo&) -> Value {
+        rt.scheduleImmediate();
+        return Value::undefined();
+    });
     def(ctx, native, "ref", [&rt](CallInfo&) -> Value {
         rt.ref();
         return Value::undefined();

@@ -217,8 +217,8 @@ int Runtime::run()
     for (;;) {
         if (exiting_)
             break;
-        if (refs_ > 0 && !stopping_)
-            loop().runWhile([this] { return refs_ > 0 && !exiting_; });
+        if (held() && !stopping_)
+            loop().runWhile([this] { return held() && !exiting_; });
         if (stoppedByInterrupt())
             break;
         // No work is left: `beforeExit` may make more.
@@ -229,7 +229,7 @@ int Runtime::run()
                 hooks.get("onUncaught").call({e.value()});
         }
         afterCallback();
-        if (refs_ <= 0)
+        if (!held())
             break;
     }
     if (exiting_) {
@@ -375,49 +375,22 @@ sched::ThreadPool& Runtime::pool(std::size_t threads)
 
 double Runtime::nowMs() const noexcept { return double(monotonicNs() - startNs_) / 1e6; }
 
-void Runtime::armTimer(double deadlineMs, bool keepsAlive)
+void Runtime::armTimer(double deadlineMs)
 {
-    if (timerRef_ != keepsAlive) {
-        keepsAlive ? ref() : unref();
-        timerRef_ = keepsAlive;
-    }
-    if (deadlineMs < 0) {
-        if (timerId_)
-            loop_->cancelTimer(timerId_);
-        timerId_ = 0;
-        timerDeadline_ = -1;
-        if (timerRef_) {
-            unref();
-            timerRef_ = false;
-        }
-        return;
-    }
-    if (timerId_ && timerDeadline_ == deadlineMs)
-        return;
     if (timerId_)
         loop_->cancelTimer(timerId_);
     double delay = deadlineMs - nowMs();
     if (delay < 0)
         delay = 0;
-    timerDeadline_ = deadlineMs;
     // The loop's timers have whole milliseconds: round up, so a timer never fires before its time.
     timerId_ = loop().addTimer(std::chrono::milliseconds(std::int64_t(delay) + (delay > std::int64_t(delay) ? 1 : 0)), [this] {
         timerId_ = 0;
-        timerDeadline_ = -1;
-        if (timerRef_) {
-            unref();
-            timerRef_ = false;
-        }
         callback(hooks.get("onTimer"));
     });
 }
 
-void Runtime::scheduleImmediate(bool keepsAlive)
+void Runtime::scheduleImmediate()
 {
-    if (keepsAlive && !immediateRef_) {
-        ref();
-        immediateRef_ = true;
-    }
     if (immediatePosted_)
         return;
     immediatePosted_ = true;
@@ -427,10 +400,6 @@ void Runtime::scheduleImmediate(bool keepsAlive)
 void Runtime::runImmediates()
 {
     immediatePosted_ = false;
-    if (immediateRef_) {
-        unref();
-        immediateRef_ = false;
-    }
     callback(hooks.get("onImmediate"));
 }
 
