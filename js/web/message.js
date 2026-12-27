@@ -134,6 +134,7 @@ class MessagePort extends EventTarget {
         if (arguments.length === 0) throw codeError('Not enough arguments', 'ERR_MISSING_ARGS');
         const t = moving(arguments[1], this);
         postId = this[kState].id;
+        if (t === null && postId !== 0 && !ser.hooks.marked && nc.postData(postId, message)) return;
         // (A closed port takes the message and drops it.)
         sendWith(message, t, postId === 0 ? () => {} : postBytes);
     }
@@ -202,7 +203,7 @@ class BroadcastChannel extends EventTarget {
         const s = this[kState];
         if (s.id === 0) throw new DOMException('This BroadcastChannel is closed', 'InvalidStateError');
         postId = s.id;
-        ser.serializeFor(message, castBytes);
+        if (ser.hooks.marked || !nc.broadcastData(s.id, message)) ser.serializeFor(message, castBytes);
     }
     close() {
         const s = this[kState];
@@ -227,10 +228,10 @@ for (const name of ['name', 'postMessage', 'close', 'ref', 'unref']) Object.defi
 Object.defineProperty(BroadcastChannel.prototype, Symbol.toStringTag, { value: 'BroadcastChannel', configurable: true });
 
 // ---- what the mailboxes give ----
-nc.listen((id, bytes) => {
+nc.listen((id, bytes, whole) => {
     const target = live.get(id);
     if (target === undefined) return;
-    if (bytes === null) {
+    if (bytes === null && whole !== true) {
         // The port closed, or its peer did: then this one closes too.
         live.delete(id);
         const s = target[kState];
@@ -243,6 +244,7 @@ nc.listen((id, bytes) => {
         return;
     }
     const { MessageEvent } = require('web/websocket');
+    if (whole === true) return void target.dispatchEvent(new MessageEvent('message', { data: bytes }));
     let data;
     try { data = ser.deserializeFrom(bytes); } catch { return void target.dispatchEvent(new MessageEvent('messageerror')); }
     target.dispatchEvent(new MessageEvent('message', { data, ports: ser.lastPorts() }));
@@ -252,7 +254,8 @@ nc.listen((id, bytes) => {
 function receive(port) {
     const s = port[kState];
     const bytes = s.id === 0 ? undefined : nc.take(s.id);
-    return bytes === undefined ? undefined : { message: ser.deserialize(bytes) };
+    if (bytes === undefined) return undefined;
+    return { message: Array.isArray(bytes) ? bytes[0] : ser.deserialize(bytes) };
 }
 
 module.exports = { MessageChannel, MessagePort, BroadcastChannel, moving, sendWith, pack, arrive, receive, untransferable, uncloneable };

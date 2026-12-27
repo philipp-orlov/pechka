@@ -3,7 +3,7 @@
 'use strict';
 
 const path = require('node/path');
-const { serialize, deserialize, deserializeFrom, lastPorts } = require('internal/serialize');
+const { serialize, deserialize, serializeFor, deserializeFrom, lastPorts, hooks } = require('internal/serialize');
 
 /// A file: URL, a URL object or a path (relative to the working directory) as an absolute path.
 function scriptPath(target) {
@@ -21,7 +21,10 @@ const sendBytes = (bytes, length) => native.worker.send(sendId, bytes, length);
 let sendId = 0;
 function sendTo(id, value, transfer) {
     sendId = id;
-    if (transfer === undefined) return void require('internal/serialize').serializeFor(value, sendBytes);
+    if (transfer === undefined) {
+        if (hooks.marked || !native.worker.sendData(id, value)) serializeFor(value, sendBytes);
+        return;
+    }
     const { moving, sendWith } = require('web/message');
     sendWith(value, moving(transfer, null), sendBytes);
 }
@@ -60,6 +63,7 @@ function startWorker(target, options, handlers) {
             case 2: handlers.error(deserializeFrom(payload)); break;
             case 3: handlers.exit(payload); break;
             case 4: handlers.error(new Error(payload)); break;
+            case 5: handlers.message(payload, undefined); break;
         }
     });
     return { id, threadId };

@@ -3,14 +3,15 @@
 
 // MessagePort and BroadcastChannel (js/web/message.js): mailboxes that every runtime of the process sees, so that a
 // port moves to a worker and a broadcast reaches each thread. A mailbox is a number. Messages are bytes
-// (js/internal/serialize.js); a message of no bytes says that the other port closed.
-//   listen(fn): fn(id, bytes | null) gets this runtime's messages
+// (js/internal/serialize.js, or data_message.hpp for plain data); a message of no bytes says that the other port closed.
+//   listen(fn): fn(id, bytes | null) gets this runtime's messages; fn(id, value, true): one of plain data
 //   pair() -> [a, b]: two ports, each the other's peer, at home here, not started
 //   open(name) -> id: a broadcast channel, started
 //   start(id): what waits and what comes goes to fn
 //   post(id, bytes, length): to the peer of port id
 //   broadcast(id, bytes, length): to every other channel of id's name
-//   take(id) -> bytes | undefined: the next message of a port, at once
+//   postData(id, value), broadcastData(id, value) -> false: not plain data, nothing is sent
+//   take(id) -> bytes | [value] | undefined: the next message of a port, at once
 //   detach(id), attach(id): the port leaves this runtime inside a message, and arrives in another
 //   ref(id, on): whether the mailbox may hold the loop open
 //   close(id)
@@ -27,6 +28,7 @@
 #include <vector>
 
 #include "pechka/rt/runtime.hpp"
+#include "data_message.hpp"
 
 namespace pechka {
 
@@ -82,6 +84,10 @@ void drain(const std::shared_ptr<Side>& s)
             continue;
         const std::string bytes = std::move(s->giving[s->given].second);
         script::Context& ctx = s->rt->context();
+        if (isDataMessage(bytes)) {
+            s->rt->callback(s->onMessage, {Value(id), dataOfMessage(ctx, bytes), Value(true)});
+            continue;
+        }
         Value arg;  // null: the peer closed
         if (bytes.size() >= kInbox) {  // (an array of exactly the inbox's size would be taken for it)
             arg = ctx.newUint8Array(bytes.size());
@@ -262,28 +268,43 @@ void installChannelNatives(Runtime& rt, Value& native)
         settle(*me, id);
         return Value::undefined();
     }, 1);
-    def(ctx, n, "post", [me](CallInfo& ci) -> Value {
-        std::string bytes = stringOf(ci.arg(1), ci.arg(2));
+    const auto post = [me](int id, std::string bytes) {
         std::lock_guard<std::mutex> g(g_m);
-        const auto it = g_boxes.find(ci.arg(0).toInt());
+        const auto it = g_boxes.find(id);
         if (it == g_boxes.end() || it->second.peer == 0)
-            return Value(false);
+            return false;
         deliver(it->second.peer, std::move(bytes), me.get());
-        return Value(true);
-    }, 3);
-    def(ctx, n, "broadcast", [me](CallInfo& ci) -> Value {
-        const int id = ci.arg(0).toInt();
-        const std::string bytes = stringOf(ci.arg(1), ci.arg(2));
+        return true;
+    };
+    const auto broadcast = [me](int id, const std::string& bytes) {
         std::lock_guard<std::mutex> g(g_m);
         const auto it = g_boxes.find(id);
         if (it == g_boxes.end())
-            return Value::undefined();
+            return;
         const std::string name = it->second.name;
         for (const auto& [other, box] : g_boxes)
             if (box.channel && other != id && box.name == name)
                 deliver(other, bytes, me.get());
+    };
+    def(ctx, n, "post", [post](CallInfo& ci) -> Value { return Value(post(ci.arg(0).toInt(), stringOf(ci.arg(1), ci.arg(2)))); }, 3);
+    def(ctx, n, "postData", [&ctx, post](CallInfo& ci) -> Value {
+        std::string bytes;
+        if (!messageOf(ctx, ci.arg(1), bytes))
+            return Value(false);
+        post(ci.arg(0).toInt(), std::move(bytes));
+        return Value(true);
+    }, 2);
+    def(ctx, n, "broadcast", [broadcast](CallInfo& ci) -> Value {
+        broadcast(ci.arg(0).toInt(), stringOf(ci.arg(1), ci.arg(2)));
         return Value::undefined();
     }, 3);
+    def(ctx, n, "broadcastData", [&ctx, broadcast](CallInfo& ci) -> Value {
+        std::string bytes;
+        if (!messageOf(ctx, ci.arg(1), bytes))
+            return Value(false);
+        broadcast(ci.arg(0).toInt(), bytes);
+        return Value(true);
+    }, 2);
     def(ctx, n, "take", [&ctx, me](CallInfo& ci) -> Value {
         const int id = ci.arg(0).toInt();
         std::string bytes;
@@ -313,6 +334,8 @@ void installChannelNatives(Runtime& rt, Value& native)
                 waiting.erase(waiting.begin());
             }
         }
+        if (isDataMessage(bytes))
+            return ctx.array({dataOfMessage(ctx, bytes)});
         Value out = ctx.newUint8Array(bytes.size());
         std::memcpy(out.bytes().data, bytes.data(), bytes.size());
         return out;

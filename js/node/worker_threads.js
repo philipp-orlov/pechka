@@ -123,7 +123,11 @@ function getEnvironmentData(key) { return environment.get(key); }
 
 function markAsUntransferable(object) { if (object !== null && typeof object === 'object') untransferable.add(object); }
 function isMarkedAsUntransferable(object) { return object !== null && typeof object === 'object' && untransferable.has(object); }
-function markAsUncloneable(object) { if (object !== null && typeof object === 'object') uncloneable.add(object); }
+function markAsUncloneable(object) {
+    if (object === null || typeof object !== 'object') return;
+    uncloneable.add(object);
+    require('internal/serialize').hooks.marked = true;
+}
 function moveMessagePortToContext(port, contextifiedSandbox) {
     const e = new Error('worker_threads.moveMessagePortToContext is not yet implemented in Bun.');
     e.name = 'NotImplementedError';

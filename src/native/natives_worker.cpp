@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Workers (match-bun.md T5-14): each runs a Runtime of its own (a context, a loop, a pool) on a thread of its own.
-// Messages cross as bytes (js/internal/serialize.js) through a mailbox in each direction.
-//   parent:  start(options, onEvent) -> [id, threadId]; send(id, bytes); terminate(id); ref(id, on)
+// Messages cross as bytes through a mailbox in each direction: those of js/internal/serialize.js, or for plain data
+// those of the engine (messageOf).
+//   parent:  start(options, onEvent) -> [id, threadId]; send(id, bytes); sendData(id, value) -> false: not plain data;
+//            terminate(id); ref(id, on)
 //            onEvent(kind, payload): 0 online, 1 message (Uint8Array), 2 error (Uint8Array), 3 exit (code),
-//            4 the worker could not start (a message)
-//   worker:  isWorker, threadId, data; post(bytes); error(bytes); onMessage(fn); keepAlive(on)
+//            4 the worker could not start (a message), 5 message (its value)
+//   worker:  isWorker, threadId, data; post(bytes); postData(value) -> false: not plain data; error(bytes);
+//            onMessage(fn): fn(payload, whether it is the value); keepAlive(on)
 //   both:    share(SharedArrayBuffer) -> id; shared(id) -> a SharedArrayBuffer on the same memory, or undefined
 #include <algorithm>
 #include <atomic>
@@ -21,6 +24,7 @@
 
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "data_message.hpp"
 
 namespace pechka {
 
@@ -205,7 +209,11 @@ void drainChild(WorkerLink& link)
     for (std::string& bytes : box) {
         if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
             break;
-        cs->rt->callback(cs->onMessage, {messageBytes(cs->rt->context(), cs->inbox, bytes)});
+        script::Context& ctx = cs->rt->context();
+        if (isDataMessage(bytes))
+            cs->rt->callback(cs->onMessage, {dataOfMessage(ctx, bytes), Value(true)});
+        else
+            cs->rt->callback(cs->onMessage, {messageBytes(ctx, cs->inbox, bytes)});
     }
     box.clear();
 }
@@ -382,6 +390,10 @@ void installWorkerNatives(Runtime& rt, Value& native)
                 if (ps->workers.empty() && !prt.isWorker())
                     prt.loop().setSpin(0);
             }
+            if (kind == 1 && isDataMessage(payload)) {
+                prt.callback(onEvent, {Value(5), dataOfMessage(prt.context(), payload)});
+                return;
+            }
             Value arg = kind == 1 || kind == 2 ? messageBytes(prt.context(), ps->inbox, payload)
                         : kind == 3            ? Value(std::stoi(payload))
                         : kind == 4            ? prt.context().str(payload)
@@ -411,6 +423,19 @@ void installWorkerNatives(Runtime& rt, Value& native)
         wakeChild(link);
         return Value(true);
     }, 3));
+    w.set("sendData", ctx.function("sendData", [&ctx, ps](CallInfo& ci) -> Value {
+        std::string bytes;
+        if (!messageOf(ctx, ci.arg(1), bytes))
+            return Value(false);
+        auto it = ps->workers.find(ci.arg(0).toInt());
+        if (it != ps->workers.end()) {
+            const auto& link = it->second.link;
+            std::lock_guard<std::mutex> g(link->m);
+            link->toChild.push_back(std::move(bytes));
+            wakeChild(link);
+        }
+        return Value(true);
+    }, 2));
     w.set("terminate", ctx.function("terminate", [ps](CallInfo& ci) -> Value {
         auto it = ps->workers.find(ci.arg(0).toInt());
         if (it == ps->workers.end())
@@ -471,6 +496,13 @@ void installWorkerNatives(Runtime& rt, Value& native)
         sendToParent(link, 1, stringOf(ci.arg(0), ci.arg(1)));
         return Value::undefined();
     }, 2));
+    w.set("postData", ctx.function("postData", [&ctx, link](CallInfo& ci) -> Value {
+        std::string bytes;
+        if (!messageOf(ctx, ci.arg(0), bytes))
+            return Value(false);
+        sendToParent(link, 1, std::move(bytes));
+        return Value(true);
+    }, 1));
     w.set("error", ctx.function("error", [link](CallInfo& ci) -> Value {
         sendToParent(link, 2, stringOf(ci.arg(0)));
         return Value::undefined();

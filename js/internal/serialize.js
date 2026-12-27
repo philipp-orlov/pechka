@@ -22,8 +22,9 @@ function dataCloneError() {
 }
 
 // Set by web/message once a program has a MessagePort: object(writer, v) writes v when it is a port of the message's
-// transfer list (true then); id(port) is its mailbox.
-const hooks = { object: null, id: null };
+// transfer list (true then); id(port) is its mailbox. marked: some object may not be cloned (markAsUncloneable), so no
+// message goes without a look at each of its objects here.
+const hooks = { object: null, id: null, marked: false };
 // The ports that came with the message read last, or null.
 let received = null;
 

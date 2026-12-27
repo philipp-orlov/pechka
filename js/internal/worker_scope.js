@@ -4,7 +4,7 @@
 'use strict';
 
 const EventEmitter = require('node/events');
-const { serialize, deserialize, serializeFor, deserializeFrom, lastPorts } = require('internal/serialize');
+const { serialize, deserialize, serializeFor, deserializeFrom, lastPorts, hooks } = require('internal/serialize');
 const postBytes = (bytes, length) => nw.post(bytes, length);
 const nw = native.worker;
 
@@ -25,7 +25,10 @@ class MessagePort extends EventEmitter {
 }
 /// `value` to the parent; `transfer`: the buffers and ports that move with it.
 function post(value, transfer) {
-    if (transfer === undefined) return void serializeFor(value, postBytes);
+    if (transfer === undefined) {
+        if (hooks.marked || !nw.postData(value)) serializeFor(value, postBytes);
+        return;
+    }
     const { moving, sendWith } = require('web/message');
     sendWith(value, moving(transfer, null), postBytes);
 }
@@ -60,12 +63,12 @@ Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, writabl
 Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value, transfer) => { post(value, transfer); } });
 Object.defineProperty(globalThis, 'close', { configurable: true, writable: true, value: () => process.exit(0) });
 
-nw.onMessage((bytes) => {
-    const value = deserializeFrom(bytes);  // the bytes are in a buffer the next message overwrites
+nw.onMessage((payload, whole) => {
+    const value = whole === true ? payload : deserializeFrom(payload);  // the bytes are in a buffer the next message overwrites
     parentPort.emit('message', value);
     if (onmessage || webListeners) {
         const { MessageEvent } = require('web/websocket');
-        const event = new MessageEvent('message', { data: value, ports: lastPorts() });
+        const event = new MessageEvent('message', { data: value, ports: whole === true ? undefined : lastPorts() });
         if (onmessage) onmessage.call(globalThis, event);
         scope.dispatchEvent(event);
     }
