@@ -48,16 +48,33 @@ process.isBun = true;
 process.browser = false;
 process.revision = '';
 
+// The variables that were read stay here until one is set or removed, in this thread or in another (`envChanges` counts
+// that). null: there is none of the name.
+const kept = new Map(), envChanges = native.envChanges;
+let keptAt = 0;
+function variable(name) {
+    if (envChanges[0] !== keptAt || kept.size > 1000) {
+        keptAt = envChanges[0];
+        kept.clear();
+    }
+    let value = kept.get(name);
+    if (value === undefined) {
+        value = native.getenv(name);
+        if (value === undefined) value = null;
+        kept.set(name, value);
+    }
+    return value;
+}
 process.env = new Proxy({}, {
-    get(_, key) {
-        if (typeof key !== 'string') return undefined;
-        return native.getenv(key);
+    get(target, key) {
+        const value = typeof key === 'string' ? variable(key) : null;
+        return value === null ? target[key] : value;
     },
     set(_, key, value) {
         if (typeof key === 'string') native.setenv(key, String(value));
         return true;
     },
-    has(_, key) { return typeof key === 'string' && native.getenv(key) !== undefined; },
+    has(target, key) { return (typeof key === 'string' && variable(key) !== null) || key in target; },
     deleteProperty(_, key) {
         if (typeof key === 'string') native.unsetenv(key);
         return true;
@@ -74,9 +91,12 @@ process.env = new Proxy({}, {
     },
 });
 
-process.cwd = function cwd() { return native.cwd(); };
+// The path is asked for once in the program's own thread, which is the only one that changes it.
+let directory;
+process.cwd = function cwd() { return directory || (native.worker.isWorker ? native.cwd() : (directory = native.cwd())); };
 process.chdir = function chdir(dir) {
     const r = native.chdir(String(dir));
+    directory = undefined;
     if (r < 0) throw require('internal/errors').uvException(r, 'chdir', native.cwd(), String(dir));
 };
 process.umask = function umask(mask) { return native.umask(mask === undefined ? undefined : typeof mask === 'string' ? parseInt(mask, 8) : mask); };
@@ -99,7 +119,7 @@ process.memoryUsage = function memoryUsage() {
     // `external`: the bytes in use in the C++ side's allocator.
     return { rss: m.rss, heapTotal: m.heapTotal, heapUsed: m.heapUsed, external: m.mallocUsed, arrayBuffers: 0 };
 };
-process.memoryUsage.rss = function rss() { return native.memoryUsage().rss; };
+process.memoryUsage.rss = function rss() { return native.rss(); };
 process.cpuUsage = function cpuUsage(prev) {
     const r = native.resourceUsage();
     const out = { user: r[0], system: r[1] };

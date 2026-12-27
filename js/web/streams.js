@@ -8,17 +8,24 @@ const kState = Symbol('state');
 function makeTypeError(m) { return new TypeError(m); }
 function resolved(v) { return Promise.resolve(v); }
 function rejected(e) { return Promise.reject(e); }
-function deferred() {
-    const d = { promise: null, resolve: null, reject: null, settled: false };
-    d.promise = new Promise((a, b) => {
-        d.resolve = (v) => { d.settled = true; a(v); };
-        d.reject = (e) => { d.settled = true; b(e); };
-    });
-    return d;
+class Deferred {
+    constructor() {
+        const r = Promise.withResolvers();
+        this.promise = r.promise;
+        this._resolve = r.resolve;
+        this._reject = r.reject;
+        this.settled = false;
+    }
+    resolve(v) { this.settled = true; this._resolve(v); }
+    reject(e) { this.settled = true; this._reject(e); }
 }
+function deferred() { return new Deferred(); }
 function markHandled(p) { p.then(undefined, () => {}); return p; }
-function invoke(fn, thisArg, args) {
-    try { return Promise.resolve(fn === undefined ? undefined : fn.apply(thisArg, args)); } catch (e) { return Promise.reject(e); }
+function invoke(fn, thisArg, a, b) {
+    try {
+        if (fn === undefined) return Promise.resolve();
+        return Promise.resolve(arguments.length === 3 ? fn.call(thisArg, a) : arguments.length === 2 ? fn.call(thisArg) : fn.call(thisArg, a, b));
+    } catch (e) { return Promise.reject(e); }
 }
 
 // ---- queuing strategies ----
@@ -263,6 +270,17 @@ class ReaderBase {
     }
 }
 
+/// A `read` that waits for its chunk.
+class ReadRequest {
+    constructor() {
+        const r = Promise.withResolvers();
+        this.promise = r.promise;
+        this._resolve = r.resolve;
+        this.error = r.reject;
+    }
+    chunk(value) { this._resolve({ value, done: false }); }
+    close() { this._resolve({ value: undefined, done: true }); }
+}
 class ReadableStreamDefaultReader extends ReaderBase {
     constructor(stream) {
         super();
@@ -272,13 +290,14 @@ class ReadableStreamDefaultReader extends ReaderBase {
     read() {
         const stream = this._stream;
         if (stream === undefined) return rejected(makeTypeError('The reader is released'));
-        const d = deferred();
-        readerRead(this, {
-            chunk: (value) => d.resolve({ value, done: false }),
-            close: () => d.resolve({ value: undefined, done: true }),
-            error: (e) => d.reject(e),
-        });
-        return d.promise;
+        const c = stream._controller;
+        if (stream[kState] === 'readable' && c instanceof ReadableStreamDefaultController && c._queue.length > 0) {
+            stream._disturbed = true;
+            return Promise.resolve({ value: c._take(), done: false });
+        }
+        const request = new ReadRequest();
+        readerRead(this, request);
+        return request.promise;
     }
     releaseLock() {
         if (this._stream === undefined) return;
@@ -365,20 +384,23 @@ class ReadableStreamDefaultController {
         clearAlgorithms(this);
         return r;
     }
-    _pull(request) {
-        const stream = this._stream;
-        if (this._queue.length > 0) {
-            const { value, size } = this._queue.shift();
-            this._queueTotal -= size;
-            if (this._closeRequested && this._queue.length === 0) {
-                clearAlgorithms(this);
-                readableStreamClose(stream);
-            } else {
-                callPullIfNeeded(this);
-            }
-            request.chunk(value);
+    /// The first chunk of the queue, which has one.
+    _take() {
+        const { value, size } = this._queue.shift();
+        this._queueTotal -= size;
+        if (this._closeRequested && this._queue.length === 0) {
+            clearAlgorithms(this);
+            readableStreamClose(this._stream);
         } else {
-            readableStreamAddReadRequest(stream, request);
+            callPullIfNeeded(this);
+        }
+        return value;
+    }
+    _pull(request) {
+        if (this._queue.length > 0) {
+            request.chunk(this._take());
+        } else {
+            readableStreamAddReadRequest(this._stream, request);
             callPullIfNeeded(this);
         }
     }
@@ -405,13 +427,17 @@ function callPullIfNeeded(c) {
     if (!shouldCallPull(c)) return;
     if (c._pulling) { c._pullAgain = true; return; }
     c._pulling = true;
-    c._pullAlgorithm().then(() => {
-        c._pulling = false;
-        if (c._pullAgain) {
-            c._pullAgain = false;
-            callPullIfNeeded(c);
-        }
-    }, (e) => controllerError(c, e));
+    if (c._pulled === null) {
+        c._pulled = () => {
+            c._pulling = false;
+            if (c._pullAgain) {
+                c._pullAgain = false;
+                callPullIfNeeded(c);
+            }
+        };
+        c._pullFailed = (e) => controllerError(c, e);
+    }
+    c._pullAlgorithm().then(c._pulled, c._pullFailed);
 }
 function clearAlgorithms(c) {
     c._pullAlgorithm = () => resolved(undefined);
@@ -429,13 +455,14 @@ function controllerError(c, e) {
 function setUpDefaultController(stream, source, hwm, size) {
     const c = new ReadableStreamDefaultController(kCreate);
     c._stream = stream;
+    c._pulled = c._pullFailed = null;  // what follows a pull, made at the first
     c._queue = [];
     c._queueTotal = 0;
     c._started = c._closeRequested = c._pullAgain = c._pulling = false;
     c._strategyHWM = hwm;
     c._size = size;
-    c._pullAlgorithm = () => invoke(source.pull, source, [c]);
-    c._cancelAlgorithm = (reason) => invoke(source.cancel, source, [reason]);
+    c._pullAlgorithm = () => invoke(source.pull, source, c);
+    c._cancelAlgorithm = (reason) => invoke(source.cancel, source, reason);
     stream._controller = c;
     let startResult;
     try { startResult = source.start === undefined ? undefined : source.start.call(source, c); } catch (e) { throw e; }
@@ -636,13 +663,14 @@ function setUpByteController(stream, source, hwm) {
     c._queueTotal = 0;
     c._pendingPullIntos = [];
     c._byobRequest = null;
+    c._pulled = c._pullFailed = null;
     c._started = c._closeRequested = c._pullAgain = c._pulling = false;
     c._strategyHWM = hwm;
     c._autoAllocateChunkSize = source.autoAllocateChunkSize;
     if (c._autoAllocateChunkSize !== undefined && !(Number.isInteger(c._autoAllocateChunkSize) && c._autoAllocateChunkSize > 0))
         throw makeTypeError('autoAllocateChunkSize must be a positive integer');
-    c._pullAlgorithm = () => invoke(source.pull, source, [c]);
-    c._cancelAlgorithm = (reason) => invoke(source.cancel, source, [reason]);
+    c._pullAlgorithm = () => invoke(source.pull, source, c);
+    c._cancelAlgorithm = (reason) => invoke(source.cancel, source, reason);
     stream._controller = c;
     const startResult = source.start === undefined ? undefined : source.start.call(source, c);
     Promise.resolve(startResult).then(() => {
@@ -798,7 +826,7 @@ function writableStreamAbort(stream, reason) {
     let wasAlreadyErroring = false;
     if (state === 'erroring') { wasAlreadyErroring = true; reason = undefined; }
     const d = deferred();
-    stream._pendingAbortRequest = { promise: d.promise, resolve: d.resolve, reject: d.reject, reason, wasAlreadyErroring };
+    stream._pendingAbortRequest = { promise: d.promise, resolve: (v) => d.resolve(v), reject: (e) => d.reject(e), reason, wasAlreadyErroring };
     if (!wasAlreadyErroring) writableStreamStartErroring(stream, reason);
     return d.promise;
 }
@@ -973,9 +1001,9 @@ function setUpWritableController(stream, sink, hwm, size) {
     c._strategyHWM = hwm;
     c._size = size;
     c._abortController = new (require('web/events').AbortController)();
-    c._writeAlgorithm = (chunk) => invoke(sink.write, sink, [chunk, c]);
-    c._closeAlgorithm = () => invoke(sink.close, sink, []);
-    c._abortAlgorithm = (reason) => invoke(sink.abort, sink, [reason]);
+    c._writeAlgorithm = (chunk) => invoke(sink.write, sink, chunk, c);
+    c._closeAlgorithm = () => invoke(sink.close, sink);
+    c._abortAlgorithm = (reason) => invoke(sink.abort, sink, reason);
     stream._controller = c;
     writableUpdateBackpressure(stream, hwm - 0 <= 0);
     const startResult = sink.start === undefined ? undefined : sink.start.call(sink, c);
@@ -1152,9 +1180,9 @@ class TransformStream {
         this._backpressureChange = undefined;
         controller._transformAlgorithm = t.transform === undefined
             ? (chunk) => { try { controller.enqueue(chunk); return resolved(undefined); } catch (e) { return rejected(e); } }
-            : (chunk) => invoke(t.transform, t, [chunk, controller]);
-        controller._flushAlgorithm = () => invoke(t.flush, t, [controller]);
-        controller._cancelAlgorithm = (reason) => invoke(t.cancel, t, [reason]);
+            : (chunk) => invoke(t.transform, t, chunk, controller);
+        controller._flushAlgorithm = () => invoke(t.flush, t, controller);
+        controller._cancelAlgorithm = (reason) => invoke(t.cancel, t, reason);
         this._writable = new WritableStream({
             start: () => startPromise.promise,
             write: (chunk) => {

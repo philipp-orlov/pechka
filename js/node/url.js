@@ -4,8 +4,13 @@
 const { URL, URLSearchParams, domainToASCII } = require('web/url');
 const path = require('node/path');
 
+/// A file URL whose path is the path as it stands: nothing to decode, no `.` or `..` part.
+const kPlainFile = /^file:\/\/(?!.*\/\.)\/[\w\-.\/~@+,=!$&'()*:;]*$/;
 function fileURLToPath(url) {
-    if (typeof url === 'string') url = new URL(url);
+    if (typeof url === 'string') {
+        if (process.platform !== 'win32' && kPlainFile.test(url)) return url.slice(7);
+        url = new URL(url);
+    }
     else if (!(url instanceof URL)) throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('path', 'string or an instance of URL', url);
     if (url.protocol !== 'file:') {
         const e = new TypeError('The URL must be of scheme file');

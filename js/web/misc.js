@@ -12,9 +12,10 @@ const notPlain = new Set([Math, JSON, Reflect, Atomics, globalThis]);
 const errorKinds = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 const typedKinds = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
 
+const kNone = [];
 function structuredClone(value, options) {
     if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
-    const transfer = options && options.transfer ? Array.from(options.transfer) : [];
+    const transfer = options && options.transfer ? Array.from(options.transfer) : kNone;
     if (transfer.length === 0) {
         if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
             if (typeof value === 'symbol') throw dataCloneError();

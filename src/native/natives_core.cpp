@@ -443,12 +443,16 @@ void installCoreNatives(Runtime& rt, Value& native)
 #else
     native.set("platform", ctx.str("unknown"));
 #endif
+    // How often a variable was set or removed, by any thread: a Uint32Array of one.
+    static std::uint32_t envChanges = 0;
+    native.set("envChanges", ctx.global().get("Uint32Array").construct({ctx.newArrayBuffer(&envChanges, sizeof envChanges, [](void*, void*) {}, nullptr)}));
     def(ctx, native, "getenv", [&ctx](CallInfo& ci) -> Value {
         const char* v = std::getenv(ci.arg(0).toString().c_str());
         return v ? ctx.str(v) : Value::undefined();
     }, 1);
 #if defined(_WIN32)
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
+        std::atomic_ref<std::uint32_t>(envChanges).fetch_add(1);
         const std::string name = ci.arg(0).toString(), value = ci.arg(1).toString();
         ::_putenv_s(name.c_str(), value.c_str());
         if (_stricmp(name.c_str(), "TZ") == 0)
@@ -457,6 +461,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 2);
     // An empty value removes the variable from the C runtime's environment.
     def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
+        std::atomic_ref<std::uint32_t>(envChanges).fetch_add(1);
         const std::string name = ci.arg(0).toString();
         ::_putenv_s(name.c_str(), "");
         if (_stricmp(name.c_str(), "TZ") == 0)
@@ -465,6 +470,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
 #else
     def(ctx, native, "setenv", [](CallInfo& ci) -> Value {
+        std::atomic_ref<std::uint32_t>(envChanges).fetch_add(1);
         const std::string name = ci.arg(0).toString();
         ::setenv(name.c_str(), ci.arg(1).toString().c_str(), 1);
         if (name == "TZ") {
@@ -474,6 +480,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 2);
     def(ctx, native, "unsetenv", [](CallInfo& ci) -> Value {
+        std::atomic_ref<std::uint32_t>(envChanges).fetch_add(1);
         const std::string name = ci.arg(0).toString();
         ::unsetenv(name.c_str());
         if (name == "TZ") {
@@ -553,6 +560,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     });
 #endif
     // The engine's async context (AsyncLocalStorage, js/internal/async_context.js): promise jobs carry it themselves.
+    native.set("sameData", ctx.sameDataFunction());
     native.set("asyncContext", ctx.asyncContextFunction());
     // watchPromise(promise, onFulfilled, onRejected): `then` that leaves a rejection as unhandled as it was.
     def(ctx, native, "watchPromise", [&ctx](CallInfo& ci) -> Value {
@@ -564,8 +572,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         ctx.setPrepareStackHandler([fn = ci.arg(0)](const Value& error) { fn.call({error}); });
         return Value::undefined();
     }, 1);
-    def(ctx, native, "memoryUsage", [&ctx](CallInfo&) -> Value {
-        const script::Context::Stats s = ctx.stats();
+    def(ctx, native, "rss", [](CallInfo&) -> Value { return Value(double(residentBytes())); }, 0);
+    // (With an argument that is true, the count of the objects too, which takes a look at the whole heap.)
+    def(ctx, native, "memoryUsage", [&ctx](CallInfo& ci) -> Value {
+        const script::Context::Stats s = ctx.stats(ci.arg(0).toBool());
         Value out = ctx.object();
         out.set("rss", Value(double(residentBytes())));
         out.set("heapTotal", Value(double(s.reservedBytes)));
@@ -1148,11 +1158,8 @@ void installCoreNatives(Runtime& rt, Value& native)
         return out;
     }, 1);
     def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
-    // cloneData(object): a deep copy of plain data (script::Context::cloneData), or undefined for what is not.
-    def(ctx, native, "cloneData", [&ctx](CallInfo& ci) -> Value {
-        Value copy;
-        return ctx.cloneData(ci.arg(0), copy) ? copy : Value::undefined();
-    }, 1);
+    // cloneData(object): a deep copy of plain data (script::Context::cloneDataFunction), or undefined for what is not.
+    native.set("cloneData", ctx.cloneDataFunction());
     // settleAsyncWaits(): the promises of the Atomics.waitAsync waits that ended (script::Context::settleAsyncWaits);
     // a negative number when no wait is left.
     def(ctx, native, "settleAsyncWaits", [&ctx](CallInfo&) -> Value { return Value(ctx.settleAsyncWaits()); }, 0);

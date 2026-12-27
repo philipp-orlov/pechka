@@ -1,0 +1,63 @@
+undefined undefined false false function true
+1 true true true
+two true undefined false
+true true
+true
+ENOENT true
+true
+short
+AB
+0
+EEXIST xy
+EISDIR open
+ENOENT open
+[ "f" ] true
+/a/b.c
+/
+/a//b/
+/a/b
+/b
+/a/.b/..c
+/a b
+/a b
+/a
+/a
+/ä
+/a
+/a/b
+/a
+/a/b
+/ab
+/xA
+ERR_INVALID_FILE_URL_PATH
+ERR_INVALID_FILE_URL_HOST
+ERR_INVALID_URL_SCHEME
+0 0 0
+907060870 907060870 907060870
+3261304916 3261304916 3261304916
+2339517385 2339517385 2339517385
+a=1&b=x%20y&b=it's&b=true&%C3%BC(1)=&c=A-_.~!* b:2 5 (a)'
+[Object: null prototype] {
+  a: [ "1", "ü" ],
+  b: "x y",
+  c: "",
+  "": "d",
+  e: "%zz",
+}
+[ "a", "", "", "€b", "hi", "", "" ]
+0 true �x
+"hello" 5 5 5
+"a\u001b[31mred\u001b[0m wörld" 10 17 10
+"éa" 2 2 2
+"a‍b" 2 2 2
+"1️⃣" 2 2 2
+"日本 ab" 7 7 7
+"a\u001b[38;5;1mb\u001b[2Kc" 3 14 3
+"ÿ­¡x" 3 3 4
+"a\nb" 2 2 2
+"؀ab" 2 2 2
+"🇩🇪é" 3 3 4
+"x\u001b]8;;u\u0007y\u001b]8;;\u0007" 2 11 2
+0 0 0 1 1 1 0 0 1 1 0 1 0 1 0 1 1 1 0
+true false true
+exit 0

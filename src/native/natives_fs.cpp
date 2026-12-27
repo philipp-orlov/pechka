@@ -302,7 +302,7 @@ Value toValue(script::Context& ctx, Out& o)
             std::vector<Value> names;
             names.reserve(o.names.size());
             for (const std::string& n : o.names)
-                names.push_back(ctx.str(n));
+                names.push_back(ctx.text(n));
             Value list = ctx.array(names);
             if (o.kind == Out::Names)
                 return list;
@@ -353,6 +353,40 @@ template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+/// The whole of a file. One that is there already is written over and then cut to the new size, as Bun does: emptied
+/// first, it would be a new file to some file systems (ext4), which then wait for the disk at its close.
+int writeFile(const std::string& path, const void* data, std::size_t size, unsigned mode, bool append, bool exclusive)
+{
+#if !defined(_WIN32)
+    if (!append && !exclusive) {
+        int fd;
+        do
+            fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, mode_t(mode));
+        while (fd < 0 && errno == EINTR);
+        if (fd < 0)
+            return errno;
+        std::size_t at = 0;
+        int err = 0;
+        while (at < size) {
+            const ssize_t n = ::write(fd, static_cast<const char*>(data) + at, size - at);
+            if (n >= 0) {
+                at += std::size_t(n);
+            } else if (errno != EINTR) {
+                err = errno;
+                break;
+            }
+        }
+        // (EINVAL: a pipe or a device, which has no size.)
+        if (::ftruncate(fd, off_t(at)) != 0 && !err && errno != EINVAL)
+            err = errno;
+        if (::close(fd) != 0 && !err && errno != EINTR)
+            err = errno;
+        return err;
+    }
+#endif
+    return sys::fs::writeFile(path.c_str(), data, size, mode, append, exclusive);
 }
 
 std::int64_t nanosOfMs(double ms) { return std::int64_t(ms * 1e6); }
@@ -422,7 +456,7 @@ void installFsNatives(Runtime& rt, Value& native)
         if (d.isString()) {
             std::string data = d.toString();
             return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
-                o.err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), mode, append, exclusive);
+                o.err = writeFile(path, data.data(), data.size(), mode, append, exclusive);
             });
         }
         // Bytes are written from the view itself, as node does: the work's closure holds the view while it runs.
@@ -430,7 +464,7 @@ void installFsNatives(Runtime& rt, Value& native)
         const std::uint8_t* at = b.data;
         const std::size_t size = b.size;
         return run(rt, ci, 5, [path, at, size, keep = d, append, exclusive, mode](Out& o) {
-            o.err = sys::fs::writeFile(path.c_str(), at, size, mode, append, exclusive);
+            o.err = writeFile(path, at, size, mode, append, exclusive);
         });
     }, 6);
     // readdir(path, withTypes, cb?)

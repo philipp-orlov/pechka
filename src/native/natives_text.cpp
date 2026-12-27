@@ -2385,28 +2385,38 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, text, "atob", [&ctx](CallInfo& ci) -> Value {
         const TextArg in(ci.arg(0));
-        std::string digits;
-        digits.reserve(in.size());
         const std::size_t n = in.size();
+        char few[256];  // (most texts are short)
+        std::string many;
+        if (n > sizeof few)
+            many.resize(n);
+        char* const digits = n > sizeof few ? many.data() : few;
+        std::size_t count = 0;
         for (std::size_t i = 0; i < n; ++i) {
             const unsigned c = in.bytes.data() ? static_cast<unsigned char>(in.bytes[i]) : unsigned(in.units[i]);
             if (c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r')
                 continue;
             if (c > 127)
                 return Value::null();
-            digits.push_back(char(c));
+            digits[count++] = char(c);
         }
-        if (digits.size() % 4 == 0)
-            for (int k = 0; k < 2 && !digits.empty() && digits.back() == '='; ++k)
-                digits.pop_back();
-        if (digits.size() % 4 == 1)
+        if (count % 4 == 0)
+            for (int k = 0; k < 2 && count && digits[count - 1] == '='; ++k)
+                --count;
+        if (count % 4 == 1)
             return Value::null();
-        for (const char c : digits)
+        for (std::size_t i = 0; i < count; ++i) {
+            const char c = digits[i];
             if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/'))
                 return Value::null();
-        std::string bytes(digits.size() / 4 * 3 + 3, '\0');
-        const std::size_t size = decodeBase64Text(std::string_view(digits), reinterpret_cast<unsigned char*>(bytes.data()));
-        return ctx.strFill8(size, [&](std::uint8_t* out) { std::memcpy(out, bytes.data(), size); });
+        }
+        char fewBytes[sizeof few];
+        std::string manyBytes;
+        if (n > sizeof few)
+            manyBytes.resize(count / 4 * 3 + 3);
+        char* const bytes = n > sizeof few ? manyBytes.data() : fewBytes;
+        const std::size_t size = decodeBase64Text(std::string_view(digits, count), reinterpret_cast<unsigned char*>(bytes));
+        return ctx.strFill8(size, [&](std::uint8_t* out) { std::memcpy(out, bytes, size); });
     }, 1);
     // decodeBase64(string): both alphabets, padding optional, white space and other characters skipped (Node's rule).
     def(ctx, text, "decodeBase64", [&ctx](CallInfo& ci) -> Value {

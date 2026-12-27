@@ -444,7 +444,7 @@ std::string wellFormedUtf8(const script::Value& text)
 {
     // Written straight from the string's cells (a rope a piece at a time; Latin-1 text not widened to UTF-16 first, which
     // would keep twice its length beside it), into a buffer of the exact size.
-    if (const std::size_t length = text.stringLength(); length >= kLatin1Short) {
+    if (const std::size_t length = text.stringLength()) {
         char room[4096];
         if (length * 3 <= sizeof room) {
             const std::size_t size = std::size_t(text.putUtf8(room) - room);
@@ -459,10 +459,7 @@ std::string wellFormedUtf8(const script::Value& text)
     if (const std::string_view bytes = text.latin1(); bytes.data()) {
         std::string out;
         out.resize(latin1Utf8Size(bytes));
-        if (bytes.size() < kLatin1Short)
-            latin1ToUtf8(bytes, out.data());
-        else
-            text.putUtf8(out.data());
+        text.putUtf8(out.data());
         return out;  // (no surrogate in it)
     }
     const std::size_t size = text.utf8Length();
