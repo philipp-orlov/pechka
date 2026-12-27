@@ -9,4 +9,24 @@ Uint8Array Uint8Array Uint8Array
 37 true
 fetch zstd zstd true
 frames 0 true
+{"201":1} 34 28b52ffd648812a5
+{"201":true} 34 28b52ffd648812a5
+{"200":0} 29 28b52ffd0018a500
+{"101":99} Error ERR_ZLIB_INITIALIZATION_FAILED Setting parameter failed
+{"100":-5} 30 28b52ffd608812a5
+{"9999":1} RangeError ERR_ZSTD_INVALID_PARAM 9999 is not a valid zstd parameter
+{"foo":1} RangeError ERR_ZSTD_INVALID_PARAM foo is not a valid zstd parameter
+{"201":"x"} TypeError ERR_INVALID_ARG_TYPE The "options.params[key]" property must be of type number. Received type string ('x')
+window 0 true
+size 5000 30 28b52ffd608812a5
+size 50 Error ZSTD_error_srcSize_wrong Src size is incorrect
+size -1 RangeError ERR_OUT_OF_RANGE pledgedSrcSize must be non-negative
+size 1.5 RangeError ERR_OUT_OF_RANGE pledgedSrcSize must be a safe integer
+size 5 TypeError ERR_INVALID_ARG_TYPE pledgedSrcSize must be a number
+unpack {"100":10} 5000 68656c6c6f20776f
+unpack {"100":99} Error ERR_ZLIB_INITIALIZATION_FAILED Setting parameter failed
+unpack {"101":5} RangeError ERR_ZSTD_INVALID_PARAM 101 is not a valid zstd parameter
+not a frame Error ZSTD_error_prefix_unknown Unknown frame descriptor
+no more than RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 100 bytes
+stream 4 true 96 ZSTD_error_srcSize_wrong
 exit 0

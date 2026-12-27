@@ -41,3 +41,25 @@ server.stop();
     }
     console.log('frames', bad, refused > 20);
 }
+// node:zlib's parameters: each as zstd has it, and Node's errors.
+{
+    const c = zl.constants, data = Buffer.alloc(5000, 'hello world ');
+    const show = (what, f) => { try { const r = f(); console.log(what, r.length, r.subarray(0, 8).toString('hex')); } catch (e) { console.log(what, e.name, e.code, e.message); } };
+    for (const params of [{ [c.ZSTD_c_checksumFlag]: 1 }, { [c.ZSTD_c_checksumFlag]: true }, { [c.ZSTD_c_contentSizeFlag]: 0 }, { [c.ZSTD_c_windowLog]: 99 }, { [c.ZSTD_c_compressionLevel]: -5 }, { 9999: 1 }, { foo: 1 }, { [c.ZSTD_c_checksumFlag]: 'x' }])
+        show(JSON.stringify(params), () => zl.zstdCompressSync(data, { params }));
+    const small = zl.zstdCompressSync(data, { params: { [c.ZSTD_c_windowLog]: 10 } });
+    console.log('window', small[5] >> 3, zl.zstdDecompressSync(small).equals(data));
+    for (const pledgedSrcSize of [5000, 50, -1, 1.5, '5']) show('size ' + pledgedSrcSize, () => zl.zstdCompressSync(data, { pledgedSrcSize }));
+    for (const params of [{ [c.ZSTD_d_windowLogMax]: 10 }, { [c.ZSTD_d_windowLogMax]: 99 }, { 101: 5 }]) show('unpack ' + JSON.stringify(params), () => zl.zstdDecompressSync(zl.zstdCompressSync(data), { params }));
+    show('not a frame', () => zl.zstdDecompressSync(Buffer.from('nonsense...')));
+    show('no more than', () => zl.gzipSync(crypto.getRandomValues(Buffer.alloc(500)), { maxOutputLength: 100 }));
+    const packed = async (options) => {
+        const s = zl.createZstdCompress(options), parts = [];
+        s.on('data', (x) => parts.push(x));
+        const end = new Promise((resolve) => { s.on('end', () => resolve(Buffer.concat(parts))); s.on('error', (e) => resolve(e.code)); });
+        s.write(data.subarray(0, 3000)); s.end(data.subarray(3000));
+        return end;
+    };
+    const summed = await packed({ params: { [c.ZSTD_c_checksumFlag]: 1 } });
+    console.log('stream', summed[4], zl.zstdDecompressSync(summed).equals(data), (await packed({ pledgedSrcSize: 5000 }))[4], await packed({ pledgedSrcSize: 4999 }));
+}

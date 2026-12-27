@@ -6,6 +6,9 @@
 //   deflate(format, data, level, windowBits, memLevel, strategy, params) -> Uint8Array
 //   inflate(format, data, maxOutput, params) -> Uint8Array | [-1, message] on bad data | [-2, message] past the cap
 //   stream(deflate, format, level, windowBits, memLevel, strategy, maxOutput, dictionary, params) -> s
+//   zstdStream(params, size) -> s: packs with zstd's own parameters, and refuses other than `size` bytes when it is a
+//     number; or undefined: a parameter was refused
+//   zstdError(message) -> the number of zstd's error with this text, or 0
 //   streamWrite(s, data, flush) -> Uint8Array, or [code, message] on an error; flush 0 none, 2 sync, 3 full, 4 finish
 //   crc32(data, initial) -> number
 //   brotli -> whether this build has brotli
@@ -27,6 +30,9 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
+
+#include <zstd.h>
+#include <zstd_errors.h>
 
 #include <algorithm>
 #include <atomic>
@@ -256,6 +262,28 @@ Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view d
 
 const int kStreamKey = 0;
 void freeStream(void* p) { delete static_cast<zip::Stream*>(p); }
+
+const int kZstdKey = 0;
+void freeZstd(void* p) { ZSTD_freeCCtx(static_cast<ZSTD_CCtx*>(p)); }
+
+/// What the stream makes of `data`. False: `out` has the text of the error.
+bool zstdWrite(ZSTD_CCtx* c, std::string_view data, ZSTD_EndDirective mode, std::string& out)
+{
+    ZSTD_inBuffer in{data.data(), data.size(), 0};
+    std::size_t made = 0, left;
+    do {
+        out.resize(made + (made ? made : ZSTD_CStreamOutSize()));
+        ZSTD_outBuffer o{out.data(), out.size(), made};
+        left = ZSTD_compressStream2(c, &o, &in, mode);
+        if (ZSTD_isError(left)) {
+            out = ZSTD_getErrorName(left);
+            return false;
+        }
+        made = o.pos;
+    } while (mode == ZSTD_e_continue ? in.pos < in.size : left != 0);
+    out.resize(made);
+    return true;
+}
 
 
 /// `name` without its first `strip` parts; empty when nothing is left or when it would leave the directory.
@@ -949,7 +977,32 @@ void installZipNatives(Runtime& rt, Value& native)
         zip::Stream* s = made.release();
         return ctx.native(&kStreamKey, s, freeStream);
     }, 9);
+    def(ctx, n, "zstdStream", [&ctx](CallInfo& ci) -> Value {
+        std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> c(ZSTD_createCCtx(), ZSTD_freeCCtx);
+        zip::Options o;
+        paramsOf(ci.arg(0), o);
+        for (const auto& [key, value] : o.params)
+            if (ZSTD_isError(ZSTD_CCtx_setParameter(c.get(), ZSTD_cParameter(key), int(value))))
+                return Value::undefined();
+        if (ci.arg(1).isNumber())
+            ZSTD_CCtx_setPledgedSrcSize(c.get(), static_cast<unsigned long long>(ci.arg(1).toDouble()));
+        return ctx.native(&kZstdKey, c.release(), freeZstd);
+    }, 2);
+    def(ctx, n, "zstdError", [](CallInfo& ci) -> Value {
+        const std::string text = ci.arg(0).toString();
+        for (int code = 1; code < ZSTD_error_maxCode; ++code)
+            if (text == ZSTD_getErrorString(ZSTD_ErrorCode(code)))
+                return Value(code);
+        return Value(0);
+    }, 1);
     def(ctx, n, "streamWrite", [&ctx](CallInfo& ci) -> Value {
+        if (auto* c = static_cast<ZSTD_CCtx*>(ci.arg(0).nativeHandle(&kZstdKey))) {
+            std::string scratch, out;
+            const int f = ci.arg(2).toInt();
+            if (!zstdWrite(c, viewOf(ci.arg(1), scratch), f == 4 ? ZSTD_e_end : f == 0 ? ZSTD_e_continue : ZSTD_e_flush, out))
+                return ctx.array({Value(-1), ctx.str(out)});
+            return bytes(ctx, out);
+        }
         auto* s = static_cast<zip::Stream*>(ci.arg(0).nativeHandle(&kStreamKey));
         if (!s)
             ci.fail(script::ErrorCode::TypeError, "not a zlib stream");
