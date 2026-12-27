@@ -70,6 +70,19 @@ for (const name of ['_readableState', '_writableState']) {
 
 // ---- Hash and Hmac ----
 const kCopy = {};  // new Hash(kCopy, handle): the copy of a hash
+let spare;  // a handle whose digest was given, for the next hash
+/// A new hash, or null.
+function handleOf(algorithm) {
+    const h = nc.hash(algorithm, spare);
+    if (h === spare) spare = undefined;
+    return h;
+}
+/// The digest: text for hex and base64, straight from it with no Buffer between, and else a Buffer or its text.
+function digestOf(h, length, encoding) {
+    if (encoding === 'hex') return nc.hashDigest(h, length, 1);
+    if (encoding === 'base64') return nc.hashDigest(h, length, 2);
+    return encodeOut(nc.hashDigest(h, length), encoding);
+}
 function finalized() { return makeError(Error, 'ERR_CRYPTO_HASH_FINALIZED', 'Digest already called'); }
 
 function Hash(algorithm, options) {
@@ -78,7 +91,7 @@ function Hash(algorithm, options) {
         this._handle = options;
     } else {
         if (typeof algorithm !== 'string') throw codes.ERR_INVALID_ARG_TYPE('algorithm', 'string', algorithm);
-        const h = nc.hash(algorithm);
+        const h = handleOf(algorithm);
         if (h === null) throw new Error('Digest method not supported');
         this._handle = h;
         this._outputLength = options && options.outputLength;
@@ -109,10 +122,10 @@ Hash.prototype.update = function update(data, encoding) {
 Hash.prototype.digest = function digest(encoding) {
     if (this._done) throw finalized();
     this._done = true;
-    // Hex and base64 text come straight from the digest, with no Buffer between.
-    if (encoding === 'hex') return nc.hashDigest(this._handle, this._outputLength, 1);
-    if (encoding === 'base64') return nc.hashDigest(this._handle, this._outputLength, 2);
-    return encodeOut(nc.hashDigest(this._handle, this._outputLength), encoding);
+    const h = this._handle, out = digestOf(h, this._outputLength, encoding);
+    this._handle = undefined;
+    spare = h;
+    return out;
 };
 
 function Hmac(hmac, key, options) {
@@ -130,9 +143,7 @@ Hmac.prototype.digest = function digest(encoding) {
     // A second digest is empty, as Node gives it.
     if (this._done) return encodeOut(new Uint8Array(0), encoding);
     this._done = true;
-    if (encoding === 'hex') return nc.hashDigest(this._handle, undefined, 1);
-    if (encoding === 'base64') return nc.hashDigest(this._handle, undefined, 2);
-    return encodeOut(nc.hashDigest(this._handle), encoding);
+    return digestOf(this._handle, undefined, encoding);
 };
 Hmac.prototype._transform = Hash.prototype._transform;
 Hmac.prototype._flush = Hash.prototype._flush;
@@ -144,12 +155,12 @@ function hash(algorithm, input, outputEncoding = 'hex') {
     if (typeof input !== 'string' && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer))
         throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'input must be a string, ArrayBuffer, ArrayBufferView or Blob');
     if (outputEncoding !== 'buffer' && !Buffer.isEncoding(outputEncoding)) throw makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `Unknown encoding: ${outputEncoding}`);
-    const h = nc.hash(algorithm);
+    const h = handleOf(algorithm);
     if (h === null) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `Unsupported algorithm "${algorithm}"`);
     nc.hashUpdate(h, typeof input === 'string' ? input : toBytes(input));
-    if (outputEncoding === 'hex') return nc.hashDigest(h, undefined, 1);
-    if (outputEncoding === 'base64') return nc.hashDigest(h, undefined, 2);
-    return encodeOut(nc.hashDigest(h), outputEncoding);
+    const out = digestOf(h, undefined, outputEncoding);
+    spare = h;
+    return out;
 }
 
 // ---- random values ----
@@ -390,9 +401,9 @@ function getCipherInfo(nameOrNid, options) {
 }
 
 function timingSafeEqual(buf1, buf2) {
-    const a = buf1 instanceof ArrayBuffer ? new Uint8Array(buf1) : ArrayBuffer.isView(buf1) ? new Uint8Array(buf1.buffer, buf1.byteOffset, buf1.byteLength) : undefined;
+    const a = buf1 instanceof Uint8Array ? buf1 : buf1 instanceof ArrayBuffer ? new Uint8Array(buf1) : ArrayBuffer.isView(buf1) ? new Uint8Array(buf1.buffer, buf1.byteOffset, buf1.byteLength) : undefined;
     if (!a) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "buf1" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.');
-    const b = buf2 instanceof ArrayBuffer ? new Uint8Array(buf2) : ArrayBuffer.isView(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : undefined;
+    const b = buf2 instanceof Uint8Array ? buf2 : buf2 instanceof ArrayBuffer ? new Uint8Array(buf2) : ArrayBuffer.isView(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : undefined;
     if (!b) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "buf2" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.');
     if (a.length !== b.length) throw makeError(RangeError, 'ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH', 'Input buffers must have the same byte length');
     let d = 0;

@@ -53,6 +53,8 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 #ifndef _WIN32
 struct Digest
 {
+    std::string name;                ///< as the program gave it, for `md`: the next hash of it needs no look-up
+    const EVP_MD* kind = nullptr;    ///< of `name`
     std::unique_ptr<hash::Md5> md5;  ///< MD5 is libhash's, faster than OpenSSL 3.0's; then `md` and `mac` are null
     EVP_MD_CTX* md = nullptr;
     EVP_MAC_CTX* mac = nullptr;
@@ -181,6 +183,38 @@ const EVP_MD* digestOf(const std::string& given)
     return md;
 }
 
+/// `d` begins the hash of its name.
+bool start(Digest& d)
+{
+    if (EVP_MD_get_type(d.kind) == NID_md5) {
+        if (d.md5)
+            *d.md5 = {};
+        else
+            d.md5 = std::make_unique<hash::Md5>();
+        return true;
+    }
+    if (!d.md)
+        d.md = EVP_MD_CTX_new();
+    return d.md && EVP_DigestInit_ex(d.md, d.kind, nullptr) == 1;
+}
+
+/// The cipher of a name, fetched once for each name on this thread.
+const EVP_CIPHER* cipherOf(std::string name)
+{
+    thread_local std::unordered_map<std::string, EVP_CIPHER*> known;
+    const auto it = known.find(name);
+    if (it != known.end())
+        return it->second;
+    std::string lower = name;
+    for (char& c : lower)
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    const EVP_CIPHER* legacy = EVP_get_cipherbyname(lower.c_str());
+    EVP_CIPHER* cipher = legacy ? EVP_CIPHER_fetch(nullptr, EVP_CIPHER_get0_name(legacy), nullptr) : nullptr;
+    if (known.size() < 64)
+        known.emplace(std::move(name), cipher);
+    return cipher;
+}
+
 /// Random bytes for small requests, from a block the generator filled; each byte is given once and then cleared.
 bool randomSmall(unsigned char* out, std::size_t size)
 {
@@ -205,22 +239,24 @@ void installCryptoNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("crypto", n);
 
+    // hash(name, spare) -> a hash: `spare` (one that gave its digest) when it is of the same name and no HMAC.
     def(ctx, n, "hash", [&ctx](CallInfo& ci) -> Value {
-        const EVP_MD* md = digestOf(ci.arg(0).toString());
+        const std::string name = ci.arg(0).toString();
+        auto* spare = static_cast<Digest*>(ci.arg(1).nativeHandle(digestKey()));
+        if (spare && spare->kind && spare->name == name && start(*spare))
+            return ci.arg(1);
+        const EVP_MD* md = digestOf(name);
         if (!md)
             return Value::null();
         auto* d = new Digest();
-        if (EVP_MD_get_type(md) == NID_md5) {
-            d->md5 = std::make_unique<hash::Md5>();
-            return ctx.native(digestKey(), d, freeDigest);
-        }
-        d->md = EVP_MD_CTX_new();
-        if (!d->md || EVP_DigestInit_ex(d->md, md, nullptr) != 1) {
+        d->name = name;
+        d->kind = md;
+        if (!start(*d)) {
             delete d;
             return Value::null();
         }
         return ctx.native(digestKey(), d, freeDigest);
-    }, 1);
+    }, 2);
     def(ctx, n, "hmac", [&ctx](CallInfo& ci) -> Value {
         const std::string name = digestName(ci.arg(0).toString());
         const EVP_MD* md = digestOf(name);
@@ -383,10 +419,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
     }, 7);
 
     def(ctx, n, "cipher", [&ctx](CallInfo& ci) -> Value {
-        std::string name = ci.arg(0).toString();
-        for (char& c : name)
-            c = char(std::tolower(static_cast<unsigned char>(c)));
-        const EVP_CIPHER* cipher = EVP_get_cipherbyname(name.c_str());
+        const EVP_CIPHER* cipher = cipherOf(ci.arg(0).toString());
         if (!cipher)
             return Value::null();
         const Bytes key(ci.arg(1)), iv(ci.arg(2));
