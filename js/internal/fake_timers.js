@@ -62,6 +62,8 @@ function setSystemTime(time) {
 let nextId = 1, order = 0;
 /// A timer of the fake clock. (For the real functions it is one that has ended.)
 class FakeTimeout {
+    // (Its own ones: Timeout.prototype, which it gets below, has accessors of these names.)
+    _onTimeout; _idleTimeout; _repeat; _destroyed;
     constructor(callback, delay, args, repeat, immediate = false) {
         this._id = nextId++;
         this._onTimeout = callback;

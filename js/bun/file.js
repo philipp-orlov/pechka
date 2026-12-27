@@ -200,6 +200,7 @@ async function bytesOfData(data) {
     throw new TypeError('Bun.write: the data must be a string, a Blob, a Response, an ArrayBuffer or a typed array');
 }
 
+const kFewBytes = 256 * 1024;
 async function write(dest, data, options = {}) {
     if (dest instanceof URL) dest = pathOfFileUrl(dest);
     if (dest instanceof BunFile) dest = dest._path === null ? dest._fd : dest._path;
@@ -208,6 +209,11 @@ async function write(dest, data, options = {}) {
         if (options.createPath !== false) await mkdirFor(dest);
         await call(fsn.copyFile, [data._path, dest, false], 'copyfile', data._path);
         return data.size;
+    }
+    // Few bytes for a file that can take them are written at once, as Bun does.
+    if (typeof dest === 'string' && (typeof data === 'string' ? data.length < kFewBytes : ArrayBuffer.isView(data) && data.byteLength < kFewBytes)) {
+        const few = typeof data === 'string' ? native.text.encodeUtf8(data) : data;
+        if (fsn.writeFile(dest, few, false, false, options.mode === undefined ? 0o666 : options.mode, undefined, true) === undefined) return few.byteLength;
     }
     const bytes = await bytesOfData(data);
     if (typeof dest === 'number') {

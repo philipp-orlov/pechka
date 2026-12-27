@@ -188,6 +188,7 @@ add_library(pechka_rt STATIC
     src/native/natives_crypto.cpp
     src/native/natives_pkey.cpp
     src/native/natives_zip.cpp
+    src/native/deflate.cpp
     src/native/packages.cpp
     src/native/natives_pass.cpp
     src/native/natives_net.cpp
@@ -210,6 +211,7 @@ add_library(pechka_rt STATIC
     ${PECHKA_EMBED_CPP}
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(pechka_rt SYSTEM PRIVATE ${LIBDEFLATE_INCLUDE_DIR})
 target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::js)
 if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.

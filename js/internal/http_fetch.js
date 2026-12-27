@@ -9,7 +9,6 @@ const kRedirects = new Set([301, 302, 303, 307, 308]);
 const kNoExtra = Object.freeze({});
 const kAgent = internal.userAgent || 'Bun/1.5.0';
 nclient.userAgent(kAgent);
-const withResolvers = Promise.withResolvers.bind(Promise);
 
 /// The request's headers as Bun 1.4.5 sends them: the caller's, names in lower case, then the defaults it left out
 /// (connection, user-agent, accept, host, and accept-encoding for fetch), then content-length. Also whether the
@@ -126,7 +125,7 @@ class Exchange {
         this.inflater = null;  // of a compressed body: inflated as it comes
         this.response = null;
         this.settled = false;
-        this.answer = withResolvers();
+        this.answer = Promise.withResolvers();
     }
     cancel() { nclient.cancel(this.id, this.session); }
     /// A piece of a compressed body through the inflater; null after a bad one, which errors the body.

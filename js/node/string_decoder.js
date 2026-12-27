@@ -1,6 +1,9 @@
 // node:string_decoder: text from a stream of bytes, without splitting a character between chunks.
 'use strict';
 
+const kNone = Buffer.alloc(0);
+const toText = Buffer.prototype.toString;
+
 class StringDecoder {
     constructor(encoding = 'utf8') {
         const enc = String(encoding).toLowerCase();
@@ -12,10 +15,13 @@ class StringDecoder {
             throw e;
         }
         this.encoding = known;
-        this._pending = Buffer.alloc(0);
+        this._pending = kNone;
     }
     write(buf) {
         if (typeof buf === 'string') return buf;
+        // The common case: whole characters, with nothing kept from before.
+        if (this._pending === kNone && this.encoding === 'utf8' && buf instanceof Uint8Array && (buf.length === 0 || buf[buf.length - 1] < 0x80))
+            return toText.call(buf);
         buf = this._pending.length ? Buffer.concat([this._pending, buf]) : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
         let keep = 0;
         if (this.encoding === 'utf8') keep = incompleteUtf8(buf);
@@ -26,14 +32,14 @@ class StringDecoder {
                 if (last >= 0xd800 && last < 0xdc00) keep = 2;
             }
         } else if (this.encoding === 'base64' || this.encoding === 'base64url') keep = buf.length % 3;
-        this._pending = keep ? Buffer.from(buf.subarray(buf.length - keep)) : Buffer.alloc(0);
+        this._pending = keep ? Buffer.from(buf.subarray(buf.length - keep)) : kNone;
         return buf.toString(this.encoding, 0, buf.length - keep);
     }
     end(buf) {
         let out = buf === undefined ? '' : this.write(buf);
         if (this._pending.length) {
             out += this._pending.toString(this.encoding);
-            this._pending = Buffer.alloc(0);
+            this._pending = kNone;
         }
         return out;
     }

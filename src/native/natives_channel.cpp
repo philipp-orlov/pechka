@@ -43,7 +43,7 @@ struct Side
     Runtime* rt = nullptr;
     net::IoLoop* loop = nullptr;
     std::vector<std::pair<int, std::string>> in;
-    bool posted = false;  ///< a task to give out `in` waits on the loop
+    bool posted = false;  ///< a task to give out `in` waits on the loop, or runs
     std::vector<std::pair<int, std::string>> giving;  ///< what is given out now; a detached port's rest is taken back
     std::size_t given = 0;
     bool flight = false;  ///< holds the loop for a message this runtime sent to itself
@@ -68,45 +68,68 @@ std::mutex g_m;
 std::map<int, Box> g_boxes;
 int g_next = 1;
 
+void drain(const std::shared_ptr<Side>& s);
+
+/// Under g_m: a task that gives out the messages of `s` goes to its loop.
+void postDrain(const std::shared_ptr<Side>& s)
+{
+    try {
+        s->loop->post([s] { drain(s); });
+        s->posted = true;
+    } catch (...) {
+        // That loop is stopping: nobody waits for this.
+    }
+}
+
+/// Gives out what is there and what comes meanwhile, up to so many messages before the loop's other work, as Bun does.
 void drain(const std::shared_ptr<Side>& s)
 {
-    {
-        std::lock_guard<std::mutex> g(g_m);
-        s->giving.swap(s->in);
-        s->posted = false;
-    }
+    constexpr std::size_t kTurn = 1024;
     constexpr std::size_t kInbox = 16384;  // js/internal/serialize.js kInboxBytes
-    for (s->given = 0; s->given < s->giving.size(); ++s->given) {
-        if (!s->rt || s->rt->exiting())
-            break;
-        const int id = s->giving[s->given].first;
-        if (id == 0)  // taken back by detach, or taken by take
-            continue;
-        const std::string bytes = std::move(s->giving[s->given].second);
-        script::Context& ctx = s->rt->context();
-        if (isDataMessage(bytes)) {
-            s->rt->callback(s->onMessage, {Value(id), dataOfMessage(ctx, bytes), Value(true)});
-            continue;
+    for (std::size_t told = 0;;) {
+        {
+            std::lock_guard<std::mutex> g(g_m);
+            if (!s->rt || s->rt->exiting() || s->in.empty() || told >= kTurn) {
+                s->posted = false;
+                if (s->rt && !s->in.empty()) {
+                    postDrain(s);
+                } else if (s->flight && s->rt) {
+                    s->flight = false;
+                    s->rt->unref();
+                }
+                return;
+            }
+            s->giving.swap(s->in);
         }
-        Value arg;  // null: the peer closed
-        if (bytes.size() >= kInbox) {  // (an array of exactly the inbox's size would be taken for it)
-            arg = ctx.newUint8Array(bytes.size());
-            std::memcpy(arg.bytes().data, bytes.data(), bytes.size());
-        } else if (!bytes.empty()) {
-            if (s->inbox.isNullish())
-                s->inbox = ctx.newUint8Array(kInbox);
-            std::memcpy(s->inbox.bytes().data, bytes.data(), bytes.size());
-            arg = s->inbox;
+        told += s->giving.size();
+        for (s->given = 0; s->given < s->giving.size(); ++s->given) {
+            if (!s->rt || s->rt->exiting())
+                break;
+            const int id = s->giving[s->given].first;
+            if (id == 0)  // taken back by detach, or taken by take
+                continue;
+            const std::string bytes = std::move(s->giving[s->given].second);
+            script::Context& ctx = s->rt->context();
+            if (isDataMessage(bytes)) {
+                const Value args[3] = {Value(id), dataOfMessage(ctx, bytes), Value(true)};
+                s->rt->callback(s->onMessage, args, 3);
+                continue;
+            }
+            Value arg;  // null: the peer closed
+            if (bytes.size() >= kInbox) {  // (an array of exactly the inbox's size would be taken for it)
+                arg = ctx.newUint8Array(bytes.size());
+                std::memcpy(arg.bytes().data, bytes.data(), bytes.size());
+            } else if (!bytes.empty()) {
+                if (s->inbox.isNullish())
+                    s->inbox = ctx.newUint8Array(kInbox);
+                std::memcpy(s->inbox.bytes().data, bytes.data(), bytes.size());
+                arg = s->inbox;
+            }
+            const Value args[2] = {Value(id), arg};
+            s->rt->callback(s->onMessage, args, 2);
         }
-        s->rt->callback(s->onMessage, {Value(id), arg});
-    }
-    s->giving.clear();
-    s->given = 0;
-    // (What came meanwhile has a task of its own on the loop: the loop is held for it.)
-    std::lock_guard<std::mutex> g(g_m);
-    if (s->flight && s->rt && s->in.empty()) {
-        s->flight = false;
-        s->rt->unref();
+        s->giving.clear();
+        s->given = 0;
     }
 }
 
@@ -118,14 +141,8 @@ void wake(const std::shared_ptr<Side>& to, bool local)
         to->flight = true;
         to->rt->ref();
     }
-    if (to->posted)
-        return;
-    try {
-        to->loop->post([s = to] { drain(s); });
-        to->posted = true;
-    } catch (...) {
-        // That loop is stopping: nobody waits for this.
-    }
+    if (!to->posted)
+        postDrain(to);
 }
 
 /// Under g_m: a message for mailbox id. `from` is the sender's side.

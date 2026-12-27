@@ -9,9 +9,11 @@
 
 #include "pechka/rt/os.hpp"
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <memory>
@@ -292,7 +294,7 @@ Value toValue(script::Context& ctx, Out& o)
                 Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* s) { delete static_cast<std::string*>(s); }, owned);
                 return ctx.newUint8Array(buffer, 0, size);
             }
-            Value u8 = ctx.newUint8Array(o.text.size());
+            Value u8 = ctx.newUint8ArrayUncleared(o.text.size());
             if (!o.text.empty())
                 std::memcpy(u8.bytes().data, o.text.data(), o.text.size());
             return u8;
@@ -302,7 +304,7 @@ Value toValue(script::Context& ctx, Out& o)
             std::vector<Value> names;
             names.reserve(o.names.size());
             for (const std::string& n : o.names)
-                names.push_back(ctx.str(n));
+                names.push_back(ctx.text(n));
             Value list = ctx.array(names);
             if (o.kind == Out::Names)
                 return list;
@@ -353,6 +355,93 @@ template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+constexpr std::size_t kLargeFile = std::size_t(2) << 20;
+
+/// The whole of a file into `out`, which is empty. A small one is read with no look at its size and no room cleared before.
+int readFile(const std::string& path, std::string& out)
+{
+#if !defined(_WIN32)
+    int fd;
+    do
+        fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    while (fd < 0 && errno == EINTR);
+    if (fd < 0)
+        return errno;
+    char few[16384];
+    std::size_t have = 0;
+    int err = 0;
+    // Reads into `room` until it is full (true), or the end or a fault (false).
+    const auto fill = [&](char* to, std::size_t room) {
+        while (have < room) {
+            const ssize_t n = ::read(fd, to + have, room - have);
+            if (n > 0) {
+                have += std::size_t(n);
+            } else if (n == 0 || errno != EINTR) {
+                err = n < 0 ? errno : 0;
+                return false;
+            }
+        }
+        return true;
+    };
+    bool more = fill(few, sizeof few);
+    struct stat now;
+    const std::size_t size = more && ::fstat(fd, &now) == 0 && S_ISREG(now.st_mode) ? std::size_t(now.st_size) : 0;
+    if (size < kLargeFile) {
+        out.assign(few, have);
+        // (One byte more than the size, to see the end.)
+        for (std::size_t room = std::max(size + 1, 2 * sizeof few); more; room *= 2) {
+            out.resize(room);
+            more = fill(out.data(), room);
+        }
+        ::close(fd);
+        out.resize(have);
+        return err;
+    }
+    ::close(fd);
+#endif
+    return sys::fs::readFile(path.c_str(), out);  // (in huge pages)
+}
+
+/// The whole of a file. One that is there already is written over and then cut to the new size, as Bun does: emptied
+/// first, it would be a new file to some file systems (ext4), which then wait for the disk at its close. `quick`: a pipe or a
+/// device, which may make its writer wait, is not opened: EAGAIN.
+int writeFile(const std::string& path, const void* data, std::size_t size, unsigned mode, bool append, bool exclusive, bool quick = false)
+{
+#if !defined(_WIN32)
+    if (!append && !exclusive) {
+        struct stat was;
+        if (quick && ::stat(path.c_str(), &was) == 0 && !S_ISREG(was.st_mode))
+            return EAGAIN;
+        int fd;
+        do
+            fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, mode_t(mode));
+        while (fd < 0 && errno == EINTR);
+        if (fd < 0)
+            return errno;
+        const bool regular = ::fstat(fd, &was) == 0 && S_ISREG(was.st_mode);
+        std::size_t at = 0;
+        int err = 0;
+        while (at < size) {
+            const ssize_t n = ::write(fd, static_cast<const char*>(data) + at, size - at);
+            if (n >= 0) {
+                at += std::size_t(n);
+            } else if (errno != EINTR) {
+                err = errno;
+                break;
+            }
+        }
+        if (regular && was.st_size > off_t(at) && ::ftruncate(fd, off_t(at)) != 0 && !err)
+            err = errno;
+        if (::close(fd) != 0 && !err && errno != EINTR)
+            err = errno;
+        return err;
+    }
+#else
+    (void)quick;
+#endif
+    return sys::fs::writeFile(path.c_str(), data, size, mode, append, exclusive);
 }
 
 std::int64_t nanosOfMs(double ms) { return std::int64_t(ms * 1e6); }
@@ -409,7 +498,7 @@ void installFsNatives(Runtime& rt, Value& native)
         std::string path = ci.arg(0).toString();
         const bool asText = ci.arg(1).toBool();
         return run(rt, ci, 2, [path, asText](Out& o) {
-            o.err = sys::fs::readFile(path.c_str(), o.text);
+            o.err = readFile(path, o.text);
             o.kind = asText ? Out::Text : Out::Bytes;
         });
     }, 3);
@@ -422,17 +511,17 @@ void installFsNatives(Runtime& rt, Value& native)
         if (d.isString()) {
             std::string data = d.toString();
             return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
-                o.err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), mode, append, exclusive);
+                o.err = writeFile(path, data.data(), data.size(), mode, append, exclusive);
             });
         }
         // Bytes are written from the view itself, as node does: the work's closure holds the view while it runs.
         const Value::Bytes b = d.bytes();
         const std::uint8_t* at = b.data;
         const std::size_t size = b.size;
-        return run(rt, ci, 5, [path, at, size, keep = d, append, exclusive, mode](Out& o) {
-            o.err = sys::fs::writeFile(path.c_str(), at, size, mode, append, exclusive);
+        return run(rt, ci, 5, [path, at, size, keep = d, append, exclusive, mode, quick = ci.arg(6).toBool()](Out& o) {
+            o.err = writeFile(path, at, size, mode, append, exclusive, quick);
         });
-    }, 6);
+    }, 7);
     // readdir(path, withTypes, cb?)
     def(ctx, fs, "readdir", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();

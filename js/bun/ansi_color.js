@@ -311,6 +311,7 @@ function codePoint(s, i, n) {
     return c;
 }
 
+const isLetter = (c) => (c >= 0x20 && c < 0x7f) || (c >= 0xc0 && c < 0x300);
 /// Columns the text takes in a terminal; escape sequences take none.
 function textWidth(s, wide, countEscapes) {
     if (kAsciiRe.test(s)) return s.length;
@@ -318,7 +319,24 @@ function textWidth(s, wide, countEscapes) {
     let width = 0;
     for (let i = 0; i < n;) {
         const c = s.charCodeAt(i);
+        // A letter that nothing joins, from ASCII or Latin (`next` is a letter or an escape sequence too): one column.
+        if (isLetter(c) && !wide && (i + 1 === n || s.charCodeAt(i + 1) < 0x300) && (!cluster.open || cluster.breaks(G_OTHER))) {
+            if (cluster.open) width += cluster.width();
+            cluster.open = false;
+            width++;
+            i++;
+            continue;
+        }
         if (!countEscapes && (c === 0x1b || c >= 0x80 && c <= 0x9f)) {
+            // (A sequence for colors: only its end is wanted.)
+            if (c === 0x1b && s.charCodeAt(i + 1) === 0x5b) {
+                let k = i + 2;
+                while (k < n && s.charCodeAt(k) >= 0x30 && s.charCodeAt(k) <= 0x3b) k++;
+                if (s.charCodeAt(k) === 0x6d) {
+                    i = k + 1;
+                    continue;
+                }
+            }
             const t = parseAnsi(s, i, n);
             if (t !== null) {
                 i = t.end;

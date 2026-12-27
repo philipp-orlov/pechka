@@ -2,6 +2,7 @@
 'use strict';
 
 const toStr = Object.prototype.toString;
+const kDepth = 16;  // the levels that are compared before the objects on the way down are kept (for a loop in the data)
 
 function deepEqual(a, b, strict, memo) {
     if (strict ? Object.is(a, b) : a === b || (a == b && (a === null || typeof a !== 'object') && (b === null || typeof b !== 'object'))) return true;
@@ -13,6 +14,7 @@ function deepEqual(a, b, strict, memo) {
     const ta = toStr.call(a), tb = toStr.call(b);
     if (ta !== tb) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (strict && Array.isArray(a) && a.length !== b.length) return false;  // (`[1, ,]` has the keys of `[1]`)
     // Keys: the same material, and for a CryptoKey the same algorithm and rights.
     if ((ta === '[object KeyObject]' || ta === '[object CryptoKey]') && !require('node/crypto_keys').sameKey(a, b)) return false;
     if (a instanceof Date) return a.getTime() === b.getTime() && sameKeys(a, b, strict, memo);
@@ -37,7 +39,13 @@ function deepEqual(a, b, strict, memo) {
     if (typeof a.valueOf === 'function' && (a instanceof Number || a instanceof String || a instanceof Boolean)) {
         if (!Object.is(a.valueOf(), b.valueOf())) return false;
     }
-    memo = memo || { a: new Map(), b: new Map() };
+    memo = memo === undefined ? 1 : typeof memo === 'number' ? memo + 1 : memo;
+    if (typeof memo === 'number' && memo < kDepth) {
+        if (a instanceof Map) return mapEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
+        if (a instanceof Set) return setEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
+        return sameKeys(a, b, strict, memo);
+    }
+    if (typeof memo === 'number') memo = { a: new Map(), b: new Map() };
     const ma = memo.a.get(a), mb = memo.b.get(b);
     if (ma !== undefined && mb !== undefined) return ma === mb;
     const depth = memo.a.size;
@@ -112,4 +120,10 @@ function mapEqual(a, b, strict, memo) {
     return true;
 }
 
-module.exports = { deepEqual: (a, b, strict) => deepEqual(a, b, strict) };
+// Plain data is compared by the engine; -1 when there is something else in it.
+module.exports = {
+    deepEqual(a, b, strict) {
+        const same = native.sameData(a, b, strict);
+        return same >= 0 ? same === 1 : deepEqual(a, b, strict);
+    },
+};

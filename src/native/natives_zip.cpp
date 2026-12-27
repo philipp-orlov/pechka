@@ -41,6 +41,9 @@
 #include <thread>
 #include <vector>
 
+#include <libdeflate.h>
+
+#include "deflate.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -83,7 +86,7 @@ Value bytes(script::Context& ctx, std::string& s)
         Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* p) { delete static_cast<std::string*>(p); }, owned);
         return ctx.newUint8Array(buffer, 0, size);
     }
-    Value u8 = ctx.newUint8Array(s.size());
+    Value u8 = ctx.newUint8ArrayUncleared(s.size());
     if (!s.empty())
         std::memcpy(u8.bytes().data, s.data(), s.size());
     return u8;
@@ -115,12 +118,43 @@ void paramsOf(const Value& v, zip::Options& o)
 /// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
 constexpr std::size_t kCheckApart = std::size_t(4) << 20;
 
-/// `zip::deflate`, with the checksum of a large gzip file made meanwhile. The bytes are the same.
+/// The head of a gzip file, as zlib writes it.
+constexpr std::string_view kGzipHead{"\x1f\x8b\x08\0\0\0\0\0\0\xff", 10};
+
+void appendGzipTail(std::string& out, std::uint32_t check, std::size_t size)
+{
+    for (const std::uint32_t v : {check, std::uint32_t(size)})
+        for (int i = 0; i < 4; ++i)
+            out += char(v >> 8 * i);
+}
+
+/// Up to 64 KB at the usual level, by `deflateSmall`. False: `out` has nothing.
+bool deflateFew(zip::Format format, std::string_view data, std::string& out)
+{
+    if (!kHasDeflate || data.size() < kDeflateLeast || data.size() > kDeflateMost)
+        return false;
+    const auto* const p = reinterpret_cast<const std::uint8_t*>(data.data());
+    const std::string_view packed = deflateSmall(p, data.size());
+    if (packed.empty())
+        return false;
+    out.reserve(packed.size() + 18);
+    out.append(format == zip::Format::Gzip ? kGzipHead : format == zip::Format::Zlib ? "\x78\x9c" : "").append(packed);
+    if (format == zip::Format::Gzip)
+        appendGzipTail(out, zip::crc32(data), data.size());
+    else if (format == zip::Format::Zlib)
+        for (std::uint32_t v = adler32(p, data.size()), i = 0; i < 4; ++i, v <<= 8)
+            out += char(v >> 24);
+    return true;
+}
+
+/// `zip::deflate`: a few bytes by an encoder of our own, and of many the checksum of a gzip file made meanwhile.
 zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, const zip::Options& o)
 {
     const zip::Options usual;
-    if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 ||
-        o.windowBits != usual.windowBits || o.memLevel != usual.memLevel || o.strategy != usual.strategy || !o.params.empty())
+    const bool plain = o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
+    if (plain && (o.level == -1 || o.level == 6) && format <= zip::Format::Raw && deflateFew(format, data, out))
+        return zip::Status::Ok;
+    if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || !plain)
         return zip::deflate(format, data, out, o);
     std::uint32_t check = 0;
     std::thread sum;
@@ -138,10 +172,47 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
         throw;
     }
     sum.join();
-    for (const std::uint32_t v : {check, std::uint32_t(data.size())})
-        for (int i = 0; i < 4; ++i)
-            out += char(v >> 8 * i);
+    appendGzipTail(out, check, data.size());
     return status;
+}
+
+/// The data of a gzip file that has one member, or of a small zlib or raw stream: decoded by a decoder that is kept (a new one makes
+/// the tables of the fixed codes each time, 1.5 us) into the array itself. Undefined: `zip::inflate` is to do it, and has the
+/// messages.
+Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, std::size_t maxOutput)
+{
+    struct Free
+    {
+        void operator()(libdeflate_decompressor* d) const { libdeflate_free_decompressor(d); }
+    };
+    thread_local const std::unique_ptr<libdeflate_decompressor, Free> decoder(libdeflate_alloc_decompressor());
+    std::size_t used = 0, made = 0;
+    if (!decoder || data.size() < 2)
+        return Value::undefined();
+    if (format == zip::Format::Gzip) {
+        if (data.size() < 18)
+            return Value::undefined();
+        std::size_t size = 0;
+        for (int i = 4; i > 0; --i)
+            size = size << 8 | static_cast<unsigned char>(data[data.size() - 5 + std::size_t(i)]);
+        // (Deflate packs at most 1032 bytes into one.)
+        if (!size || size > data.size() * 1032 || (maxOutput && size > maxOutput))
+            return Value::undefined();
+        Value out = ctx.newUint8ArrayUncleared(size);
+        const bool good = libdeflate_gzip_decompress_ex(decoder.get(), data.data(), data.size(), out.bytes().data, size, &used, &made) == LIBDEFLATE_SUCCESS;
+        return good && used == data.size() && made == size ? out : Value::undefined();
+    }
+    constexpr std::size_t kRoom = 65536;
+    if ((format != zip::Format::Zlib && format != zip::Format::Raw) || data.size() > kRoom / 4)
+        return Value::undefined();
+    thread_local const std::unique_ptr<char[]> room(new char[kRoom]);
+    const auto decode = format == zip::Format::Zlib ? libdeflate_zlib_decompress_ex : libdeflate_deflate_decompress_ex;
+    if (decode(decoder.get(), data.data(), data.size(), room.get(), kRoom, &used, &made) != LIBDEFLATE_SUCCESS || (maxOutput && made > maxOutput))
+        return Value::undefined();
+    Value out = ctx.newUint8ArrayUncleared(made);
+    if (made)
+        std::memcpy(out.bytes().data, room.get(), made);
+    return out;
 }
 
 const int kStreamKey = 0;
@@ -817,6 +888,8 @@ void installZipNatives(Runtime& rt, Value& native)
         if (ci.arg(2).isNumber())
             o.maxOutput = std::size_t(ci.arg(2).toDouble());
         paramsOf(ci.arg(3), o);
+        if (Value whole = inflateAtOnce(ctx, zip::Format(ci.arg(0).toInt()), data, o.maxOutput); !whole.isUndefined())
+            return whole;
         const char* message = "";
         const zip::Status st = zip::inflate(zip::Format(ci.arg(0).toInt()), data, out, o, &message);
         if (st == zip::Status::Ok)
@@ -987,7 +1060,9 @@ void installZipNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, n, "crc32", [](CallInfo& ci) -> Value {
         std::string scratch;
-        const std::string_view data = viewOf(ci.arg(0), scratch);
+        if (ci.arg(0).isString())
+            scratch = wellFormedUtf8(ci.arg(0));
+        const std::string_view data = ci.arg(0).isString() ? std::string_view(scratch) : viewOf(ci.arg(0), scratch);
         const std::uint32_t initial = ci.arg(1).isNumber() ? std::uint32_t(ci.arg(1).toDouble()) : 0;
         return Value(double(zip::crc32(data, initial)));
     }, 2);

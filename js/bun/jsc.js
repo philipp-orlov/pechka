@@ -6,7 +6,7 @@ function heapSize(_) { return native.memoryUsage().heapUsed; }
 function collect(_) { native.gc(); return heapSize(); }
 
 function heapStats(_) {
-    const m = native.memoryUsage();
+    const m = native.memoryUsage(true);
     return {
         heapSize: m.heapUsed, heapCapacity: m.heapTotal, extraMemorySize: m.mallocUsed, objectCount: m.liveObjects,
         protectedObjectCount: 0, globalObjectCount: 1, protectedGlobalObjectCount: 1,

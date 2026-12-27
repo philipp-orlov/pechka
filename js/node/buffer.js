@@ -165,17 +165,24 @@ Buffer.concat = function concat(list, totalLength) {
     // Every piece is looked at, also those past a full result (Node's rule). A plain array is measured and joined by the
     // native in one call, with no piece read here.
     if (totalLength === undefined || ((totalLength | 0) === totalLength && totalLength >= 0)) {
-        if (count === 1 && totalLength === undefined) {
-            // One short piece (what a stream with a single chunk gives): its copy, made and filled here in compiled
-            // code, with no call out. (A long one goes on to the native, which writes the bytes once.)
-            const b = list[0];
-            if (b instanceof Uint8Array) {
-                const n = b.length;
-                if (n > 0 && n <= 4096) {
-                    const one = new FastBuffer(n);
-                    one.set(b);
-                    return one;
+        if (count <= 8 && totalLength === undefined) {
+            // A few short pieces: joined here in compiled code, with no call out. (Long ones go on to the native, which
+            // writes the bytes once.)
+            let size = 0, i = 0;
+            for (; i < count; i++) {
+                const b = list[i];
+                if (!(b instanceof Uint8Array)) break;
+                size += b.length;
+            }
+            if (i === count && size > 0 && size <= 4096) {
+                const all = new FastBuffer(size);
+                let at = 0;
+                for (i = 0; i < count; i++) {
+                    const b = list[i];
+                    all.set(b, at);
+                    at += b.length;
                 }
+                return all;
             }
         }
         const out = text.concat(list, count, totalLength, FastBuffer.prototype);

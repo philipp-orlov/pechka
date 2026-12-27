@@ -127,7 +127,7 @@ function hashFn(kind, name, seedBits) {
 }
 
 // As Bun 1.4.5: crc32 goes on from a seed (the crc of what came before); adler32 and cityHash32 take none.
-const crc32 = (data, seed = undefined) => native.zip.crc32(typeof data === 'string' ? Buffer.from(data) : bytesOf(data), seedHalves(seed, 32)[0]);
+const crc32 = (data, seed = undefined) => native.zip.crc32(typeof data === 'string' ? data : bytesOf(data), seedHalves(seed, 32)[0]);
 
 const wyhash = hashFn(0, 'wyhash');
 const hash = function hash(data, seed) { return wyhash(data, seed); };
