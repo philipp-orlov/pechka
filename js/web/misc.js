@@ -10,19 +10,22 @@ function dataCloneError() {
 // What has the prototype of a plain object and is none: not cloned.
 const notPlain = new Set([Math, JSON, Reflect, Atomics, globalThis]);
 const errorKinds = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
-const typedKinds = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
+const typedKinds = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float16Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
 
-const kNone = [];
+const kNone = [], cloneData = native.cloneData;
 function structuredClone(value, options) {
-    if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
-    const transfer = options && options.transfer ? Array.from(options.transfer) : kNone;
-    if (transfer.length === 0) {
-        if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
-            if (typeof value === 'symbol') throw dataCloneError();
-            return value;
-        }
+    if (options === undefined && value !== undefined) {
+        if (typeof value === 'object' ? value === null : typeof value !== 'function' && typeof value !== 'symbol') return value;
         // Plain data all the way down (the usual case) is copied by the engine in one walk.
-        const copy = native.cloneData(value);
+        const copy = cloneData(value);
+        if (copy !== undefined) return copy;
+    } else if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
+    return cloneWhole(value, options);
+}
+function cloneWhole(value, options) {
+    const transfer = options && options.transfer ? Array.from(options.transfer) : kNone;
+    if (transfer.length === 0 && options !== undefined) {
+        const copy = cloneData(value);
         if (copy !== undefined) return copy;
     }
     const memory = new Map();
@@ -67,7 +70,10 @@ function structuredClone(value, options) {
         else if (v instanceof RegExp) out = new RegExp(v.source, v.flags);
         else if (v instanceof ArrayBuffer) {
             if (v.detached) throw dataCloneError();
-            out = v.slice(0);
+            if (v.resizable) {
+                out = new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength });
+                new Uint8Array(out).set(new Uint8Array(v));
+            } else out = v.slice(0);
         } else if (v instanceof SharedArrayBuffer) {
             // Not copied: another buffer on the same memory.
             out = native.worker.shared(native.worker.share(v));
