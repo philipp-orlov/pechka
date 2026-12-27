@@ -8,4 +8,5 @@ via zlib
 Uint8Array Uint8Array Uint8Array
 37 true
 fetch zstd zstd true
+frames 0 true
 exit 0
