@@ -82,17 +82,37 @@ function handleOf(algorithm) {
     return h;
 }
 function digestOf(h, length, encoding) { return textOrBuffer(nc.hashDigest(h, length, formOf(encoding), Buffer.prototype), encoding); }
+/// The digests whose names, as they are here, give a number to `nc.hashOnce` and `nc.macOnce`: a hash or an HMAC of one text
+/// is made, fed and read by one native when its digest is asked for. It gets its handle when more is done with it.
+const kOnce = { __proto__: null, ...(nc.hashOnce && { md5: 1, sha1: 2, sha224: 3, sha256: 4, sha384: 5, sha512: 6 }) };
+function handle(self) {
+    if (self._handle === undefined) {
+        const key = self._key;
+        self._handle = key === undefined ? handleOf(self._name) : macOf(self._name, key);
+        if (self._text !== undefined) nc.hashUpdate(self._handle, self._text);
+        self._once = 0;
+        self._text = self._key = undefined;
+    }
+    return self._handle;
+}
 function finalized() { return makeError(Error, 'ERR_CRYPTO_HASH_FINALIZED', 'Digest already called'); }
 
 function Hash(algorithm, options) {
     if (!(this instanceof Hash)) return new Hash(algorithm, options);
     if (algorithm === kCopy) {
         this._handle = options;
+        this._once = 0;
     } else {
         if (typeof algorithm !== 'string') throw codes.ERR_INVALID_ARG_TYPE('algorithm', 'string', algorithm);
-        const h = handleOf(algorithm);
-        if (h === null) throw new Error('Digest method not supported');
-        this._handle = h;
+        this._name = algorithm;
+        this._once = kOnce[algorithm] ?? 0;
+        if (this._once === 0) {
+            const h = handleOf(algorithm);
+            if (h === null) throw new Error('Digest method not supported');
+            this._handle = h;
+        } else {
+            this._handle = this._text = this._key = undefined;
+        }
         this._outputLength = options && options.outputLength;
     }
     this._done = false;
@@ -101,7 +121,7 @@ Object.setPrototypeOf(Hash.prototype, LazyTransform.prototype);
 Object.setPrototypeOf(Hash, LazyTransform);
 Hash.prototype.copy = function copy(options) {
     if (this._done) throw finalized();
-    const h = new Hash(kCopy, nc.hashCopy(this._handle));
+    const h = new Hash(kCopy, nc.hashCopy(handle(this)));
     h._outputLength = options && options.outputLength !== undefined ? options.outputLength : this._outputLength;
     return h;
 };
@@ -115,12 +135,19 @@ Hash.prototype._flush = function _flush(callback) {
 };
 Hash.prototype.update = function update(data, encoding) {
     if (this._done) throw finalized();
-    nc.hashUpdate(this._handle, typeof data === 'string' && (encoding === undefined || encoding === 'utf8' || encoding === 'utf-8') ? data : toBytes(data, encoding));
+    const plain = typeof data === 'string' && (encoding === undefined || encoding === 'utf8' || encoding === 'utf-8');
+    if (plain && this._once !== 0 && this._text === undefined) {
+        this._text = data;
+        return this;
+    }
+    const bytes = plain ? data : toBytes(data, encoding);
+    nc.hashUpdate(handle(this), bytes);
     return this;
 };
 Hash.prototype.digest = function digest(encoding) {
     if (this._done) throw finalized();
     this._done = true;
+    if (this._once !== 0) return textOrBuffer(nc.hashOnce(this._once, this._text, formOf(encoding), Buffer.prototype), encoding);
     const h = this._handle, out = digestOf(h, this._outputLength, encoding);
     this._handle = undefined;
     spare = h;
@@ -130,11 +157,24 @@ Hash.prototype.digest = function digest(encoding) {
 function Hmac(hmac, key, options) {
     if (!(this instanceof Hmac)) return new Hmac(hmac, key, options);
     if (typeof hmac !== 'string') throw codes.ERR_INVALID_ARG_TYPE('hmac', 'string', hmac);
-    const h = nc.hmac(hmac, keyBytes(key), spareHmac);
-    if (h === spareHmac) spareHmac = undefined;
-    if (h === null) throw makeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${hmac}`);
-    this._handle = h;
+    this._name = hmac;
+    // (The bytes of a key may change before the digest is asked for: they are copied.)
+    const bytes = keyBytes(key), once = kOnce[hmac] ?? 0;
+    this._once = once;
+    if (once === 0) {
+        this._handle = macOf(hmac, bytes);
+    } else {
+        this._handle = this._text = undefined;
+        this._key = typeof bytes === 'string' ? bytes : Buffer.from(bytes);
+    }
     this._done = false;
+}
+/// A new HMAC.
+function macOf(name, key) {
+    const h = nc.hmac(name, key, spareHmac);
+    if (h === spareHmac) spareHmac = undefined;
+    if (h === null) throw makeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${name}`);
+    return h;
 }
 Object.setPrototypeOf(Hmac.prototype, LazyTransform.prototype);
 Object.setPrototypeOf(Hmac, LazyTransform);
@@ -143,6 +183,11 @@ Hmac.prototype.digest = function digest(encoding) {
     // A second digest is empty, as Node gives it.
     if (this._done) return encodeOut(new Uint8Array(0), encoding);
     this._done = true;
+    if (this._once !== 0) {
+        const key = this._key;
+        this._key = undefined;
+        return textOrBuffer(nc.macOnce(this._once, key, this._text, formOf(encoding), Buffer.prototype), encoding);
+    }
     const h = this._handle, out = digestOf(h, undefined, encoding);
     this._handle = undefined;
     spareHmac = h;
@@ -158,6 +203,8 @@ function hash(algorithm, input, outputEncoding = 'hex') {
     if (typeof input !== 'string' && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer))
         throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'input must be a string, ArrayBuffer, ArrayBufferView or Blob');
     if (outputEncoding !== 'buffer' && !Buffer.isEncoding(outputEncoding)) throw makeError(TypeError, 'ERR_INVALID_ARG_VALUE', `Unknown encoding: ${outputEncoding}`);
+    const once = kOnce[algorithm];
+    if (once !== undefined) return textOrBuffer(nc.hashOnce(once, typeof input === 'string' ? input : toBytes(input), formOf(outputEncoding), Buffer.prototype), outputEncoding);
     const h = handleOf(algorithm);
     if (h === null) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `Unsupported algorithm "${algorithm}"`);
     nc.hashUpdate(h, typeof input === 'string' ? input : toBytes(input));
@@ -297,12 +344,15 @@ function argon2(algorithm, parameters, callback) {
 }
 
 // ---- ciphers ----
+const aead = { __proto__: null };  // the names that were used, and whether they have a tag
+let spareCipher;  // a handle that is done, for the next cipher of that kind
 const kTagLengths = [4, 8, 12, 13, 14, 15, 16];
 function cipherInit(self, algorithm, key, iv, decrypt, options) {
     if (typeof algorithm !== 'string') throw codes.ERR_INVALID_ARG_TYPE('cipher', 'string', algorithm);
     let handle;
     try {
-        handle = nc.cipher(algorithm, keyBytes(key), iv === null || iv === undefined ? null : toBytes(iv), decrypt);
+        handle = nc.cipher(algorithm, keyBytes(key), iv === null || iv === undefined ? null : toBytes(iv), decrypt, spareCipher);
+        if (handle === spareCipher) spareCipher = undefined;
     } catch (e) {
         // The native says which of the two does not fit the cipher.
         if (e.message === 'Invalid key length') e.code = 'ERR_CRYPTO_INVALID_KEYLEN';
@@ -312,7 +362,7 @@ function cipherInit(self, algorithm, key, iv, decrypt, options) {
     if (handle === null) throw makeError(Error, 'ERR_CRYPTO_UNKNOWN_CIPHER', 'Unknown cipher');
     self._handle = handle;
     self._decrypt = decrypt;
-    self._aead = /gcm|ccm|ocb|poly1305/i.test(algorithm);
+    self._aead = aead[algorithm] ??= /gcm|ccm|ocb|poly1305/i.test(algorithm);
     self._authTagLength = options && options.authTagLength;
     self._tag = null;
     self._done = false;
@@ -331,7 +381,10 @@ function cipherFinal(outputEncoding) {
         if (this._decrypt && !this._aead) throw makeError(Error, 'ERR_OSSL_BAD_DECRYPT', 'error:1C800064:Provider routines::bad decrypt');
         throw makeError(Error, 'ERR_CRYPTO_INVALID_STATE', this._decrypt ? 'Unsupported state or unable to authenticate data' : 'error:cipher final failed');
     }
-    if (!this._decrypt && this._aead) this._tag = nc.cipherGetTag(this._handle, this._authTagLength || 16);
+    if (!this._aead) {
+        spareCipher = this._handle;
+        this._handle = undefined;
+    } else if (!this._decrypt) this._tag = nc.cipherGetTag(this._handle, this._authTagLength || 16);
     return textOrBuffer(out, outputEncoding);
 }
 function cipherTransform(chunk, encoding, callback) {

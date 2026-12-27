@@ -24,6 +24,7 @@
 
 #include "base/encoding.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "text_codec.hpp"
 
 namespace pechka {
 
@@ -1570,7 +1571,8 @@ std::size_t decodeHexText(std::basic_string_view<C> in, unsigned char* out)
     return i;
 }
 
-/// `in` as lower case hex digits into `out`, two characters (a byte each) for each byte.
+}  // namespace
+
 void encodeHexBytes(std::string_view in, std::uint8_t* out)
 {
     static constexpr char kDigits[] = "0123456789abcdef";
@@ -1604,6 +1606,8 @@ void encodeHexBytes(std::string_view in, std::uint8_t* out)
         out[2 * i + 1] = std::uint8_t(kDigits[b & 15]);
     }
 }
+
+namespace {
 
 #if defined(__aarch64__)
 /// Whole groups of 48 bytes as 64 base64 characters (a byte each); the count of bytes taken.
@@ -1959,7 +1963,8 @@ std::size_t decodeBase64Text(std::basic_string_view<C> in, unsigned char* out)
     return o;
 }
 
-/// `in` as base64 into `out`, which has room for it (base64url: no padding).
+}  // namespace
+
 void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
 {
     const char* alphabet = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -1994,6 +1999,8 @@ void encodeBase64Into(std::string_view in, bool url, std::uint8_t* out)
         }
     }
 }
+
+namespace {
 
 /// A string argument as bytes when it is kept so (`Value::latin1`), else as its UTF-16 units; a value that is no
 /// string as the units of its text, in `owned`.
