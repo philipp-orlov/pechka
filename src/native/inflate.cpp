@@ -581,6 +581,9 @@ Inflated Decoder::run(const std::uint8_t* const data, const std::size_t size, st
                     more = false;
                     break;
                 }
+                // (`steps` looks at the ends only after a round. Codes that the table does not have can come one after another.)
+                if (in > inStop || out > by.outStop)
+                    break;
                 now_ = {in, out, held, count, pending};
             }
         }

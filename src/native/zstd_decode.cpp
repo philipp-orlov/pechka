@@ -841,8 +841,8 @@ Head headOf(const Byte* data, std::size_t size) noexcept
         return {};
     const unsigned d = data[4], single = d >> 5 & 1, dictionary = d & 3, kind = d >> 6;
     const std::size_t bytes = kind == 0 ? single : std::size_t(1) << kind, at = 5 + (single ? 0 : 1);
-    // (No dictionary, and the size of the content is there.)
-    if ((d & 8) || dictionary || !bytes || size < at + bytes + 3)
+    // (No dictionary, the size of the content is there, and no window is past the 2 GB that libzstd takes.)
+    if ((d & 8) || dictionary || !bytes || size < at + bytes + 3 || (!single && data[5] >> 3 > 21))
         return {};
     Head h{at + bytes, 0, (d & 4) != 0};
     std::memcpy(&h.content, data + at, bytes);
