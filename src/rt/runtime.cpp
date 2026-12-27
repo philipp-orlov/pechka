@@ -54,7 +54,7 @@ std::int64_t monotonicNs()
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-script::Context::Options contextOptions()
+script::Context::Options contextOptions(bool worker)
 {
     script::Context::Options o;
     o.threadSafe = false;
@@ -64,15 +64,16 @@ script::Context::Options contextOptions()
     // An error's `stack` is a property of its own, as in Bun and Node (the engine's default is the accessor of the
     // proposal): programs list it with getOwnPropertyNames and store values to it that are no strings.
     o.ownErrorStack = true;
-    // Garbage waits for a collection: a small budget keeps a small program small. (It grows where collections are dear.)
-    o.gcThreshold = std::size_t(4) << 20;
+    // Garbage waits for a collection: a small budget keeps a small program small, and a program of many workers has one for each.
+    // (It grows where collections are dear.)
+    o.gcThreshold = std::size_t(worker ? 1 : 4) << 20;
     return o;
 }
 
 }  // namespace
 
 Runtime::Runtime(Options options)
-    : options_(std::move(options)), ctx_(contextOptions()), startNs_(monotonicNs())
+    : options_(std::move(options)), ctx_(contextOptions(isWorker())), startNs_(monotonicNs())
 {
     ctx_.setUnhandledRejectionHandler(
         [this](const script::Value& reason, const script::Value& promise) { rejections_.emplace_back(reason, promise); });
