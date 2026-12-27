@@ -2,6 +2,9 @@
 'use strict';
 
 const text = native.text;
+// Functions of the engine for few bytes and short ASCII text: compiled code calls them with nothing around it. They give
+// undefined for anything else.
+const few = native.few;
 const { codes } = require('internal/errors');
 
 const kMaxLength = 2 ** 32;
@@ -36,6 +39,8 @@ function encodingOrThrow(enc) {
 }
 
 class FastBuffer extends Uint8Array {}
+const bufferProto = FastBuffer.prototype;
+const make = (size) => few.make(size, bufferProto) ?? new FastBuffer(size);
 
 // The bytes of a string, as a Buffer that the native makes: one object, with its bytes to itself.
 function encodeString(string, enc) {
@@ -71,24 +76,24 @@ function checkSize(size) {
 
 Buffer.alloc = function alloc(size, fill, encoding) {
     checkSize(size);
-    const b = new FastBuffer(size);
+    const b = make(size);
     if (fill !== undefined && fill !== 0 && size > 0) b.fill(fill, 0, size, encoding);
     return b;
 };
 // Each buffer has its bytes to itself, as in Bun: no slab that small buffers share (Node's pool). A view over a slab
 // costs more to make here than a buffer of its own, and keeps the slab alive.
-Buffer.allocUnsafe = function allocUnsafe(size) { checkSize(size); return new FastBuffer(size); };
-Buffer.allocUnsafeSlow = function allocUnsafeSlow(size) { checkSize(size); return new FastBuffer(size); };
+Buffer.allocUnsafe = function allocUnsafe(size) { checkSize(size); return make(size); };
+Buffer.allocUnsafeSlow = function allocUnsafeSlow(size) { checkSize(size); return make(size); };
 
 Buffer.from = function from(value, encodingOrOffset, length) {
     if (typeof value === 'string') {
-        if (encodingOrOffset === undefined) return text.encodeUtf8(value, FastBuffer.prototype);
+        if (encodingOrOffset === undefined || encodingOrOffset === 'utf8') return few.encode(value, bufferProto) ?? text.encodeUtf8(value, bufferProto);
         return encodeString(value, encodingOrThrow(encodingOrOffset));
     }
     if (typeof value === 'object' && value !== null) {
         // The two usual kinds first: bytes, and an array as it is made.
         if (value instanceof Uint8Array) {
-            const b = new FastBuffer(value.length);
+            const b = make(value.length);
             b.set(value);
             return b;
         }
@@ -119,7 +124,7 @@ Buffer.from = function from(value, encodingOrOffset, length) {
 const objectValueOf = Object.prototype.valueOf;
 function fromArrayLike(a) {
     const n = a.length >>> 0;
-    const b = new FastBuffer(n);
+    const b = make(n);
     for (let i = 0; i < n; i++) b[i] = a[i] & 255;
     return b;
 }
@@ -131,9 +136,9 @@ Buffer.byteLength = function byteLength(string, encoding) {
         if (ArrayBuffer.isView(string) || string instanceof ArrayBuffer) return string.byteLength;
         throw codes.ERR_INVALID_ARG_TYPE('string', 'string or an instance of Buffer or ArrayBuffer', string);
     }
-    const enc = normalizeEncoding(encoding) || 'utf8';
+    const enc = encoding === undefined ? 'utf8' : normalizeEncoding(encoding) || 'utf8';
     switch (enc) {
-        case 'utf8': return text.byteLengthUtf8(string);
+        case 'utf8': return few.size(string) ?? text.byteLengthUtf8(string);
         case 'ascii': case 'latin1': return string.length;
         case 'utf16le': return string.length * 2;
         case 'hex': return string.length >>> 1;
@@ -175,7 +180,7 @@ Buffer.concat = function concat(list, totalLength) {
                 size += b.length;
             }
             if (i === count && size > 0 && size <= 4096) {
-                const all = new FastBuffer(size);
+                const all = make(size);
                 let at = 0;
                 for (i = 0; i < count; i++) {
                     const b = list[i];
@@ -219,14 +224,15 @@ Buffer.copyBytesFrom = function copyBytesFrom(view, offset = 0, length) {
 
 const proto = FastBuffer.prototype;
 
+const decode = (b, start, end) => few.text(b, start, end) ?? text.decodeUtf8(b, start, end, false, false);
 proto.toString = function toString(encoding, start, end) {
-    if (encoding === undefined && start === undefined && end === undefined) return text.decodeUtf8(this, 0, this.length, false, false);
+    if (encoding === undefined && start === undefined && end === undefined) return decode(this, 0, this.length);
     const len = this.length;
     start = start === undefined || start < 0 ? 0 : start | 0;
     end = end === undefined || end > len ? len : end | 0;
     if (end <= start) return '';
     // The usual names as they are usually spelled, before any is looked up.
-    if (encoding === 'utf8' || encoding === undefined) return text.decodeUtf8(this, start, end, false, false);
+    if (encoding === 'utf8' || encoding === undefined) return decode(this, start, end);
     if (encoding === 'hex') return text.encodeHex(this, start, end);
     if (encoding === 'base64') return text.encodeBase64(this, start, end, false);
     const enc = encodingOrThrow(encoding);
@@ -309,7 +315,8 @@ proto.subarray = function subarray(start, end) {
     else if ((end | 0) !== end) end = adjustOffset(end, len);
     else if (end < 0) { end += len; if (end < 0) end = 0; }
     else if (end > len) end = len;
-    return new FastBuffer(this.buffer, this.byteOffset + start, end > start ? end - start : 0);
+    const n = end > start ? end - start : 0;
+    return few.view(this, start, n, bufferProto) ?? new FastBuffer(this.buffer, this.byteOffset + start, n);
 };
 proto.write = function write(string, offset, length, encoding) {
     if (typeof string !== 'string') throw codes.ERR_INVALID_ARG_TYPE('argument', 'string', string);
@@ -320,6 +327,8 @@ proto.write = function write(string, offset, length, encoding) {
     if (length === undefined || length > room) length = room;
     const enc = encodingOrThrow(encoding);
     if (enc === 'utf8') {
+        const n = few.write(string, this, offset, length);
+        if (n !== undefined) return n;
         const r = text.encodeUtf8Into(string, this, offset, length);
         return typeof r === 'number' ? r : r[1];
     }
@@ -374,6 +383,10 @@ function indexOfImpl(buf, value, byteOffset, encoding, last) {
         const near = bytes ? Math.min(i + 16, len) : len;
         for (; i < near; i++) if (buf[i] === value) return i;
         return i < len ? text.indexOfBytes(buf, value, i, false) : -1;
+    }
+    if (!last && from >= 0 && (encoding === undefined || encoding === 'utf8')) {
+        const at = few.find(buf, value, from);
+        if (at !== undefined) return at;
     }
     const needle = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
     const n = needle.length;

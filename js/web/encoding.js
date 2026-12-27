@@ -2,12 +2,16 @@
 'use strict';
 
 const text = native.text;
+const few = native.few;  // functions of the engine for short ASCII text: undefined for any other
+const bytesProto = Uint8Array.prototype;
 
 class TextEncoder {
     get encoding() { return 'utf-8'; }
-    encode(input = '') { return text.encodeUtf8(String(input)); }
+    encode(input = '') { return few.encode(input, bytesProto) ?? text.encodeUtf8(String(input)); }
     encodeInto(source, destination) {
         const s = String(source);
+        const n = few.write(s, destination, 0, destination.length);
+        if (n !== undefined) return { read: n, written: n };
         const r = text.encodeUtf8Into(s, destination, 0);
         return typeof r === 'number' ? { read: s.length, written: r } : { read: r[0], written: r[1] };
     }
@@ -50,6 +54,10 @@ class TextDecoder {
     get fatal() { return this._fatal; }
     get ignoreBOM() { return this._ignoreBOM; }
     decode(input, options) {
+        if (options === undefined && this._pending === null && this._encoding === 'utf-8' && input instanceof Uint8Array) {
+            const s = few.text(input, 0, input.length);
+            if (s !== undefined) { this._bomSeen = false; return s; }
+        }
         const stream = !!(options && options.stream);
         let bytes = bytesOf(input);
         if (this._pending && this._pending.length) {

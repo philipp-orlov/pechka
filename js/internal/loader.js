@@ -1230,14 +1230,14 @@ function link(m) {
             Object.defineProperty(m.ns, e.name, { get: () => namespaceOf(dep), enumerable: true, configurable: true });
         } else {
             const name = e.importName;
-            Object.defineProperty(m.ns, e.name, { get: () => namespaceOf(dep)[name], enumerable: true, configurable: true });
+            Object.defineProperty(m.ns, e.name, { get: () => (dep.ns || namespaceOf(dep))[name], enumerable: true, configurable: true });
         }
     }
     for (const s of info.stars) {
         const dep = m.deps[s];
         for (const name of exportNames(dep, new Set())) {
             if (name === 'default' || Object.prototype.hasOwnProperty.call(m.ns, name)) continue;
-            Object.defineProperty(m.ns, name, { get: () => namespaceOf(dep)[name], enumerable: true, configurable: true });
+            Object.defineProperty(m.ns, name, { get: () => (dep.ns || namespaceOf(dep))[name], enumerable: true, configurable: true });
         }
     }
 }
