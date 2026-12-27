@@ -622,7 +622,8 @@ bool Decoder::sequences(const Byte* data, std::size_t size, unsigned count, cons
     const auto copy = [&] __attribute__((always_inline)) {
         const std::uint64_t literal = now->literals, match = now->match, distance = now->distance;
         Byte* const mid = out + literal;
-        if (literal > kLiterals || distance < 16 || distance > std::uint64_t(mid - begin) || out >= outMost) [[unlikely]] {
+        // (A match of 2 KB or more is copied at once too.)
+        if ((literal | match >> 6) > kLiterals || distance < 16 || distance > std::uint64_t(mid - begin) || out >= outMost) [[unlikely]] {
             if (std::ptrdiff_t(literal) > litEnd - lits || std::uint64_t(end - out) < literal + match || distance == 0 || distance > std::uint64_t(mid - begin))
                 return false;
             std::memcpy(out, lits, literal);
