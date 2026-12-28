@@ -197,6 +197,8 @@ add_library(pechka_rt STATIC
     src/native/kdf.cpp
     src/native/natives_zip.cpp
     src/native/natives_html.cpp
+    src/native/markdown.cpp
+    src/native/markdown_ansi.cpp
     src/native/text_width.cpp
     src/native/html_rewriter.cpp
     src/native/legacy_text.cpp
