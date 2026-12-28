@@ -197,11 +197,20 @@ bool hkdfOf(Span key, Span salt, Span info, unsigned char* out, std::size_t size
 
 // ---- scrypt (RFC 7914) ----
 
+// (The sixteen words stay in registers from block to block: a vector of words that were just written one by one waits for all of them.)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("no-tree-vectorize", "no-tree-slp-vectorize")
+#define PECHKA_EACH_WORD _Pragma("GCC unroll 16") for (int i = 0; i < 16; ++i)
+#else
+#define PECHKA_EACH_WORD for (int i = 0; i < 16; ++i)
+#endif
+
 /// Salsa20/8 of `x` ^ `in`, which stays in `x`.
 inline void salsa(std::uint32_t* x, const std::uint32_t* in)
 {
     std::uint32_t s[16];
-    for (int i = 0; i < 16; ++i)
+    PECHKA_EACH_WORD
         s[i] = x[i] ^= in[i];
     const auto quarter = [&s](int a, int b, int c, int d) {
         s[b] ^= std::rotl(s[a] + s[d], 7);
@@ -219,7 +228,7 @@ inline void salsa(std::uint32_t* x, const std::uint32_t* in)
         quarter(10, 11, 8, 9);
         quarter(15, 12, 13, 14);
     }
-    for (int i = 0; i < 16; ++i)
+    PECHKA_EACH_WORD
         x[i] += s[i];
 }
 
@@ -228,17 +237,24 @@ void mixBlocks(const std::uint32_t* in, const std::uint32_t* other, std::uint32_
 {
     std::uint32_t x[16];
     const std::uint32_t* const last = in + 32 * r - 16;
-    for (int i = 0; i < 16; ++i)
+    PECHKA_EACH_WORD
         x[i] = other ? last[i] ^ other[32 * r - 16 + i] : last[i];
     for (std::size_t b = 0; b < 2 * r; ++b) {
         if (other) {
-            for (int i = 0; i < 16; ++i)
+            PECHKA_EACH_WORD
                 x[i] ^= other[16 * b + i];
         }
         salsa(x, in + 16 * b);
-        std::memcpy(out + 16 * (b / 2 + (b & 1) * r), x, sizeof x);
+        std::uint32_t* const to = out + 16 * (b / 2 + (b & 1) * r);
+        PECHKA_EACH_WORD
+            to[i] = x[i];
     }
 }
+
+#undef PECHKA_EACH_WORD
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 
 /// Memory for `bytes`, in large pages where the system has them: the second half of the work reads all over it.
 struct Pages
@@ -253,6 +269,11 @@ struct Pages
 #ifdef __linux__
         if (data && align == large)
             ::madvise(data, (n + align - 1) / align * align, MADV_HUGEPAGE);
+#ifdef MADV_POPULATE_WRITE
+        // (All the small pages at once, which takes a third of what one after another does.)
+        else if (const auto at = (reinterpret_cast<std::uintptr_t>(data) + 4095) & ~std::uintptr_t(4095); data && n >= 65536)
+            ::madvise(reinterpret_cast<void*>(at), (reinterpret_cast<std::uintptr_t>(data) + n - at) & ~std::size_t(4095), MADV_POPULATE_WRITE);
+#endif
 #endif
     }
     ~Pages()

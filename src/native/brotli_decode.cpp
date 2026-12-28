@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <new>
+#include <utility>
 #include <vector>
 
 #include "brotli_tables.hpp"
@@ -121,9 +122,9 @@ private:
     bool inTail_ = false;
 };
 
-/// The next symbol of a code, of which the bits are there.
+/// The place of the next symbol of a code, of which the bits are there.
 template <unsigned Root>
-inline unsigned symbol(Bits& in, const Entry* table) noexcept
+inline Entry next(Bits& in, const Entry* table) noexcept
 {
     Entry e = table[in.peek() & ((1u << Root) - 1)];
     if (e & kLonger) [[unlikely]] {
@@ -131,8 +132,10 @@ inline unsigned symbol(Bits& in, const Entry* table) noexcept
         e = table[(e >> 16) + (in.peek() & ((1u << (e >> 8 & 15)) - 1))];
     }
     in.drop(e);
-    return e >> 16;
+    return e;
 }
+template <unsigned Root>
+inline unsigned symbol(Bits& in, const Entry* table) noexcept { return next<Root>(in, table) >> 16; }
 
 /// The next code after `key` of `n` bits, both with their first bit lowest.
 inline std::uint32_t after(std::uint32_t key, unsigned n) noexcept
@@ -173,11 +176,20 @@ constexpr auto kTurned = [] {
     return all;
 }();
 
-/// Appends the table of a code, which is whole. (So its codes fill it, and none is too long.)
-void build(std::vector<Entry>& to, const Used& used, unsigned root)
+/// The place of a table for a code of `n` bits, from what `all` has for its symbol; and the one for longer codes.
+constexpr Entry placeOf(Entry said, unsigned n) noexcept { return said | n; }
+constexpr Wide placeOf(Wide said, unsigned n) noexcept { return said + (n << 8 | n); }
+template <typename T>
+constexpr T longer(std::size_t sub, unsigned wide) noexcept { return T(sub) << (sizeof(T) == 8 ? 32 : 16) | wide << 8 | kLonger; }
+
+/// Appends the table of a code, which is whole. (So its codes fill it, and none is too long.) `all`: what the places say of each
+/// symbol, or none: the symbol.
+template <typename T>
+void build(std::vector<T>& to, const Used& used, unsigned root, const T* all = nullptr)
 {
     const std::uint16_t* const counts = used.counts;
-    std::uint16_t starts[16], sorted[kCommands];
+    std::uint16_t starts[16];
+    T sorted[kCommands];
     unsigned sum = 0;
     for (unsigned n = 1; n < 16; ++n) {
         starts[n] = std::uint16_t(sum);
@@ -185,22 +197,22 @@ void build(std::vector<Entry>& to, const Used& used, unsigned root)
     }
     for (unsigned i = 0; i < used.size; ++i) {
         const auto [symbol, many, length] = used.list[i];
-        std::uint16_t* const to = sorted + starts[length];
+        T* const to = sorted + starts[length];
         starts[length] = std::uint16_t(starts[length] + many);
         for (unsigned k = 0; k < many; ++k)
-            to[k] = std::uint16_t(symbol + k);
+            to[k] = all ? all[symbol + k] : T(entry(symbol + k, 0));
     }
     const std::size_t base = to.size();
     to.resize(base + (std::size_t(1) << root));
-    Entry* table = to.data() + base;
+    T* table = to.data() + base;
     std::uint32_t key = 0;
     unsigned next = 0;
     // (A table of n bits is twice the one of n - 1, and the codes of n bits are where that had none.)
     for (unsigned n = 1; n <= root; ++n) {
         const std::size_t half = std::size_t(1) << (n - 1);
-        std::memcpy(table + half, table, half * sizeof(Entry));
+        std::memcpy(table + half, table, half * sizeof(T));
         for (unsigned k = counts[n]; k; --k) {
-            table[key] = entry(sorted[next++], n);
+            table[key] = placeOf(sorted[next++], n);
             key = after(key, n);
         }
     }
@@ -221,7 +233,7 @@ void build(std::vector<Entry>& to, const Used& used, unsigned root)
         const std::size_t sub = to.size() - base;
         to.resize(to.size() + (std::size_t(1) << wide));
         table = to.data() + base;
-        table[key] = Entry(sub) << 16 | wide << 8 | kLonger;
+        table[key] = longer<T>(sub, wide);
         const std::uint16_t* const place = kTurned.data() + (std::size_t(1) << wide);
         for (unsigned at = 0; at < 1u << wide;) {
             for (; k == counts[n]; k = 0)
@@ -231,10 +243,10 @@ void build(std::vector<Entry>& to, const Used& used, unsigned root)
             k += some;
             if (many == 1)
                 for (const unsigned end = at + some; at < end; ++at)
-                    table[sub + place[at]] = entry(sorted[next++], n - root);
+                    table[sub + place[at]] = placeOf(sorted[next++], n - root);
             else
                 for (const unsigned end = at + some * many; at < end;) {
-                    const Entry e = entry(sorted[next++], n - root);
+                    const T e = placeOf(sorted[next++], n - root);
                     for (unsigned i = 0; i < many; ++i)
                         table[sub + place[at++]] = e;
                 }
@@ -244,12 +256,13 @@ void build(std::vector<Entry>& to, const Used& used, unsigned root)
 }
 
 /// Reads a prefix code (section 3.4 and 3.5) and appends its table. False: a fault.
-bool readCode(Bits& in, std::vector<Entry>& to, unsigned alphabet, unsigned root)
+template <typename T>
+bool readCode(Bits& in, std::vector<T>& to, unsigned alphabet, unsigned root, const T* all = nullptr)
 {
     in.fill();
     Used used;
     const unsigned skip = in.take(2);
-    const auto only = [&](unsigned s) { to.insert(to.end(), std::size_t(1) << root, entry(s, 0)); };
+    const auto only = [&](unsigned s) { to.insert(to.end(), std::size_t(1) << root, all ? all[s] : T(entry(s, 0))); };
     if (skip == 1) {
         unsigned width = 0;
         while ((alphabet - 1) >> width)
@@ -278,7 +291,7 @@ bool readCode(Bits& in, std::vector<Entry>& to, unsigned alphabet, unsigned root
             for (auto l = from; l < end; ++l)
                 used.add(s[l - lengths], length);
         }
-        build(to, used, root);
+        build(to, used, root, all);
         return true;
     }
     std::uint8_t first[18] = {};
@@ -307,7 +320,7 @@ bool readCode(Bits& in, std::vector<Entry>& to, unsigned alphabet, unsigned root
         for (unsigned i = 0; i < 18; ++i)
             if (first[i])
                 used.add(i, first[i]);
-        build(small, used, kSmallRoot);
+        build<Entry>(small, used, kSmallRoot);
         used.size = 0;
         std::fill_n(used.counts, 16, std::uint16_t(0));
     }
@@ -346,7 +359,7 @@ bool readCode(Bits& in, std::vector<Entry>& to, unsigned alphabet, unsigned root
     }
     if (room != 0)
         return false;
-    build(to, used, root);
+    build(to, used, root, all);
     return true;
 }
 
@@ -473,8 +486,10 @@ inline void again(std::uint8_t* to, std::size_t back, std::size_t n) noexcept
         do {
             std::memcpy(to, from, 16);
             std::memcpy(to + 16, from + 16, 16);
-            to += 32;
-            from += 32;
+            std::memcpy(to + 32, from + 32, 16);
+            std::memcpy(to + 48, from + 48, 16);
+            to += 64;
+            from += 64;
         } while (to < end);
         return;
     }
@@ -492,11 +507,25 @@ inline void again(std::uint8_t* to, std::size_t back, std::size_t n) noexcept
         std::memcpy(to + i, to + i - whole, 16);
 }
 
+/// The literals, and what each is as the context of the next one, from bit 8 on, and of the one after that, from bit 24 on.
+const Entry* contextsOf(unsigned mode) noexcept
+{
+    static const auto all = [] {
+        std::array<Entry, 1024> to;
+        for (unsigned i = 0; i < 1024; ++i) {
+            const std::uint8_t* const of = _kBrotliContextLookupTable + ((i >> 8) << 9) + (i & 255);
+            to[i] = Entry(of[0]) << 8 | Entry(of[256]) << 24 | entry(i & 255, 0);
+        }
+        return to;
+    }();
+    return all.data() + (mode << 8);
+}
+
 /// What a part is read by. A thread keeps it, as few bytes are read faster than it is made.
 struct Tables
 {
     std::vector<std::uint8_t> modes_, literalMap_, distanceMap_;
-    std::vector<Entry> table_, literals_;
+    std::vector<Entry> literals_;
     std::vector<Wide> commands_, distances_;
     std::vector<std::uint32_t> literalAt_, commandAt_, distanceAt_;
 };
@@ -608,13 +637,9 @@ private:
         const unsigned distances = 16 + direct + (48u << postfix);
         // (Small tables for a few commands: they take longer to make than to read.)
         const bool few = size < 4096;
-        if (!trees(literalAt_, literalTrees, 256, kLiteralRoot))
-            return false;
-        literals_.swap(table_);
-        if (!trees(commandAt_, blocks_[1].types, kCommands, few ? 7 : 9))
-            return false;
-        widen(commands_, kAll.data());
-        if (!trees(distanceAt_, distanceTrees, distances, few ? 6 : 8) || in_.over())
+        // (Their places say what the literals are as contexts, if that is one thing for all blocks.)
+        told_ = literalTrees > 1 && std::count(modes_.begin(), modes_.end(), modes_[0]) == std::ptrdiff_t(modes_.size());
+        if (!trees(literals_, literalAt_, literalTrees, 256, kLiteralRoot, told_ ? contextsOf(modes_[0]) : nullptr) || !trees(commands_, commandAt_, blocks_[1].types, kCommands, few ? 7 : 9, kAll.data()))
             return false;
         Wide all[16 + 120 + 384];
         for (unsigned d = 0; d < 16; ++d)
@@ -627,29 +652,20 @@ private:
             const unsigned v = d - 16 - direct, high = v >> postfix, rest = v & ((1u << postfix) - 1), bits = 1 + (high >> 1);
             all[d] = Wide(((((2 + (high & 1)) << bits) - 4) << postfix) + rest + direct + 1) << 32 | bits << 12 | bits;
         }
-        widen(distances_, all);
+        if (!trees(distances_, distanceAt_, distanceTrees, distances, few ? 6 : 8, all) || in_.over())
+            return false;
         return few ? body<7, 6>(size, postfix) : body<9, 8>(size, postfix);
     }
 
-    /// `table_` with all that its symbols say.
-    void widen(std::vector<Wide>& to, const Wide* all)
+    /// Reads `n` codes: their tables one after another in `to`, each from its place in `at` on.
+    template <typename T>
+    bool trees(std::vector<T>& to, std::vector<std::uint32_t>& at, unsigned n, unsigned alphabet, unsigned root, const T* all)
     {
-        to.resize(table_.size());
-        for (std::size_t i = 0; i < table_.size(); ++i) {
-            const Entry e = table_[i];
-            const unsigned bits = e & 63;
-            to[i] = e & kLonger ? Wide(e >> 16) << 32 | (e & 0xFFFF) : all[e >> 16] + (bits << 8 | bits);
-        }
-    }
-
-    /// Reads `n` codes: their tables one after another in `table_`, each from its place in `at` on.
-    bool trees(std::vector<std::uint32_t>& at, unsigned n, unsigned alphabet, unsigned root)
-    {
-        table_.clear();
+        to.clear();
         at.clear();
         for (unsigned i = 0; i < n; ++i) {
-            at.push_back(std::uint32_t(table_.size()));
-            if (!readCode(in_, table_, alphabet, root))
+            at.push_back(std::uint32_t(to.size()));
+            if (!readCode(in_, to, alphabet, root, all))
                 return false;
         }
         return true;
@@ -679,6 +695,7 @@ private:
         std::uint32_t literalsLeft = blocks_[0].left, commandsLeft = blocks_[1].left, distancesLeft = blocks_[2].left;
         std::size_t last0 = last_[0], last1 = last_[1], last2 = last_[2], last3 = last_[3];
         literalType();
+        const bool told = told_;
         bool same = same_;
         const std::uint8_t* context = context_;
         const Entry* const* const of = of_;
@@ -776,6 +793,25 @@ private:
                         continue;
                     }
                     unsigned p1 = to > begin ? to[-1] : 0, p2 = to > begin + 1 ? to[-2] : 0;
+                    if (told) [[likely]] {
+                        unsigned c1 = context[p1], c2 = context[256 + p1], before = context[256 + p2];
+                        const auto one = [&] {
+                            const Entry e = pechka::next<kLiteralRoot>(in, of[c1 | before]);
+                            before = std::exchange(c2, e >> 24);
+                            c1 = e >> 8 & 63;
+                            *to++ = std::uint8_t(e >> 16);
+                        };
+                        for (; n >= 3; n -= 3) {
+                            in.fill();
+                            one();
+                            one();
+                            one();
+                        }
+                        in.fill();
+                        for (; n; --n)
+                            one();
+                        continue;
+                    }
                     const auto one = [&] {
                         const unsigned v = symbol<kLiteralRoot>(in, of[context[p1] | context[256 + p2]]);
                         p2 = p1;
@@ -874,7 +910,7 @@ private:
     std::size_t last_[4] = {4, 11, 15, 16};  ///< the last distances, the newest first
     Blocks blocks_[3];
     const Entry* of_[64];
-    bool same_ = true;
+    bool same_ = true, told_ = false;
     const std::uint8_t* context_ = nullptr;
 };
 

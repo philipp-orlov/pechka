@@ -1,0 +1,19 @@
+/up ["socket true","upgrade 101 Switching Protocols echo 1, 2 1.1 true head head bytes true true 8","close","data echo:hello","socket close"]
+/early ["socket true","continue","information 100 ","information 103 </a>","upgrade 101 Switching Protocols echo undefined 1.1 true head  true true 4","close","data echo:hello","socket close"]
+/no ["socket true","response 400 Bad Request b","end no it true","close"]
+/chunked ["socket true","response 200 OK undefined","end abcdefg true","close"]
+/close ["socket true","response 200 OK undefined","end until the end true","close"]
+/empty ["socket true","response 204 No Content undefined","end  true","close"]
+/bad ["socket true","error HPE_INVALID_CONSTANT Parse Error: Expected HTTP/, RTSP/ or ICE/","close"]
+/gone ["socket true","error ECONNRESET socket hang up","close"]
+/up ["socket true","close"]
+createConnection true undefined
+/up ["socket true","upgrade 101 Switching Protocols echo 1, 2 1.1 true head head bytes true true 8","close","data echo:hello","socket close"]
+||connection: upgrade|upgrade: echo|x-mine: yes
+/up ["socket true","error ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1","close"]
+destroyed mine
+closed true
+tls 101 head bytes true true
+echo:x
+tls UNABLE_TO_VERIFY_LEAF_SIGNATURE
+exit 0

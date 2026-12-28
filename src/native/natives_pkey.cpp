@@ -274,6 +274,12 @@ struct GenerateJob
             made = keys::generate(*known);
             return;
         }
+#if PECHKA_CURVE25519
+        if (type == "ed25519" || type == "x25519") {
+            made = keys::generate(type == "ed25519" ? EVP_PKEY_ED25519 : EVP_PKEY_X25519);
+            return;
+        }
+#endif
         const char* name = type == "rsa" ? "RSA" : type == "rsa-pss" ? "RSA-PSS" : type == "ec" ? "EC" : type == "ed25519" ? "ED25519"
                          : type == "x25519" ? "X25519" : type == "ed448" ? "ED448" : type == "x448" ? "X448" : type == "dsa" ? "DSA"
                          : type == "dh" ? "DH" : nullptr;
@@ -408,7 +414,16 @@ Value keyOfParams(script::Context& ctx, const std::string& type, const Value& o)
         // A private number out of the curve's range, or one that does not give the public point, is refused.
         BIGNUM* const d = BN_bin2bn(reinterpret_cast<const unsigned char*>(numbers.v[1].data()), int(numbers.v[1].size()), nullptr);
         own = EC_POINT_new(group);
-        const bool ok = numbers.v[1].size() <= size && BN_cmp(d, EC_GROUP_get0_order(group)) < 0 && EC_POINT_mul(group, own, d, nullptr, nullptr, nullptr) == 1;
+        bool ok = numbers.v[1].size() <= size && BN_cmp(d, EC_GROUP_get0_order(group)) < 0;
+#if PECHKA_P384
+        if (std::uint8_t number[48], point[97]; ok && numbers.curve->nid == NID_secp384r1) {
+            BN_bn2binpad(d, number, sizeof number);
+            point[0] = 4;
+            ok = p384::publicOf(point + 1, number) && EC_POINT_oct2point(group, own, point, sizeof point, nullptr) == 1;
+            OPENSSL_cleanse(number, sizeof number);
+        } else
+#endif
+            ok = ok && EC_POINT_mul(group, own, d, nullptr, nullptr, nullptr) == 1;
         BN_clear_free(d);
         if (!ok) {
             EC_POINT_free(own);
@@ -442,6 +457,7 @@ struct CurveDigest
             size = 0;
     }
 };
+const std::uint8_t* bytesOf(const std::string& s) { return reinterpret_cast<const std::uint8_t*>(s.data()); }
 /// A key's DER as PEM.
 Value pemValue(script::Context& ctx, int form, const std::string& der)
 {
@@ -815,6 +831,12 @@ void installPkeyNatives(Runtime& rt, Value& native)
             const int id = type == "ed25519" ? EVP_PKEY_ED25519 : type == "x25519" ? EVP_PKEY_X25519 : type == "ed448" ? EVP_PKEY_ED448 : EVP_PKEY_X448;
             const Value priv = o.get("priv");
             const Bytes raw(priv.isNullish() ? o.get("pub") : priv);
+            if (raw.size == 32 && (id == EVP_PKEY_ED25519 || id == EVP_PKEY_X25519)) {
+                keys::Numbers numbers;
+                numbers.type = id;
+                numbers.v[priv.isNullish() ? 0 : 1].assign(reinterpret_cast<const char*>(raw.data), raw.size);
+                return keyValue(ctx, materialOf(std::move(numbers)), !priv.isNullish());
+            }
             EVP_PKEY* pkey = priv.isNullish() ? EVP_PKEY_new_raw_public_key(id, nullptr, raw.data, raw.size)
                                               : EVP_PKEY_new_raw_private_key(id, nullptr, raw.data, raw.size);
             return keyValue(ctx, pkey, !priv.isNullish());
@@ -920,6 +942,17 @@ void installPkeyNatives(Runtime& rt, Value& native)
         const Bytes data(ci.arg(2));
         ERR_clear_error();
         if (CurveDigest digest(k, ci.arg(1), data); digest.size && k->priv) {
+#if PECHKA_P384
+            if (k->m->numbers.curve->nid == NID_secp384r1) {
+                unsigned char raw[96];
+                std::vector<unsigned char> der;
+                if (!p384::sign(raw, digest.bytes, digest.size, bytesOf(k->m->numbers.v[1])))
+                    return Value::null();
+                if (ci.arg(5).toBool())
+                    return bytesValue(ctx, raw, sizeof raw);
+                return p1363ToDer(raw, sizeof raw, 48, der) ? bytesValue(ctx, der.data(), der.size()) : Value::null();
+            }
+#endif
             ECDSA_SIG* const sig = ECDSA_do_sign(digest.bytes, int(digest.size), k->m->ec);
             if (!sig)
                 return Value::null();
@@ -934,6 +967,14 @@ void installPkeyNatives(Runtime& rt, Value& native)
             ECDSA_SIG_free(sig);
             return bytesValue(ctx, out, std::size_t(len));
         }
+#if PECHKA_CURVE25519
+        if (k->priv && k->m->type() == EVP_PKEY_ED25519 && !ci.arg(1).isString() && !ci.arg(5).toBool()) {
+            const keys::Numbers& numbers = *k->m->known();
+            unsigned char out[64];
+            curve25519::sign(out, data.data, data.size, bytesOf(numbers.v[1]), bytesOf(numbers.v[0]));
+            return bytesValue(ctx, out, sizeof out);
+        }
+#endif
         EVP_MD_CTX* m = EVP_MD_CTX_new();
         std::vector<unsigned char> out;
         std::size_t len = 0;
@@ -965,8 +1006,21 @@ void installPkeyNatives(Runtime& rt, Value& native)
             s = der.data();
             len = der.size();
         }
-        if (CurveDigest digest(k, ci.arg(1), data); digest.size)
+        if (CurveDigest digest(k, ci.arg(1), data); digest.size) {
+#if PECHKA_P384
+            if (k->m->numbers.curve->nid == NID_secp384r1) {
+                // (Only the one form that the numbers have in DER.)
+                std::vector<unsigned char> raw, again;
+                return Value(derToP1363(s, len, 48, raw) && p1363ToDer(raw.data(), raw.size(), 48, again) && again.size() == len && !std::memcmp(again.data(), s, len)
+                             && p384::verify(raw.data(), digest.bytes, digest.size, bytesOf(k->m->numbers.v[0]) + 1));
+            }
+#endif
             return Value(ECDSA_verify(0, digest.bytes, int(digest.size), s, int(len), k->m->ec) == 1);
+        }
+#if PECHKA_CURVE25519
+        if (k->m->type() == EVP_PKEY_ED25519 && !ci.arg(1).isString())
+            return Value(len == 64 && curve25519::verify(s, data.data, data.size, bytesOf(k->m->known()->v[0])));
+#endif
         EVP_MD_CTX* m = EVP_MD_CTX_new();
         const bool init = signInit(m, k, ci.arg(1), ci.arg(4).toInt(), ci.arg(5), true);
         const bool ok = init && EVP_DigestVerify(m, s, len, data.data, data.size) == 1;
@@ -981,11 +1035,27 @@ void installPkeyNatives(Runtime& rt, Value& native)
         ERR_clear_error();
         if (k->priv && k->m->ec && peer->m->ec && k->m->numbers.curve == peer->m->numbers.curve) {
             unsigned char out[66];
+#if PECHKA_P384
+            if (k->m->numbers.curve->nid == NID_secp384r1) {
+                Value v = p384::derive(out, bytesOf(k->m->numbers.v[1]), bytesOf(peer->m->numbers.v[0]) + 1) ? bytesValue(ctx, out, 48) : Value::null();
+                OPENSSL_cleanse(out, sizeof out);
+                return v;
+            }
+#endif
             const int len = ECDH_compute_key(out, sizeof out, EC_KEY_get0_public_key(peer->m->ec), k->m->ec, nullptr);
             Value v = len > 0 ? bytesValue(ctx, out, std::size_t(len)) : Value::null();
             OPENSSL_cleanse(out, sizeof out);
             return v;
         }
+#if PECHKA_CURVE25519
+        if (k->priv && k->m->type() == EVP_PKEY_X25519 && peer->m->type() == EVP_PKEY_X25519) {
+            unsigned char out[32];
+            const bool ok = curve25519::derive(out, bytesOf(k->m->known()->v[1]), bytesOf(peer->m->known()->v[0]));
+            Value v = ok ? bytesValue(ctx, out, sizeof out) : Value::null();
+            OPENSSL_cleanse(out, sizeof out);
+            return v;
+        }
+#endif
         EVP_PKEY_CTX* pc = EVP_PKEY_CTX_new_from_pkey(nullptr, k->pkey(), nullptr);
         std::vector<unsigned char> out;
         std::size_t len = 0;

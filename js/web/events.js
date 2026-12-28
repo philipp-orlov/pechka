@@ -280,19 +280,23 @@ const kAborted = { message: 'The operation was aborted.', name: 'AbortError' }, 
 
 let abortSignal;  // (signal, reason)
 let isSignal;
+let sourcesOf;
 let onAbort;   // (signal, record, target): the listener is taken away when the signal is aborted
 let offAbort;  // (signal, record)
 
+/// The handler of `onabort`: { fn }. Of signals made by `any`: those that this one aborts (weakly held: `kept` has the ones that
+/// somebody listens to), and, of such a signal, the ones that abort it.
+class More {
+    handler = null;
+    dependents = null;
+    kept = null;
+    sources = null;
+}
 class AbortSignal extends EventTarget {
     #aborted = false;
     #reason = undefined;
-    #handler = null;  // of `onabort`: { fn }
     #removals = null;  // the listeners elsewhere that go when this is aborted: record -> target
-    // Signals made by `any`: those that this one aborts (weakly held: `#kept` has the ones that somebody listens to), and,
-    // of such a signal, the ones that abort it.
-    #dependents = null;
-    #kept = null;
-    #sources = null;
+    #more = null;  // what few signals have
     constructor(key = undefined) {
         if (key !== kCreate) throw makeError(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor');
         super();
@@ -302,16 +306,17 @@ class AbortSignal extends EventTarget {
         const reason = this.#reason;
         return reason === kAborted || reason === kTimedOut ? (this.#reason = new DOMException(reason.message, reason.name)) : reason;
     }
-    get onabort() { return this.#handler === null ? null : this.#handler.fn; }
+    get onabort() { return this.#more === null || this.#more.handler === null ? null : this.#more.handler.fn; }
     set onabort(fn) {
-        if (this.#handler === null) {
+        const more = this.#more ??= new More();
+        if (more.handler === null) {
             // One listener, at the place of the first handler set.
-            const handler = this.#handler = { fn: null };
+            const handler = more.handler = { fn: null };
             this.addEventListener('abort', (event) => {
                 if (typeof handler.fn === 'function' && handler.fn.call(this, event) === false) event.preventDefault();
             });
         }
-        this.#handler.fn = typeof fn === 'function' || typeof fn === 'object' ? fn : null;
+        more.handler.fn = typeof fn === 'function' || typeof fn === 'object' ? fn : null;
     }
     throwIfAborted() { if (this.#aborted) throw this.reason; }
     static abort(reason = undefined) {
@@ -342,11 +347,12 @@ class AbortSignal extends EventTarget {
                 return s;
             }
         }
-        s.#sources = [];
+        s.#more = new More();
+        s.#more.sources = [];
         const ref = new WeakRef(s);
         for (let i = 0; i < list.length; i++) {
             // (What aborts a signal of `any` aborts this one itself.)
-            const sources = list[i].#sources;
+            const sources = sourcesOf(list[i]);
             if (sources === null) s.#follow(list[i], ref);
             else for (let k = 0; k < sources.length; k++) s.#follow(sources[k], ref);
         }
@@ -354,9 +360,9 @@ class AbortSignal extends EventTarget {
         return s;
     }
     #follow(source, ref) {
-        if (this.#sources.includes(source)) return;
-        this.#sources.push(source);
-        const refs = source.#dependents ??= { list: [], most: 16 };
+        if (this.#more.sources.includes(source)) return;
+        this.#more.sources.push(source);
+        const refs = (source.#more ??= new More()).dependents ??= { list: [], most: 16 };
         if (refs.list.length >= refs.most) {
             refs.list = refs.list.filter((r) => r.deref() !== undefined);
             refs.most = Math.max(16, 2 * refs.list.length);
@@ -366,35 +372,38 @@ class AbortSignal extends EventTarget {
     /// Its sources hold a signal of `any` as long as something waits for it.
     #keep() {
         const waited = (this.#removals !== null && this.#removals.size !== 0) || listenersOf(this, 'abort').length !== 0;
-        for (const source of this.#sources) {
-            if (waited) (source.#kept ??= new Set()).add(this);
-            else if (source.#kept !== null) source.#kept.delete(this);
+        for (const source of this.#more.sources) {
+            const more = source.#more;
+            if (waited) (more.kept ??= new Set()).add(this);
+            else if (more.kept !== null) more.kept.delete(this);
         }
     }
     static {
+        sourcesOf = (signal) => (signal.#more === null ? null : signal.#more.sources);
         isSignal = (value) => typeof value === 'object' && value !== null && #aborted in value;
         onAbort = (signal, record, target) => {
             (signal.#removals ??= new Map()).set(record, target);
-            if (signal.#sources !== null) signal.#keep();
+            if (sourcesOf(signal) !== null) signal.#keep();
         };
         offAbort = (signal, record) => {
             if (signal.#removals === null || !signal.#removals.delete(record)) return;
-            if (signal.#sources !== null) signal.#keep();
+            if (sourcesOf(signal) !== null) signal.#keep();
         };
         abortSignal = (signal, reason) => {
             if (signal.#aborted) return;
             signal.#aborted = true;
             signal.#reason = reason;
             const all = [signal];
-            if (signal.#dependents !== null) {
-                for (const ref of signal.#dependents.list) {
+            const more = signal.#more;
+            if (more !== null && more.dependents !== null) {
+                for (const ref of more.dependents.list) {
                     const s = ref.deref();
                     if (s === undefined || s.#aborted) continue;
                     s.#aborted = true;
                     s.#reason = signal.reason;
                     all.push(s);
                 }
-                signal.#dependents = signal.#kept = null;
+                more.dependents = more.kept = null;
             }
             for (let i = 0; i < all.length; i++) {
                 const s = all[i], removals = s.#removals;

@@ -186,7 +186,7 @@ function asBuffer(v) {
 class Shell {
     constructor(options) {
         this.cwd = options.cwd || process.cwd();
-        this.env = Object.assign({}, options.env || process.env);
+        this.env = { ...(options.env || process.env) };
         this.lastStatus = 0;
     }
 
@@ -286,7 +286,7 @@ class Shell {
     }
 
     async runCommand(cmd, stdin, quiet, fds) {
-        const env = Object.assign({}, this.env);
+        const env = cmd.assigns.length ? { ...this.env } : this.env;
         for (const [name, word] of cmd.assigns) env[name] = (await this.expand(word)).join(' ');
         const argv = [];
         for (const w of cmd.words) argv.push(...(await this.expand(w)));

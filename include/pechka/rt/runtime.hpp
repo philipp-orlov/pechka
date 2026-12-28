@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "net/io_loop.hpp"
+#include "pechka/rt/blocking_pool.hpp"
 #include "pechka/rt/standalone.hpp"
 #include "script/script.hpp"
 #include "sched/thread_pool.hpp"
@@ -103,8 +104,8 @@ public:
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
     /// what it needs; `work` must not touch a Value. `done` runs in the async context of now.
     void runBlocking(std::function<void()> work, std::function<void()> done);
-    /// The pool, made with `threads` threads by the first call.
-    sched::ThreadPool& pool(std::size_t threads = 4);
+    /// A pool for other work, made with `threads` threads by the first call.
+    sched::ThreadPool& pool(std::size_t threads);
 
     /// The deadline of the next JavaScript timer, in milliseconds of `nowMs`. (`flags[1]` says whether one holds the loop open.)
     void armTimer(double deadlineMs);
@@ -141,11 +142,16 @@ private:
     void runImmediates();
     bool held() const noexcept { return refs_ > 0 || flags[1] > 0; }
     void reportPending();
+    /// Before each turn of the loop: whether there is one.
+    bool turns();
+    /// Tells the program what the blocking work gave that is finished.
+    void land(bool posted);
 
     Options options_;
     script::Context ctx_;
     std::unique_ptr<net::IoLoop> loop_;
     std::unique_ptr<sched::ThreadPool> pool_;
+    std::unique_ptr<BlockingPool> blocking_;
     std::int64_t refs_ = 0;
     std::uint64_t timerId_ = 0;
     bool immediatePosted_ = false;

@@ -55,6 +55,15 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+/// The same with a quick way for compiled code (`script::Context::quick`).
+template <script::Context::QuickFunction Q, class F>
+void defQuick(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    const Value made = ctx.function(name, std::forward<F>(f), arity);
+    ctx.quick<Q>(made);
+    target.set(name, made);
+}
+
 #ifndef _WIN32
 struct Digest
 {
@@ -490,7 +499,11 @@ void installCryptoNatives(Runtime& rt, Value& native)
             other |= std::uint64_t(a.data[i] ^ b.data[i]);
         return Value(other == 0);
     }, 2);
-    def(ctx, n, "random", [](CallInfo& ci) -> Value {
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        std::uint8_t* data;
+        std::size_t size;
+        return call.bytes(0, data, size) && size <= 256 && randomSmall(data, size) ? call.undefined() : 0;
+    }>(ctx, n, "random", [](CallInfo& ci) -> Value {
         const Value::Bytes b = ci.arg(0).bytes();
         if (b.size <= 256 ? !randomSmall(b.data, b.size) : RAND_bytes(b.data, int(b.size)) != 1)
             ci.fail(script::ErrorCode::Exception, "the random number generator failed");

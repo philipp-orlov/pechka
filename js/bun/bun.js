@@ -35,11 +35,13 @@ function which(command, options = {}) {
 
 function escapeHTML(s) { return native.text.escapeHtml(typeof s === 'string' ? s : String(s)); }
 
+let ansiColor;
 /// Bun.stringWidth: the columns a text takes in a terminal, by clusters and Bun's width tables.
 function stringWidth(s, options) {
     if (s === undefined) return 0;
     const o = options === undefined || options === null ? undefined : options;
-    return require('bun/ansi_color').textWidth(String(s), o !== undefined && o.ambiguousIsNarrow === false, o !== undefined && !!o.countAnsiEscapeCodes);
+    ansiColor ??= require('bun/ansi_color');
+    return ansiColor.textWidth(typeof s === 'string' ? s : String(s), o !== undefined && o.ambiguousIsNarrow === false, o !== undefined && !!o.countAnsiEscapeCodes);
 }
 
 let lastV7 = 0, seqV7 = 0;

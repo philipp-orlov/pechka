@@ -4,7 +4,7 @@
 // The common keys (RSA, the NIST curves and secp256k1, Ed25519, X25519) in the standard encodings, read and written here:
 // OpenSSL 3 takes 50 to 300 us for a key, most of it to find a decoder. The reader takes only the usual form of each
 // encoding, byte for byte; for any other, and for each error, OpenSSL's reader follows. The curves' operations go to
-// OpenSSL's functions of the curve, with one group for all keys.
+// OpenSSL's functions of the curve, with one group for all keys; those of Ed25519, X25519 and P-384 are our own.
 #pragma once
 
 #define OPENSSL_SUPPRESS_DEPRECATED
@@ -15,6 +15,10 @@
 #include <openssl/evp.h>
 #include <openssl/objects.h>
 #include <openssl/param_build.h>
+#include <openssl/rand.h>
+
+#include "curve25519.hpp"
+#include "p384.hpp"
 
 #include <algorithm>
 #include <array>
@@ -332,6 +336,16 @@ inline bool unpem(Text in, Text& label, std::string& der)
     return !der.empty();
 }
 
+#if PECHKA_CURVE25519
+/// The public key of a private one of Ed25519 or X25519.
+inline void setPublic(Numbers& numbers)
+{
+    numbers.v[0].resize(32);
+    (numbers.type == EVP_PKEY_ED25519 ? curve25519::edPublic : curve25519::xPublic)(reinterpret_cast<std::uint8_t*>(numbers.v[0].data()),
+                                                                                    reinterpret_cast<const std::uint8_t*>(numbers.v[1].data()));
+}
+#endif
+
 // ---- a key ----
 /// A key: its numbers, OpenSSL's object, or both. Each is made from the other when it is first needed.
 struct Material
@@ -440,6 +454,12 @@ struct Material
             }
         }
         if (numbers.type != EVP_PKEY_RSA && numbers.type != EVP_PKEY_EC && numbers.v[0].empty()) {
+#if PECHKA_CURVE25519
+            if (!numbers.v[1].empty()) {
+                setPublic(numbers);
+                return &numbers;
+            }
+#endif
             const auto raw = [this](int i, auto* read) {
                 unsigned char out[32];
                 std::size_t len = sizeof out;
@@ -458,10 +478,34 @@ struct Material
                                                  OSSL_PKEY_PARAM_RSA_COEFFICIENT1};
 };
 
+#if PECHKA_CURVE25519
+/// A new pair of Ed25519 or X25519.
+inline std::shared_ptr<Material> generate(int type)
+{
+    auto m = std::make_shared<Material>();
+    m->numbers.type = type;
+    m->numbers.v[1].resize(32);
+    if (RAND_priv_bytes(reinterpret_cast<unsigned char*>(m->numbers.v[1].data()), 32) != 1)
+        return nullptr;
+    setPublic(m->numbers);
+    return m;
+}
+#endif
+
 /// A new pair on a curve.
 inline std::shared_ptr<Material> generate(const Curve& curve)
 {
     auto m = std::make_shared<Material>();
+#if PECHKA_P384
+    if (curve.nid == NID_secp384r1) {
+        m->numbers.type = EVP_PKEY_EC;
+        m->numbers.curve = &curve;
+        m->numbers.v[0].assign(97, '\4');
+        m->numbers.v[1].resize(48);
+        const auto bytes = [](std::string& s) { return reinterpret_cast<std::uint8_t*>(s.data()); };
+        return p384::generate(bytes(m->numbers.v[1]), bytes(m->numbers.v[0]) + 1) && m->settleCurve() ? m : nullptr;
+    }
+#endif
     m->ec = EC_KEY_new();
     if (!m->ec || EC_KEY_set_group(m->ec, curve.group()) != 1 || EC_KEY_generate_key(m->ec) != 1)
         return nullptr;

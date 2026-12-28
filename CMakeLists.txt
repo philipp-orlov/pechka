@@ -181,6 +181,7 @@ endif()
 # --- the runtime -------------------------------------------------------------------------------------------
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
+    src/rt/blocking_pool.cpp
     src/rt/os.cpp
     src/rt/standalone.cpp
     src/native/module_files.cpp
@@ -195,8 +196,12 @@ add_library(pechka_rt STATIC
     src/native/natives_crypto.cpp
     src/native/natives_pkey.cpp
     src/native/kdf.cpp
+    src/native/curve25519.cpp
+    src/native/p384.cpp
     src/native/natives_zip.cpp
     src/native/natives_html.cpp
+    src/native/markdown.cpp
+    src/native/markdown_ansi.cpp
     src/native/text_width.cpp
     src/native/html_rewriter.cpp
     src/native/legacy_text.cpp

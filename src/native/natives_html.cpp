@@ -11,16 +11,22 @@
 //   answerEndTag(handle, before, name, removed, after)
 //   listening(handle, comments) -> the numbers of the registrations whose handlers of text (of comments) listen
 //   text, tagName, attributes, getAttribute, setAttribute, removeAttribute: of the event
+//   markdown(source, options, isPunctuation, fold) -> HTML; the options are a bit each, in the order of `md::Options`.
+//     markdownEvents(…) -> what `md::Events` says, in an array; markdownAnsi(…, style, columns, imagePath) -> text for a terminal,
+//     or undefined when it needs the widths of characters, which are not set yet (native.text.setWidths)
 //   take(handle, asText) -> what was written since the last time, or undefined; written(handle) -> whether there is any
 #include <algorithm>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include "html_rewriter.hpp"
+#include "markdown.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "text_codec.hpp"
+#include "text_width.hpp"
 
 namespace pechka {
 
@@ -167,6 +173,65 @@ html::Registration registrationOf(const Value& list)
     return r;
 }
 
+md::Options markdownOptions(const Value& bits)
+{
+    const int b = bits.toInt();
+    int at = 0;
+    const auto next = [&] { return (b >> at++ & 1) != 0; };
+    return {next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next()};
+}
+/// Asks the program's engine for what it knows of characters.
+class AskedCharacters final : public md::Characters
+{
+public:
+    AskedCharacters(script::Context& ctx, const Value& isPunctuation, const Value& fold) : ctx_(ctx), isPunctuation_(isPunctuation), fold_(fold) {}
+    bool isPunctuation(char32_t c) override
+    {
+        thread_local std::unordered_map<char32_t, bool> known;
+        const auto [it, made] = known.try_emplace(c, false);
+        if (made)
+            it->second = isPunctuation_.call({Value(int(c))}).toBool();
+        return it->second;
+    }
+    std::string folded(md::Text label) override { return fold_.call({utf8String(ctx_, label)}).toString(); }
+    int width(md::Text s) override
+    {
+        if (!textWidthReady()) {
+            noWidths = true;
+            return 0;
+        }
+        const Value text = utf8String(ctx_, s);
+        const std::string_view narrow = text.latin1();
+        return narrow.data() ? textWidth(narrow, false, false) : textWidth(text.units(), false, false);
+    }
+    bool noWidths = false;
+
+private:
+    script::Context& ctx_;
+    const Value &isPunctuation_, &fold_;
+};
+struct EventList final : md::Events
+{
+    script::Context& ctx;
+    std::vector<Value> all;
+    explicit EventList(script::Context& c) : ctx(c) {}
+    void number(int n) override { all.emplace_back(n); }
+    void text(md::Text s) override { all.push_back(utf8String(ctx, s)); }
+    void nothing() override { all.push_back(Value::undefined()); }
+};
+struct AskedImages final : md::Images
+{
+    const Value& ask;
+    explicit AskedImages(const Value& f) : ask(f) {}
+    bool file(md::Text source, std::string& base64Path) override
+    {
+        const Value path = ask.call({utf8String(*ask.context(), source)});
+        if (path.isString())
+            base64Path = path.toString();
+        return path.isString();
+    }
+};
+
 template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
@@ -181,6 +246,36 @@ void installHtmlNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("html", n);
 
+    def(ctx, n, "markdown", [&ctx](CallInfo& ci) -> Value {
+        const Value source = ci.arg(0), isPunctuation = ci.arg(2), fold = ci.arg(3);
+        const Input in(source);
+        AskedCharacters characters(ctx, isPunctuation, fold);
+        md::Document document(in.view, markdownOptions(ci.arg(1)), characters);
+        md::Out out(in.view.size() + in.view.size() / 2 + 256);
+        md::writeHtml(document, out);
+        return utf8String(ctx, out.text());
+    }, 4);
+    def(ctx, n, "markdownEvents", [&ctx](CallInfo& ci) -> Value {
+        const Value source = ci.arg(0), isPunctuation = ci.arg(2), fold = ci.arg(3);
+        const Input in(source);
+        AskedCharacters characters(ctx, isPunctuation, fold);
+        md::Document document(in.view, markdownOptions(ci.arg(1)), characters);
+        EventList events(ctx);
+        md::tell(document, events);
+        return ctx.array(events.all);
+    }, 4);
+    // `style`: 1 colors, 2 hyperlinks, 4 the images of the kitty protocol, 8 a light background
+    def(ctx, n, "markdownAnsi", [&ctx](CallInfo& ci) -> Value {
+        const Value source = ci.arg(0), isPunctuation = ci.arg(2), fold = ci.arg(3), imagePath = ci.arg(6);
+        const Input in(source);
+        AskedCharacters characters(ctx, isPunctuation, fold);
+        md::Document document(in.view, markdownOptions(ci.arg(1)), characters);
+        const int style = ci.arg(4).toInt();
+        AskedImages images(imagePath);
+        md::Out out(2 * in.view.size() + 256);
+        md::writeAnsi(document, {(style & 1) != 0, (style & 2) != 0, (style & 4) != 0, (style & 8) != 0, ci.arg(5).toDouble()}, images, out);
+        return characters.noWidths ? Value::undefined() : utf8String(ctx, out.text());
+    }, 7);
     def(ctx, n, "selectors", [&ctx](CallInfo& ci) -> Value {
         std::vector<html::Registration> all;
         const Value list = ci.arg(0);

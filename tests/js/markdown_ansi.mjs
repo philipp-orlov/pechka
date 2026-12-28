@@ -30,3 +30,8 @@ console.log(JSON.stringify(Bun.markdown.ansi(new TextEncoder().encode('# h')) ),
 for (const f of [() => Bun.markdown.ansi(), () => Bun.markdown.ansi(1)]) {
     try { f(); } catch (e) { console.log(e.constructor.name, e.code, e.message); }
 }
+// Wiki links, code that has no line, spaces at the end of HTML, letters beyond ASCII in code.
+for (const [s, o] of [['a [[w]] b'], ['a [[w|label *em* x]] b'], ['# h [[w]] x'], ['**b [[w]] c**'], ['aaaa bbbb [[cc dd ee ff gg]] h', { columns: 12 }], ['[[w]]', { colors: false }],
+  ['a [[w|l]]', { colors: false }], ['*[[a|**x**]] y*'], ['![[w]]'], ['aaaa [[wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww]] b', { columns: 12 }], ['| a |\n|--|\n| x [[w z]] y |', { columns: 12 }],
+  ['```\n```'], ['> ```\na'], ['<div>  \nx  '], ['<!-- \n\n -->'], ['aaaa bbbb \n|', { columns: 10 }], ['aaaa bbbbb \n|', { columns: 10 }], ['_x@y.zz_', { columns: 9 }],
+  ...['\u65e51', '\u00e91 a', '\u65e5return', 'new \u65e5(', 'type \u00e9 = 1', '.a\u65e5('].map((c) => ['```js\n' + c + '\n```'])]) console.log(JSON.stringify(Bun.markdown.ansi(s, o)));

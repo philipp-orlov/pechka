@@ -36,7 +36,7 @@ function embeddedFiles() {
 /// every other path goes to the system as before. Open files have numbers below -1000, which no real file has.
 function install() {
     if (names.length === 0) return;
-    const real = { readFile: fsn.readFile, stat: fsn.stat, kind: fsn.kind, access: fsn.access, open: fsn.open, read: fsn.read, close: fsn.close, fstat: fsn.fstat, readdir: fsn.readdir };
+    const real = { readFile: fsn.readFile, stat: fsn.stat, kind: fsn.kind, access: fsn.access, open: fsn.open, openRead: fsn.openRead, read: fsn.read, close: fsn.close, fstat: fsn.fstat, readdir: fsn.readdir };
     const answer = (cb, value) => { if (typeof cb !== 'function') return value; queueMicrotask(() => cb(null, value)); return undefined; };
     /// A file's numbers as `stat` gives them: those of the executable, with the file's size.
     const statOf = (index) => {
@@ -62,6 +62,10 @@ function install() {
         // (Opened for reading only: a file in the payload cannot be written.)
         if (i < 0 || (typeof flags === 'number' && (flags & 3) !== 0)) return real.open(path, flags, mode, cb);
         return answer(cb, -1000 - i);
+    };
+    fsn.openRead = (path, length, position, cb) => {
+        const i = indexOf(path);
+        return i < 0 ? real.openRead(path, length, position, cb) : answer(cb, [-1000 - i, bytesOf(i).slice(position, position + length)]);
     };
     fsn.read = (fd, buffer, offset, length, position, cb) => {
         if (!(fd <= -1000)) return real.read(fd, buffer, offset, length, position, cb);

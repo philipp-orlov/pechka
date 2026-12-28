@@ -103,3 +103,18 @@ console.log(count, 'texts there and back');
     try { console.log(zlib.brotliDecompressSync(Buffer.concat([packed, Buffer.from('more')])).equals(data)); } catch (e) { console.log(e.name, e.code); }
     try { console.log(zlib.brotliDecompressSync(Buffer.alloc(0)).length); } catch (e) { console.log(e.name, e.code); }
 }
+
+// Words of the format's dictionary, but not all of their first letters are capital ones.
+{
+    const words = ['AUthor', 'AUTHOR', 'author', 'Author', 'aUTHor', 'COmment', 'COMMent', 'IMportant', 'WHich', 'THEir', 'THEIR', 'DOwnload', 'INformation'];
+    let wrong = 0;
+    for (const quality of [1, 4, 5, 9, 10, 11]) {
+        for (const a of words) {
+            for (const b of words) {
+                const data = Buffer.from(`${a} ${b} ${a}ing, "${b}"`);
+                if (!zlib.brotliDecompressSync(zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality } })).equals(data)) ++wrong;
+            }
+        }
+    }
+    console.log(wrong);
+}
