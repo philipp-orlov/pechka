@@ -721,7 +721,7 @@ void installNetNatives(Runtime& rt, Value& native)
         Write w;
         const Value data = ci.arg(1);
         if (data.isString()) {
-            w.bytes = data.toString();
+            w.bytes = wellFormedUtf8(data);
         } else {
             const Value::Bytes b = data.bytes();
             w.bytes.assign(reinterpret_cast<const char*>(b.data), b.size);

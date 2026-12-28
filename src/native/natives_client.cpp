@@ -296,7 +296,7 @@ http::ClientRequest requestOf(const CallInfo& ci, const std::string& agent)
     r.target = ci.arg(6).toString();
     const Value& body = ci.arg(8);
     if (body.isString()) {
-        r.body = body.toString();
+        r.body = wellFormedUtf8(body);
     } else if (!body.isNullish()) {
         const Value::Bytes b = body.bytes();
         r.body.assign(reinterpret_cast<const char*>(b.data), b.size);
@@ -338,7 +338,7 @@ http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
         r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
     const Value body = o.get(k.body);
     if (body.isString()) {
-        r.body = body.toString();
+        r.body = wellFormedUtf8(body);
     } else if (!body.isNullish()) {
         const Value::Bytes b = body.bytes();
         r.body.assign(reinterpret_cast<const char*>(b.data), b.size);

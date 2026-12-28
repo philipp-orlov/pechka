@@ -102,7 +102,7 @@ void installUdpNatives(Runtime& rt, Value& native)
         const void* data;
         std::size_t size;
         if (ci.arg(1).isString()) {
-            text = ci.arg(1).toString();
+            text = wellFormedUtf8(ci.arg(1));
             data = text.data();
             size = text.size();
         } else {

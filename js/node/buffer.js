@@ -280,9 +280,7 @@ function copyRest(self, target, targetStart, sourceStart, sourceEnd) {
     if (sourceEnd > length) sourceEnd = length;
     if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
     const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
-    // The whole of it goes as it is: no view of the part is made.
-    if (sourceStart === 0 && n === length) target.set(self, targetStart);
-    else target.set(self.subarray(sourceStart, sourceStart + n), targetStart);
+    text.copyBytes(target, targetStart, self, sourceStart, n);
     return n;
 }
 proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
@@ -423,21 +421,18 @@ proto.indexOf = function indexOf(value, byteOffset, encoding) { return indexOfIm
 proto.lastIndexOf = function lastIndexOf(value, byteOffset, encoding) { return indexOfImpl(this, value, byteOffset, encoding, true); };
 proto.includes = function includes(value, byteOffset, encoding) { return indexOfImpl(this, value, byteOffset, encoding, false) !== -1; };
 proto.toJSON = function toJSON() { return { type: 'Buffer', data: Array.from(this) }; };
-proto.swap16 = function swap16() {
-    if (this.length % 2) throw new RangeError('Buffer size must be a multiple of 16-bits');
-    for (let i = 0; i < this.length; i += 2) { const t = this[i]; this[i] = this[i + 1]; this[i + 1] = t; }
-    return this;
-};
-proto.swap32 = function swap32() {
-    if (this.length % 4) throw new RangeError('Buffer size must be a multiple of 32-bits');
-    for (let i = 0; i < this.length; i += 4) this.subarray(i, i + 4).reverse();
-    return this;
-};
-proto.swap64 = function swap64() {
-    if (this.length % 8) throw new RangeError('Buffer size must be a multiple of 64-bits');
-    for (let i = 0; i < this.length; i += 8) this.subarray(i, i + 8).reverse();
-    return this;
-};
+function swap(buf, size) {
+    if (buf.length % size) {
+        const e = new RangeError(`Buffer size must be a multiple of ${size * 8}-bits`);
+        e.code = 'ERR_INVALID_BUFFER_SIZE';
+        throw e;
+    }
+    text.swapBytes(buf, size);
+    return buf;
+}
+proto.swap16 = function swap16() { return swap(this, 2); };
+proto.swap32 = function swap32() { return swap(this, 4); };
+proto.swap64 = function swap64() { return swap(this, 8); };
 proto.inspect = function inspect(recurseTimes, ctx) {
     const max = 50;
     let s = '';
@@ -451,14 +446,6 @@ Object.defineProperty(proto, 'parent', { get() { return this.buffer; }, configur
 Object.defineProperty(proto, 'offset', { get() { return this.byteOffset; }, configurable: true });
 
 // ---- numbers ----
-function view(buf) {
-    let v = buf._dv;
-    if (v === undefined || v.buffer !== buf.buffer) {
-        v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-        Object.defineProperty(buf, '_dv', { value: v, writable: true, configurable: true, enumerable: false });
-    }
-    return v;
-}
 function checkOffset(buf, offset, size) {
     if (offset === undefined) offset = 0;
     if (typeof offset !== 'number') throw codes.ERR_INVALID_ARG_TYPE('offset', 'number', offset);
@@ -471,17 +458,6 @@ function checkOffset(buf, offset, size) {
         throw codes.ERR_OUT_OF_RANGE('offset', `>= 0 and <= ${buf.length - size}`, offset);
     }
     return offset;
-}
-function defineRW(name, size, get, set, little) {
-    proto['read' + name] = function (offset) {
-        offset = checkOffset(this, offset, size);
-        return view(this)[get](offset, little);
-    };
-    proto['write' + name] = function (value, offset) {
-        offset = checkOffset(this, offset, size);
-        view(this)[set](offset, value, little);
-        return offset + size;
-    };
 }
 // The integers of 8, 16 and 32 bits: byte arithmetic on the buffer itself, with Node's checks and messages.
 function numberOffset(offset) {
@@ -642,18 +618,76 @@ const intMethods = {
         return offset + 4;
     },
 };
+// The numbers of 4 and 8 bytes that are no integers of 32 bits: their bytes go through a small array that all of them share.
+const raw = new Uint8Array(8);
+const floats = new Float32Array(raw.buffer), doubles = new Float64Array(raw.buffer), longs = new BigInt64Array(raw.buffer), ulongs = new BigUint64Array(raw.buffer);
+function checkEnds(buf, offset, more) {
+    numberOffset(offset);
+    if (buf[offset] === undefined || buf[offset + more] === undefined) boundsError(offset, buf.length - (more + 1));
+}
+function take4(buf, at) {
+    checkEnds(buf, at, 3);
+    raw[0] = buf[at]; raw[1] = buf[at + 1]; raw[2] = buf[at + 2]; raw[3] = buf[at + 3];
+}
+function take4Swapped(buf, at) {
+    checkEnds(buf, at, 3);
+    raw[3] = buf[at]; raw[2] = buf[at + 1]; raw[1] = buf[at + 2]; raw[0] = buf[at + 3];
+}
+function take8(buf, at) {
+    checkEnds(buf, at, 7);
+    raw[0] = buf[at]; raw[1] = buf[at + 1]; raw[2] = buf[at + 2]; raw[3] = buf[at + 3];
+    raw[4] = buf[at + 4]; raw[5] = buf[at + 5]; raw[6] = buf[at + 6]; raw[7] = buf[at + 7];
+}
+function take8Swapped(buf, at) {
+    checkEnds(buf, at, 7);
+    raw[7] = buf[at]; raw[6] = buf[at + 1]; raw[5] = buf[at + 2]; raw[4] = buf[at + 3];
+    raw[3] = buf[at + 4]; raw[2] = buf[at + 5]; raw[1] = buf[at + 6]; raw[0] = buf[at + 7];
+}
+function put4(buf, at) {
+    buf[at] = raw[0]; buf[at + 1] = raw[1]; buf[at + 2] = raw[2]; buf[at + 3] = raw[3];
+    return at + 4;
+}
+function put4Swapped(buf, at) {
+    buf[at] = raw[3]; buf[at + 1] = raw[2]; buf[at + 2] = raw[1]; buf[at + 3] = raw[0];
+    return at + 4;
+}
+function put8(buf, at) {
+    buf[at] = raw[0]; buf[at + 1] = raw[1]; buf[at + 2] = raw[2]; buf[at + 3] = raw[3];
+    buf[at + 4] = raw[4]; buf[at + 5] = raw[5]; buf[at + 6] = raw[6]; buf[at + 7] = raw[7];
+    return at + 8;
+}
+function put8Swapped(buf, at) {
+    buf[at] = raw[7]; buf[at + 1] = raw[6]; buf[at + 2] = raw[5]; buf[at + 3] = raw[4];
+    buf[at + 4] = raw[3]; buf[at + 5] = raw[2]; buf[at + 6] = raw[1]; buf[at + 7] = raw[0];
+    return at + 8;
+}
+function checkBigInt(value, signed) {
+    if (typeof value !== 'bigint') throw codes.ERR_INVALID_ARG_TYPE('value', 'bigint', value);
+    if (signed ? value !== BigInt.asIntN(64, value) : value !== BigInt.asUintN(64, value))
+        throw codes.ERR_OUT_OF_RANGE('value', signed ? '>= -(2n ** 63n) and < 2n ** 63n' : '>= 0n and < 2n ** 64n', value);
+}
+Object.assign(intMethods, {
+    readFloatLE(offset = 0) { take4(this, offset); return floats[0]; },
+    readFloatBE(offset = 0) { take4Swapped(this, offset); return floats[0]; },
+    readDoubleLE(offset = 0) { take8(this, offset); return doubles[0]; },
+    readDoubleBE(offset = 0) { take8Swapped(this, offset); return doubles[0]; },
+    readBigInt64LE(offset = 0) { take8(this, offset); return longs[0]; },
+    readBigInt64BE(offset = 0) { take8Swapped(this, offset); return longs[0]; },
+    readBigUInt64LE(offset = 0) { take8(this, offset); return ulongs[0]; },
+    readBigUInt64BE(offset = 0) { take8Swapped(this, offset); return ulongs[0]; },
+    writeFloatLE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; return put4(this, offset); },
+    writeFloatBE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; return put4Swapped(this, offset); },
+    writeDoubleLE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return put8(this, offset); },
+    writeDoubleBE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return put8Swapped(this, offset); },
+    writeBigInt64LE(value, offset = 0) { checkBigInt(value, true); checkEnds(this, offset, 7); longs[0] = value; return put8(this, offset); },
+    writeBigInt64BE(value, offset = 0) { checkBigInt(value, true); checkEnds(this, offset, 7); longs[0] = value; return put8Swapped(this, offset); },
+    writeBigUInt64LE(value, offset = 0) { checkBigInt(value, false); checkEnds(this, offset, 7); ulongs[0] = value; return put8(this, offset); },
+    writeBigUInt64BE(value, offset = 0) { checkBigInt(value, false); checkEnds(this, offset, 7); ulongs[0] = value; return put8Swapped(this, offset); },
+});
 for (const name of Object.keys(intMethods)) {
     Object.defineProperty(intMethods[name], 'length', { value: name.startsWith('read') ? 1 : 2, configurable: true });
     proto[name] = intMethods[name];
 }
-defineRW('FloatLE', 4, 'getFloat32', 'setFloat32', true);
-defineRW('FloatBE', 4, 'getFloat32', 'setFloat32', false);
-defineRW('DoubleLE', 8, 'getFloat64', 'setFloat64', true);
-defineRW('DoubleBE', 8, 'getFloat64', 'setFloat64', false);
-defineRW('BigUInt64LE', 8, 'getBigUint64', 'setBigUint64', true);
-defineRW('BigUInt64BE', 8, 'getBigUint64', 'setBigUint64', false);
-defineRW('BigInt64LE', 8, 'getBigInt64', 'setBigInt64', true);
-defineRW('BigInt64BE', 8, 'getBigInt64', 'setBigInt64', false);
 for (const n of ['UInt8', 'UInt16LE', 'UInt16BE', 'UInt32LE', 'UInt32BE', 'BigUInt64LE', 'BigUInt64BE']) {
     proto['read' + n.replace('UInt', 'Uint')] = proto['read' + n];
     proto['write' + n.replace('UInt', 'Uint')] = proto['write' + n];

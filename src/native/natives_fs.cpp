@@ -509,7 +509,7 @@ void installFsNatives(Runtime& rt, Value& native)
         const bool append = ci.arg(2).toBool(), exclusive = ci.arg(3).toBool();
         const unsigned mode = ci.arg(4).isUndefined() ? 0666u : unsigned(ci.arg(4).toInt());
         if (d.isString()) {
-            std::string data = d.toString();
+            std::string data = wellFormedUtf8(d);
             return run(rt, ci, 5, [path, data = std::move(data), append, exclusive, mode](Out& o) {
                 o.err = writeFile(path, data.data(), data.size(), mode, append, exclusive);
             });
@@ -675,7 +675,7 @@ void installFsNatives(Runtime& rt, Value& native)
         const Value d = ci.arg(1);
         const std::int64_t position = ci.arg(4).isNullish() ? -1 : std::int64_t(ci.arg(4).toDouble());
         if (d.isString()) {
-            std::string data = d.toString();
+            std::string data = wellFormedUtf8(d);
             return run(rt, ci, 5, [fd, data = std::move(data), position](Out& o) {
                 std::size_t done = 0;
                 o.err = sys::fs::write(fd, data.data(), data.size(), position, done);

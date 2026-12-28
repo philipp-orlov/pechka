@@ -1,0 +1,61 @@
+TypeError|The "value" argument must be of type bigint. Received type number (5)|ERR_INVALID_ARG_TYPE
+RangeError|The value of "value" is out of range. It must be >= -(2n ** 63n) and < 2n ** 63n. Received 9_223_372_036_854_775_808n|ERR_OUT_OF_RANGE
+RangeError|The value of "value" is out of range. It must be >= -(2n ** 63n) and < 2n ** 63n. Received -9_223_372_036_854_775_809n|ERR_OUT_OF_RANGE
+RangeError|The value of "value" is out of range. It must be >= 0n and < 2n ** 64n. Received -1n|ERR_OUT_OF_RANGE
+RangeError|The value of "value" is out of range. It must be >= 0n and < 2n ** 64n. Received 18_446_744_073_709_551_616n|ERR_OUT_OF_RANGE
+RangeError|The value of "offset" is out of range. It must be >= 0 and <= 8. Received 9|ERR_OUT_OF_RANGE
+9
+1.5
+16
+1.5
+RangeError|The value of "offset" is out of range. It must be >= 0 and <= 8. Received 9|ERR_OUT_OF_RANGE
+RangeError|The value of "offset" is out of range. It must be an integer. Received 1.5|ERR_OUT_OF_RANGE
+TypeError|The "offset" argument must be of type number. Received type string ('1')|ERR_INVALID_ARG_TYPE
+4
+Infinity
+4
+NaN
+9205357638345294072n
+63551n
+8
+RangeError|Attempt to access memory outside buffer bounds|ERR_BUFFER_OUT_OF_BOUNDS
+RangeError|Buffer size must be a multiple of 16-bits|ERR_INVALID_BUFFER_SIZE
+RangeError|Buffer size must be a multiple of 32-bits|ERR_INVALID_BUFFER_SIZE
+TypeError|The "value" argument must be of type bigint. Received type string ('5')|ERR_INVALID_ARG_TYPE
+TypeError|The "value" argument must be of type bigint. Received undefined|ERR_INVALID_ARG_TYPE
+8
+-5n
+18446744073709551611n
+16
+fffffffffffffffbffffffffffffffff
+7
+16
+ffffffbfc00000fbffffffff00005040
+-1.5
+3.25
+ffffbfff00c0fb00ffffffff00004050
+ffbfffff00fbc000ffffffff50400000
+00c0fb00ffffbfff00004050ffffffff
+ba
+8
+00c000c0fb00ffffbfff4050ffffffff
+11
+00ffffbfff4050ffffffff50ffffffff
+21writeDoubleLE
+16
+{
+  a: 1,
+} true 4 5 fulfilled pending rejected 1
+file:///a%20b/c%25d%3Fe%23f%5Cg%0A%09%0D
+file:///x
+file:///a/
+file:///
+file:///%C3%A9
+file:///C%7C/x
+file:///a:b;c
+true 16 ffffffff-ffff-
+TypeError|Encoding must be one of base64, base64url, hex, or buffer|ERR_UNKNOWN_ENCODING
+RangeError|The value of "timestamp" is out of range. It must be >= 0 and <= 281474976710655. Received -1|ERR_OUT_OF_RANGE
+TypeError|timestamp must be a number or Date|ERR_INVALID_ARG_TYPE
+TypeError|timestamp must be a number or Date|ERR_INVALID_ARG_TYPE
+exit 0

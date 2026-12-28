@@ -35,22 +35,17 @@ function nodeQuote(s) {
     if (!s.includes('`') && !s.includes('${')) return '`';
     return "'";
 }
-function quote(s, q = nodeQuote(s)) {
-    let out = q;
-    for (let i = 0; i < s.length; i++) {
-        const c = s[i];
-        const code = s.charCodeAt(i);
-        if (c === q || c === '\\') out += '\\' + c;
-        else if (c === '\n') out += '\\n';
-        else if (c === '\t') out += '\\t';
-        else if (c === '\r') out += '\\r';
-        else if (c === '\b') out += '\\b';
-        else if (c === '\f') out += '\\f';
-        else if (c === '\v') out += '\\v';
-        else if (code < 0x20 || code === 0x7f) out += '\\x' + code.toString(16).padStart(2, '0').toUpperCase();
-        else out += c;
-    }
-    return out + q;
+const escapedRe = /[\x00-\x1f\x7f-\x9f\\'\ud800-\udfff]/;
+const escapesRe = /[\x00-\x1f\x7f-\x9f\\'"`]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const namedEscapes = { '\\': '\\\\', '\n': '\\n', '\t': '\\t', '\r': '\\r', '\b': '\\b', '\f': '\\f' };
+function quote(s) {
+    if (!escapedRe.test(s)) return `'${s}'`;
+    const q = nodeQuote(s);
+    return q + s.replace(escapesRe, (c) => {
+        if (c === "'" || c === '"' || c === '`') return c === q ? '\\' + c : c;
+        const code = c.charCodeAt(0);
+        return namedEscapes[c] ?? (code < 0x100 ? '\\x' + code.toString(16).toUpperCase().padStart(2, '0') : '\\u' + code.toString(16));
+    }) + q;
 }
 
 const identRe = /^[A-Za-z_$][A-Za-z0-9_$]*$/;

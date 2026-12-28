@@ -629,7 +629,7 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 std::string bytesOrString(const Value& v)
 {
     if (v.isString())
-        return v.toString();
+        return wellFormedUtf8(v);
     const Value::Bytes b = v.bytes();
     return std::string(reinterpret_cast<const char*>(b.data), b.size);
 }

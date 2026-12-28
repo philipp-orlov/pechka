@@ -103,7 +103,7 @@ struct Bytes
     explicit Bytes(const Value& v)
     {
         if (v.isString()) {
-            text = v.toString();
+            text = wellFormedUtf8(v);
             data = reinterpret_cast<const unsigned char*>(text.data());
             size = text.size();
         } else if (!v.isNullish()) {
@@ -472,13 +472,21 @@ void installCryptoNatives(Runtime& rt, Value& native)
             ci.fail(script::ErrorCode::Exception, "the random number generator failed");
         return Value::undefined();
     }, 1);
-    // randomUUID() -> a version 4 UUID as text
+    // randomUUID() -> a version 4 UUID as text; randomUUID(ms, count): a version 7 one, with 12 bits of a counter
     def(ctx, n, "randomUUID", [&ctx](CallInfo& ci) -> Value {
         unsigned char b[16];
         if (!randomSmall(b, sizeof b))
             ci.fail(script::ErrorCode::Exception, "the random number generator failed");
         b[6] = (b[6] & 0x0f) | 0x40;
         b[8] = (b[8] & 0x3f) | 0x80;
+        if (ci.size()) {
+            const std::uint64_t ms = std::uint64_t(ci.arg(0).toDouble());
+            for (int i = 0; i < 6; ++i)
+                b[i] = static_cast<unsigned char>(ms >> (40 - 8 * i));
+            const int count = ci.arg(1).toInt();
+            b[6] = static_cast<unsigned char>(0x70 | (count >> 8 & 15));
+            b[7] = static_cast<unsigned char>(count);
+        }
         return ctx.strFill8(36, [&](std::uint8_t* out) {
             static const char digits[] = "0123456789abcdef";
             for (int i = 0; i < 16; ++i) {

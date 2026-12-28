@@ -253,6 +253,7 @@ function randomUUID(options) {
     return nc.randomUUID();
 }
 function randomUUIDv7(encoding, timestamp) { return Bun.randomUUIDv7(encoding, timestamp); }
+const sixBytes = new Uint8Array(6);
 function randomInt(min, max, callback) {
     if (max === undefined || typeof max === 'function') { callback = max; max = min; min = 0; }
     if (!Number.isSafeInteger(min)) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "min" argument must be a safe integer. Received ${require('internal/errors').describe(min)}`);
@@ -263,7 +264,7 @@ function randomInt(min, max, callback) {
     const limit = 2 ** 48 - (2 ** 48 % range);
     let x;
     do {
-        const b = new Uint8Array(6);
+        const b = sixBytes;
         nc.random(b);
         x = b[0] * 2 ** 40 + b[1] * 2 ** 32 + b[2] * 2 ** 24 + b[3] * 2 ** 16 + b[4] * 2 ** 8 + b[5];
     } while (x >= limit);
@@ -276,7 +277,7 @@ function getRandomValues(view) {
         const { DOMException } = require('web/events');
         throw new DOMException('The data argument must be an integer-type TypedArray', 'TypeMismatchError');
     }
-    nc.random(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    nc.random(view);
     return view;
 }
 // (Node's older names for randomBytes are functions of their own.)

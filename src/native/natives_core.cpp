@@ -97,7 +97,7 @@ std::string_view bytesOf(const Value& v, std::string& scratch)
     if (v.isString()) {
         if (const std::string_view text = v.latin1(); text.data() && isAscii(text))
             return text;
-        scratch = v.toString();
+        scratch = wellFormedUtf8(v);
         return scratch;
     }
     const Value::Bytes b = v.bytes();
@@ -626,6 +626,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         return out;
     });
 #else
+    def(ctx, native, "hostname", [&ctx](CallInfo&) -> Value {
+        char host[256] = {};
+        ::gethostname(host, sizeof host - 1);
+        return ctx.str(host);
+    });
     def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
         struct rusage ru;
         ::getrusage(RUSAGE_SELF, &ru);
@@ -1227,6 +1232,13 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.push(s == Value::PromiseState::Pending ? Value::undefined() : result);
         return out;
     }, 1);
+    // peek(value): what a fulfilled or rejected promise holds; any other value itself
+    def(ctx, native, "peek", [](CallInfo& ci) -> Value {
+        Value result;
+        const Value& p = ci.arg(0);
+        return p.isPromise() && p.promiseState(&result) != Value::PromiseState::Pending ? result : p;
+    }, 1);
+    def(ctx, native, "isPromise", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isPromise()); }, 1);
     def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
     // cloneData(object): a deep copy of plain data (script::Context::cloneDataFunction), or undefined for what is not.
     native.set("cloneData", ctx.cloneDataFunction());
