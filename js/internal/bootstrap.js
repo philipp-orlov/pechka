@@ -35,6 +35,10 @@ function internalRequire(id) {
 }
 
 // ---- globals: each made on first use, then a plain property ----
+function setGlobal(to, name, value, enumerable) {  // (an object that inherits from the global gets a property of its own)
+    if (to === undefined || to === globalThis) Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable });
+    else Object.defineProperty(to, name, { value, writable: true, configurable: true, enumerable: true });
+}
 // (The internal modules read copies of the globals, `native.keepHostGlobals`: a program that puts something else in the
 // place of one changes nothing for them. This getter serves both.)
 function lazyGlobal(name, make) {
@@ -48,9 +52,7 @@ function lazyGlobal(name, make) {
                 Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
             return value;
         },
-        set(value) {
-            Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
-        },
+        set(value) { setGlobal(this, name, value, false); },
     });
 }
 function plainGlobal(name, value) {
@@ -113,7 +115,7 @@ Object.defineProperty(globalThis, 'HTMLRewriter', {
         Object.defineProperty(globalThis, 'HTMLRewriter', { value, writable: true, configurable: true, enumerable: true });
         return value;
     },
-    set(value) { Object.defineProperty(globalThis, 'HTMLRewriter', { value, writable: true, configurable: true, enumerable: true }); },
+    set(value) { setGlobal(this, 'HTMLRewriter', value, true); },
 });
 // The main thread's scope (a worker's is set up by internal/worker_scope).
 for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent', 'postMessage', 'alert', 'confirm', 'prompt'])
