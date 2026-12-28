@@ -152,19 +152,16 @@ EventEmitter.prototype.addListener = function addListener_(type, listener) { ret
 EventEmitter.prototype.on = EventEmitter.prototype.addListener;
 EventEmitter.prototype.prependListener = function prependListener(type, listener) { return addListener(this, type, listener, true); };
 
-function onceWrapper() {
-    if (!this.fired) {
-        this.target.removeListener(this.type, this.wrapFn);
-        this.fired = true;
-        return this.listener.apply(this.target, arguments);
-    }
-}
 function onceWrap(target, type, listener) {
-    const state = { fired: false, wrapFn: undefined, target, type, listener };
-    const wrapped = onceWrapper.bind(state);
-    wrapped.listener = listener;
-    state.wrapFn = wrapped;
-    return wrapped;
+    let fired = false;
+    function onceWrapper() {
+        if (fired) return;
+        target.removeListener(type, onceWrapper);
+        fired = true;
+        return arguments.length === 0 ? listener.call(target) : listener.apply(target, arguments);
+    }
+    onceWrapper.listener = listener;
+    return onceWrapper;
 }
 EventEmitter.prototype.once = function once(type, listener) {
     checkListener(listener);

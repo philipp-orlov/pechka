@@ -1,0 +1,37 @@
+date 
+realDate isDate
+err 
+map 
+re 
+ab 
+p 
+vmdate isDate
+vmerr isNativeError
+vmmap isMap
+vmp isPromise
+tagged 
+args isArgumentsObject
+argsTag 
+gen isGeneratorObject
+genTag 
+num isBoxedPrimitive,isNumberObject
+vmnum isBoxedPrimitive,isNumberObject
+sym isBoxedPrimitive,isSymbolObject
+fakeNum 
+nullDate isDate
+nullMap isMap
+afn isAsyncFunction
+afnp 
+gfn isGeneratorFunction
+mi isMapIterator
+si isSetIterator
+sab isAnyArrayBuffer,isSharedArrayBuffer
+ws isWeakSet
+wm isWeakMap
+dv isArrayBufferView,isDataView
+u8 isArrayBufferView,isTypedArray,isUint8Array
+big isBigIntObject,isBoxedPrimitive
+bool isBooleanObject,isBoxedPrimitive
+str isBoxedPrimitive,isStringObject
+proxy isProxy
+exit 0

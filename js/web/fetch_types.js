@@ -37,6 +37,11 @@ const kCanonicalType = {
     'application/x-www-form-urlencoded': 'application/x-www-form-urlencoded;charset=UTF-8',
 };
 
+function blobType(type) {
+    if (type === undefined || (type = String(type)) === '') return '';
+    return kCanonicalType[type] || (/[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase());
+}
+
 class Blob {
     constructor(parts = [], options = {}) {
         if (parts === null || typeof parts !== 'object' || typeof parts[Symbol.iterator] !== 'function')
@@ -54,8 +59,7 @@ class Blob {
         }
         this[kParts] = list;
         this._size = size;
-        const type = options && options.type !== undefined ? String(options.type) : '';
-        this._type = kCanonicalType[type] || (/[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase());
+        this._type = blobType(options && options.type);
     }
     _bytesList() { return this[kParts]; }
     _bytes() {
@@ -71,7 +75,12 @@ class Blob {
         const s = start < 0 ? Math.max(size + start, 0) : Math.min(start, size);
         const e = end < 0 ? Math.max(size + end, 0) : Math.min(end, size);
         const bytes = this._bytes().subarray(s, Math.max(s, e));
-        return new Blob([bytes], { type: contentType });
+        // (The bytes of a blob never change: the slice shows the same ones.)
+        const out = Object.create(Blob.prototype);
+        out[kParts] = [bytes];
+        out._size = bytes.length;
+        out._type = blobType(contentType);
+        return out;
     }
     async text() { return dec(this._bytes()); }
     image() { return new (require('bun/image').Image)(this, arguments[0]); }

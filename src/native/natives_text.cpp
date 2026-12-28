@@ -2830,13 +2830,18 @@ void installTextNatives(Runtime& rt, Value& native)
     // swapBytes(view, size): the bytes of each `size` (2, 4 or 8) turned round
     def(ctx, text, "swapBytes", [](CallInfo& ci) -> Value {
         const Value::Bytes b = ci.arg(0).bytes();
-        const auto turn = [&]<class T>(T) {
-            for (std::size_t i = 0; i + sizeof(T) <= b.size; i += sizeof(T)) {
+        // (Shifts, which a compiler makes instructions for many at once of.)
+        const auto turn = [data = b.data, size = b.size]<class T>(T) {
+            for (std::size_t i = 0; i + sizeof(T) <= size; i += sizeof(T)) {
                 T v;
-                std::memcpy(&v, b.data + i, sizeof v);
-                std::uint8_t* const p = reinterpret_cast<std::uint8_t*>(&v);
-                std::reverse(p, p + sizeof v);
-                std::memcpy(b.data + i, &v, sizeof v);
+                std::memcpy(&v, data + i, sizeof v);
+                if constexpr (sizeof(T) == 8)
+                    v = v << 56 | (v & 0xFF00) << 40 | (v & 0xFF0000) << 24 | (v & 0xFF000000) << 8 | (v >> 8 & 0xFF000000) | (v >> 24 & 0xFF0000) | (v >> 40 & 0xFF00) | v >> 56;
+                else if constexpr (sizeof(T) == 4)
+                    v = v << 24 | (v & 0xFF00) << 8 | (v >> 8 & 0xFF00) | v >> 24;
+                else
+                    v = T(v << 8 | v >> 8);
+                std::memcpy(data + i, &v, sizeof v);
             }
         };
         switch (ci.arg(1).toInt()) {

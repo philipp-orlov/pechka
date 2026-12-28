@@ -71,7 +71,7 @@ process.env = new Proxy({}, {
         return value === null ? target[key] : value;
     },
     set(_, key, value) {
-        if (typeof key === 'string') native.setenv(key, String(value));
+        if (typeof key === 'string' && variable(key) !== (value = String(value))) native.setenv(key, value);
         return true;
     },
     has(target, key) { return (typeof key === 'string' && variable(key) !== null) || key in target; },

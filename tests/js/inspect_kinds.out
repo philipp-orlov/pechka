@@ -1,0 +1,163 @@
+d => D2 1970-01-01T00:00:00.000Z
+m => M2(1) [Map] { 1 => 2 }
+me => M2(0) [Map] {}
+s => S2(1) [Set] { 1 }
+a => A2(2) [ 1, 2 ]
+r => R2 /a/g
+p => P2 [Promise] { 1 }
+n => [Number (N2): 3]
+st => [String (St2): 'ab']
+u => U2(2) [Uint8Array] [ 0, 0 ]
+w => W2 [WeakMap] { <items unknown> }
+ab => AB2 [ArrayBuffer] { [Uint8Contents]: <00 00>, [byteLength]: 2 }
+nd => [Date: null prototype] 1970-01-01T00:00:00.000Z
+nd2 => [Date: null prototype] Invalid Date
+nm => [Map(0): null prototype] {}
+nm1 => [Map(1): null prototype] { 1 => 2 }
+ns => [Set(1): null prototype] { 1 }
+nr => [RegExp: null prototype] /a/g
+na => [Array(2): null prototype] [ 1, 2 ]
+na0 => [Array(0): null prototype] []
+np => [Promise: null prototype] { 2 }
+nn => [Number (null prototype): 5]
+nst => [String (null prototype): 'ab']
+nb => [Boolean (null prototype): true]
+nu => [Uint8Array(2): null prototype] [ 0, 0 ]
+nab => [ArrayBuffer: null prototype] {
+  [Uint8Contents]: <00>,
+  [byteLength]: undefined
+}
+nsab => SharedArrayBuffer { [Uint8Contents]: <00>, [byteLength]: 1 }
+ndv => [DataView: null prototype] {
+  [byteLength]: undefined,
+  [byteOffset]: undefined,
+  [buffer]: undefined
+}
+nf => [Function (null prototype): foo]
+nw => [WeakMap: null prototype] { <items unknown> }
+nws => [WeakSet: null prototype] { <items unknown> }
+wr => WeakRef {}
+fd => Date {}
+fm => Map {}
+fs => Set {}
+fr => RegExp {}
+fp => Promise {}
+fe => [Error]
+fa => Array {}
+fab => ArrayBuffer {}
+fn => Number {}
+fw => WeakMap {}
+fu => Uint8Array {}
+ft => [TypeError]
+dp => 1970-01-01T00:00:00.000Z { x: 1 }
+rp => /a/ { x: 1 }
+np2 => [Number: 5] { x: 1 }
+sp => [String: 'ab'] { x: 1 }
+pp => Promise { undefined, x: 1 }
+fnp => [Function: foo] { x: 1 }
+mp => Map(1) { 1 => 2, x: 1 }
+e0 => [Error: x]
+e1 => [Error: y]
+e2 => [custom]
+e3 => Foo: z
+    at a (b:1:1)
+e4 => Error
+    at a (b:1:1) {
+  extra: 1
+}
+e5 => E2 [Error]: q
+    at a (b:1:1)
+ne => [Error: null prototype]: w
+    at a (b:1:1)
+mi => [Map Entries] { [ 1, 2 ] }
+mk => [Map Iterator] { 1 }
+si => [Set Iterator] { 5 }
+sie => [Set Entries] { [ 5, 5 ] }
+ai => Object [Array Iterator] {}
+gi => Object [Generator] {}
+ag => Object [AsyncGenerator] {}
+args => [Arguments] { '0': 1, '1': 2 }
+vd => 1970-01-01T00:00:00.000Z
+ve => RangeError: k
+    at a
+vm => Map(1) { 1 => { a: 1 } }
+ob => { a: 1 }
+sy => [Symbol: Symbol(q)]
+bi => [BigInt: 5n]
+t1 => { Symbol(Symbol.toStringTag): 'Map Iterator' }
+t2 => { Symbol(Symbol.toStringTag): 'Arguments' }
+t3 => { Symbol(Symbol.toStringTag): 'Error' }
+t4 => { Symbol(Symbol.toStringTag): 'RegExp' }
+t5 => { a: 1, Symbol(Symbol.toStringTag): 'Date' }
+t6 => Foo [bar] {}
+t7 => Foo {}
+mod => Object [Math] {}
+js => Object [JSON] {}
+refl => Object [Reflect] {}
+gl => Object [Intl] {}
+at => Object [Atomics] {}
+nul => [Object: null prototype] {}
+nul1 => [Object: null prototype] { a: 1 }
+nest => {
+  d: 1970-01-01T00:00:00.000Z,
+  m: Map(1) { 'a' => { b: [Set] } },
+  e: [custom]
+}
+deep => { a: { b: { c: {} } } }
+deepm => { a: { b: { c: [Map] } } }
+deepa => { a: { b: { c: [Array] } } }
+deepd => {
+  a: {
+    b: {
+      c: 1970-01-01T00:00:00.000Z,
+      n: [Map(0): null prototype] {},
+      f: [Function: f]
+    }
+  }
+}
+gs => { a: [Getter/Setter], b: [Getter], c: [Setter] }
+sk => { Symbol(k): 1, Symbol(): 2 }
+hole => [ 1, <1 empty item>, 3, <2 empty items> ]
+hu => [ undefined, null ]
+big => [ 1n ]
+neg => [ -0, 0 ]
+quote => { 'a-b': 1, "it's": "it's" }
+cls => [class Foo extends Map]
+cls2 => [class cls2]
+afn => [AsyncFunction: afn]
+gfn => [GeneratorFunction: g]
+agfn => [AsyncGeneratorFunction: ag]
+prox => { a: 1 }
+proxf => [Function: f]
+bound => [Function: bound f]
+lone => '\ud800'
+long => 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+arr7 => [
+  1, 2, 3, 4,
+  5, 6, 7
+]
+arr30 => [
+   0,  3,  6,  9, 12, 15, 18, 21, 24,
+  27, 30, 33, 36, 39, 42, 45, 48, 51,
+  54, 57, 60, 63, 66, 69, 72, 75, 78,
+  81, 84, 87
+]
+strs => [
+  'item0', 'item1',
+  'item2', 'item3',
+  'item4', 'item5',
+  'item6', 'item7',
+  'item8', 'item9'
+]
+objs => [ { a: 1 }, { b: 2 } ]
+circ => <ref *1> { a: 1, self: [Circular *1], l: [ [Circular *1] ] }
+u8 => Uint8Array(3) [ 0, 0, 0 ]
+f32 => Float32Array(1) [ 1.5 ]
+buf => <Buffer 61 62>
+dv => DataView {
+  [byteLength]: 2,
+  [byteOffset]: 0,
+  [buffer]: ArrayBuffer { [Uint8Contents]: <00 00>, [byteLength]: 2 }
+}
+abx => ArrayBuffer { [Uint8Contents]: <00 00 00>, [byteLength]: 3 }
+exit 0
