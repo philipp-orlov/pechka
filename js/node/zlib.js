@@ -44,6 +44,7 @@ function levelOf(k, opts) {
 
 function input(buffer) {
     if (typeof buffer === 'string') return Buffer.from(buffer);
+    if (buffer instanceof Uint8Array) return buffer;
     if (buffer instanceof ArrayBuffer) return new Uint8Array(buffer);
     if (ArrayBuffer.isView(buffer)) return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('buffer', 'string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer', buffer);

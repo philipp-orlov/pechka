@@ -50,6 +50,7 @@
 
 #include "deflate.hpp"
 #include "inflate.hpp"
+#include "text_codec.hpp"
 #include "zip_streams.hpp"
 #include "zstd_decode.hpp"
 #include "pechka/native/packages.hpp"
@@ -74,7 +75,9 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 std::string_view viewOf(const Value& v, std::string& scratch)
 {
     if (v.isString()) {
-        scratch = v.toString();
+        if (const std::string_view text = v.latin1(); text.data() && isAscii(text))
+            return text;
+        scratch = wellFormedUtf8(v);
         return scratch;
     }
     if (v.isNullish())
@@ -1258,9 +1261,7 @@ void installZipNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, n, "crc32", [](CallInfo& ci) -> Value {
         std::string scratch;
-        if (ci.arg(0).isString())
-            scratch = wellFormedUtf8(ci.arg(0));
-        const std::string_view data = ci.arg(0).isString() ? std::string_view(scratch) : viewOf(ci.arg(0), scratch);
+        const std::string_view data = viewOf(ci.arg(0), scratch);
         const std::uint32_t initial = ci.arg(1).isNumber() ? std::uint32_t(ci.arg(1).toDouble()) : 0;
         return Value(double(zip::crc32(data, initial)));
     }, 2);

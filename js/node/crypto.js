@@ -462,9 +462,7 @@ function timingSafeEqual(buf1, buf2) {
     const b = buf2 instanceof Uint8Array ? buf2 : buf2 instanceof ArrayBuffer ? new Uint8Array(buf2) : ArrayBuffer.isView(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : undefined;
     if (!b) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "buf2" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.');
     if (a.length !== b.length) throw makeError(RangeError, 'ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH', 'Input buffers must have the same byte length');
-    let d = 0;
-    for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
-    return d === 0;
+    return nc.timingSafeEqual(a, b);
 }
 
 const kCipherList = 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:'

@@ -53,6 +53,7 @@
 #include "script/zone.hpp"
 #include "sys/fs.hpp"
 #include "sys/proc.hpp"
+#include "text_codec.hpp"
 
 #if defined(_WIN32)
 #define environ _environ
@@ -92,6 +93,8 @@ void store64(std::string& to, std::uint64_t v)
 std::string_view bytesOf(const Value& v, std::string& scratch)
 {
     if (v.isString()) {
+        if (const std::string_view text = v.latin1(); text.data() && isAscii(text))
+            return text;
         scratch = v.toString();
         return scratch;
     }

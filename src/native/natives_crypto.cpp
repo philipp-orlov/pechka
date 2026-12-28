@@ -8,6 +8,7 @@
 //   hash(name) -> h | null        hashUpdate(h, data)   hashDigest(h) -> Uint8Array   hashCopy(h) -> h
 //   hmac(name, key) -> h | null   (then hashUpdate, hashDigest)
 //   random(view)                  fills the view
+//   timingSafeEqual(a, b)         whether two views hold the same, in a time that does not tell
 //   pbkdf2(password, salt, iterations, length, digest) -> Uint8Array | null
 //   scrypt(password, salt, length, N, r, p, maxmem) -> Uint8Array | null
 //   cipher(name, key, iv, decrypt) -> c | null   cipherUpdate(c, data) -> Uint8Array   cipherFinal(c) -> Uint8Array | null
@@ -448,6 +449,23 @@ void installCryptoNatives(Runtime& rt, Value& native)
         return ctx.native(digestKey(), c, freeDigest);
     }, 1);
 
+    def(ctx, n, "timingSafeEqual", [](CallInfo& ci) -> Value {
+        const Value::Bytes a = ci.arg(0).bytes(), b = ci.arg(1).bytes();
+        if (a.size != b.size)
+            return Value(false);
+        // Every byte is looked at, whatever the ones before it are.
+        std::uint64_t other = 0;
+        std::size_t i = 0;
+        for (; i + 8 <= a.size; i += 8) {
+            std::uint64_t x, y;
+            std::memcpy(&x, a.data + i, 8);
+            std::memcpy(&y, b.data + i, 8);
+            other |= x ^ y;
+        }
+        for (; i < a.size; ++i)
+            other |= std::uint64_t(a.data[i] ^ b.data[i]);
+        return Value(other == 0);
+    }, 2);
     def(ctx, n, "random", [](CallInfo& ci) -> Value {
         const Value::Bytes b = ci.arg(0).bytes();
         if (b.size <= 256 ? !randomSmall(b.data, b.size) : RAND_bytes(b.data, int(b.size)) != 1)
