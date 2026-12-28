@@ -100,6 +100,7 @@ Runtime::~Runtime()
     jobErrors_.clear();
     if (pool_)
         pool_->shutdown();
+    blocking_.reset();
 }
 
 namespace {
@@ -233,7 +234,7 @@ int Runtime::run()
         if (exiting_)
             break;
         if (held() && !stopping_)
-            loop().runWhile([this] { return held() && !exiting_; });
+            loop().runWhile([this] { return turns(); });
         if (stoppedByInterrupt())
             break;
         // No work is left: `beforeExit` may make more.
@@ -371,31 +372,43 @@ void Runtime::runBlocking(std::function<void()> work, std::function<void()> done
             done();
         };
     }
+    if (!blocking_)
+        blocking_ = std::make_unique<BlockingPool>(loop(), [this] { land(true); });
+    blocking_->run(new BlockingPool::Op{std::move(work), std::move(done)});
     ref();
-    struct Op
-    {
-        Runtime* rt;
-        std::function<void()> work, done;
-    };
-    auto* op = new Op{this, std::move(work), std::move(done)};
-    auto finish = [op] {
-        std::unique_ptr<Op> owned(op);
-        owned->rt->unref();
-        owned->done();
-        owned->rt->afterCallback();
-    };
-    net::IoLoop* const loop = &this->loop();
-    const bool queued = pool().tryEnqueue([op, finish, loop] {
-        op->work();
-        loop->post(finish);
-    });
-    if (!queued) {
-        // The pool is full: the work runs on the loop thread, after the callback that asked for it.
-        loop->post([op, finish] {
-            op->work();
-            finish();
-        });
+}
+
+void Runtime::land(bool posted)
+{
+    BlockingPool::Op* next = blocking_->finished(posted);
+    while (next) {
+        const std::unique_ptr<BlockingPool::Op> op(next);
+        next = op->next;
+        unref();
+        if (exiting_)
+            continue;
+        try {
+            op->done();
+            afterCallback();
+        } catch (...) {
+            // (As the loop does with what a task throws.)
+        }
     }
+}
+
+bool Runtime::turns()
+{
+    // What the pool finishes next lands here, with no turn of the loop, for as long as nothing else waits for one.
+    if (blocking_) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(50);
+        while (held() && !exiting_ && !loop_->pendingTasks() && blocking_->soon()) {
+            land(false);
+            if (std::chrono::steady_clock::now() >= until)
+                break;
+        }
+        blocking_->help();
+    }
+    return held() && !exiting_;
 }
 
 sched::ThreadPool& Runtime::pool(std::size_t threads)

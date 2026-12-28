@@ -181,6 +181,7 @@ endif()
 # --- the runtime -------------------------------------------------------------------------------------------
 add_library(pechka_rt STATIC
     src/rt/runtime.cpp
+    src/rt/blocking_pool.cpp
     src/rt/os.cpp
     src/rt/standalone.cpp
     src/native/module_files.cpp
