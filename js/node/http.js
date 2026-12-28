@@ -759,17 +759,30 @@ class ClientRequest extends OutgoingMessage {
             try { this._send(); } finally { asyncContext.set(around); }
         });
         this.socket = { ...(this._tls ? { encrypted: true, authorized: !this._insecure, getPeerCertificate: () => peerCertificate(this) } : null), setTimeout() {}, setNoDelay() {}, setKeepAlive() {}, on() { return this; }, once() { return this; }, destroy() {}, remoteAddress: this.host };
-        process.nextTick(() => this.emit('socket', this.socket));
+        this._options = options;
+        process.nextTick(() => {
+            if (!this.aborted) this._upgrades();
+            this.emit('socket', this.socket);
+        });
         diagnostics.publish('http.client.request.created', { request: this });
     }
     get connection() { return this.socket; }
     onSocket(socket) { this.socket = socket; process.nextTick(() => this.emit('socket', socket)); }
     clearTimeout(cb) { this.setTimeout(0, cb); }
+    /// Whether the request asks for another protocol: then it has a socket of its own, from the first call on.
+    _upgrades() {
+        if (this._upgrade !== undefined) return true;
+        if (!this.hasHeader('upgrade') || !/\bupgrade\b/i.test(this.getHeader('connection'))) return false;
+        this._upgrade = require('internal/http_upgrade');
+        this.socket = this._upgrade.connect(this, this._options);
+        return true;
+    }
     _send() {
         if (this.headersSent) return;
         this.headersSent = true;
         this.finished = true;
         const body = this._chunks.length ? this._body() : null;
+        if (!this.aborted && this._upgrades()) return this._upgrade.send(this, body, IncomingMessage);
         const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
         const outgoing = outgoingHeaders(this._flatHeaders(), hostHeader(this.host, this.port, this._tls ? 443 : 80), null,
             body === null ? (this.method === 'GET' || this.method === 'HEAD' ? null : 0) : body.length, false);
@@ -833,7 +846,9 @@ class ClientRequest extends OutgoingMessage {
     destroy(err) {
         if (this.aborted) return this;
         this.aborted = true;
+        this._writableState.destroyed = true;
         if (this._id !== null) nclient.cancel(this._id, this._session);
+        if (this._upgrade !== undefined) this.socket.destroy();
         if (err) {
             diagnostics.publish('http.client.request.error', { request: this, error: err });
             process.nextTick(() => this.emit('error', err));
