@@ -422,7 +422,7 @@ function formatPromise(ctx, value, depth) {
 
 function formatNamespace(ctx, value, depth, keys) {
     const out = [];
-    for (const k of keys) {
+    for (const k of keys.filter((k) => typeof k === 'string').sort().concat(keys.filter((k) => typeof k !== 'string'))) {
         // A binding that has no value yet throws when it is read.
         try { out.push(formatProperty(ctx, { [k]: value[k] }, depth, k, false)); }
         catch { out.push(`${formatKey(ctx, k, true)}: ${ctx.stylize('<uninitialized>', 'special')}`); }

@@ -45,7 +45,7 @@ function cloneWhole(value, options) {
     const memory = new Map();
     const moved = new Map();
     for (const t of transfer) {
-        if (!(t instanceof ArrayBuffer)) throw dataCloneError();
+        if (!(t instanceof ArrayBuffer) || t.detached) throw dataCloneError();
         if (moved.has(t)) {
             const { DOMException } = require('web/events');
             throw new DOMException('Transfer list contains duplicate ArrayBuffer', 'DataCloneError');
