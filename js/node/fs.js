@@ -101,6 +101,7 @@ class Stats extends StatsBase {
         this.atimeMs = a[10]; this.mtimeMs = a[11]; this.ctimeMs = a[12]; this.birthtimeMs = a[13];
     }
 }
+native.kinds.callable(Stats);  // `Stats.call(this)` and `Stats()`, as in Node
 // A date is made at its first read, and then it is the object's own.
 for (const name of ['atime', 'mtime', 'ctime', 'birthtime']) {
     const own = (o, value) => Object.defineProperty(o, name, { value, writable: true, enumerable: true, configurable: true });

@@ -53,4 +53,6 @@ class WriteStream extends Socket {
     }
 }
 
+for (const C of [ReadStream, WriteStream]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
+
 module.exports = { isatty, ReadStream, WriteStream };

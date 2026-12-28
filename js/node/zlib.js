@@ -155,13 +155,39 @@ function asyncFor(sync) {
     };
 }
 
+/// Node's binding of a stream, for packages that call it (pngjs): one step at a time from one buffer to another.
+class Handle {
+    #stream; #step; #rest = null;
+    constructor(stream, step) { this.#stream = stream; this.#step = step; }
+    /// As much as there is room for in `out`; the stream's `_writeState` says how much of both is left.
+    writeSync(flush, data, from, size, out, at, room) {
+        const state = this.#stream._writeState;
+        let made = this.#rest;
+        if (made === null || size > 0) {
+            let r;
+            try { r = this.#step(size > 0 ? data.subarray(from, from + size) : null, flush); } catch (e) { state[0] = room; state[1] = 0; this.onerror(e); return; }
+            made = made === null ? r : Buffer.concat([made, r]);
+        }
+        const n = Math.min(made.length, room);
+        out.set(made.subarray(0, n), at);
+        this.#rest = n === made.length && n < room ? null : made.subarray(n);
+        state[0] = room - n; state[1] = 0;
+    }
+    write(flush, data, from, size, out, at, room) { this.writeSync(flush, data, from, size, out, at, room); if (this.callback) process.nextTick(this.callback.bind(this)); }
+    onerror(e) { this.#stream.destroy(e); }
+    close() {}
+    reset() {}
+    params() {}
+}
+
 class ZlibBase extends Transform {
+    #native; #handle; #outBuffer; #writeState;
     constructor(kind, opts = {}) {
         super(Object.assign({}, opts, { readableObjectMode: false, writableObjectMode: false }));
         const k = kinds[kind];
         this._kind = kind;
         this._k = k;
-        this._handle = (k.format === 4 && zstdHandle(k, opts)) || streamOf(k, opts);
+        this.#native = (k.format === 4 && zstdHandle(k, opts)) || streamOf(k, opts);
         // Brotli's flush kinds are BROTLI_OPERATION_*: process 0, flush 1, finish 2.
         this._brotli = k.format === 5;
         this._maxOutput = opts.maxOutputLength;
@@ -170,10 +196,32 @@ class ZlibBase extends Transform {
         this.bytesWritten = this._given = 0;
         this._isInflate = !k.deflate && k.format < 4;
         this._closed = false;
+        this._chunkSize = opts.chunkSize || 16384;
+        this._outOffset = 0;
+    }
+    // What Node's own streams have and packages use. Made when it is asked for.
+    get _handle() { return this.#handle === undefined ? this.#handle = this._closed ? null : new Handle(this, (chunk, flush) => this._run(chunk, this._flushOf(flush))) : this.#handle; }
+    set _handle(v) { this.#handle = v; }
+    get _outBuffer() { return this.#outBuffer ??= Buffer.allocUnsafe(this._chunkSize); }
+    set _outBuffer(v) { this.#outBuffer = v; }
+    get _writeState() { return this.#writeState ??= new Uint32Array(2); }
+    get _finishFlushFlag() { return this._brotli ? 2 : this._finishFlush; }
+    get _maxOutputLength() { return this._maxOutput === undefined ? require('node/buffer').kMaxLength : this._maxOutput; }
+    /// The output for a chunk at once, and then the stream is closed; with a callback the output is the stream's, as ever.
+    _processChunk(chunk, flush, cb) {
+        const make = () => { const data = input(chunk); this.bytesWritten = this._given += data.length; return toBuffer(this._run(data, this._flushOf(flush))); };
+        if (typeof cb === 'function') {
+            let out;
+            try { out = make(); } catch (e) { this.destroy(e); return; }
+            if (out.length) this.push(out);
+            setImmediate(cb);
+            return;
+        }
+        try { return make(); } finally { this._closed = true; this.#handle = null; }
     }
     _flushOf(kind) { return this._brotli ? flushOfBrotli(kind) : kind; }
     _run(chunk, flush) {
-        const r = nz.streamWrite(this._handle, chunk, flush);
+        const r = nz.streamWrite(this.#native, chunk, flush);
         if (Array.isArray(r)) throw zlibError(r, this._k, this._maxOutput, this._dictionary);
         return r;
     }
@@ -184,7 +232,7 @@ class ZlibBase extends Transform {
             this.bytesWritten = this._given += data.length;
             out = this._run(data, 0);
             // (What follows the end is not read.)
-            if (this._isInflate) this.bytesWritten = this._given - nz.streamTrailing(this._handle);
+            if (this._isInflate) this.bytesWritten = this._given - nz.streamTrailing(this.#native);
         } catch (e) { cb(e); return; }
         if (out.length) this.push(toBuffer(out));
         cb();
@@ -205,7 +253,7 @@ class ZlibBase extends Transform {
     }
     params(level, strategy, cb) { if (cb) process.nextTick(cb); }
     reset() {}
-    close(cb) { this._closed = true; if (cb) this.once('close', cb); this.destroy(); }
+    close(cb) { this._closed = true; this.#handle = null; if (cb) this.once('close', cb); this.destroy(); }
 }
 
 const { promisify } = require('node/util');
@@ -215,6 +263,7 @@ const zlib = { constants, codes };
 for (const kind of Object.keys(kinds)) {
     const C = class extends ZlibBase { constructor(opts) { super(kind, opts); } };
     Object.defineProperty(C, 'name', { value: kind });
+    if (!kind.startsWith('Zstd')) native.kinds.callable(C);  // `Inflate.call(this, opts)` and `Inflate(opts)`, as in Node
     zlib[kind] = C;
     zlib['create' + kind] = (opts) => new C(opts);
     const lower = kind[0].toLowerCase() + kind.slice(1);

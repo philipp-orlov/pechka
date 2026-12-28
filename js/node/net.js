@@ -444,6 +444,8 @@ class BlockList {
 
 let autoSelectFamily = true, autoSelectTimeout = 500;
 
+for (const C of [Socket, Server]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
+
 module.exports = {
     isIP, isIPv4, isIPv6, Socket, Stream: Socket, Server, SocketAddress, BlockList,
     createServer: (options, listener) => new Server(options, listener),

@@ -117,4 +117,6 @@ class WriteStream extends Writable {
 function createReadStream(path, options) { return new ReadStream(path, options); }
 function createWriteStream(path, options) { return new WriteStream(path, options); }
 
+for (const C of [ReadStream, WriteStream]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
+
 module.exports = { ReadStream, WriteStream, createReadStream, createWriteStream };

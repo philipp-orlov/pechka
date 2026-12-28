@@ -891,6 +891,8 @@ function validateHeaderValue(name, value) {
     }
 }
 
+for (const C of [Server, IncomingMessage, OutgoingMessage, ServerResponse, ClientRequest, Agent]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
+
 module.exports = {
     STATUS_CODES, METHODS, Server, createServer, IncomingMessage, OutgoingMessage, ServerResponse, ClientRequest, Agent,
     globalAgent, request, get, validateHeaderName, validateHeaderValue, maxHeaderSize: internal.maxHeaderSize || 16384,

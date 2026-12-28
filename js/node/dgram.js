@@ -230,4 +230,6 @@ class Socket extends EventEmitter {
 
 function createSocket(type, listener) { return new Socket(type, listener); }
 
+native.kinds.callable(Socket);  // `Socket.call(this)` and `Socket()`, as in Node
+
 module.exports = { createSocket, Socket };

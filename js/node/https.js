@@ -32,6 +32,8 @@ function get(input, options, cb) {
     return r;
 }
 
+for (const C of [Server, Agent]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
+
 module.exports = {
     Agent, globalAgent, Server, request, get,
     createServer: (options, listener) => new Server(options, listener),
