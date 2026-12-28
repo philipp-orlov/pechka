@@ -58,12 +58,14 @@ process.revision = '';
 // The variables that were read stay here until one is set or removed, in this thread or in another (`envChanges` counts
 // that). null: there is none of the name.
 const kept = new Map(), envChanges = native.envChanges;
-let keptAt = 0;
+let keptAt = 0, keptNames;
+function forgetVariables() {
+    keptAt = envChanges[0];
+    kept.clear();
+    keptNames = undefined;
+}
 function variable(name) {
-    if (envChanges[0] !== keptAt || kept.size > 1000) {
-        keptAt = envChanges[0];
-        kept.clear();
-    }
+    if (envChanges[0] !== keptAt || kept.size > 1000) forgetVariables();
     let value = kept.get(name);
     if (value === undefined) {
         value = native.getenv(name);
@@ -86,11 +88,13 @@ process.env = new Proxy({}, {
         if (typeof key === 'string') native.unsetenv(key);
         return true;
     },
-    ownKeys() { return native.envKeys(); },
+    ownKeys() {
+        if (envChanges[0] !== keptAt) forgetVariables();
+        return keptNames || (keptNames = native.envKeys());
+    },
     getOwnPropertyDescriptor(_, key) {
-        if (typeof key !== 'string') return undefined;
-        const value = native.getenv(key);
-        return value === undefined ? undefined : { value, writable: true, enumerable: true, configurable: true };
+        const value = typeof key === 'string' ? variable(key) : null;
+        return value === null ? undefined : { value, writable: true, enumerable: true, configurable: true };
     },
     defineProperty(_, key, desc) {
         if (typeof key === 'string' && 'value' in desc) native.setenv(key, String(desc.value));

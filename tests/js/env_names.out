@@ -1,0 +1,16 @@
+[]
+NAMES_A,NAMES_B 1 ""
+NAMES_B false undefined
+{
+  value: "",
+  writable: true,
+  enumerable: true,
+  configurable: true,
+}
+NAMES_B,NAMES_C [
+  [ "NAMES_C", "c" ]
+]
+NAMES_B,NAMES_C
+"d c\n.\ne\n" NAMES_B,NAMES_C
+string
+exit 0
