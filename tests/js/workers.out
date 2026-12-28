@@ -38,6 +38,7 @@ terminate 1
 error event TypeError thrown in worker exit 1
 process.exit 42
 [ 'inner says', true, true ]
+Bun.isMainThread true false
 web echo [ 1, { two: 2 } ]
 web close
 exit 0

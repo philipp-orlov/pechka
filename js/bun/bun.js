@@ -119,7 +119,7 @@ const Bun = {
     get argv() { return process.argv; },
     get main() { return process.argv[1]; },
     get cwd() { return process.cwd(); },
-    isMainThread: true,
+    isMainThread: !native.worker.isWorker,
     nanoseconds: () => Math.floor(native.now() * 1e6),
     sleep,
     sleepSync(ms) {

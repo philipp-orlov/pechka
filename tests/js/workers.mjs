@@ -52,6 +52,9 @@ const nested = new NodeWorker(`
 `, { eval: true });
 show(await once(nested, 'message'));
 
+const asked = new NodeWorker('require("worker_threads").parentPort.postMessage(Bun.isMainThread)', { eval: true });
+console.log('Bun.isMainThread', Bun.isMainThread, await once(asked, 'message'));
+
 const echo = new Worker(new URL('./workers_echo.cjs', import.meta.url).href);
 echo.onmessage = (e) => { console.log('web echo', inspect(e.data.got)); echo.postMessage('stop'); };
 echo.addEventListener('close', () => console.log('web close'));
