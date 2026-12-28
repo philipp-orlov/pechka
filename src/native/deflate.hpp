@@ -20,9 +20,10 @@ inline constexpr bool kHasDeflate = true;
 inline constexpr bool kHasDeflate = false;
 #endif
 
+inline constexpr int kLevelOfPixels = 10;
 /// Appends `data`, a byte or more, to `out` as a raw deflate stream. A match can reach into the `window`, what was before it. When
 /// it is not the `last` part of a stream, it ends with a whole byte and the next part can follow. `level`: from 1 to 9, or -1 for the
-/// usual one. False: there is no memory.
+/// usual one, or `kLevelOfPixels` for the filtered rows of a picture. False: there is no memory.
 bool deflate(std::string_view data, std::string_view window, bool last, std::string& out, int level);
 /// The checksum at the end of a zlib stream; `initial`: that of what was before.
 std::uint32_t adler32(std::string_view data, std::uint32_t initial = 1) noexcept;

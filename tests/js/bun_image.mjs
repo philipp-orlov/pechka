@@ -255,6 +255,22 @@ for (const [label, image] of [['jpeg', make().jpeg()], ['jpeg 50', make().jpeg({
     const baseline = await make().jpeg().bytes();
     await pixels('  the baseline one', new I(baseline));
 }
+{
+    // From one JPEG to another: of a small one, as on one thread, only some rows of pixels are in memory at once.
+    const all = [];
+    for (const width of [1, 2, 7, 8, 9, 15, 16, 17, 33])
+        for (const height of [1, 8, 9, 15, 16, 17, 31, 33, 50])
+            all.push(hash(await new I(await make().resize(width, height, { filter: 'nearest' }).jpeg({ quality: 95 }).bytes()).jpeg({ quality: 70 }).bytes()));
+    console.log('jpeg to jpeg', hash(all.join()));
+    for (const name of ['noise420.jpg', 'q90_422.jpg', 'gray.jpg', 'odd420.jpg', 'rst.jpg', 'scans.jpg', 'noiseprog.jpg', 'o6.jpg'])
+        console.log('  ' + name, hash(await new I(fx(name)).jpeg({ quality: 85 }).bytes()));
+    console.log('  cut', hash(await new I(noise.subarray(0, noise.length * 0.95)).jpeg().bytes()));
+    // The memory of a large picture goes to the next one.
+    const large = [];
+    for (const image of [make(), make().modulate({ brightness: 0.5 }), jpeg(), jpeg().flip(), make().rotate(90)])
+        large.push(await image.resize(1100, 900).jpeg().bytes());
+    console.log('  large', large.map(hash).join(' '), hash(await new I(large[2]).rotate(90).jpeg().bytes()), hash(png(await new I(large[1]).png().bytes()).data));
+}
 for (const options of [undefined, { compressionLevel: 0 }, { compressionLevel: 9 }, { compressionLevel: -1 }, { compressionLevel: 10 }]) {
     const bytes = await make().png(options).bytes();
     const p = png(bytes);
