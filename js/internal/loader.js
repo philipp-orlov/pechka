@@ -657,10 +657,31 @@ function readSource(filename) {
     return text;
 }
 
+/// CommonJS by its extension, or by the package's "type": never an ES module for want of another sign.
+function isCommonJs(filename, ext) {
+    if (ext === '.cjs' || ext === '.cts') return true;
+    if (ext === '.mjs' || ext === '.mts') return false;
+    const scope = packageScope(path.dirname(path.resolve(filename)));  // (that of `-e` is a name alone)
+    return scope !== null && scope[1].type === 'commonjs';
+}
+
+/// `native.compile` with the names of a CommonJS module. A file that declares one of them itself (`const module = 3`) is an ES
+/// module, as in Bun, with no import or export in it too.
+function compileText(source, filename, ext, params, jsx) {
+    const typescript = kTsExtensions.has(ext);
+    try {
+        return native.compile(source, filename, typescript, params, jsx);
+    } catch (e) {
+        if (!(e instanceof SyntaxError) || !/^Identifier '(exports|require|module|__filename|__dirname)' has already/.test(e.message)
+            || isCommonJs(filename, ext)) throw e;
+        return native.compile(source + '\nexport {};', filename, typescript, params, jsx);
+    }
+}
+
 /// A script without an extension, or the code of `-e`, is TSX, as in Bun: what is no JavaScript is made JavaScript.
 function compileBare(source, filename, dir) {
     try {
-        return [native.compile(source, filename, false, kScriptParams), source];
+        return [compileText(source, filename, '', kScriptParams), source];
     } catch (e) {
         if (!(e instanceof SyntaxError)) throw e;
         const pragma = (source.includes('@jsx') ? '' : jsxPragmaFor(dir)) + (process.env.NODE_ENV !== 'production' ? '/* @jsxDev */' : '');
@@ -670,7 +691,7 @@ function compileBare(source, filename, dir) {
             e.message = e.message.replace(filename + '.tsx', () => filename);
             throw e;
         }
-        return [native.compile(source, filename, false, kScriptParams), source];
+        return [compileText(source, filename, '', kScriptParams), source];
     }
 }
 
@@ -688,7 +709,13 @@ const mayCallGlob = (source) => source.includes('glob') && require('internal/imp
 /// `compileInto` for a file of plain JavaScript, which is most of them. False: nothing was done.
 function compileFile(m, filename, ext) {
     if (!kJsExtensions.has(ext) || onRead !== null || mocking !== null || replacing || m.graph) return false;
-    const compiled = native.compileFile(filename, ahead);
+    let compiled;
+    try {
+        compiled = native.compileFile(filename, ahead);
+    } catch (e) {
+        if (e instanceof SyntaxError) return false;  // `compileInto` says what is wrong, or reads the file in another way
+        throw e;
+    }
     if (compiled === undefined || (!compiled.isModule && ext === '.mjs')) return false;
     m.info = compiled;
     m.kind = compiled.isModule ? 'esm' : 'cjs';
@@ -718,7 +745,7 @@ let early = false;
 function compileInto(m, source, filename, as) {
     const ext = as || path.extname(filename);
     if (mayCallGlob(source)) {
-        const r = require('internal/import_glob').expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || native.compile(source, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        const r = require('internal/import_glob').expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || compileText(source, filename, ext, kScriptParams).isModule);
         source = r.source;
         m.globs = r.replaced;
     }
@@ -730,7 +757,7 @@ function compileInto(m, source, filename, as) {
         return;
     }
     if (mocking !== null) {
-        const r = mocking.hoist(source, filename, (text) => ext === '.mjs' || ext === '.mts' || native.compile(text, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        const r = mocking.hoist(source, filename, (text) => ext === '.mjs' || ext === '.mts' || compileText(text, filename, ext, kScriptParams).isModule);
         if (r !== null) { source = r.source; m.lazy = r.lazy; }
     }
     if (ext === '.jsx' || ext === '.tsx') source = withJsx(source, filename);
@@ -751,12 +778,12 @@ function compileInto(m, source, filename, as) {
     let compiled, jsx = ext === '.jsx' || ext === '.tsx';
     try {
         compiled = ext === '' && !m.graph ? compileBare(source, filename, path.dirname(filename))[0]
-            : native.compile(source, filename, kTsExtensions.has(ext), params, jsx);
+            : compileText(source, filename, ext, params, jsx);
     } catch (e) {
         // JSX in a .js file, as Bun reads it. (The error of code that is wrong in another way is the first one.)
         if (!(e instanceof SyntaxError) || !kJsExtensions.has(ext) || !source.includes('<')) throw e;
         const pragma = withJsx(source, filename);
-        try { compiled = native.compile(pragma, filename, false, params, true); } catch { throw e; }
+        try { compiled = compileText(pragma, filename, ext, params, true); } catch { throw e; }
         [source, jsx] = [pragma, true];
     }
     // A .mjs or .mts file is an ES module (strict) with no import or export in it too.
