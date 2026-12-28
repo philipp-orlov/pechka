@@ -32,8 +32,13 @@
 #include <unistd.h>
 #endif
 
+#define ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_DISABLE_DEPRECATE_WARNINGS
 #include <zstd.h>
 #include <zstd_errors.h>
+#if defined(PECHKA_ZSTD_PARTS)
+extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: what its own mode with threads calls
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -149,6 +154,21 @@ bool isSpecial(std::string_view data)
     return some.size() > kLook / 3 * 2 || some.size() < kLook / 64;
 }
 
+/// `work` on this thread and on up to `threads` - 1 others, until each has ended.
+void onThreads(std::size_t threads, const std::function<void()>& work)
+{
+    std::vector<std::thread> helpers;
+    try {
+        while (helpers.size() + 1 < threads)
+            helpers.emplace_back(work);
+    } catch (const std::system_error&) {
+        // No more threads: those there are do the work.
+    }
+    work();
+    for (std::thread& t : helpers)
+        t.join();
+}
+
 /// Data at the usual level, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.
 bool deflateUsual(zip::Format format, int level, std::string_view data, std::string& out, unsigned threads)
 {
@@ -178,16 +198,7 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
             }
         }
     };
-    std::vector<std::thread> helpers;
-    try {
-        while (helpers.size() + 1 < std::min<std::size_t>(threads, count))
-            helpers.emplace_back(work);
-    } catch (const std::system_error&) {
-        // No more threads: those there are do the work.
-    }
-    work();
-    for (std::thread& t : helpers)
-        t.join();
+    onThreads(std::min<std::size_t>(threads, count), work);
     if (!good)
         return false;
     std::size_t total = 18;
@@ -201,11 +212,72 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
     return true;
 }
 
+#if defined(PECHKA_ZSTD_PARTS)
+/// Much data as one zstd frame, at a level that packs fast, in parts on several threads: each part goes by the 256 KB before it
+/// too, as in zstd's own mode with threads, which the libraries of the systems do not have. False: `out` has nothing.
+bool zstdInParts(std::string_view data, int level, std::string& out, unsigned threads)
+{
+    // (Even parts, whose number depends on the size only: the output is the same on every machine.)
+    constexpr std::size_t kLeastPart = 512 * 1024, kMostPart = 2048 * 1024, kBefore = 256 * 1024;
+    const std::size_t size = data.size();
+    if (size < 2 * kLeastPart || level < 1 || level > 5)
+        return false;
+    const std::size_t count = size / std::clamp(size / 4, kLeastPart, kMostPart);
+    struct Piece
+    {
+        std::unique_ptr<char[]> bytes;  // (Only the pages that the output reaches are touched.)
+        std::size_t size = 0;
+    };
+    std::vector<Piece> pieces(count);
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> good{true};
+    const auto work = [&]() noexcept {
+        const std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> c(ZSTD_createCCtx(), ZSTD_freeCCtx);
+        for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < count;) {
+            const std::size_t from = size * i / count, some = size * (i + 1) / count - from, before = std::min(from, kBefore);
+            const char* const p = data.data() + from;
+            const std::size_t room = ZSTD_compressBound(some) + ZSTD_FRAMEHEADERSIZE_MAX;
+            Piece& piece = pieces[i];
+            piece.bytes.reset(new (std::nothrow) char[room]);
+            ZSTD_parameters params = ZSTD_getParams(level, size, 0);
+            params.fParams = {/*contentSizeFlag=*/i == 0, /*checksumFlag=*/0, /*noDictIDFlag=*/1};
+            if (!c || !piece.bytes ||
+                ZSTD_isError(ZSTD_compressBegin_advanced(c.get(), p - before, before, params, i == 0 ? size : ZSTD_CONTENTSIZE_UNKNOWN))) {
+                good = false;
+                continue;
+            }
+            if (i != 0) {
+                // The frame has a head already, and the decoder's last offsets are those of the part before.
+                ZSTD_compressContinue(c.get(), piece.bytes.get(), room, p, 0);
+                ZSTD_invalidateRepCodes(c.get());
+            }
+            piece.size = (i + 1 == count ? ZSTD_compressEnd : ZSTD_compressContinue)(c.get(), piece.bytes.get(), room, p, some);
+            if (ZSTD_isError(piece.size))
+                good = false;
+        }
+    };
+    onThreads(std::min<std::size_t>(threads, count), work);
+    if (!good)
+        return false;
+    std::size_t total = 0;
+    for (const Piece& piece : pieces)
+        total += piece.size;
+    out.reserve(total);
+    for (const Piece& piece : pieces)
+        out.append(piece.bytes.get(), piece.size);
+    return true;
+}
+#endif
+
 /// `zip::deflate`: at the usual level by an encoder of our own, and of much data the checksum of a gzip file made meanwhile.
 zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, const zip::Options& o)
 {
     if (isUsual(o) && format <= zip::Format::Raw && deflateUsual(format, o.level, data, out, o.threads))
         return zip::Status::Ok;
+#if defined(PECHKA_ZSTD_PARTS)
+    if (format == zip::Format::Zstd && o.params.empty() && o.dictionary.empty() && zstdInParts(data, o.level == -1 ? ZSTD_CLEVEL_DEFAULT : o.level, out, o.threads))
+        return zip::Status::Ok;
+#endif
     if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || o.windowBits != 15 || o.memLevel != 8 || o.strategy || !o.params.empty())
         return zip::deflate(format, data, out, o);
     std::uint32_t check = 0;
