@@ -118,7 +118,15 @@ class AsymmetricKeyObject extends KeyObject {
     }
 }
 /// The JWK of a native key, with the members in Node's order.
+const kJwkKinds = ['', 'Ed25519', 'X25519', 'P-256', 'P-384', 'P-521'];
 function toJwk(handle, priv) {
+    const v = pk.jwk(handle, priv);
+    if (v !== null) {
+        const kind = v[0], crv = kJwkKinds[kind];
+        if (kind >= 3) return priv ? { kty: 'EC', x: v[1], y: v[2], crv, d: v[3] } : { kty: 'EC', x: v[1], y: v[2], crv };
+        if (kind > 0) return priv ? { kty: 'OKP', crv, x: v[1], d: v[2] } : { kty: 'OKP', crv, x: v[1] };
+        return priv ? { kty: 'RSA', n: v[1], e: v[2], d: v[3], p: v[4], q: v[5], dp: v[6], dq: v[7], qi: v[8] } : { kty: 'RSA', n: v[1], e: v[2] };
+    }
     const info = pk.info(handle), p = pk.params(handle);
     if (info.type === 'rsa') {
         const jwk = { kty: 'RSA', n: b64(p.n), e: b64(p.e) };
@@ -209,9 +217,9 @@ function secretOf(v) {
 
 function createSecretKey(key, encoding) {
     if (typeof key === 'string') return wrap('secret', new Uint8Array(Buffer.from(key, encoding)));
-    const b = view(key);
+    const b = key instanceof Uint8Array ? key : view(key);
     if (!b) throw invalidType('key', 'an instance of ArrayBuffer, Buffer, TypedArray, or DataView', key);
-    return wrap('secret', b.slice());
+    return wrap('secret', new Uint8Array(b));
 }
 
 function fromJwk(jwk, wantPrivate) {

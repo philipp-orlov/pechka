@@ -51,14 +51,15 @@ function runCode(code, context) {
 }
 
 class Script {
+    #code; #run;
     constructor(code, options) {
         refuse();
-        this._code = String(code === undefined ? '' : code);
-        this._filename = (typeof options === 'string' ? options : options && options.filename) || 'evalmachine.<anonymous>';
+        this.#code = code === undefined ? '' : `${code}`;
+        this.#run = native.compileScript(this.#code, (typeof options === 'string' ? options : options && options.filename) || 'evalmachine.<anonymous>');
     }
-    runInThisContext() { return native.evalScript(this._code, this._filename); }
-    runInContext(context) { return runCode(this._code, context); }
-    runInNewContext(sandbox) { return runCode(this._code, createContext(sandbox === undefined ? {} : sandbox)); }
+    runInThisContext() { return this.#run(); }
+    runInContext(context) { return runCode(this.#code, context); }
+    runInNewContext(sandbox) { return runCode(this.#code, createContext(sandbox === undefined ? {} : sandbox)); }
     createCachedData() { return Buffer.alloc(0); }
     get sourceMapURL() {}
     get cachedData() {}

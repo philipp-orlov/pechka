@@ -2,34 +2,67 @@
 // run on the loop. Bun's extension: new WebSocket(url, { protocols, headers, tls: { rejectUnauthorized, ca, cert, key, ... } }).
 'use strict';
 
-const { Event, EventTarget, DOMException } = require('web/events');
+const { Event, EventTarget, DOMException, asInterface } = require('web/events');
 const nclient = native.client;
 
+const text = (v) => (v === undefined ? '' : `${v}`);
 class MessageEvent extends Event {
-    constructor(type, init = {}) {
-        super(type, init);
-        this.data = init.data;
-        this.origin = init.origin === undefined ? '' : String(init.origin);
-        this.lastEventId = init.lastEventId === undefined ? '' : String(init.lastEventId);
-        this.source = init.source === undefined ? null : init.source;
-        this.ports = init.ports || [];
+    #origin = ''; #lastEventId = ''; #source = null; #data = null; #ports = null;
+    constructor(type, init = undefined) {
+        if (arguments.length === 0) super(); else super(type, init);
+        if (init === undefined || init === null) return;
+        if (init.data !== undefined) this.#data = init.data;
+        this.#origin = text(init.origin);
+        this.#lastEventId = text(init.lastEventId);
+        if (init.source !== undefined) this.#source = init.source;
+        if (init.ports !== undefined) this.#ports = init.ports;
+    }
+    get origin() { return this.#origin; }
+    get lastEventId() { return this.#lastEventId; }
+    get source() { return this.#source; }
+    get data() { return this.#data; }
+    get ports() { return this.#ports ??= []; }
+    initMessageEvent(type, bubbles, cancelable, data = null, origin = '', lastEventId = '', source = null, ports = null) {
+        if (this.eventPhase !== 0) return;
+        this.initEvent(type, bubbles, cancelable);
+        this.#data = data;
+        this.#origin = `${origin}`;
+        this.#lastEventId = `${lastEventId}`;
+        this.#source = source;
+        this.#ports = ports;
     }
 }
 class CloseEvent extends Event {
-    constructor(type, init = {}) {
-        super(type, init);
-        this.code = init.code === undefined ? 0 : init.code;
-        this.reason = init.reason === undefined ? '' : String(init.reason);
-        this.wasClean = !!init.wasClean;
+    #wasClean = false; #code = 0; #reason = '';
+    constructor(type, init = undefined) {
+        if (arguments.length === 0) super(); else super(type, init);
+        if (init === undefined || init === null) return;
+        this.#wasClean = Boolean(init.wasClean);
+        this.#code = init.code & 0xffff;
+        this.#reason = text(init.reason);
     }
+    get wasClean() { return this.#wasClean; }
+    get code() { return this.#code; }
+    get reason() { return this.#reason; }
 }
 class ErrorEvent extends Event {
-    constructor(type, init = {}) {
-        super(type, init);
-        this.message = init.message === undefined ? '' : String(init.message);
-        this.error = init.error;
+    #message = ''; #filename = ''; #lineno = 0; #colno = 0; #error = null;
+    constructor(type, init = undefined) {
+        if (arguments.length === 0) super(); else super(type, init);
+        if (init === undefined || init === null) return;
+        this.#message = text(init.message);
+        this.#filename = text(init.filename);
+        this.#lineno = init.lineno >>> 0;
+        this.#colno = init.colno >>> 0;
+        if (init.error !== undefined) this.#error = init.error;
     }
+    get message() { return this.#message; }
+    get filename() { return this.#filename; }
+    get lineno() { return this.#lineno; }
+    get colno() { return this.#colno; }
+    get error() { return this.#error; }
 }
+for (const C of [MessageEvent, CloseEvent, ErrorEvent]) asInterface(C);
 
 const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
 const handlerNames = ['open', 'message', 'close', 'error'];

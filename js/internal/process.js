@@ -208,13 +208,15 @@ process.debugPort = 9229;
 process.reallyExit = function reallyExit(code) { native.exit(code | 0); };
 process.exit = function exit(code) {
     if (code !== undefined) process.exitCode = code;
-    if (!exiting) {
-        exiting = true;
-        try { process.emit('exit', process.exitCode | 0); } catch (e) { reportError(e); process.exitCode = 7; }
-    }
+    emitExit();
     native.exit(process.exitCode | 0);
 };
 let exiting = false;
+function emitExit() {
+    if (exiting) return;
+    exiting = true;
+    try { process.emit('exit', process.exitCode | 0); } catch (e) { reportError(e); process.exitCode = 7; }
+}
 
 // stdout, stderr and stdin: writes go out at once, as in Bun.
 function makeWriter(fd) {
@@ -324,12 +326,25 @@ function onUncaught(e, origin = 'uncaughtException') {
         return;
     }
     reportError(e);
-    // Bun's last line when an error ends the process.
-    native.write(2, `\nBun v${process.versions.bun} (${process.platform === 'linux' ? 'Linux' : process.platform === 'darwin' ? 'macOS' : 'Windows'} ${process.arch})\n`);
+    endByError();
+}
+/// An error of a listener, or one given to `reportError()`: it is told at once, and the program runs on; when nobody listens
+/// for it, up to the end of the jobs that wait.
+function onUncaughtBeside(e) {
+    if (internal.onUncaught !== onUncaught || internal.uncaughtCapture || process.listenerCount('uncaughtException') > 0) return void internal.onUncaught(e);
+    if (native.worker.isWorker) return void process.nextTick(onUncaught, e);
+    reportError(e);
+    process.nextTick(() => queueMicrotask(() => process.nextTick(endByError)));
+}
+function endByError() {
+    // Bun's last line when an error ends the process (after what the listeners of 'exit' write).
     process.exitCode = 1;
-    process.exit(1);
+    emitExit();
+    native.write(2, `\nBun v${process.versions.bun} (${process.platform === 'linux' ? 'Linux' : process.platform === 'darwin' ? 'macOS' : 'Windows'} ${process.arch})\n`);
+    native.exit(process.exitCode | 0);
 }
 internal.onUncaught = onUncaught;
+internal.onUncaughtBeside = onUncaughtBeside;
 function onUnhandledRejection(reason, p) {
     const mode = internal.unhandledRejections, heard = () => process.emit('unhandledRejection', reason, p);
     const error = () => {

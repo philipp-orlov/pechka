@@ -35,6 +35,7 @@ const kBrowserRequireConditions = new Set(['browser', 'require', 'module', 'defa
 // The result runs module `i` and gives its namespace object, or a promise of it when a module awaits at its top level.
 const kRuntime = `function __pechkaRuntime(defs, external, meta) {
   var recs = [], hasOwn = Object.prototype.hasOwnProperty, nothing = null;
+  var required = Object.create(null, { __esModule: { value: true } });
   defs.forEach(function (d) { for (var k = 3; k < 7; k++) d[k] = d[k] || []; d[8] = d[8] || {}; });
   // __filename and __dirname of every module: the bundle's own.
   var file = meta.path || meta.filename || "", dir = meta.dir || meta.dirname || "";
@@ -146,6 +147,9 @@ const kRuntime = `function __pechkaRuntime(defs, external, meta) {
       var r = record(dep);
       if (r.d[0] === 0) {
         if (evaluate(dep)) throw new Error("require() cannot be used on an ESM graph with top-level await. Use import() instead.");
+        // An export named "module.exports" is what require gives; other namespaces say __esModule, as the runtime's do.
+        if (r.state === 2 && r.ns["module.exports"] !== undefined) return r.ns["module.exports"];
+        if (!("__esModule" in r.ns)) Object.setPrototypeOf(r.ns, required);
         return r.ns;
       }
       if (r.state === 0) evaluate(dep);

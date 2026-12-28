@@ -1,0 +1,622 @@
+iol Buffer: 2
+iol Buffer,0: 2
+iol Buffer,2: 2
+iol Buffer,3: 6
+iol Buffer,9: 9
+iol Buffer,10: -1
+iol Buffer,11: -1
+iol Buffer,-1: 2
+iol Buffer,-5: 2
+iol Buffer,1.5: 2
+iol Buffer,3: 6
+iol Buffer,NaN: 2
+iol Buffer,null: 2
+iol ab
+c: threw TypeError ERR_INVALID_ARG_TYPE buffer must be an ArrayBuffer or ArrayBufferView
+iol ArrayBuffer: 2
+iol Uint8Array: -1
+iol Uint16Array: 1
+iol : threw TypeError ERR_INVALID_ARG_TYPE buffer must be an ArrayBuffer or ArrayBufferView
+iol null: threw TypeError ERR_INVALID_ARG_TYPE buffer must be an ArrayBuffer or ArrayBufferView
+iol 5: threw TypeError ERR_INVALID_ARG_TYPE buffer must be an ArrayBuffer or ArrayBufferView
+iol Buffer,10000000000: -1
+iol Buffer,Infinity: -1
+iol DataView: 1
+fmt http://a.b/c?d undefined: http://a.b/c?d
+fmt http://a.b/c?d {}: http://a.b/c?d
+fmt http://a.b/c?d {"auth":false}: http://a.b/c?d
+fmt http://a.b/c?d {"fragment":false}: http://a.b/c?d
+fmt http://a.b/c?d {"search":false}: http://a.b/c
+fmt http://a.b/c?d {"unicode":true}: http://a.b/c?d
+fmt http://a.b/c?d null: http://a.b/c?d
+fmt http://a.b/c?d {"auth":0,"search":null}: http://a.b/c?d
+fmt http://a/? undefined: http://a/?
+fmt http://a/? {}: http://a/?
+fmt http://a/? {"auth":false}: http://a/?
+fmt http://a/? {"fragment":false}: http://a/?
+fmt http://a/? {"search":false}: http://a/
+fmt http://a/? {"unicode":true}: http://a/?
+fmt http://a/? null: http://a/?
+fmt http://a/? {"auth":0,"search":null}: http://a/?
+fmt http://a/# undefined: http://a/#
+fmt http://a/# {}: http://a/#
+fmt http://a/# {"auth":false}: http://a/#
+fmt http://a/# {"fragment":false}: http://a/
+fmt http://a/# {"search":false}: http://a/#
+fmt http://a/# {"unicode":true}: http://a/#
+fmt http://a/# null: http://a/#
+fmt http://a/# {"auth":0,"search":null}: http://a/#
+fmt http://a/?# undefined: http://a/?#
+fmt http://a/?# {}: http://a/?#
+fmt http://a/?# {"auth":false}: http://a/?#
+fmt http://a/?# {"fragment":false}: http://a/?
+fmt http://a/?# {"search":false}: http://a/#
+fmt http://a/?# {"unicode":true}: http://a/?#
+fmt http://a/?# null: http://a/?#
+fmt http://a/?# {"auth":0,"search":null}: http://a/?#
+fmt http://u@h/ undefined: http://u@h/
+fmt http://u@h/ {}: http://u@h/
+fmt http://u@h/ {"auth":false}: http://h/
+fmt http://u@h/ {"fragment":false}: http://u@h/
+fmt http://u@h/ {"search":false}: http://u@h/
+fmt http://u@h/ {"unicode":true}: http://u@h/
+fmt http://u@h/ null: http://u@h/
+fmt http://u@h/ {"auth":0,"search":null}: http://h/
+fmt http://u:p@h:81/x?y#z undefined: http://u:p@h:81/x?y#z
+fmt http://u:p@h:81/x?y#z {}: http://u:p@h:81/x?y#z
+fmt http://u:p@h:81/x?y#z {"auth":false}: http://h:81/x?y#z
+fmt http://u:p@h:81/x?y#z {"fragment":false}: http://u:p@h:81/x?y
+fmt http://u:p@h:81/x?y#z {"search":false}: http://u:p@h:81/x#z
+fmt http://u:p@h:81/x?y#z {"unicode":true}: http://u:p@h:81/x?y#z
+fmt http://u:p@h:81/x?y#z null: http://u:p@h:81/x?y#z
+fmt http://u:p@h:81/x?y#z {"auth":0,"search":null}: http://h:81/x?y#z
+fmt http://:p@h/ undefined: http://:p@h/
+fmt http://:p@h/ {}: http://:p@h/
+fmt http://:p@h/ {"auth":false}: http://h/
+fmt http://:p@h/ {"fragment":false}: http://:p@h/
+fmt http://:p@h/ {"search":false}: http://:p@h/
+fmt http://:p@h/ {"unicode":true}: http://:p@h/
+fmt http://:p@h/ null: http://:p@h/
+fmt http://:p@h/ {"auth":0,"search":null}: http://h/
+fmt file:///a/b undefined: file:///a/b
+fmt file:///a/b {}: file:///a/b
+fmt file:///a/b {"auth":false}: file:///a/b
+fmt file:///a/b {"fragment":false}: file:///a/b
+fmt file:///a/b {"search":false}: file:///a/b
+fmt file:///a/b {"unicode":true}: file:///a/b
+fmt file:///a/b null: file:///a/b
+fmt file:///a/b {"auth":0,"search":null}: file:///a/b
+fmt data:x,y undefined: data:x,y
+fmt data:x,y {}: data:x,y
+fmt data:x,y {"auth":false}: data:x,y
+fmt data:x,y {"fragment":false}: data:x,y
+fmt data:x,y {"search":false}: data:x,y
+fmt data:x,y {"unicode":true}: data:x,y
+fmt data:x,y null: data:x,y
+fmt data:x,y {"auth":0,"search":null}: data:x,y
+fmt mailto:a@b undefined: mailto:a@b
+fmt mailto:a@b {}: mailto:a@b
+fmt mailto:a@b {"auth":false}: mailto:a@b
+fmt mailto:a@b {"fragment":false}: mailto:a@b
+fmt mailto:a@b {"search":false}: mailto:a@b
+fmt mailto:a@b {"unicode":true}: mailto:a@b
+fmt mailto:a@b null: mailto:a@b
+fmt mailto:a@b {"auth":0,"search":null}: mailto:a@b
+fmt http://xn--1lq90ic7fzpc.com/ undefined: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {}: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {"auth":false}: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {"fragment":false}: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {"search":false}: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {"unicode":true}: http://北京大学.com/
+fmt http://xn--1lq90ic7fzpc.com/ null: http://xn--1lq90ic7fzpc.com/
+fmt http://xn--1lq90ic7fzpc.com/ {"auth":0,"search":null}: http://xn--1lq90ic7fzpc.com/
+fmt javascript:a?b#c undefined: javascript:a?b#c
+fmt javascript:a?b#c {}: javascript:a?b#c
+fmt javascript:a?b#c {"auth":false}: javascript:a?b#c
+fmt javascript:a?b#c {"fragment":false}: javascript:a?b
+fmt javascript:a?b#c {"search":false}: javascript:a#c
+fmt javascript:a?b#c {"unicode":true}: javascript:a?b#c
+fmt javascript:a?b#c null: javascript:a?b#c
+fmt javascript:a?b#c {"auth":0,"search":null}: javascript:a?b#c
+fmt a://b undefined: a://b
+fmt a://b {}: a://b
+fmt a://b {"auth":false}: a://b
+fmt a://b {"fragment":false}: a://b
+fmt a://b {"search":false}: a://b
+fmt a://b {"unicode":true}: a://b
+fmt a://b null: a://b
+fmt a://b {"auth":0,"search":null}: a://b
+fmt a:/b undefined: a:/b
+fmt a:/b {}: a:/b
+fmt a:/b {"auth":false}: a:/b
+fmt a:/b {"fragment":false}: a:/b
+fmt a:/b {"search":false}: a:/b
+fmt a:/b {"unicode":true}: a:/b
+fmt a:/b null: a:/b
+fmt a:/b {"auth":0,"search":null}: a:/b
+fmt http://a/%41 b undefined: http://a/%41%20b
+fmt http://a/%41 b {}: http://a/%41%20b
+fmt http://a/%41 b {"auth":false}: http://a/%41%20b
+fmt http://a/%41 b {"fragment":false}: http://a/%41%20b
+fmt http://a/%41 b {"search":false}: http://a/%41%20b
+fmt http://a/%41 b {"unicode":true}: http://a/%41%20b
+fmt http://a/%41 b null: http://a/%41%20b
+fmt http://a/%41 b {"auth":0,"search":null}: http://a/%41%20b
+gh: false
+sen -2: ENOENT
+sen -1: EPERM
+sen -13: EACCES
+sen 5: threw RangeError ERR_OUT_OF_RANGE The value of "err" is out of range. It must be a negative integer. Received 5
+sen -9999: Unknown system error -9999
+sen 0: threw RangeError ERR_OUT_OF_RANGE The value of "err" is out of range. It must be a negative integer. Received 0
+sen -2: threw TypeError ERR_INVALID_ARG_TYPE The "err" argument must be of type number. Received type string ('-2')
+sen undefined: threw TypeError ERR_INVALID_ARG_TYPE The "err" argument must be of type number. Received undefined
+sen -2.5: threw RangeError ERR_OUT_OF_RANGE The value of "err" is out of range. It must be a negative integer. Received -2.5
+sen NaN: threw RangeError ERR_OUT_OF_RANGE The value of "err" is out of range. It must be a negative integer. Received NaN
+sen null: threw TypeError ERR_INVALID_ARG_TYPE The "err" argument must be of type number. Received null
+sen -2: threw TypeError ERR_INVALID_ARG_TYPE The "err" argument must be of type number. Received type bigint (-2n)
+cab two: ArrayBuffer { [Uint8Contents]: <01 02 03>, [byteLength]: 3 }
+cab max: ArrayBuffer { [Uint8Contents]: <01 02>, [byteLength]: 2 }
+cab max0: ArrayBuffer { [Uint8Contents]: <>, [byteLength]: 0 }
+cab big: ArrayBuffer { [Uint8Contents]: <01>, [byteLength]: 1 }
+cab asu: Uint8Array(3) [ 1, 2, 3 ]
+cab asu2: Uint8Array(1) [ 1 ]
+cab ab: ArrayBuffer { [Uint8Contents]: <01 02 03>, [byteLength]: 3 }
+cab u16: ArrayBuffer { [Uint8Contents]: <02 01>, [byteLength]: 2 }
+cab none: ArrayBuffer { [Uint8Contents]: <>, [byteLength]: 0 }
+cab empty: ArrayBuffer { [Uint8Contents]: <>, [byteLength]: 0 }
+cab nul: ArrayBuffer { [Uint8Contents]: <>, [byteLength]: 0 }
+cab undef: threw TypeError undefined Bun.concatArrayBuffers() expects an array of ArrayBuffers and typed arrays
+cab str: threw TypeError undefined Expected an ArrayBuffer or a typed array
+cab num: threw TypeError undefined Expected an ArrayBuffer or a typed array
+cab neg: threw RangeError undefined Bun.concatArrayBuffers() expects maxLength to be a number >= 0
+cab nan: threw RangeError undefined Bun.concatArrayBuffers() expects maxLength to be a number >= 0
+cab strm: ArrayBuffer { [Uint8Contents]: <01 02>, [byteLength]: 2 }
+cab set: threw TypeError undefined Bun.concatArrayBuffers() expects an array of ArrayBuffers and typed arrays
+cab dv: ArrayBuffer { [Uint8Contents]: <06>, [byteLength]: 1 }
+cab buf: ArrayBuffer { [Uint8Contents]: <61 62>, [byteLength]: 2 }
+hist 1: [ 1, 1, 1, 1, 0, 0 ]
+hist 5: [ 2, 1, 5, 3, 2, 0 ]
+hist 1000: [ 3, 1, 1000, 335.3333333333333, 469.99314415803514, 0 ]
+hist 0: threw RangeError ERR_OUT_OF_RANGE The value of "val" is out of range. It must be >= 1 && <= 9007199254740991. Received 0
+hist -1: threw RangeError ERR_OUT_OF_RANGE The value of "val" is out of range. It must be >= 1 && <= 9007199254740991. Received -1
+hist 1.5: threw RangeError ERR_OUT_OF_RANGE The value of "val" is out of range. It must be an integer. Received 1.5
+hist 3: threw TypeError ERR_INVALID_ARG_TYPE The "val" argument must be of type number. Received type string ('3')
+hist undefined: threw TypeError ERR_INVALID_ARG_TYPE The "val" argument must be of type number. Received undefined
+hist 2: [ 4, 1, 1000, 252, 431.86050988716255, 0 ]
+hist 100000000000000000000: threw RangeError ERR_OUT_OF_RANGE The value of "val" is out of range. It must be >= 1 && <= 9007199254740991. Received 100_000_000_000_000_000_000
+hist NaN: threw RangeError ERR_OUT_OF_RANGE The value of "val" is out of range. It must be an integer. Received NaN
+hist obj: Histogram { min: 1, max: 1000, mean: 252, exceeds: 0, stddev: 431.86050988716255, count: 4, percentiles: Map(5) { 0 => 1, 50 => 2, 75 => 5, 87.5 => 1000, 100 => 1000 } }
+hist p: [ 2, 1000, 4n, 1n ]
+posix extname a.txt undefined: .txt
+win32 extname a.txt undefined: .txt
+posix dirname a.txt undefined: .
+win32 dirname a.txt undefined: .
+posix basename a.txt undefined: a.txt
+win32 basename a.txt undefined: a.txt
+posix parse a.txt undefined: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+win32 parse a.txt undefined: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+posix normalize a.txt undefined: a.txt
+win32 normalize a.txt undefined: a.txt
+posix extname .txt undefined: 
+win32 extname .txt undefined: 
+posix dirname .txt undefined: .
+win32 dirname .txt undefined: .
+posix basename .txt undefined: .txt
+win32 basename .txt undefined: .txt
+posix parse .txt undefined: { root: '', dir: '', base: '.txt', ext: '', name: '.txt' }
+win32 parse .txt undefined: { root: '', dir: '', base: '.txt', ext: '', name: '.txt' }
+posix normalize .txt undefined: .txt
+win32 normalize .txt undefined: .txt
+posix extname a. undefined: .
+win32 extname a. undefined: .
+posix dirname a. undefined: .
+win32 dirname a. undefined: .
+posix basename a. undefined: a.
+win32 basename a. undefined: a.
+posix parse a. undefined: { root: '', dir: '', base: 'a.', ext: '.', name: 'a' }
+win32 parse a. undefined: { root: '', dir: '', base: 'a.', ext: '.', name: 'a' }
+posix normalize a. undefined: a.
+win32 normalize a. undefined: a.
+posix extname a undefined: 
+win32 extname a undefined: 
+posix dirname a undefined: .
+win32 dirname a undefined: .
+posix basename a undefined: a
+win32 basename a undefined: a
+posix parse a undefined: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+win32 parse a undefined: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+posix normalize a undefined: a
+win32 normalize a undefined: a
+posix extname  undefined: 
+win32 extname  undefined: 
+posix dirname  undefined: .
+win32 dirname  undefined: .
+posix basename  undefined: 
+win32 basename  undefined: 
+posix parse  undefined: { root: '', dir: '', base: '', ext: '', name: '' }
+win32 parse  undefined: { root: '', dir: '', base: '', ext: '', name: '' }
+posix normalize  undefined: .
+win32 normalize  undefined: .
+posix extname /a/b.c/ undefined: .c
+win32 extname /a/b.c/ undefined: .c
+posix dirname /a/b.c/ undefined: /a
+win32 dirname /a/b.c/ undefined: /a
+posix basename /a/b.c/ undefined: b.c
+win32 basename /a/b.c/ undefined: b.c
+posix parse /a/b.c/ undefined: { root: '/', dir: '/a', base: 'b.c', ext: '.c', name: 'b' }
+win32 parse /a/b.c/ undefined: { root: '/', dir: '/a', base: 'b.c', ext: '.c', name: 'b' }
+posix normalize /a/b.c/ undefined: /a/b.c/
+win32 normalize /a/b.c/ undefined: \a\b.c\
+posix extname a.b.c undefined: .c
+win32 extname a.b.c undefined: .c
+posix dirname a.b.c undefined: .
+win32 dirname a.b.c undefined: .
+posix basename a.b.c undefined: a.b.c
+win32 basename a.b.c undefined: a.b.c
+posix parse a.b.c undefined: { root: '', dir: '', base: 'a.b.c', ext: '.c', name: 'a.b' }
+win32 parse a.b.c undefined: { root: '', dir: '', base: 'a.b.c', ext: '.c', name: 'a.b' }
+posix normalize a.b.c undefined: a.b.c
+win32 normalize a.b.c undefined: a.b.c
+posix extname .. undefined: 
+win32 extname .. undefined: 
+posix dirname .. undefined: .
+win32 dirname .. undefined: .
+posix basename .. undefined: ..
+win32 basename .. undefined: ..
+posix parse .. undefined: { root: '', dir: '', base: '..', ext: '', name: '..' }
+win32 parse .. undefined: { root: '', dir: '', base: '..', ext: '', name: '..' }
+posix normalize .. undefined: ..
+win32 normalize .. undefined: ..
+posix extname ... undefined: .
+win32 extname ... undefined: .
+posix dirname ... undefined: .
+win32 dirname ... undefined: .
+posix basename ... undefined: ...
+win32 basename ... undefined: ...
+posix parse ... undefined: { root: '', dir: '', base: '...', ext: '.', name: '..' }
+win32 parse ... undefined: { root: '', dir: '', base: '...', ext: '.', name: '..' }
+posix normalize ... undefined: ...
+win32 normalize ... undefined: ...
+posix extname .a.b undefined: .b
+win32 extname .a.b undefined: .b
+posix dirname .a.b undefined: .
+win32 dirname .a.b undefined: .
+posix basename .a.b undefined: .a.b
+win32 basename .a.b undefined: .a.b
+posix parse .a.b undefined: { root: '', dir: '', base: '.a.b', ext: '.b', name: '.a' }
+win32 parse .a.b undefined: { root: '', dir: '', base: '.a.b', ext: '.b', name: '.a' }
+posix normalize .a.b undefined: .a.b
+win32 normalize .a.b undefined: .a.b
+posix extname /a.b/c undefined: 
+win32 extname /a.b/c undefined: 
+posix dirname /a.b/c undefined: /a.b
+win32 dirname /a.b/c undefined: /a.b
+posix basename /a.b/c undefined: c
+win32 basename /a.b/c undefined: c
+posix parse /a.b/c undefined: { root: '/', dir: '/a.b', base: 'c', ext: '', name: 'c' }
+win32 parse /a.b/c undefined: { root: '/', dir: '/a.b', base: 'c', ext: '', name: 'c' }
+posix normalize /a.b/c undefined: /a.b/c
+win32 normalize /a.b/c undefined: \a.b\c
+posix extname a// undefined: 
+win32 extname a// undefined: 
+posix dirname a// undefined: .
+win32 dirname a// undefined: .
+posix basename a// undefined: a
+win32 basename a// undefined: a
+posix parse a// undefined: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+win32 parse a// undefined: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+posix normalize a// undefined: a/
+win32 normalize a// undefined: a\
+posix extname // undefined: 
+win32 extname // undefined: 
+posix dirname // undefined: /
+win32 dirname // undefined: /
+posix basename // undefined: 
+win32 basename // undefined: 
+posix parse // undefined: { root: '/', dir: '/', base: '', ext: '', name: '' }
+win32 parse // undefined: { root: '/', dir: '/', base: '', ext: '', name: '' }
+posix normalize // undefined: /
+win32 normalize // undefined: \
+posix extname / undefined: 
+win32 extname / undefined: 
+posix dirname / undefined: /
+win32 dirname / undefined: /
+posix basename / undefined: 
+win32 basename / undefined: 
+posix parse / undefined: { root: '/', dir: '/', base: '', ext: '', name: '' }
+win32 parse / undefined: { root: '/', dir: '/', base: '', ext: '', name: '' }
+posix normalize / undefined: /
+win32 normalize / undefined: \
+posix extname a/b//c.d undefined: .d
+win32 extname a/b//c.d undefined: .d
+posix dirname a/b//c.d undefined: a/b/
+win32 dirname a/b//c.d undefined: a/b/
+posix basename a/b//c.d undefined: c.d
+win32 basename a/b//c.d undefined: c.d
+posix parse a/b//c.d undefined: { root: '', dir: 'a/b/', base: 'c.d', ext: '.d', name: 'c' }
+win32 parse a/b//c.d undefined: { root: '', dir: 'a/b/', base: 'c.d', ext: '.d', name: 'c' }
+posix normalize a/b//c.d undefined: a/b/c.d
+win32 normalize a/b//c.d undefined: a\b\c.d
+posix extname a\b.c undefined: .c
+win32 extname a\b.c undefined: .c
+posix dirname a\b.c undefined: .
+win32 dirname a\b.c undefined: a
+posix basename a\b.c undefined: a\b.c
+win32 basename a\b.c undefined: b.c
+posix parse a\b.c undefined: { root: '', dir: '', base: 'a\\b.c', ext: '.c', name: 'a\\b' }
+win32 parse a\b.c undefined: { root: '', dir: 'a', base: 'b.c', ext: '.c', name: 'b' }
+posix normalize a\b.c undefined: a\b.c
+win32 normalize a\b.c undefined: a\b.c
+posix extname a.txt .txt: .txt
+win32 extname a.txt .txt: .txt
+posix dirname a.txt .txt: .
+win32 dirname a.txt .txt: .
+posix basename a.txt .txt: a
+win32 basename a.txt .txt: a
+posix parse a.txt .txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+win32 parse a.txt .txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+posix normalize a.txt .txt: a.txt
+win32 normalize a.txt .txt: a.txt
+posix extname a.txt txt: .txt
+win32 extname a.txt txt: .txt
+posix dirname a.txt txt: .
+win32 dirname a.txt txt: .
+posix basename a.txt txt: a.
+win32 basename a.txt txt: a.
+posix parse a.txt txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+win32 parse a.txt txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+posix normalize a.txt txt: a.txt
+win32 normalize a.txt txt: a.txt
+posix extname a.txt a.txt: .txt
+win32 extname a.txt a.txt: .txt
+posix dirname a.txt a.txt: .
+win32 dirname a.txt a.txt: .
+posix basename a.txt a.txt: 
+win32 basename a.txt a.txt: 
+posix parse a.txt a.txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+win32 parse a.txt a.txt: { root: '', dir: '', base: 'a.txt', ext: '.txt', name: 'a' }
+posix normalize a.txt a.txt: a.txt
+win32 normalize a.txt a.txt: a.txt
+posix extname /x/a.txt/ .txt: .txt
+win32 extname /x/a.txt/ .txt: .txt
+posix dirname /x/a.txt/ .txt: /x
+win32 dirname /x/a.txt/ .txt: /x
+posix basename /x/a.txt/ .txt: a
+win32 basename /x/a.txt/ .txt: a
+posix parse /x/a.txt/ .txt: { root: '/', dir: '/x', base: 'a.txt', ext: '.txt', name: 'a' }
+win32 parse /x/a.txt/ .txt: { root: '/', dir: '/x', base: 'a.txt', ext: '.txt', name: 'a' }
+posix normalize /x/a.txt/ .txt: /x/a.txt/
+win32 normalize /x/a.txt/ .txt: \x\a.txt\
+posix extname .txt .txt: 
+win32 extname .txt .txt: 
+posix dirname .txt .txt: .
+win32 dirname .txt .txt: .
+posix basename .txt .txt: 
+win32 basename .txt .txt: 
+posix parse .txt .txt: { root: '', dir: '', base: '.txt', ext: '', name: '.txt' }
+win32 parse .txt .txt: { root: '', dir: '', base: '.txt', ext: '', name: '.txt' }
+posix normalize .txt .txt: .txt
+win32 normalize .txt .txt: .txt
+posix extname a.b c: .b
+win32 extname a.b c: .b
+posix dirname a.b c: .
+win32 dirname a.b c: .
+posix basename a.b c: a.b
+win32 basename a.b c: a.b
+posix parse a.b c: { root: '', dir: '', base: 'a.b', ext: '.b', name: 'a' }
+win32 parse a.b c: { root: '', dir: '', base: 'a.b', ext: '.b', name: 'a' }
+posix normalize a.b c: a.b
+win32 normalize a.b c: a.b
+posix extname aa a: 
+win32 extname aa a: 
+posix dirname aa a: .
+win32 dirname aa a: .
+posix basename aa a: a
+win32 basename aa a: a
+posix parse aa a: { root: '', dir: '', base: 'aa', ext: '', name: 'aa' }
+win32 parse aa a: { root: '', dir: '', base: 'aa', ext: '', name: 'aa' }
+posix normalize aa a: aa
+win32 normalize aa a: aa
+posix extname a aa: 
+win32 extname a aa: 
+posix dirname a aa: .
+win32 dirname a aa: .
+posix basename a aa: a
+win32 basename a aa: a
+posix parse a aa: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+win32 parse a aa: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+posix normalize a aa: a
+win32 normalize a aa: a
+posix extname /a a: 
+win32 extname /a a: 
+posix dirname /a a: /
+win32 dirname /a a: /
+posix basename /a a: a
+win32 basename /a a: a
+posix parse /a a: { root: '/', dir: '/', base: 'a', ext: '', name: 'a' }
+win32 parse /a a: { root: '/', dir: '/', base: 'a', ext: '', name: 'a' }
+posix normalize /a a: /a
+win32 normalize /a a: \a
+posix extname 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+win32 extname 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+posix dirname 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+win32 dirname 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+posix basename 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+win32 basename 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+posix parse 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+win32 parse 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+posix normalize 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+win32 normalize 5 undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got number
+posix extname null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+win32 extname null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+posix dirname null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+win32 dirname null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+posix basename null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+win32 basename null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+posix parse null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+win32 parse null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+posix normalize null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+win32 normalize null undefined: threw TypeError ERR_INVALID_ARG_TYPE The "path" property must be of type string, got object
+posix extname a 5: 
+win32 extname a 5: 
+posix dirname a 5: .
+win32 dirname a 5: .
+posix basename a 5: threw TypeError ERR_INVALID_ARG_TYPE The "ext" property must be of type string, got number
+win32 basename a 5: threw TypeError ERR_INVALID_ARG_TYPE The "ext" property must be of type string, got number
+posix parse a 5: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+win32 parse a 5: { root: '', dir: '', base: 'a', ext: '', name: 'a' }
+posix normalize a 5: a
+win32 normalize a 5: a
+posix extname a.é .é: .é
+win32 extname a.é .é: .é
+posix dirname a.é .é: .
+win32 dirname a.é .é: .
+posix basename a.é .é: a
+win32 basename a.é .é: a
+posix parse a.é .é: { root: '', dir: '', base: 'a.é', ext: '.é', name: 'a' }
+win32 parse a.é .é: { root: '', dir: '', base: 'a.é', ext: '.é', name: 'a' }
+posix normalize a.é .é: a.é
+win32 normalize a.é .é: a.é
+rel /a/b/c /a/d: ../../d
+rel /a/b /a/b: 
+rel /a/b /a/b/c: c
+rel /a/b/c /a/b: ..
+rel / /a: a
+rel /a /: ..
+rel a b: ../b
+rel  : 
+rel /a/bc /a/b: ../b
+rel /a/b /a/bc: ../bc
+rel /a/../b /b/c: c
+rel /a//b /a/b/: 
+rel . ..: ..
+rel /foo/bar /foo/barbaz: ../barbaz
+rel 5 a: threw TypeError ERR_INVALID_ARG_TYPE The "from" property must be of type string, got number
+rel a null: threw TypeError ERR_INVALID_ARG_TYPE The "to" property must be of type string, got object
+wj a|b: a\b
+wj C:\a|..|b: C:\b
+wj c:|a: c:\a
+wj //s|h|x: \\s\h\x
+wj \\s|h: \\s\h\
+wj a/|/b: a\b
+wj |: .
+wj : .
+wj a||b: a\b
+wj C:|\x: C:\x
+wj .|a: a
+wj \\|a: \a
+wj a|5: threw TypeError ERR_INVALID_ARG_TYPE The "paths[1]" property must be of type string, got number
+domainToASCII xn--1lq90ic7fzpc.com: "xn--1lq90ic7fzpc.com"
+domainToUnicode xn--1lq90ic7fzpc.com: "北京大学.com"
+domainToASCII xn--iñvalid.com: ""
+domainToUnicode xn--iñvalid.com: ""
+domainToASCII 北京.COM: "xn--1lq90i.com"
+domainToUnicode 北京.COM: "北京.com"
+domainToASCII español.com: "xn--espaol-zwa.com"
+domainToUnicode español.com: "español.com"
+domainToASCII xn--fiq228c.com: "xn--fiq228c.com"
+domainToUnicode xn--fiq228c.com: "中文.com"
+domainToASCII a b: ""
+domainToUnicode a b: ""
+domainToASCII : ""
+domainToUnicode : ""
+domainToASCII EXAMPLE.com: "example.com"
+domainToUnicode EXAMPLE.com: "example.com"
+domainToASCII xn--a: ""
+domainToUnicode xn--a: ""
+domainToASCII ß.de: "xn--zca.de"
+domainToUnicode ß.de: "ß.de"
+domainToASCII 1.2.3: "1.2.0.3"
+domainToUnicode 1.2.3: "1.2.0.3"
+domainToASCII 0x7f.1: "127.0.0.1"
+domainToUnicode 0x7f.1: "127.0.0.1"
+domainToASCII [::1]: "[::1]"
+domainToUnicode [::1]: "[::1]"
+domainToASCII a..b: "a..b"
+domainToUnicode a..b: "a..b"
+domainToASCII a/b: "a"
+domainToUnicode a/b: "a"
+domainToASCII xn--ls8h.la: "xn--ls8h.la"
+domainToUnicode xn--ls8h.la: "💩.la"
+domainToASCII a:80: ""
+domainToUnicode a:80: ""
+domainToASCII a%41: "aa"
+domainToUnicode a%41: "aa"
+domainToASCII 256.1.1.1.1: ""
+domainToUnicode 256.1.1.1.1: ""
+domainToASCII undefined: "undefined"
+domainToUnicode undefined: "undefined"
+domainToASCII 5: "0.0.0.5"
+domainToUnicode 5: "0.0.0.5"
+domainToASCII ＧＯ.com: "go.com"
+domainToUnicode ＧＯ.com: "go.com"
+domainToASCII a_b.c: "a_b.c"
+domainToUnicode a_b.c: "a_b.c"
+domainToASCII a.xn--zzzzzz: ""
+domainToUnicode a.xn--zzzzzz: ""
+domainToASCII .: "."
+domainToUnicode .: "."
+domainToASCII a.: "a."
+domainToUnicode a.: "a."
+domainToASCII a:81: ""
+domainToUnicode a:81: ""
+domainToASCII u@h: ""
+domainToUnicode u@h: ""
+domainToASCII u:p@h: ""
+domainToUnicode u:p@h: ""
+domainToASCII a?b: "a"
+domainToUnicode a?b: "a"
+domainToASCII a#b: "a"
+domainToUnicode a#b: "a"
+domainToASCII a\b: "a"
+domainToUnicode a\b: "a"
+domainToASCII  a: ""
+domainToUnicode  a: ""
+domainToASCII a : ""
+domainToUnicode a : ""
+domainToASCII //a: ""
+domainToUnicode //a: ""
+domainToASCII /a: ""
+domainToUnicode /a: ""
+domainToASCII ?a: ""
+domainToUnicode ?a: ""
+domainToASCII a_b: "ab"
+domainToUnicode a_b: "ab"
+domainToASCII a­b: "ab"
+domainToUnicode a­b: "ab"
+domainToASCII 1.2.3.4: "1.2.3.4"
+domainToUnicode 1.2.3.4: "1.2.3.4"
+domainToASCII [::1]:5: ""
+domainToUnicode [::1]:5: ""
+domainToASCII [::1]/x: "[::1]"
+domainToUnicode [::1]/x: "[::1]"
+domainToASCII xn--nxasmq6b: "xn--nxasmq6b"
+domainToUnicode xn--nxasmq6b: "βόλοσ"
+domainToASCII xn--strae-oqa.de: "xn--strae-oqa.de"
+domainToUnicode xn--strae-oqa.de: "straße.de"
+domainToASCII xn--A: ""
+domainToUnicode xn--A: ""
+domainToASCII a.XN--LS8H.la: "a.xn--ls8h.la"
+domainToUnicode a.XN--LS8H.la: "a.💩.la"
+domainToASCII null: "null"
+domainToUnicode null: "null"
+domainToASCII [object Object]: ""
+domainToUnicode [object Object]: ""
+TypeError ERR_MISSING_ARGS The "domain" argument must be specified
+histogram shown: [ 'Histogram {\n  min: 1,\n  max: 1000,\n  mean: 335.3333333333333,\n  exceeds: 0,\n  stddev: 469.99314415803514,\n  count: 3,\n  percentiles: Map(4) { 0 => 1, 50 => 5, 75 => 1000, 100 => 1000 }\n}', 'Histogram {\n  min: 1,\n  max: 1000,\n  mean: 335.3333333333333,\n  exceeds: 0,\n  stddev: 469.99314415803514,\n  count: 3,\n  percentiles: Map(4) { 0 => 1, 50 => 5, 75 => 1000, 100 => 1000 }\n}', '{"count":3,"min":1,"max":1000,"mean":335.3333333333333,"exceeds":0,"stddev":469.99314415803514,"percentiles":{"0":1,"50":5,"75":1000,"100":1000}}', [], '[object RecordableHistogram]', 1n, 5n ]
+host xn--a: threw TypeError ERR_INVALID_URL Invalid URL
+host xn--: threw TypeError ERR_INVALID_URL Invalid URL
+host xn--iñvalid.com: threw TypeError ERR_INVALID_URL Invalid URL
+host xn--ls8h: xn--ls8h
+host xn--55qx5d: xn--55qx5d
+host XN--MNCHEN-3YA: xn--mnchen-3ya
+host xn--99999999: threw TypeError ERR_INVALID_URL Invalid URL
+host xn--a-ecp: threw TypeError ERR_INVALID_URL Invalid URL
+host xn--rsc-0na: xn--rsc-0na
+host ab--c: ab--c
+host xn--abc: threw TypeError ERR_INVALID_URL Invalid URL
+host a͸b: threw TypeError ERR_INVALID_URL Invalid URL
+host a b: threw TypeError ERR_INVALID_URL Invalid URL
+host münchen.de: xn--mnchen-3ya.de
+exit 0

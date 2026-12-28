@@ -2,5 +2,33 @@ function parsed a 1 true
 true
 [ "a", "module.exports" ]
 true
+true false [ "default", "n" ] function undefined
+false true true
+0 function parsed a 1 true default,n made
+true 2
+
+0 function parsed a 1 true default,n made
+true 2
+
 [ "default", "module.exports", "other" ] true 2
+true true
+Module {
+  "module.exports": [Function: parse],
+  other: 2,
+} Module <[Object: null prototype] {}> [Module] {
+  'module.exports': [Function: parse] { camel: 1 },
+  other: 2
+} true true
+Module {
+  default: [Function: made],
+  n: 1,
+} Module <[Object: null prototype] {}> [Module] {
+  default: [Function: made],
+  n: 1
+} {
+  in: Module <[Object: null prototype] {}> [Module] {
+    default: [Function: made],
+    n: 1
+  }
+}
 exit 0

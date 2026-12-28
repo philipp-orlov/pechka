@@ -14,10 +14,14 @@ function promisify(original) {
     }
     function fn(...args) {
         return new Promise((resolve, reject) => {
-            original.call(this, ...args, (err, ...values) => {
+            args.push(original.__promisifyMany ? (err, ...values) => {
                 if (err) return reject(err);
-                resolve(values.length > 1 && original.__promisifyMany ? values : values[0]);
+                resolve(values.length > 1 ? values : values[0]);
+            } : (err, value = undefined) => {
+                if (err) return reject(err);
+                resolve(value);
             });
+            Reflect.apply(original, this, args);
         });
     }
     Object.setPrototypeOf(fn, Object.getPrototypeOf(original));
@@ -164,7 +168,18 @@ function parseArgs(config = {}) {
     return out;
 }
 
-function getSystemErrorName(err) { return native.fs.errname(err)[0]; }
+const systemErrorNames = new Map();
+function getSystemErrorName(err) {
+    let name = systemErrorNames.get(err);
+    if (name !== undefined) return name;
+    const { codes } = require('internal/errors');
+    if (typeof err !== 'number') throw codes.ERR_INVALID_ARG_TYPE('err', 'number', err);
+    if (!(err < 0 && Number.isInteger(err))) throw codes.ERR_OUT_OF_RANGE('err', 'a negative integer', err);
+    [name] = native.fs.errname(err);
+    if (name === 'UNKNOWN') return `Unknown system error ${err}`;
+    systemErrorNames.set(err, name);
+    return name;
+}
 function getSystemErrorMap() {
     const m = new Map();
     for (let e = 1; e < 134; e++) {

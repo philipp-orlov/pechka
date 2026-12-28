@@ -3,11 +3,22 @@
 'use strict';
 
 const chunksOf = async (stream) => require('web/streams').chunksOf(stream);
-const bytesOf = (c) => (typeof c === 'string' ? Buffer.from(c) : c instanceof ArrayBuffer ? new Uint8Array(c)
+const isBytes = (c) => ArrayBuffer.isView(c) || c instanceof ArrayBuffer || c instanceof SharedArrayBuffer;
+const bytesOf = (c) => (typeof c === 'string' ? Buffer.from(c) : c instanceof ArrayBuffer || c instanceof SharedArrayBuffer ? new Uint8Array(c)
     : ArrayBuffer.isView(c) ? new Uint8Array(c.buffer, c.byteOffset, c.byteLength) : Buffer.from(String(c)));
 
+function concatArrayBuffers(parts, maxLength, asUint8Array) {
+    if (parts !== null && !Array.isArray(parts)) throw new TypeError('Bun.concatArrayBuffers() expects an array of ArrayBuffers and typed arrays');
+    const most = typeof maxLength === 'number' ? maxLength : Infinity;
+    if (!(most >= 0)) throw new RangeError('Bun.concatArrayBuffers() expects maxLength to be a number >= 0');
+    parts ??= [];
+    for (let i = 0; i < parts.length; i++) if (!isBytes(parts[i])) throw new TypeError('Expected an ArrayBuffer or a typed array');
+    return concat(parts, most, Boolean(asUint8Array));
+}
+
 function concat(parts, maxLength = Infinity, asUint8Array = false) {
-    const list = parts.map(bytesOf);
+    const list = [];
+    for (let i = 0; i < parts.length; i++) list.push(parts[i] instanceof Uint8Array ? parts[i] : bytesOf(parts[i]));
     let total = 0;
     for (const p of list) total += p.length;
     total = Math.min(total, maxLength);
@@ -78,9 +89,10 @@ function deepMatch(subset, object) {
 }
 
 function indexOfLine(buffer, offset = 0) {
-    const b = bytesOf(buffer);
-    for (let i = Math.max(0, offset | 0); i < b.length; i++) if (b[i] === 10) return i;
-    return -1;
+    const b = buffer instanceof Uint8Array ? buffer : isBytes(buffer) ? bytesOf(buffer) : undefined;
+    if (b === undefined) throw require('internal/errors').makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'buffer must be an ArrayBuffer or ArrayBufferView');
+    const from = Math.max(0, Math.trunc(offset) || 0);
+    return from < b.length ? Uint8Array.prototype.indexOf.call(b, 10, from) : -1;
 }
 
 const mmap = (path) => new Uint8Array(require('node/fs').readFileSync(path));
@@ -129,6 +141,6 @@ function dnsObject() {
 
 module.exports = {
     readableStreamToArray, readableStreamToBytes, readableStreamToArrayBuffer, readableStreamToText, readableStreamToJSON,
-    readableStreamToBlob, readableStreamToFormData, ArrayBufferSink, concatArrayBuffers: concat,
+    readableStreamToBlob, readableStreamToFormData, ArrayBufferSink, concatArrayBuffers,
     allocUnsafe: (n) => new Uint8Array(n), deepMatch, indexOfLine, mmap, randomUUIDv5, dnsObject,
 };

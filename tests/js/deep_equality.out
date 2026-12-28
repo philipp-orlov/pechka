@@ -1,0 +1,115 @@
+dates true true true
+dates2 false false false
+date subs true true true
+map true true true
+map2 false false false
+map3 false false false
+map loose false false false
+map loose v false false false
+map undef false false false
+map obj true true true
+map nan true true true
+map sub true true true
+map -0 false false false
+map deleted true true true
+map deleted2 false false false
+set true true true
+set2 false false false
+set loose false false false
+set obj true true true
+set obj2 false false false
+set map false false false
+set long true true true
+buf true true true
+buf2 false false false
+u8 u16 false false false
+u8 u8c false false false
+len false false false
+empty true true true
+f64 nan true false true
+f64 -0 false true false
+f32 true true true
+f32 2 false false false
+f16 true true true
+big true true true
+offset true true true
+ab true true true
+ab2 false false false
+ab3 false false false
+sab true true true
+sab2 false false false
+dv true true true
+class true true true
+class2 false false false
+class3 false true false
+class plain false true false
+class sub true true true
+private true true true
+tag2 true true true
+null proto true true true
+regexp true true true
+regexp2 false false false
+boxed true true true
+boxed2 false false false
+sym true true true
+error true true true
+error2 false false false
+cause false false false
+fn false false false
+url false false false
+url same true true true
+headers false false false
+args arr false false false
+loop true true true
+undef prop false true false
+arr hole false true false
+sym key false false false
+getter true true true
+hidden true true true
+1 '1' false false false
+[1] ['1'] false false false
+{a:1} {a:'1'} false false false
+null undef false false false
+[null] [undef] false false false
+{null} {undef} false false false
+true 1 false false false
+[true] [1] false false false
+NaN true true true
+0 -0 false false false
+[0] [-0] false false false
+[] {} false false false
+[1] {0:1} false false false
+undef more false true false
+undef other false true false
+nested undef false true false
+[1,undef] [1] false true false
+fn false false false
+sym true true true
+1n 1 false false false
+1n 1n true true true
+str obj false false false
+date num false false false
+err msg false false false
+err type false false false
+err prop false false false
+err code false false false
+set undef false false false
+map val undef false false false
+set obj loose false true false
+hole true true true
+hole len false true false
+sym keys false false false
+sym keys undef false true false
+blob true true true
+usp true true true
+usp2 false false false
+headers eq true true true
+fd true true true
+ta vs arr false false false
+weakref true true true
+global true true true
+boxstr true true true
+boxstr2 false false false
+boxprop false false false
+module true true true
+exit 0

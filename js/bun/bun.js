@@ -138,7 +138,7 @@ const Bun = {
     fileURLToPath: (u) => require('node/url').fileURLToPath(u),
     gc: () => native.gc(),
     inspect,
-    deepEquals: (a, b, strict) => require('internal/deep_equal').deepEqual(a, b, !!strict),
+    deepEquals: (a, b, strict) => require('internal/deep_equal').deepEqual(a, b, strict ? true : 2),
     escapeHTML,
     stringWidth,
     stripANSI: (s) => native.text.stripEscapes(`${s}`),

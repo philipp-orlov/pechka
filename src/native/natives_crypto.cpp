@@ -81,6 +81,7 @@ struct Cipher
     EVP_CIPHER_CTX* ctx = nullptr;
     bool aead = false;
     bool pads = true;
+    bool tagged = false;   // to check: the tag was given
     std::size_t held = 0;  // bytes that went in and did not come out yet
     ~Cipher()
     {
@@ -589,11 +590,11 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (int(key.size) != EVP_CIPHER_get_key_length(cipher))
             ci.fail(script::ErrorCode::RangeError, "Invalid key length");
         auto* const spare = static_cast<Cipher*>(ci.arg(4).nativeHandle(cipherKey()));
-        // (Of those with a tag only GCM, and only to encrypt: the length of the tag to check would stay.)
+        // (Of those with a tag only GCM.)
         if (spare && EVP_CIPHER_CTX_get0_cipher(spare->ctx) == cipher && int(iv.size) == EVP_CIPHER_CTX_get_iv_length(spare->ctx)
-            && (!spare->aead || (EVP_CIPHER_get_mode(cipher) == EVP_CIPH_GCM_MODE && !decrypt && EVP_CIPHER_CTX_is_encrypting(spare->ctx)))) {
+            && (!spare->aead || (EVP_CIPHER_get_mode(cipher) == EVP_CIPH_GCM_MODE && !decrypt == (EVP_CIPHER_CTX_is_encrypting(spare->ctx) != 0)))) {
             EVP_CIPHER_CTX_set_padding(spare->ctx, 1);
-            spare->pads = true, spare->held = 0;
+            spare->pads = true, spare->tagged = false, spare->held = 0;
             if (EVP_CipherInit_ex(spare->ctx, nullptr, nullptr, key.data, iv.size ? iv.data : nullptr, decrypt ? 0 : 1) == 1)
                 return ci.arg(4);
         }
@@ -647,7 +648,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
             ci.fail(script::ErrorCode::TypeError, "not a cipher");
         unsigned char out[EVP_MAX_BLOCK_LENGTH];
         int len = 0;
-        if (EVP_CipherFinal_ex(c->ctx, out, &len) != 1)
+        // (The context of a cipher that begins again may still have the tag of the one before.)
+        if ((c->aead && !c->tagged && !EVP_CIPHER_CTX_is_encrypting(c->ctx)) || EVP_CipherFinal_ex(c->ctx, out, &len) != 1)
             return Value::null();
         return digestValue(ctx, out, std::size_t(len), ci.arg(1).isNumber() ? ci.arg(1).toInt() : 0, ci.arg(2));
     }, 3);
@@ -668,7 +670,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
     def(ctx, n, "cipherSetTag", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
         const Bytes tag(ci.arg(1));
-        return Value(c && EVP_CIPHER_CTX_ctrl(c->ctx, EVP_CTRL_AEAD_SET_TAG, int(tag.size), const_cast<unsigned char*>(tag.data)) == 1);
+        return Value(c && (c->tagged = EVP_CIPHER_CTX_ctrl(c->ctx, EVP_CTRL_AEAD_SET_TAG, int(tag.size), const_cast<unsigned char*>(tag.data)) == 1));
     }, 2);
     def(ctx, n, "cipherSetPadding", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));

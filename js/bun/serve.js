@@ -205,10 +205,9 @@ function serve(options) {
 
     // A handler that returns a Response at once is answered at once, without a promise; one that returns a promise
     // is answered when it settles.
-    function answer(requestId, request, handler, params) {
+    function answer(requestId, request, handler) {
         let response;
         try {
-            if (params) request.params = params;
             response = handler(request, server);
         } catch (e) {
             failure(e).then((r) => send(requestId, r));
@@ -248,7 +247,7 @@ function serve(options) {
 
     function send(requestId, response, request) {
         const body = bodyBytesNow(response);
-        if (body !== undefined) { respond(requestId, response, body); return; }
+        if (body !== undefined) { respond(requestId, response, body, request); return; }
         const source = response._bodyState.source;
         if (source instanceof Blob) return sendFile(requestId, response, request, source);
         return sendStream(requestId, response, request);
@@ -269,7 +268,7 @@ function serve(options) {
             if (st.isDirectory()) throw Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { code: 'EISDIR' });
             whole = st.isFile() ? st.size : null;  // (null: a device or a pipe has no length to go by)
             end = whole === null ? null : Math.min(file._end, whole);
-            headers = headersOf(response);
+            headers = headersOf(response, request);
             if (!Array.isArray(headers)) headers = headers === null ? [] : ['content-type', headers === true ? 'text/plain;charset=utf-8' : headers];
             const given = (name) => { const i = headers.findIndex((h, k) => k % 2 === 0 && h.toLowerCase() === name); return i < 0 ? null : headers[i + 1]; };
             // As Bun: a file that a browser would save, not show, is given its name.
@@ -352,7 +351,7 @@ function serve(options) {
                     if (r === null) break;  // `next` is still to come
                     if (r.done) {
                         counted = true;
-                        respond(requestId, response, joined(chunks));
+                        respond(requestId, response, joined(chunks), request);
                         return;
                     }
                     chunks.push(chunkBytes(r.value));
@@ -361,7 +360,7 @@ function serve(options) {
                 }
                 if (w.closed !== null) return;
             }
-            const headers = headersOf(response) || [];
+            const headers = headersOf(response, request) || [];
             open = nserve.respondStream(requestId, response._status || 200, headers, request === undefined ? undefined : request._timeout);
             if (bodyless || !open) { reader.cancel().catch(() => {}); return; }
             if (chunks.length && !(await written(joined(chunks)))) return;
@@ -388,8 +387,8 @@ function serve(options) {
         }
     }
 
-    /// The headers of an answer as the native takes them.
-    function headersOf(response) {
+    /// The headers of an answer as the native takes them, with the cookies that its handler changed.
+    function headersOf(response, request) {
         let headers;
         // A response that fetch made keeps its header lines until they are read: they are read here, to pass them on.
         if (response._headers === null && response._rawHeaders !== null) response.headers;
@@ -401,21 +400,26 @@ function serve(options) {
             // A string body has no content-type in its headers; Bun sends one.
             if (response._textBody && !response._headers.has('content-type')) headers.push('content-type', 'text/plain;charset=utf-8');
         }
+        const cookies = request !== undefined && request._cookies ? request._cookies.toSetCookieHeaders() : [];
+        if (cookies.length !== 0) {
+            if (!Array.isArray(headers)) headers = headers === null ? [] : ['content-type', headers === true ? 'text/plain;charset=utf-8' : headers];
+            for (const cookie of cookies) headers.push('set-cookie', cookie);
+        }
         return headers;
     }
-    function respond(requestId, response, body) {
+    function respond(requestId, response, body, request) {
         pending--;
         if (watched.size !== 0) watched.delete(requestId);
-        nserve.respond(requestId, response._status || 200, headersOf(response), body);
+        nserve.respond(requestId, response._status || 200, headersOf(response, request), body);
     }
 
-    function makeRequest(method, target, headers, body, address) {
+    function makeRequest(method, target, headers, body, address, params) {
         let host = 'localhost';
         for (let i = 0; i < headers.length; i += 2) {
             if (headers[i].length === 4 && headers[i].toLowerCase() === 'host') { host = headers[i + 1]; break; }
         }
         const request = requestFromServer(`${scheme}://${host}${target}`, method, headers,
-            body === null || method === 'GET' || method === 'HEAD' ? null : body);
+            body === null || method === 'GET' || method === 'HEAD' ? null : body, undefined, undefined, undefined, params);
         request._ip = address;
         return request;
     }
@@ -426,18 +430,18 @@ function serve(options) {
             // The fetch handler ran already for this upgrade request and did not upgrade: its answer is sent as it is.
             const s = stashed;
             stashed = null;
-            answer(requestId, s.request, () => s.value, s.params);
+            answer(requestId, s.request, () => s.value);
             return;
         }
         stashed = null;
         // (The request's number: `server.requestIP` asks the native for the address with it.)
-        const request = requestFromServer(null, method, head, body === null || method === 'GET' || method === 'HEAD' ? null : body, scheme, target, requestId);
+        const made = (params) => requestFromServer(null, method, head, body === null || method === 'GET' || method === 'HEAD' ? null : body, scheme, target, requestId, params);
         if (pageServer !== null) {
             // The scripts, stylesheets and assets of the HTML routes, and the development reload poll.
             const q = target.indexOf('?');
             const file = pageServer.file(q < 0 ? target : target.slice(0, q), q < 0 ? '' : target.slice(q + 1));
             if (file !== null) {
-                answer(requestId, request, () => file, null);
+                answer(requestId, made(), () => file);
                 return;
             }
         }
@@ -457,13 +461,13 @@ function serve(options) {
             if (isFile || handler instanceof Response) {
                 const fixed = isFile ? new Response(handler) : handler.clone();
                 fixed._route = true;
-                answer(requestId, request, () => fixed, params);
+                answer(requestId, made(), () => fixed);
             } else {
-                answer(requestId, request, handler, params);
+                answer(requestId, made(params), handler);
             }
             return;
         }
-        if (typeof fetchHandler === 'function') answer(requestId, request, fetchHandler, null);
+        if (typeof fetchHandler === 'function') answer(requestId, made(), fetchHandler);
         else send(requestId, new Response(null, { status: 404 }));
     }
 
@@ -475,9 +479,8 @@ function serve(options) {
     let nextSocket = 1;
 
     function onUpgrade(method, target, headers, address) {
-        const request = makeRequest(method, target, headers, null, address);
         const path = target.split('?')[0];
-        let handler = fetchHandler, params = null;
+        let handler = fetchHandler, params;
         for (const r of compiled) {
             const m = r.regexp.exec(path);
             if (!m) continue;
@@ -487,10 +490,10 @@ function serve(options) {
             handler = h;
             params = {};
             r.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); });
-            request.params = params;
             break;
         }
         if (typeof handler !== 'function') return 0;
+        const request = makeRequest(method, target, headers, null, address, params);
         upgrading = { request, result: null };
         let value;
         try {
@@ -506,7 +509,7 @@ function serve(options) {
             sockets.set(ws._id, ws);
             return ws._id;
         }
-        stashed = { method, target, value, request, params };
+        stashed = { method, target, value, request };
         return 0;
     }
 

@@ -86,7 +86,7 @@ const emitter = {
     },
     addListener(type, fn) { return this.on(type, fn); },
     removeListener(type, fn) { return this.off(type, fn); },
-    listenerCount(type) { return this._getListeners(type).length; },
+    listenerCount(type) { return require('web/events').listenersOf(this, type).length; },
     eventNames() { return this[kWrapped] === undefined ? [] : [...this[kWrapped].keys()].filter((type) => this[kWrapped].get(type).length > 0); },
     removeAllListeners(type) {
         const map = this[kWrapped];

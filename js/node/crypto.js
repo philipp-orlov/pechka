@@ -8,19 +8,21 @@ const adopt = require('internal/adopt');
 const nc = native.crypto;
 const { codes, makeError } = require('internal/errors');
 
+let hashNames;
 let keysModule;
 const keys = () => keysModule || (keysModule = require('node/crypto_keys'));
 const dh = () => require('node/crypto_dh');
 
 function toBytes(data, encoding) {
     if (typeof data === 'string') return Buffer.from(data, encoding || 'utf8');
+    if (data instanceof Uint8Array) return data;
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     throw codes.ERR_INVALID_ARG_TYPE('data', 'string or an instance of Buffer, TypedArray, or DataView', data);
 }
 /// The bytes of a key: text, bytes, a secret KeyObject or a secret CryptoKey.
 function keyBytes(key) {
-    if (typeof key === 'string') return key;
+    if (typeof key === 'string' || key instanceof Uint8Array) return key;
     if (key instanceof ArrayBuffer) return new Uint8Array(key);
     if (ArrayBuffer.isView(key)) return new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
     // (A KeyObject exists only when its module is loaded; a CryptoKey names itself.)
@@ -536,7 +538,7 @@ module.exports = {
     verify(algorithm, data, key, signature, callback) { return keys().verify(algorithm, data, key, signature, callback); },
     createVerify(algorithm, options) { return new (require('node/crypto_sign').Verify)(algorithm, options); },
     Hash, createHash, Hmac, createHmac,
-    getHashes: () => nc.digestNames(),
+    getHashes: () => (hashNames ??= nc.digestNames()).slice(),
     randomInt, randomFill, randomFillSync, randomBytes, randomUUID, randomUUIDv7, argon2, argon2Sync,
     checkPrime(candidate, options, callback) { return dh().checkPrime(candidate, options, callback); },
     checkPrimeSync(candidate, options) { return dh().checkPrimeSync(candidate, options); },

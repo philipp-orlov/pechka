@@ -2095,6 +2095,15 @@ Value unitString(script::Context& ctx, std::u16string_view s, const Value& was =
     return ctx.strFill(s.size(), [&](char16_t* out) { std::copy(s.begin(), s.end(), out); });
 }
 
+/// Whether an absolute path has no empty segment, none that begins with a dot, and no "/" at its end.
+bool isNormal(std::u16string_view path) noexcept
+{
+    unsigned other = path.back() == u'/';
+    for (std::size_t i = 0; i + 1 < path.size(); ++i)
+        other |= unsigned(path[i] == u'/') & (unsigned(path[i + 1] == u'/') | unsigned(path[i + 1] == u'.'));
+    return !other;
+}
+
 /// A POSIX path without empty segments, "." and "..", in its place; a relative one keeps each ".." that nothing is left of to
 /// go up from.
 void makeNormal(UnitText& path) noexcept
@@ -2614,14 +2623,20 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 1);
     // relativePath(from, to): undefined also when one is not absolute
     def(ctx, text, "relativePath", [&ctx](CallInfo& ci) -> Value {
-        UnitText from(ci.arg(0).stringLength()), to(ci.arg(1).stringLength());
-        from.add(ci.arg(0).units());
-        to.add(ci.arg(1).units());
-        if (!from.size || from.data[0] != u'/' || !to.size || to.data[0] != u'/')
+        const Value *const from = ci.args().data(), *const to = from + 1;
+        std::u16string_view a = from->units(), b = to->units();
+        if (a.empty() || a[0] != u'/' || b.empty() || b[0] != u'/')
             return Value::undefined();
-        makeNormal(from);
-        makeNormal(to);
-        const std::u16string_view a = from.view(1), b = to.view(1);
+        // (A path that is normal already is read where it is.)
+        UnitText ours(a.size()), theirs(b.size());
+        for (auto [view, own] : {std::pair(&a, &ours), std::pair(&b, &theirs)}) {
+            if (!isNormal(*view)) {
+                own->add(*view);
+                makeNormal(*own);
+                *view = own->view();
+            }
+            view->remove_prefix(1);
+        }
         if (a == b)
             return ctx.str("");
         // The segments both begin with; then up from what is left of `a`, and down into what is left of `b`.
@@ -2631,19 +2646,19 @@ void installTextNatives(Runtime& rt, Value& native)
                 same = i;
         if ((i == a.size() || a[i] == u'/') && (i == b.size() || b[i] == u'/') && i)
             same = i;
-        std::u16string out;
+        UnitText out(2 * a.size() + b.size() + 3);  // (a segment and its "/", two units at least, give three)
         for (std::size_t at = same + (same && same < a.size() && a[same] == u'/'); at < a.size(); ++at) {
-            out += out.empty() ? u".." : u"/..";
+            out.add(out.size ? std::u16string_view(u"/..") : std::u16string_view(u".."));
             at = std::min(a.find(u'/', at), a.size());
         }
         if (std::u16string_view down = b.substr(same); !down.empty()) {
             if (down[0] == u'/')
                 down.remove_prefix(1);
-            if (!out.empty())
-                out += u'/';
-            out += down;
+            if (out.size)
+                out.data[out.size++] = u'/';
+            out.add(down);
         }
-        return unitString(ctx, out);
+        return unitString(ctx, out.view());
     }, 2);
     // formPairs(text) -> [name, value, name, value, ...]; formText(that) -> text
     def(ctx, text, "formPairs", [&ctx](CallInfo& ci) -> Value {

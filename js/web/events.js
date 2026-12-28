@@ -1,213 +1,430 @@
 // Event, EventTarget, CustomEvent, AbortController, AbortSignal and DOMException, as the DOM standard defines them.
 'use strict';
 
+const { codes, makeError } = require('internal/errors');
+
+const missing = () => makeError(TypeError, 'ERR_MISSING_ARGS', 'Not enough arguments');
+
+// ---- DOMException ----
 const kNames = {
     IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NoModificationAllowedError: 7,
     NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13,
     NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19, AbortError: 20,
     URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25,
 };
+const kCodes = ['INDEX_SIZE', 'DOMSTRING_SIZE', 'HIERARCHY_REQUEST', 'WRONG_DOCUMENT', 'INVALID_CHARACTER', 'NO_DATA_ALLOWED',
+    'NO_MODIFICATION_ALLOWED', 'NOT_FOUND', 'NOT_SUPPORTED', 'INUSE_ATTRIBUTE', 'INVALID_STATE', 'SYNTAX', 'INVALID_MODIFICATION',
+    'NAMESPACE', 'INVALID_ACCESS', 'VALIDATION', 'TYPE_MISMATCH', 'SECURITY', 'NETWORK', 'ABORT', 'URL_MISMATCH', 'QUOTA_EXCEEDED',
+    'TIMEOUT', 'INVALID_NODE_TYPE', 'DATA_CLONE'];
 
 class DOMException extends Error {
+    #name;
     constructor(message = '', options = 'Error') {
-        super(String(message));
+        super(`${message}`);
         let name = options;
         if (options !== null && typeof options === 'object') {
             name = options.name === undefined ? 'Error' : options.name;
             if ('cause' in options) Object.defineProperty(this, 'cause', { value: options.cause, writable: true, configurable: true });
         }
-        Object.defineProperty(this, '_name', { value: String(name), writable: true, configurable: true });
+        this.#name = `${name}`;
     }
-    get name() { return this._name; }
-    get code() { return kNames[this._name] || 0; }
-    get [Symbol.toStringTag]() { return 'DOMException'; }
+    get name() { return this.#name; }
+    get code() { return kNames[this.#name] || 0; }
 }
-for (const [n, c] of Object.entries(kNames)) {
-    const key = n.replace(/Error$/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase() + '_ERR';
-    Object.defineProperty(DOMException, key, { value: c, enumerable: true });
-    Object.defineProperty(DOMException.prototype, key, { value: c, enumerable: true });
+kCodes.forEach((name, i) => {
+    for (const to of [DOMException, DOMException.prototype]) Object.defineProperty(to, name + '_ERR', { value: i + 1, enumerable: true });
+});
+
+// ---- Event ----
+// What is known of an event, in one number.
+const kBubbles = 1, kCancelable = 2, kComposed = 4, kCanceled = 8, kStop = 16, kStopNow = 32, kDispatching = 64, kPassive = 128, kTrusted = 256;
+
+/// `init`, the second argument of an event's constructor, when it is an object.
+function checkedInit(init) {
+    if (init === undefined || init === null) return null;
+    if (typeof init !== 'object' && typeof init !== 'function') throw codes.ERR_INVALID_ARG_TYPE('options', 'object', init);
+    return init;
 }
+
+/// The error of an async listener is one that nothing caught.
+function watchResult(result) {
+    const { then } = result;
+    if (typeof then === 'function') then.call(result, undefined, (e) => process.nextTick(() => { throw e; }));
+}
+
+let dispatch;  // (target, event, listeners)
+let eventOf;   // (value, method): the event itself, checked
 
 class Event {
-    constructor(type, init = {}) {
-        if (arguments.length === 0) throw new TypeError('The "type" argument must be specified');
-        this._type = typeof type === 'string' ? type : String(type);
-        this._bubbles = !!(init && init.bubbles);
-        this._cancelable = !!(init && init.cancelable);
-        this._composed = !!(init && init.composed);
-        this._target = null;
-        this._currentTarget = null;
-        this._timeStamp = native.now();
-        this._canceled = false;
-        this._stop = false;
-        this._stopNow = false;
-        this._dispatching = false;
-        this._passive = false;
-        this._isTrusted = false;
+    #type;
+    #flags;
+    #target;
+    #timeStamp;
+    constructor(type, init = undefined) {
+        if (arguments.length === 0) throw missing();
+        this.#type = typeof type === 'string' ? type : `${type}`;
+        init = checkedInit(init);
+        this.#flags = init === null ? 0 : (init.bubbles ? kBubbles : 0) | (init.cancelable ? kCancelable : 0) | (init.composed ? kComposed : 0);
+        this.#target = null;
+        this.#timeStamp = native.now();
     }
-    get type() { return this._type; }
-    get target() { return this._target; }
-    get srcElement() { return this._target; }
-    get currentTarget() { return this._currentTarget; }
-    get bubbles() { return this._bubbles; }
-    get cancelable() { return this._cancelable; }
-    get composed() { return this._composed; }
-    get defaultPrevented() { return this._cancelable && this._canceled; }
-    get returnValue() { return !this.defaultPrevented; }
-    get timeStamp() { return this._timeStamp; }
-    get isTrusted() { return this._isTrusted; }
-    get eventPhase() { return this._dispatching ? 2 : 0; }
-    get cancelBubble() { return this._stop; }
-    set cancelBubble(v) { if (v) this._stop = true; }
-    composedPath() { return this._dispatching ? [this._currentTarget] : []; }
-    preventDefault() { if (this._cancelable && !this._passive) this._canceled = true; }
-    stopPropagation() { this._stop = true; }
-    stopImmediatePropagation() { this._stop = true; this._stopNow = true; }
-    get [Symbol.toStringTag]() { return 'Event'; }
+    get type() { return this.#type; }
+    get target() { return this.#target; }
+    get currentTarget() { return this.#flags & kDispatching ? this.#target : null; }
+    get eventPhase() { return this.#flags & kDispatching ? 2 : 0; }
+    get cancelBubble() { return (this.#flags & kStop) !== 0; }
+    set cancelBubble(v) { if (v) this.#flags |= kStop; }
+    get bubbles() { return (this.#flags & kBubbles) !== 0; }
+    get cancelable() { return (this.#flags & kCancelable) !== 0; }
+    get defaultPrevented() { return (this.#flags & kCanceled) !== 0; }
+    get composed() { return (this.#flags & kComposed) !== 0; }
+    get timeStamp() { return this.#timeStamp; }
+    get srcElement() { return this.#target; }
+    get returnValue() { return (this.#flags & kCanceled) === 0; }
+    set returnValue(v) { if (!v) this.preventDefault(); }
+    get isTrusted() { return (this.#flags & kTrusted) !== 0; }
+    composedPath() { return this.#flags & kDispatching ? [this.#target] : []; }
+    stopPropagation() { this.#flags |= kStop; }
+    stopImmediatePropagation() { this.#flags |= kStop | kStopNow; }
+    preventDefault() { if ((this.#flags & (kCancelable | kPassive)) === kCancelable) this.#flags |= kCanceled; }
+    initEvent(type, bubbles = false, cancelable = false) {
+        if (arguments.length === 0) throw missing();
+        if (this.#flags & kDispatching) return;
+        this.#type = `${type}`;
+        this.#flags = (this.#flags & kComposed) | (bubbles ? kBubbles : 0) | (cancelable ? kCancelable : 0);
+        this.#target = null;
+    }
+    static {
+        eventOf = (value) => {
+            if (value === null || typeof value !== 'object' || !(#flags in value))
+                throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', "Argument 1 ('event') to EventTarget.dispatchEvent must be an instance of Event");
+            if (value.#flags & kDispatching) throw makeError(Error, 'ERR_EVENT_RECURSION', `The event "${value.#type}" is already being dispatched`);
+            return value.#type;
+        };
+        /// `lists`: the listeners of the event's type, as they stand now; `again()`: the same once the capturing ones have run.
+        dispatch = (target, event, list, again, trusted) => {
+            event.#target = target;
+            event.#flags |= trusted ? kDispatching | kTrusted : kDispatching;
+            if (list !== undefined) {
+                if (again === undefined) event.#call(target, list, undefined);
+                else {
+                    event.#call(target, list, true);
+                    if ((list = again(event.#type)) !== undefined) event.#call(target, list, false);
+                }
+            }
+            event.#flags &= ~(kDispatching | kStop | kStopNow);
+            return (event.#flags & kCanceled) === 0;
+        };
+    }
+    #call(target, list, capture) {
+        for (let i = 0; i < list.length; i++) {
+            const record = list[i];
+            if (this.#flags & kStopNow) break;
+            if (record.removed || (capture !== undefined && record.capture !== capture)) continue;
+            if (record.once) drop(target, record);
+            if (record.passive) this.#flags |= kPassive;
+            try {
+                const { listener } = record;
+                let result;
+                if (typeof listener === 'function') {
+                    result = listener.call(target, this);
+                } else {
+                    const { handleEvent } = listener;
+                    if (typeof handleEvent !== 'function') throw new TypeError("'handleEvent' property of event listener should be callable");
+                    result = handleEvent.call(listener, this);
+                }
+                if (typeof result === 'object' && result !== null) watchResult(result);
+            } catch (e) {
+                internal.onUncaughtBeside(e);
+            }
+            if (record.passive) this.#flags &= ~kPassive;
+        }
+    }
 }
-Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
+for (const C of [Event, Event.prototype])
+    ['NONE', 'CAPTURING_PHASE', 'AT_TARGET', 'BUBBLING_PHASE'].forEach((name, value) => Object.defineProperty(C, name, { value, enumerable: true }));
 
 class CustomEvent extends Event {
-    constructor(type, init = {}) {
+    #detail;
+    constructor(type, init = undefined) {
+        if (arguments.length === 0) throw missing();
         super(type, init);
-        this._detail = init && init.detail !== undefined ? init.detail : null;
+        this.#detail = init !== undefined && init !== null && init.detail !== undefined ? init.detail : null;
     }
-    get detail() { return this._detail; }
-    get [Symbol.toStringTag]() { return 'CustomEvent'; }
+    get detail() { return this.#detail; }
+    initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
+        if (arguments.length === 0) throw missing();
+        if (this.eventPhase !== 0) return;
+        this.initEvent(type, bubbles, cancelable);
+        this.#detail = detail;
+    }
 }
 
-const kListeners = Symbol('listeners');
+// ---- EventTarget ----
+let targetOf;     // (value, method): the target that a method is called on, checked; undefined: the global scope
+let add;          // (target, type, listener, options)
+let drop;         // (target, record): takes a listener away
+let listenersOf;  // (target, type): the listeners, in the order in which they were added
+let fire;         // (target, event): dispatches an event of the runtime's own
+let watch;        // (target, changed): `changed()` runs when a listener was added or taken away
+
+const isListener = (listener) => typeof listener === 'function' || typeof listener === 'object';
 
 class EventTarget {
-    constructor() { this[kListeners] = new Map(); }
-    addEventListener(type, listener, options) {
-        if (listener === null || listener === undefined) return;
-        if (!this[kListeners]) this[kListeners] = new Map();
-        const capture = typeof options === 'boolean' ? options : !!(options && options.capture);
-        const once = !!(options && typeof options === 'object' && options.once);
-        const passive = !!(options && typeof options === 'object' && options.passive);
-        const signal = options && typeof options === 'object' ? options.signal : undefined;
-        if (signal && signal.aborted) return;
-        type = String(type);
-        let list = this[kListeners].get(type);
-        if (!list) this[kListeners].set(type, (list = []));
-        for (const l of list) if (l.listener === listener && l.capture === capture) return;
-        const record = { listener, capture, once, passive, removed: false };
-        list.push(record);
-        if (signal) signal.addEventListener('abort', () => this.removeEventListener(type, listener, { capture }), { once: true });
+    // A type's listeners, in a list that no change touches while an event is dispatched: a new one takes its place.
+    #lists = null;
+    #dispatching = 0;
+    #captures = false;  // whether a capturing listener was ever added
+    #changed = undefined;
+    addEventListener(type, listener, options = undefined) {
+        if (arguments.length < 2) throw missing();
+        const target = targetOf(this, 'addEventListener');
+        if (target === undefined) return globalThis.addEventListener(type, listener, options);
+        add(target, `${type}`, listener, options);
     }
-    removeEventListener(type, listener, options) {
-        const map = this[kListeners];
-        if (!map) return;
-        const capture = typeof options === 'boolean' ? options : !!(options && options.capture);
-        const list = map.get(String(type));
-        if (!list) return;
-        const i = list.findIndex((l) => l.listener === listener && l.capture === capture);
-        if (i >= 0) {
-            list[i].removed = true;
-            list.splice(i, 1);
-            if (list.length === 0) map.delete(String(type));
-        }
+    removeEventListener(type, listener, options = undefined) {
+        if (arguments.length < 2) throw missing();
+        const target = targetOf(this, 'removeEventListener');
+        if (target === undefined) return globalThis.removeEventListener(type, listener, options);
+        type = `${type}`;
+        if (listener !== undefined && !isListener(listener)) throw notListener('removeEventListener');
+        const capture = typeof options === 'object' && options !== null ? !!options.capture : !!options;
+        const list = target.#lists === null ? undefined : target.#lists.get(type);
+        if (list === undefined) return;
+        for (let i = 0; i < list.length; i++) if (list[i].listener === listener && list[i].capture === capture) return drop(target, list[i]);
     }
     dispatchEvent(event) {
-        if (!(event instanceof Event)) throw new TypeError('The "event" argument must be an instance of Event');
-        if (event._dispatching) throw new DOMException('The event is already being dispatched', 'InvalidStateError');
-        event._target = this;
-        event._currentTarget = this;
-        event._dispatching = true;
-        const map = this[kListeners];
-        const list = map && map.get(event._type);
-        if (list) {
-            // A copy, so that listeners added meanwhile wait for the next event; none needed for one listener.
-            const count = list.length, records = count === 1 ? list : list.slice();
-            for (let i = 0; i < count; i++) {
-                const record = records[i];
-                if (record.removed) continue;
-                if (record.once) this.removeEventListener(event.type, record.listener, { capture: record.capture });
-                event._passive = record.passive;
-                try {
-                    const l = record.listener;
-                    if (typeof l === 'function') l.call(this, event);
-                    else if (l && typeof l.handleEvent === 'function') l.handleEvent(event);
-                } catch (e) {
-                    reportListenerError(e);
-                }
-                event._passive = false;
-                if (event._stopNow) break;
+        if (arguments.length === 0) throw missing();
+        const target = targetOf(this, 'dispatchEvent');
+        if (target === undefined) return globalThis.dispatchEvent(event);
+        return target.#dispatch(eventOf(event), event, false);
+    }
+    #dispatch(type, event, trusted) {
+        const list = this.#lists === null ? undefined : this.#lists.get(type);
+        this.#dispatching++;
+        const result = dispatch(this, event, list, this.#captures ? (type) => this.#lists.get(type) : undefined, trusted);
+        this.#dispatching--;
+        return result;
+    }
+    static {
+        targetOf = (value, method) => {
+            if (value === undefined || value === null || value === globalThis) return undefined;
+            if (#lists in Object(value)) return value;
+            throw makeError(TypeError, 'ERR_INVALID_THIS', `Can only call EventTarget.${method} on instances of EventTarget`);
+        };
+        add = (target, type, listener, options) => {
+            let capture = false, once = false, passive = false, signal = undefined;
+            if (typeof options === 'object' && options !== null) {
+                capture = !!options.capture;
+                once = !!options.once;
+                passive = !!options.passive;
+                signal = options.signal;
+                if (signal !== undefined && !isSignal(signal)) throw new TypeError('Type error');
+            } else {
+                capture = !!options;
             }
-        }
-        event._dispatching = false;
-        event._currentTarget = null;
-        return !(event._cancelable && event._canceled);
+            if (listener === null || listener === undefined) {
+                process.emitWarning(`addEventListener called with ${listener} listener, which has no effect.`, 'AddEventListenerArgumentTypeWarning');
+                return;
+            }
+            if (!isListener(listener)) throw notListener('addEventListener');
+            if (signal !== undefined && signal.aborted) return;
+            const lists = target.#lists ??= new Map();
+            const list = lists.get(type);
+            const record = { type, listener, capture, once, passive, removed: false, signal };
+            if (list === undefined) {
+                lists.set(type, [record]);
+            } else {
+                for (let i = 0; i < list.length; i++) if (list[i].listener === listener && list[i].capture === capture) return;
+                if (target.#dispatching === 0) list.push(record);
+                else lists.set(type, [...list, record]);
+            }
+            if (capture) target.#captures = true;
+            if (signal !== undefined) onAbort(signal, record, target);
+            if (target.#changed !== undefined) target.#changed();
+        };
+        drop = (target, record) => {
+            if (record.removed) return;
+            record.removed = true;
+            const lists = target.#lists, list = lists.get(record.type);
+            if (list.length === 1) {
+                // (An empty list is kept for the next listener, unless the target has seen many types.)
+                if (lists.size > 8) lists.delete(record.type);
+                else if (target.#dispatching === 0) list.pop();
+                else lists.set(record.type, []);
+            } else if (target.#dispatching === 0) {
+                list.splice(list.indexOf(record), 1);
+            } else {
+                lists.set(record.type, list.filter((r) => r !== record));
+            }
+            if (record.signal !== undefined) offAbort(record.signal, record);
+            if (target.#changed !== undefined) target.#changed();
+        };
+        listenersOf = (target, type) => {
+            const list = target.#lists === null ? undefined : target.#lists.get(type);
+            return list === undefined ? [] : list.map((r) => r.listener);
+        };
+        fire = (target, type) => {
+            const list = target.#lists === null ? undefined : target.#lists.get(type);
+            if (list !== undefined && list.length !== 0) target.#dispatch(type, new Event(type), true);
+        };
+        watch = (target, changed) => { target.#changed = changed; };
     }
-    _getListeners(type) {
-        const list = this[kListeners] && this[kListeners].get(type);
-        return list ? list.map((l) => l.listener) : [];
-    }
-    get [Symbol.toStringTag]() { return 'EventTarget'; }
 }
-
-function reportListenerError(e) {
-    process.nextTick(() => { throw e; });
-}
+const notListener = (method) => makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `Argument 2 ('listener') to EventTarget.${method} must be an object`);
 
 // ---- AbortController and AbortSignal ----
+const kCreate = Symbol('create');
+// Reasons that are made when somebody asks for them.
+const kAborted = { message: 'The operation was aborted.', name: 'AbortError' }, kTimedOut = { message: 'The operation timed out.', name: 'TimeoutError' };
+
+let abortSignal;  // (signal, reason)
+let isSignal;
+let onAbort;   // (signal, record, target): the listener is taken away when the signal is aborted
+let offAbort;  // (signal, record)
+
 class AbortSignal extends EventTarget {
-    constructor(key) {
-        if (key !== kCreate) throw new TypeError('Illegal constructor');
+    #aborted = false;
+    #reason = undefined;
+    #handler = null;  // of `onabort`: { fn }
+    #removals = null;  // the listeners elsewhere that go when this is aborted: record -> target
+    // Signals made by `any`: those that this one aborts (weakly held: `#kept` has the ones that somebody listens to), and,
+    // of such a signal, the ones that abort it.
+    #dependents = null;
+    #kept = null;
+    #sources = null;
+    constructor(key = undefined) {
+        if (key !== kCreate) throw makeError(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor');
         super();
-        this._aborted = false;
-        this._reason = undefined;
-        this.onabort = null;
     }
-    get aborted() { return this._aborted; }
-    get reason() { return this._reason; }
-    throwIfAborted() { if (this._aborted) throw this._reason; }
-    static abort(reason) {
+    get aborted() { return this.#aborted; }
+    get reason() {
+        const reason = this.#reason;
+        return reason === kAborted || reason === kTimedOut ? (this.#reason = new DOMException(reason.message, reason.name)) : reason;
+    }
+    get onabort() { return this.#handler === null ? null : this.#handler.fn; }
+    set onabort(fn) {
+        if (this.#handler === null) {
+            // One listener, at the place of the first handler set.
+            const handler = this.#handler = { fn: null };
+            this.addEventListener('abort', (event) => {
+                if (typeof handler.fn === 'function' && handler.fn.call(this, event) === false) event.preventDefault();
+            });
+        }
+        this.#handler.fn = typeof fn === 'function' || typeof fn === 'object' ? fn : null;
+    }
+    throwIfAborted() { if (this.#aborted) throw this.reason; }
+    static abort(reason = undefined) {
         const s = new AbortSignal(kCreate);
-        s._aborted = true;
-        s._reason = reason === undefined ? new DOMException('This operation was aborted', 'AbortError') : reason;
+        s.#aborted = true;
+        s.#reason = reason === undefined ? kAborted : reason;
         return s;
     }
-    static timeout(ms) {
+    static timeout(milliseconds) {
+        if (arguments.length === 0) throw missing();
+        if (typeof milliseconds === 'bigint') throw new TypeError("Conversion from 'BigInt' to 'number' is not allowed.");
+        const ms = Math.trunc(Number(milliseconds));
+        if (!(ms >= 0 && ms <= Number.MAX_SAFE_INTEGER)) throw new TypeError(`Value ${Number(milliseconds)} is outside the range [0, 9007199254740991]`);
         const s = new AbortSignal(kCreate);
         const timers = internal.fakeTimers && internal.fakeTimers.abort ? internal.fakeTimers : { setTimeout };
-        const t = timers.setTimeout(() => abortSignal(s, new DOMException('The operation timed out.', 'TimeoutError')), ms);
-        t.unref();
+        timers.setTimeout(abortSignal, Math.min(ms, 2 ** 31 - 1), s, kTimedOut).unref();
         return s;
     }
     static any(signals) {
+        if (signals === undefined || signals === null) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'signals can not be converted to sequence');
+        const list = Array.isArray(signals) ? signals : [...signals];
+        for (let i = 0; i < list.length; i++) if (!isSignal(list[i])) throw codes.ERR_INVALID_ARG_TYPE(`signals[${i}]`, 'AbortSignal', list[i]);
         const s = new AbortSignal(kCreate);
-        for (const other of signals) {
-            if (other.aborted) {
-                s._aborted = true;
-                s._reason = other.reason;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].#aborted) {
+                s.#aborted = true;
+                s.#reason = list[i].reason;
                 return s;
             }
         }
-        for (const other of signals) other.addEventListener('abort', () => abortSignal(s, other.reason), { once: true });
+        s.#sources = [];
+        const ref = new WeakRef(s);
+        for (let i = 0; i < list.length; i++) {
+            // (What aborts a signal of `any` aborts this one itself.)
+            const sources = list[i].#sources;
+            if (sources === null) s.#follow(list[i], ref);
+            else for (let k = 0; k < sources.length; k++) s.#follow(sources[k], ref);
+        }
+        watch(s, () => s.#keep());
         return s;
     }
-    get [Symbol.toStringTag]() { return 'AbortSignal'; }
-}
-const kCreate = Symbol('create');
-
-function abortSignal(signal, reason) {
-    if (signal._aborted) return;
-    signal._aborted = true;
-    signal._reason = reason === undefined ? new DOMException('This operation was aborted', 'AbortError') : reason;
-    const event = new Event('abort');
-    if (typeof signal.onabort === 'function') {
-        try { signal.onabort.call(signal, event); } catch (e) { reportListenerError(e); }
+    #follow(source, ref) {
+        if (this.#sources.includes(source)) return;
+        this.#sources.push(source);
+        const refs = source.#dependents ??= { list: [], most: 16 };
+        if (refs.list.length >= refs.most) {
+            refs.list = refs.list.filter((r) => r.deref() !== undefined);
+            refs.most = Math.max(16, 2 * refs.list.length);
+        }
+        refs.list.push(ref);
     }
-    signal.dispatchEvent(event);
+    /// Its sources hold a signal of `any` as long as something waits for it.
+    #keep() {
+        const waited = (this.#removals !== null && this.#removals.size !== 0) || listenersOf(this, 'abort').length !== 0;
+        for (const source of this.#sources) {
+            if (waited) (source.#kept ??= new Set()).add(this);
+            else if (source.#kept !== null) source.#kept.delete(this);
+        }
+    }
+    static {
+        isSignal = (value) => typeof value === 'object' && value !== null && #aborted in value;
+        onAbort = (signal, record, target) => {
+            (signal.#removals ??= new Map()).set(record, target);
+            if (signal.#sources !== null) signal.#keep();
+        };
+        offAbort = (signal, record) => {
+            if (signal.#removals === null || !signal.#removals.delete(record)) return;
+            if (signal.#sources !== null) signal.#keep();
+        };
+        abortSignal = (signal, reason) => {
+            if (signal.#aborted) return;
+            signal.#aborted = true;
+            signal.#reason = reason;
+            const all = [signal];
+            if (signal.#dependents !== null) {
+                for (const ref of signal.#dependents.list) {
+                    const s = ref.deref();
+                    if (s === undefined || s.#aborted) continue;
+                    s.#aborted = true;
+                    s.#reason = signal.reason;
+                    all.push(s);
+                }
+                signal.#dependents = signal.#kept = null;
+            }
+            for (let i = 0; i < all.length; i++) {
+                const s = all[i], removals = s.#removals;
+                s.#removals = null;
+                if (removals !== null) for (const [record, target] of removals) drop(target, record);
+                fire(s, 'abort');
+            }
+        };
+    }
 }
 
 class AbortController {
-    constructor() { this._signal = new AbortSignal(kCreate); }
-    get signal() { return this._signal; }
-    abort(reason) { abortSignal(this._signal, reason); }
-    get [Symbol.toStringTag]() { return 'AbortController'; }
+    #signal = null;  // (made when somebody asks for it)
+    get signal() { return this.#signal ??= new AbortSignal(kCreate); }
+    abort(reason = undefined) {
+        if (!(#signal in this)) throw makeError(TypeError, 'ERR_INVALID_THIS', 'Can only call AbortController.abort on instances of AbortController');
+        if (this.#signal === null) this.#signal = AbortSignal.abort(reason);
+        else abortSignal(this.#signal, reason === undefined ? kAborted : reason);
+    }
 }
 
-module.exports = { Event, EventTarget, CustomEvent, AbortController, AbortSignal, DOMException, abortSignal, kListeners };
+/// Gives the members of a class of the Web what they have there: they are enumerable, and the prototype has the class's name.
+const interfaces = new WeakSet();  // their prototypes
+function asInterface(C) {
+    interfaces.add(C.prototype);
+    for (const [name, d] of Object.entries(Object.getOwnPropertyDescriptors(C.prototype)))
+        if (name !== 'constructor' && !d.enumerable && d.configurable) Object.defineProperty(C.prototype, name, { ...d, enumerable: true });
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+}
+[Event, CustomEvent, EventTarget, AbortSignal, AbortController].forEach(asInterface);
+Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException', configurable: true });
+
+module.exports = { Event, EventTarget, CustomEvent, AbortController, AbortSignal, DOMException, listenersOf, asInterface, interfaces };

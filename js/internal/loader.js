@@ -1511,6 +1511,7 @@ function runCommonJS(m) {
     else fn.call(m.exports, m.exports, require, m, m.filename, m.path, new ModuleHost(m));
 }
 
+const kRequired = Object.freeze(Object.create(null, { __esModule: { value: true } }));
 function makeRequire(m) {
     const load = (specifier) => {
         const dep = moduleFor(specifier, m, false);
@@ -1526,7 +1527,10 @@ function makeRequire(m) {
             }
             // An export named 'module.exports' is what `require` gives, as in Node.
             const whole = dep.state === kEvaluated ? dep.ns['module.exports'] : undefined;
-            return dep.exports = whole === undefined ? dep.ns : whole;
+            if (whole !== undefined) return dep.exports = whole;
+            // What a compiler made of an `import` asks for it: `m.__esModule ? m : { default: m }`. (Under the names of the module.)
+            if (!('__esModule' in dep.ns)) Object.setPrototypeOf(dep.ns, kRequired);
+            return dep.exports = dep.ns;
         }
         if (dep.state !== kEvaluated && dep.state !== kEvaluating) evaluate(dep);
         return dep.exports;
@@ -1677,7 +1681,7 @@ function runEval(source, name = '[eval]', print = false) {
     return native.evalScript(replacing ? native.transpile(code, name, false, false, false, null, false, true).code : code, name);
 }
 
-module.exports = { watchReads(fn) { onRead = fn; }, configure, preload, Module, resolve, resolveParts, aliasOf, aliasesFor, runMain, runStandalone, runEval, loadFile, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, decoratorPragmaFor, decoratorPragma, readConfigJson, listDirectories, packageScope,
+module.exports = { kRequired, watchReads(fn) { onRead = fn; }, configure, preload, Module, resolve, resolveParts, aliasOf, aliasesFor, runMain, runStandalone, runEval, loadFile, plugin, notFound, builtinModules, makeRequire, loadBuiltin, builtinId, jsxPragmaFor, decoratorPragmaFor, decoratorPragma, readConfigJson, listDirectories, packageScope,
     conditionsFor, bunBuiltinNames: Object.keys(bunBuiltins), importInGraph, scriptParams: kScriptParams,
     /// For internal/module_mocks.
     setMocking(hooks) {

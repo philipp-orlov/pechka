@@ -1,49 +1,50 @@
-// Deep equality for assert, util.isDeepStrictEqual and Bun.deepEquals.
+// Deep equality for assert, util.isDeepStrictEqual and Bun.deepEquals. `strict` is true (Object.is, and the same prototypes),
+// false (==, as assert.deepEqual has it) or kBare, Bun.deepEquals without its third argument: Object.is, whatever the
+// prototypes are, and a property that is undefined is as none.
 'use strict';
 
 const toStr = Object.prototype.toString;
+const kBare = 2;
 const kDepth = 16;  // the levels that are compared before the objects on the way down are kept (for a loop in the data)
 
 function deepEqual(a, b, strict, memo) {
-    if (strict ? Object.is(a, b) : a === b || (a == b && (a === null || typeof a !== 'object') && (b === null || typeof b !== 'object'))) return true;
+    if (strict !== false ? Object.is(a, b) : a === b || (a == b && (a === null || typeof a !== 'object') && (b === null || typeof b !== 'object'))) return true;
     if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
-        if (!strict && (typeof a !== 'object' || a === null) && (typeof b !== 'object' || b === null)) return a == b || (Number.isNaN(a) && Number.isNaN(b));
+        if (strict === false && (typeof a !== 'object' || a === null) && (typeof b !== 'object' || b === null)) return a == b || (Number.isNaN(a) && Number.isNaN(b));
         return false;
     }
-    if (strict && Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+    if (strict === true && Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
     const ta = toStr.call(a), tb = toStr.call(b);
     if (ta !== tb) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
-    if (strict && Array.isArray(a) && a.length !== b.length) return false;  // (`[1, ,]` has the keys of `[1]`)
+    if (strict === true && Array.isArray(a) && a.length !== b.length) return false;  // (`[1, ,]` has the keys of `[1]`)
     // Keys: the same material, and for a CryptoKey the same algorithm and rights.
     if ((ta === '[object KeyObject]' || ta === '[object CryptoKey]') && !require('node/crypto_keys').sameKey(a, b)) return false;
-    if (a instanceof Date) return a.getTime() === b.getTime() && sameKeys(a, b, strict, memo);
+    if (a instanceof Date) return (strict === true ? Object.is(a.getTime(), b.getTime()) : a.getTime() === b.getTime()) && sameKeys(a, b, strict, memo);
     if (a instanceof RegExp) return String(a) === String(b) && a.lastIndex === b.lastIndex && sameKeys(a, b, strict, memo);
     if (a instanceof Error) {
         if (a.message !== b.message || a.name !== b.name) return false;
     }
+    if (strict === true && (ta === '[object WeakMap]' || ta === '[object WeakSet]' || ta === '[object Promise]')) return false;
+    if ((ta === '[object URL]' || ta === '[object URLSearchParams]') && String(a) !== String(b)) return false;
     if (ArrayBuffer.isView(a)) {
+        const same = native.sameData(a, b, strict);
+        if (same >= 0) return same === 1;
         if (a.byteLength !== b.byteLength) return false;
-        const x = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), y = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-        if (!strict && !(a instanceof Uint8Array) && a.length === b.length) {
+        if (strict !== true && !(a instanceof Uint8Array || a instanceof DataView) && a.length === b.length) {
             for (let i = 0; i < a.length; i++) if (a[i] != b[i]) return false;
-            return true;
+        } else if (!sameBytes(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), new Uint8Array(b.buffer, b.byteOffset, b.byteLength))) {
+            return false;
         }
-        for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
         return sameKeys(a, b, strict, memo, true);
     }
-    if (a instanceof ArrayBuffer) {
-        if (a.byteLength !== b.byteLength) return false;
-        return deepEqual(new Uint8Array(a), new Uint8Array(b), strict, memo);
-    }
+    if (a instanceof ArrayBuffer || a instanceof SharedArrayBuffer) return sameBytes(new Uint8Array(a), new Uint8Array(b));
     if (typeof a.valueOf === 'function' && (a instanceof Number || a instanceof String || a instanceof Boolean)) {
         if (!Object.is(a.valueOf(), b.valueOf())) return false;
     }
     memo = memo === undefined ? 1 : typeof memo === 'number' ? memo + 1 : memo;
     if (typeof memo === 'number' && memo < kDepth) {
-        if (a instanceof Map) return mapEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
-        if (a instanceof Set) return setEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
-        return sameKeys(a, b, strict, memo);
+        return sameInside(a, b, strict, memo);
     }
     if (typeof memo === 'number') memo = { a: new Map(), b: new Map() };
     const ma = memo.a.get(a), mb = memo.b.get(b);
@@ -51,14 +52,20 @@ function deepEqual(a, b, strict, memo) {
     const depth = memo.a.size;
     memo.a.set(a, depth);
     memo.b.set(b, depth);
-    let result;
-    if (a instanceof Map) result = mapEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
-    else if (a instanceof Set) result = setEqual(a, b, strict, memo) && sameKeys(a, b, strict, memo);
-    else result = sameKeys(a, b, strict, memo);
+    const result = sameInside(a, b, strict, memo);
     memo.a.delete(a);
     memo.b.delete(b);
     return result;
 }
+
+function sameInside(a, b, strict, memo) {
+    if (a instanceof Map) { if (!mapEqual(a, b, strict, memo)) return false; }
+    else if (a instanceof Set) { if (!setEqual(a, b, strict, memo)) return false; }
+    else if (a instanceof Error && !(deepEqual(a.cause, b.cause, strict, memo) && deepEqual(a.errors, b.errors, strict, memo))) return false;
+    return sameKeys(a, b, strict, memo);
+}
+
+const sameBytes = (x, y) => native.sameData(x, y, true) === 1;
 
 function ownEnumerable(o, strict) {
     const keys = Object.keys(o);
@@ -73,7 +80,10 @@ function sameKeys(a, b, strict, memo, skipIndices) {
         ka = ka.filter((k) => !isIdx(k));
         kb = kb.filter((k) => !isIdx(k));
     }
-    if (ka.length !== kb.length) return false;
+    if (strict === kBare) {
+        for (const k of kb) if (b[k] !== undefined && !Object.prototype.propertyIsEnumerable.call(a, k)) return false;
+        ka = ka.filter((k) => a[k] !== undefined);
+    } else if (ka.length !== kb.length) return false;
     for (const k of ka) {
         if (!Object.prototype.propertyIsEnumerable.call(b, k)) return false;
         if (!deepEqual(a[k], b[k], strict, memo)) return false;
@@ -87,7 +97,7 @@ function setEqual(a, b, strict, memo) {
     for (const v of a) {
         if (typeof v === 'object' && v !== null) (rest || (rest = [])).push(v);
         else if (!b.has(v)) {
-            if (strict) return false;
+            if (strict !== false) return false;
             if (!rest) rest = [];
             rest.push(v);
         }

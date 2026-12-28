@@ -1,0 +1,665 @@
+parse "a=b": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a": threw TypeError undefined Invalid cookie string: empty
+new "a": threw TypeError undefined Invalid cookie string: empty
+parse "=b": threw TypeError undefined Invalid cookie string: name cannot be empty
+new "=b": threw TypeError undefined Invalid cookie string: name cannot be empty
+parse "": threw TypeError undefined Invalid cookie name: contains invalid characters
+new "": threw TypeError undefined Invalid cookie string: empty
+parse "a=": {"name":"a","value":"","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=; Path=/; SameSite=Lax | undefined undefined false
+new "a=": {"name":"a","value":"","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=; Path=/; SameSite=Lax | undefined undefined false
+parse " a = b ": threw TypeError undefined cookie string is not a valid HTTP header value
+new " a = b ": threw TypeError undefined cookie string is not a valid HTTP header value
+parse "a=b; Path=/x; Domain=Example.COM; Secure; HttpOnly; SameSite=Strict; Max-Age=5; Partitioned": {"name":"a","value":"b","domain":"example.com","path":"/x","maxAge":5,"secure":true,"sameSite":"strict","httpOnly":true,"partitioned":true} | a=b; Domain=example.com; Path=/x; Max-Age=5; Secure; HttpOnly; Partitioned; SameSite=Strict | undefined 5 false
+new "a=b; Path=/x; Domain=Example.COM; Secure; HttpOnly; SameSite=Strict; Max-Age=5; Partitioned": {"name":"a","value":"b","domain":"example.com","path":"/x","maxAge":5,"secure":true,"sameSite":"strict","httpOnly":true,"partitioned":true} | a=b; Domain=example.com; Path=/x; Max-Age=5; Secure; HttpOnly; Partitioned; SameSite=Strict | undefined 5 false
+parse "a=b;path=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;path=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;path=x": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;path=x": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;path=\"/x\"": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;path=\"/x\"": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;domain=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;domain=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;domain=.x.y": {"name":"a","value":"b","domain":".x.y","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Domain=.x.y; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;domain=.x.y": {"name":"a","value":"b","domain":".x.y","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Domain=.x.y; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;samesite=foo": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;samesite=foo": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;SameSite=NONE": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"none","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=None | undefined undefined false
+new "a=b;SameSite=NONE": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"none","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=None | undefined undefined false
+parse "a=b;samesite": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;samesite": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;max-age=x": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;max-age=x": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;max-age=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;max-age=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;max-age=-1": {"name":"a","value":"b","path":"/","maxAge":-1,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=-1; SameSite=Lax | undefined -1 true
+new "a=b;max-age=-1": {"name":"a","value":"b","path":"/","maxAge":-1,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=-1; SameSite=Lax | undefined -1 true
+parse "a=b;max-age=1.5": {"name":"a","value":"b","path":"/","maxAge":1,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=1; SameSite=Lax | undefined 1 false
+new "a=b;max-age=1.5": {"name":"a","value":"b","path":"/","maxAge":1,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=1; SameSite=Lax | undefined 1 false
+parse "a=b;max-age=0": {"name":"a","value":"b","path":"/","maxAge":0,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 true
+new "a=b;max-age=0": {"name":"a","value":"b","path":"/","maxAge":0,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 true
+parse "a=b;max-age=99999999999": {"name":"a","value":"b","path":"/","maxAge":99999999999,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=99999999999; SameSite=Lax | undefined 99999999999 false
+new "a=b;max-age=99999999999": {"name":"a","value":"b","path":"/","maxAge":99999999999,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=99999999999; SameSite=Lax | undefined 99999999999 false
+parse "a=b;expires=Wed, 21 Oct 2015 07:28:00 GMT": {"name":"a","value":"b","path":"/","expires":"2015-10-21T07:28:00.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined true
+new "a=b;expires=Wed, 21 Oct 2015 07:28:00 GMT": {"name":"a","value":"b","path":"/","expires":"2015-10-21T07:28:00.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined true
+parse "a=b;expires=foo": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;expires=foo": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;expires=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;expires=": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;expires=2030-01-01": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;expires=2030-01-01": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=%20%zz": {"name":"a","value":"%20%zz","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%20%zz; Path=/; SameSite=Lax | undefined undefined false
+new "a=%20%zz": {"name":"a","value":"%20%zz","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%20%zz; Path=/; SameSite=Lax | undefined undefined false
+parse "a=é": {"name":"a","value":"é","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%C3%A9; Path=/; SameSite=Lax | undefined undefined false
+new "a=é": {"name":"a","value":"é","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%C3%A9; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b=c": {"name":"a","value":"b=c","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b=c; Path=/; SameSite=Lax | undefined undefined false
+new "a=b=c": {"name":"a","value":"b=c","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b=c; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;c=d": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;c=d": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=\"q x\"": {"name":"a","value":"\"q x\"","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%22q%20x%22; Path=/; SameSite=Lax | undefined undefined false
+new "a=\"q x\"": {"name":"a","value":"\"q x\"","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%22q%20x%22; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b, c": {"name":"a","value":"b, c","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b%2C%20c; Path=/; SameSite=Lax | undefined undefined false
+new "a=b, c": {"name":"a","value":"b, c","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b%2C%20c; Path=/; SameSite=Lax | undefined undefined false
+parse "a b=c": threw TypeError undefined Invalid cookie name: contains invalid characters
+new "a b=c": threw TypeError undefined Invalid cookie name: contains invalid characters
+parse "a\n=b": threw TypeError undefined cookie string is not a valid HTTP header value
+new "a\n=b": threw TypeError undefined cookie string is not a valid HTTP header value
+parse "a=b\n": threw TypeError undefined cookie string is not a valid HTTP header value
+new "a=b\n": threw TypeError undefined cookie string is not a valid HTTP header value
+parse "a=b;;secure": {"name":"a","value":"b","path":"/","secure":true,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Secure; SameSite=Lax | undefined undefined false
+new "a=b;;secure": {"name":"a","value":"b","path":"/","secure":true,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Secure; SameSite=Lax | undefined undefined false
+parse "a=b;secure=false": {"name":"a","value":"b","path":"/","secure":true,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Secure; SameSite=Lax | undefined undefined false
+new "a=b;secure=false": {"name":"a","value":"b","path":"/","secure":true,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Secure; SameSite=Lax | undefined undefined false
+parse "a=b; path=/a b": {"name":"a","value":"b","path":"/a b","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/a b; SameSite=Lax | undefined undefined false
+new "a=b; path=/a b": {"name":"a","value":"b","path":"/a b","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/a b; SameSite=Lax | undefined undefined false
+parse "a=b;path=/é": threw TypeError undefined Invalid cookie path: contains invalid characters
+new "a=b;path=/é": threw TypeError undefined Invalid cookie path: contains invalid characters
+parse "a=b;PATH=/x;path=/y": {"name":"a","value":"b","path":"/y","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/y; SameSite=Lax | undefined undefined false
+new "a=b;PATH=/x;path=/y": {"name":"a","value":"b","path":"/y","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/y; SameSite=Lax | undefined undefined false
+parse "a=%41": {"name":"a","value":"%41","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%41; Path=/; SameSite=Lax | undefined undefined false
+new "a=%41": {"name":"a","value":"%41","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=%41; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b\u0000": threw TypeError undefined cookie string is not a valid HTTP header value
+new "a=b\u0000": threw TypeError undefined cookie string is not a valid HTTP header value
+parse "a\t=b": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a\t=b": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=\tb\t": threw TypeError undefined cookie string is not a valid HTTP header value
+new "a=\tb\t": threw TypeError undefined cookie string is not a valid HTTP header value
+parse "a=b;httponly=no": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":true,"partitioned":false} | a=b; Path=/; HttpOnly; SameSite=Lax | undefined undefined false
+new "a=b;httponly=no": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":true,"partitioned":false} | a=b; Path=/; HttpOnly; SameSite=Lax | undefined undefined false
+parse "__Host-a=b": {"name":"__Host-a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | __Host-a=b; Path=/; SameSite=Lax | undefined undefined false
+new "__Host-a=b": {"name":"__Host-a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | __Host-a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=b;priority=high": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+new "a=b;priority=high": {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+parse "a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": {"name":"a","value":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; Path=/; SameSite=Lax | undefined undefined false
+new "a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": {"name":"a","value":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; Path=/; SameSite=Lax | undefined undefined false
+ctor none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+from none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctor nameonly: {"name":"a","value":"undefined","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=undefined; Path=/; SameSite=Lax | undefined undefined false
+from nameonly: {"name":"a","value":"undefined","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=undefined; Path=/; SameSite=Lax | undefined undefined false
+ctor empty: threw TypeError undefined name is required
+from empty: threw TypeError undefined name is required
+ctor num: {"name":"1","value":"2","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | 1=2; Path=/; SameSite=Lax | undefined undefined false
+from num: {"name":"1","value":"2","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | 1=2; Path=/; SameSite=Lax | undefined undefined false
+ctor nul: {"name":"a","value":"null","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=null; Path=/; SameSite=Lax | undefined undefined false
+from nul: {"name":"a","value":"null","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=null; Path=/; SameSite=Lax | undefined undefined false
+ctor obj: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from obj: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctor objpath: {"name":"a","value":"b","domain":"d","path":"/q","maxAge":5,"secure":true,"sameSite":"strict","httpOnly":true,"partitioned":true} | a=b; Domain=d; Path=/q; Max-Age=5; Secure; HttpOnly; Partitioned; SameSite=Strict | undefined 5 false
+from objpath: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctor objnoname: threw TypeError undefined name is required
+from objnoname: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctor objnovalue: {"name":"a","value":"","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=; Path=/; SameSite=Lax | undefined undefined false
+from objnovalue: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctor opt: {"name":"a","value":"b","path":"","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; SameSite=Lax | undefined undefined false
+from opt: {"name":"a","value":"b","path":"","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; SameSite=Lax | undefined undefined false
+ctor optnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from optnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor same: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+from same: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ctor sameU: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+from sameU: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ctor samenone: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"none","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=None | undefined undefined false
+from samenone: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"none","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=None | undefined undefined false
+ctor exd: {"name":"a","value":"b","path":"/","expires":"1970-01-01T00:00:00.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) undefined true
+from exd: {"name":"a","value":"b","path":"/","expires":"1970-01-01T00:00:00.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) undefined true
+ctor exn: {"name":"a","value":"b","path":"/","expires":"1970-01-01T00:16:40.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Thu, 01 Jan 1970 00:16:40 GMT; SameSite=Lax | Wed Dec 31 1969 16:16:40 GMT-0800 (Pacific Standard Time) undefined true
+from exn: {"name":"a","value":"b","path":"/","expires":"1970-01-01T00:16:40.000Z","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Expires=Thu, 01 Jan 1970 00:16:40 GMT; SameSite=Lax | Wed Dec 31 1969 16:16:40 GMT-0800 (Pacific Standard Time) undefined true
+ctor exs: threw TypeError undefined Invalid cookie expiration date
+from exs: threw TypeError undefined Invalid cookie expiration date
+ctor exbad: threw TypeError undefined Invalid cookie expiration date
+from exbad: threw TypeError undefined Invalid cookie expiration date
+ctor exinv: threw RangeError undefined expires must be a valid Date (or Number)
+from exinv: threw RangeError undefined expires must be a valid Date (or Number)
+ctor exnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from exnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor ma: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from ma: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor manan: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from manan: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor manull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from manull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor mafrac: {"name":"a","value":"b","path":"/","maxAge":1.5,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=1.5; SameSite=Lax | undefined 1.5 false
+from mafrac: {"name":"a","value":"b","path":"/","maxAge":1.5,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; Max-Age=1.5; SameSite=Lax | undefined 1.5 false
+ctor dom: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from dom: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor domnl: threw TypeError undefined Invalid cookie domain: contains invalid characters
+from domnl: threw TypeError undefined Invalid cookie domain: contains invalid characters
+ctor pathnl: threw TypeError undefined Invalid cookie path: contains invalid characters
+from pathnl: threw TypeError undefined Invalid cookie path: contains invalid characters
+ctor pathnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from pathnull: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor sec0: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+from sec0: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+ctor val: {"name":"a","value":"x y;ü\"%","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=x%20y%3B%C3%BC%22%25; Path=/; SameSite=Lax | undefined undefined false
+from val: {"name":"a","value":"x y;ü\"%","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=x%20y%3B%C3%BC%22%25; Path=/; SameSite=Lax | undefined undefined false
+ctor badname: threw TypeError undefined Invalid cookie name: contains invalid characters
+from badname: threw TypeError undefined Invalid cookie name: contains invalid characters
+ctor badname2: threw TypeError undefined Invalid cookie name: contains invalid characters
+from badname2: threw TypeError undefined Invalid cookie name: contains invalid characters
+ctor nameU: threw TypeError undefined Invalid cookie name: contains invalid characters
+from nameU: threw TypeError undefined Invalid cookie name: contains invalid characters
+ctor sym: threw TypeError undefined Cannot convert a Symbol value to a string
+from sym: threw TypeError undefined Cannot convert a Symbol value to a string
+keys: [\n  [],\n  [\n    'constructor', 'domain',\n    'expires',     'httpOnly',\n    'isExpired',   'maxAge',\n    'name',        'partitioned',\n    'path',        'sameSite',\n    'secure',      'serialize',\n    'toJSON',      'toString',\n    'value'\n  ],\n  [ 'from', 'length', 'name', 'parse', 'prototype' ],\n  2\n]
+setters: [ 'name=a', 'value=5', 'value=null', 'domain=q', 'domain=null', 'path=/z', 'path=null', 'secure=true', 'httpOnly=true', 'partitioned=true', 'sameSite=none', 'maxAge=5', 'maxAge=undefined', 'expires=Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time)', 'expires=undefined', 'expires=Wed Dec 31 1969 16:00:07 GMT-0800 (Pacific Standard Time)', 'a=null; Domain=null; Path=null; Expires=Thu, 01 Jan 1970 00:00:07 GMT; Secure; HttpOnly; Partitioned; SameSite=None' ]
+set sameSite: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+set name: {"name":"a","value":"b","path":"/","secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false} | a=b; Path=/; SameSite=Lax | undefined undefined false
+set expires: threw TypeError undefined Invalid cookie expiration date
+set expires: threw RangeError undefined expires must be a valid Number (or Date)
+set maxAge: threw TypeError undefined The provided value is non-finite
+set path: threw TypeError undefined Invalid cookie path: contains invalid characters
+set domain: threw TypeError undefined Invalid cookie domain: contains invalid characters
+set value: threw TypeError undefined Cannot convert a Symbol value to a string
+insp: Cookie {}
+binsp: [Object: null prototype] {\n  "name": "a",\n  "value": "b",\n  "path": "/",\n  "secure": false,\n  "sameSite": "lax",\n  "httpOnly": false,\n  "partitioned": false,\n}
+serialize: [ 'a=b; Path=/; SameSite=Lax', 'a=b; Path=/; SameSite=Lax', '[object Cookie]' ]
+map str: [ 5, [ [ 'a', '1' ], [ 'b', '2' ], [ 'c', '3' ], [ 'e', '' ], [ 'a', '9' ] ], [ 'a', 'b', 'c', 'e', 'a' ], [ '1', '2', '3', '', '9' ], [ [ 'a', '1' ], [ 'b', '2' ], [ 'c', '3' ], [ 'e', '' ], [ 'a', '9' ] ], '1', null, true, { a: '1', b: '2', c: '3', e: '' }, [], '{"a":"1","b":"2","c":"3","e":""}' ]
+map enc: [ 3, [ [ 'a', ' x' ], [ 'b', '%zz' ], [ 'c', '"q"' ] ], [ 'a', 'b', 'c' ], [ ' x', '%zz', '"q"' ], [ [ 'a', ' x' ], [ 'b', '%zz' ], [ 'c', '"q"' ] ], ' x', null, true, { a: ' x', b: '%zz', c: '"q"' }, [], '{"a":" x","b":"%zz","c":"\\"q\\""}' ]
+map obj: [ 2, [ [ 'a', '1' ], [ 'b', 'x y' ] ], [ 'a', 'b' ], [ '1', 'x y' ], [ [ 'a', '1' ], [ 'b', 'x y' ] ], '1', null, true, { a: '1', b: 'x y' }, [], '{"a":"1","b":"x y"}' ]
+map arr: [ 2, [ [ 'a', '1' ], [ 'b', '2' ] ], [ 'a', 'b' ], [ '1', '2' ], [ [ 'a', '1' ], [ 'b', '2' ] ], '1', null, true, { a: '1', b: '2' }, [], '{"a":"1","b":"2"}' ]
+map undef: [\n  0,    [],    [],\n  [],   [],    null,\n  null, false, {},\n  [],   '{}'\n]
+map nul: [\n  0,    [],    [],\n  [],   [],    null,\n  null, false, {},\n  [],   '{}'\n]
+map num: threw TypeError undefined Invalid initializer type
+map badarr: threw TypeError undefined Expected arrays of exactly two strings
+map empty: [\n  0,    [],    [],\n  [],   [],    null,\n  null, false, {},\n  [],   '{}'\n]
+map bobj: [ 1, [ [ 'a b', '1' ] ], [ 'a b' ], [ '1' ], [ [ 'a b', '1' ] ], null, null, false, { 'a b': '1' }, [], '{"a b":"1"}' ]
+map map: [\n  0,    [],    [],\n  [],   [],    null,\n  null, false, {},\n  [],   '{}'\n]
+map ops: [ undefined, undefined, undefined, null, false, 3, [ [ 'b', 'x' ], [ 'd', 'y' ], [ 'c', '3' ] ], [ 'b=x; Path=/; SameSite=Lax', 'd=y; Path=/q; SameSite=Lax', 'a=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' ], [ [ 'b', 'x' ], [ 'a', 'again' ], [ 'o', 'p' ], [ 'r', 's' ] ], 4, [ 'b=x; Path=/; SameSite=Lax', 'a=again; Path=/; SameSite=Lax', 'd=; Domain=q; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax', 'zz=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax', 'o=p; Path=/; SameSite=Lax', 'r=s; Path=/; SameSite=Lax', 'c=; Path=/z; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' ], { b: 'x', a: 'again', o: 'p', r: 's' } ]
+map foreach: [\n  '1',  'a',  true,\n  true, '2',  'b',\n  true, true\n]
+map live: [ 'a', 'a' ]
+map insp: [ 'CookieMap {}', '{\n  "a": "1",\n}', '[object CookieMap]', [ 'constructor', 'delete', 'entries', 'forEach', 'get', 'has', 'keys', 'set', 'size', 'toJSON', 'toSetCookieHeaders', 'values' ], [] ]
+mm get0: [ null, [], [ [ 'a', '1' ] ] ]
+mm getn: [ null, [], [ [ 'a', '1' ] ] ]
+mm has0: [ false, [], [ [ 'a', '1' ] ] ]
+mm set0: [ undefined, [], [ [ 'a', '1' ] ] ]
+mm set1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+mm setbad: threw TypeError undefined Invalid cookie name: contains invalid characters
+mm setnull: [ undefined, [ 'a=null; Path=/; SameSite=Lax' ], [ [ 'a', 'null' ] ] ]
+mm del0: [ undefined, [], [ [ 'a', '1' ] ] ]
+mm delbad: threw TypeError undefined Invalid cookie name: contains invalid characters
+mm delobj: threw TypeError undefined Cookie name is required
+mm setobj: threw TypeError undefined name is required
+statics: [ 1, 3, true ]
+parse0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+parse num: threw TypeError undefined Invalid cookie string: empty
+parse undef: threw TypeError undefined Invalid cookie string: no '=' found
+new undef: threw TypeError ERR_MISSING_ARGS Not enough arguments
+new num: threw TypeError ERR_MISSING_ARGS Not enough arguments
+new null: threw TypeError ERR_MISSING_ARGS Not enough arguments
+new obj2: threw TypeError undefined Invalid cookie name: contains invalid characters
+"ab": threw TypeError undefined Invalid cookie string: no '=' found
+m"ab": []
+"ab;c=d": threw TypeError undefined Invalid cookie string: no '=' found
+m"ab;c=d": [ [ 'c', 'd' ] ]
+"a;b=c": threw TypeError undefined Invalid cookie string: no '=' found
+m"a;b=c": [ [ 'b', 'c' ] ]
+"; a=b": threw TypeError undefined Invalid cookie string: no '=' found
+m"; a=b": [ [ 'a', 'b' ] ]
+";": threw TypeError undefined Invalid cookie string: empty
+m";": []
+"==": threw TypeError undefined Invalid cookie string: name cannot be empty
+m"==": []
+"a==b": a|=b|a==b; Path=/; SameSite=Lax | undefined undefined null
+m"a==b": [ [ 'a', '=b' ] ]
+"a=b;": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;": [ [ 'a', 'b' ] ]
+"a =b": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a =b": [ [ 'a', 'b' ] ]
+" a=b": threw TypeError undefined cookie string is not a valid HTTP header value
+m" a=b": [ [ 'a', 'b' ] ]
+"a=b ": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b ": [ [ 'a', 'b' ] ]
+"a= b": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a= b": [ [ 'a', 'b' ] ]
+"a=\"b\"": a|"b"|a="b"; Path=/; SameSite=Lax | undefined undefined null
+m"a=\"b\"": [ [ 'a', '"b"' ] ]
+"a=\"b;c\"": a|"b|a=%22b; Path=/; SameSite=Lax | undefined undefined null
+m"a=\"b;c\"": [ [ 'a', '"b' ] ]
+"a=b;secure ": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b;secure ": [ [ 'a', 'b' ] ]
+"a=b; Secure ;HttpOnly": a|b|a=b; Path=/; Secure; HttpOnly; SameSite=Lax | undefined undefined null
+m"a=b; Secure ;HttpOnly": [ [ 'a', 'b' ] ]
+"a=b;domain=A.b.": a|b|a=b; Domain=a.b.; Path=/; SameSite=Lax | undefined undefined a.b.
+m"a=b;domain=A.b.": [ [ 'a', 'b' ], [ 'domain', 'A.b.' ] ]
+"a=b;domain=a b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+m"a=b;domain=a b": [ [ 'a', 'b' ], [ 'domain', 'a b' ] ]
+"a=b;domain=é": threw TypeError undefined Invalid cookie domain: contains invalid characters
+m"a=b;domain=é": [ [ 'a', 'b' ], [ 'domain', 'é' ] ]
+"a=b;domain=\"x\"": threw TypeError undefined Invalid cookie domain: contains invalid characters
+m"a=b;domain=\"x\"": [ [ 'a', 'b' ], [ 'domain', '"x"' ] ]
+"a=b;domain=x;domain=": a|b|a=b; Domain=x; Path=/; SameSite=Lax | undefined undefined x
+m"a=b;domain=x;domain=": [ [ 'a', 'b' ], [ 'domain', 'x' ], [ 'domain', '' ] ]
+"a=b;domain=x;domain=y": a|b|a=b; Domain=y; Path=/; SameSite=Lax | undefined undefined y
+m"a=b;domain=x;domain=y": [ [ 'a', 'b' ], [ 'domain', 'x' ], [ 'domain', 'y' ] ]
+"a=b;path=/x;path=": a|b|a=b; Path=/x; SameSite=Lax | undefined undefined null
+m"a=b;path=/x;path=": [ [ 'a', 'b' ], [ 'path', '/x' ], [ 'path', '' ] ]
+"a=b;path=/x;path=z": a|b|a=b; Path=/x; SameSite=Lax | undefined undefined null
+m"a=b;path=/x;path=z": [ [ 'a', 'b' ], [ 'path', '/x' ], [ 'path', 'z' ] ]
+"a=b;path=/a": threw TypeError undefined Invalid cookie path: contains invalid characters
+m"a=b;path=/a": [ [ 'a', 'b' ], [ 'path', '/a\x7F' ] ]
+"a=b;path=/a,b": a|b|a=b; Path=/a,b; SameSite=Lax | undefined undefined null
+m"a=b;path=/a,b": [ [ 'a', 'b' ], [ 'path', '/a,b' ] ]
+"a=b;path=/'\"": a|b|a=b; Path=/'"; SameSite=Lax | undefined undefined null
+m"a=b;path=/'\"": [ [ 'a', 'b' ], [ 'path', `/'"` ] ]
+"a=b;max-age=5;max-age=x": a|b|a=b; Path=/; Max-Age=5; SameSite=Lax | undefined 5 null
+m"a=b;max-age=5;max-age=x": [ [ 'a', 'b' ], [ 'max-age', '5' ], [ 'max-age', 'x' ] ]
+"a=b;max-age=5;max-age=6": a|b|a=b; Path=/; Max-Age=6; SameSite=Lax | undefined 6 null
+m"a=b;max-age=5;max-age=6": [ [ 'a', 'b' ], [ 'max-age', '5' ], [ 'max-age', '6' ] ]
+"a=b;max-age=+5": a|b|a=b; Path=/; Max-Age=5; SameSite=Lax | undefined 5 null
+m"a=b;max-age=+5": [ [ 'a', 'b' ], [ 'max-age', '+5' ] ]
+"a=b;max-age= 5 ": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b;max-age= 5 ": [ [ 'a', 'b' ], [ 'max-age', '5' ] ]
+"a=b;max-age=5x": a|b|a=b; Path=/; Max-Age=5; SameSite=Lax | undefined 5 null
+m"a=b;max-age=5x": [ [ 'a', 'b' ], [ 'max-age', '5x' ] ]
+"a=b;max-age=1e3": a|b|a=b; Path=/; Max-Age=1; SameSite=Lax | undefined 1 null
+m"a=b;max-age=1e3": [ [ 'a', 'b' ], [ 'max-age', '1e3' ] ]
+"a=b;max-age=0x10": a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+m"a=b;max-age=0x10": [ [ 'a', 'b' ], [ 'max-age', '0x10' ] ]
+"a=b;max-age=-0": a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+m"a=b;max-age=-0": [ [ 'a', 'b' ], [ 'max-age', '-0' ] ]
+"a=b;max-age=007": a|b|a=b; Path=/; Max-Age=7; SameSite=Lax | undefined 7 null
+m"a=b;max-age=007": [ [ 'a', 'b' ], [ 'max-age', '007' ] ]
+"a=b;max-age=Infinity": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;max-age=Infinity": [ [ 'a', 'b' ], [ 'max-age', 'Infinity' ] ]
+"a=b;max-age=1.": a|b|a=b; Path=/; Max-Age=1; SameSite=Lax | undefined 1 null
+m"a=b;max-age=1.": [ [ 'a', 'b' ], [ 'max-age', '1.' ] ]
+"a=b;max-age=.5": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;max-age=.5": [ [ 'a', 'b' ], [ 'max-age', '.5' ] ]
+"a=b;max-age=9223372036854775807": a|b|a=b; Path=/; Max-Age=9223372036854776000; SameSite=Lax | undefined 9223372036854776000 null
+m"a=b;max-age=9223372036854775807": [ [ 'a', 'b' ], [ 'max-age', '9223372036854775807' ] ]
+"a=b;max-age=9007199254740993": a|b|a=b; Path=/; Max-Age=9007199254740992; SameSite=Lax | undefined 9007199254740992 null
+m"a=b;max-age=9007199254740993": [ [ 'a', 'b' ], [ 'max-age', '9007199254740993' ] ]
+"a=b;samesite=lax;samesite=strict": a|b|a=b; Path=/; SameSite=Strict | undefined undefined null
+m"a=b;samesite=lax;samesite=strict": [ [ 'a', 'b' ], [ 'samesite', 'lax' ], [ 'samesite', 'strict' ] ]
+"a=b;samesite=strict;samesite=bad": a|b|a=b; Path=/; SameSite=Strict | undefined undefined null
+m"a=b;samesite=strict;samesite=bad": [ [ 'a', 'b' ], [ 'samesite', 'strict' ], [ 'samesite', 'bad' ] ]
+"a=b;samesite= Strict ": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b;samesite= Strict ": [ [ 'a', 'b' ], [ 'samesite', 'Strict' ] ]
+"a=b;expires=Wed, 21 Oct 2015 07:28:00 GMT;expires=x": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21 Oct 2015 07:28:00 GMT;expires=x": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21 Oct 2015 07:28:00 GMT' ], [ 'expires', 'x' ] ]
+"a=b;expires=Wed, 21-Oct-2015 07:28:00 GMT": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21-Oct-2015 07:28:00 GMT": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21-Oct-2015 07:28:00 GMT' ] ]
+"a=b;expires=Wed, 21-Oct-15 07:28:00 GMT": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21-Oct-15 07:28:00 GMT": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21-Oct-15 07:28:00 GMT' ] ]
+"a=b;expires=Wed Oct 21 07:28:00 2015": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 14:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 07:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed Oct 21 07:28:00 2015": [ [ 'a', 'b' ], [ 'expires', 'Wed Oct 21 07:28:00 2015' ] ]
+"a=b;expires=Wed, 21 Oct 2015 07:28:00 +0100": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 06:28:00 GMT; SameSite=Lax | Tue Oct 20 2015 23:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21 Oct 2015 07:28:00 +0100": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21 Oct 2015 07:28:00 +0100' ] ]
+"a=b;expires=21 Oct 2015": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:00:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:00:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=21 Oct 2015": [ [ 'a', 'b' ], [ 'expires', '21 Oct 2015' ] ]
+"a=b;expires=Thu, 01 Jan 1970 00:00:00 GMT": a|b|a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) undefined null
+m"a=b;expires=Thu, 01 Jan 1970 00:00:00 GMT": [ [ 'a', 'b' ], [ 'expires', 'Thu, 01 Jan 1970 00:00:00 GMT' ] ]
+"a=b;expires=0": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;expires=0": [ [ 'a', 'b' ], [ 'expires', '0' ] ]
+"a=b;expires=1000": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;expires=1000": [ [ 'a', 'b' ], [ 'expires', '1000' ] ]
+"a=b;expires=Fri, 31 Dec 9999 23:59:59 GMT": a|b|a=b; Path=/; Expires=Fri, 31 Dec 9999 23:59:59 GMT; SameSite=Lax | Fri Dec 31 9999 15:59:59 GMT-0800 (Pacific Standard Time) undefined null
+m"a=b;expires=Fri, 31 Dec 9999 23:59:59 GMT": [ [ 'a', 'b' ], [ 'expires', 'Fri, 31 Dec 9999 23:59:59 GMT' ] ]
+"a=b;expires=\"Wed, 21 Oct 2015 07:28:00 GMT\"": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;expires=\"Wed, 21 Oct 2015 07:28:00 GMT\"": [ [ 'a', 'b' ], [ 'expires', '"Wed, 21 Oct 2015 07:28:00 GMT"' ] ]
+"a=b;expires=Wed, 21 Oct 2015 07:28:00 PST": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 15:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 08:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21 Oct 2015 07:28:00 PST": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21 Oct 2015 07:28:00 PST' ] ]
+"a=b;expires=Oct 21 2015": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:00:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:00:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Oct 21 2015": [ [ 'a', 'b' ], [ 'expires', 'Oct 21 2015' ] ]
+"a=b;expires=2015-10-21T07:28:00Z": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+m"a=b;expires=2015-10-21T07:28:00Z": [ [ 'a', 'b' ], [ 'expires', '2015-10-21T07:28:00Z' ] ]
+"a=b;expires=Wed, 21 Oct 2015": a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:00:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:00:00 GMT-0700 (Pacific Daylight Time) undefined null
+m"a=b;expires=Wed, 21 Oct 2015": [ [ 'a', 'b' ], [ 'expires', 'Wed, 21 Oct 2015' ] ]
+"a=b;partitioned=x": a|b|a=b; Path=/; Partitioned; SameSite=Lax | undefined undefined null
+m"a=b;partitioned=x": [ [ 'a', 'b' ], [ 'partitioned', 'x' ] ]
+"a=b;secure=0": a|b|a=b; Path=/; Secure; SameSite=Lax | undefined undefined null
+m"a=b;secure=0": [ [ 'a', 'b' ], [ 'secure', '0' ] ]
+"a=\u0001": a||a=%01; Path=/; SameSite=Lax | undefined undefined null
+m"a=\u0001": [ [ 'a', '\x01' ] ]
+"a=b": a|b|a=b%7F; Path=/; SameSite=Lax | undefined undefined null
+m"a=b": [ [ 'a', 'b\x7F' ] ]
+"a\u0001=b": threw TypeError undefined Invalid cookie name: contains invalid characters
+m"a\u0001=b": [ [ 'a\x01', 'b' ] ]
+"a=b;path=/\u0001": threw TypeError undefined Invalid cookie path: contains invalid characters
+m"a=b;path=/\u0001": [ [ 'a', 'b' ], [ 'path', '/\x01' ] ]
+"a=b\r": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b\r": [ [ 'a', 'b' ] ]
+"a=b;x=\n": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=b;x=\n": [ [ 'a', 'b' ], [ 'x', '' ] ]
+"a=日本": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=日本": [ [ 'a', '日本' ] ]
+"a=bĀ": threw TypeError undefined cookie string is not a valid HTTP header value
+m"a=bĀ": [ [ 'a', 'bĀ' ] ]
+"é=b": threw TypeError undefined Invalid cookie name: contains invalid characters
+m"é=b": [ [ 'é', 'b' ] ]
+"%41=b": %41|b|%41=b; Path=/; SameSite=Lax | undefined undefined null
+m"%41=b": [ [ '%41', 'b' ] ]
+"a=%E4%BD%A0": a|%E4%BD%A0|a=%E4%BD%A0; Path=/; SameSite=Lax | undefined undefined null
+m"a=%E4%BD%A0": [ [ 'a', '你' ] ]
+"a=%E4": a|%E4|a=%E4; Path=/; SameSite=Lax | undefined undefined null
+m"a=%E4": [ [ 'a', '�' ] ]
+"a=a%2Cb": a|a%2Cb|a=a%2Cb; Path=/; SameSite=Lax | undefined undefined null
+m"a=a%2Cb": [ [ 'a', 'a,b' ] ]
+"a=+": a|+|a=+; Path=/; SameSite=Lax | undefined undefined null
+m"a=+": [ [ 'a', '+' ] ]
+"a=%3B": a|%3B|a=%3B; Path=/; SameSite=Lax | undefined undefined null
+m"a=%3B": [ [ 'a', ';' ] ]
+"a=x\\y": a|x\y|a=x%5Cy; Path=/; SameSite=Lax | undefined undefined null
+m"a=x\\y": [ [ 'a', 'x\\y' ] ]
+"a=\"x": a|"x|a=%22x; Path=/; SameSite=Lax | undefined undefined null
+m"a=\"x": [ [ 'a', '"x' ] ]
+"a=\"x y\"": a|"x y"|a=%22x%20y%22; Path=/; SameSite=Lax | undefined undefined null
+m"a=\"x y\"": [ [ 'a', '"x y"' ] ]
+"a=x y": a|x y|a=x%20y; Path=/; SameSite=Lax | undefined undefined null
+m"a=x y": [ [ 'a', 'x y' ] ]
+"a=x,y": a|x,y|a=x%2Cy; Path=/; SameSite=Lax | undefined undefined null
+m"a=x,y": [ [ 'a', 'x,y' ] ]
+"a={\"q\":1}": a|{"q":1}|a=%7B%22q%22%3A1%7D; Path=/; SameSite=Lax | undefined undefined null
+m"a={\"q\":1}": [ [ 'a', '{"q":1}' ] ]
+"a=b=;c": a|b=|a=b=; Path=/; SameSite=Lax | undefined undefined null
+m"a=b=;c": [ [ 'a', 'b=' ] ]
+val "": a=; Path=/; SameSite=Lax
+val " ": a=%20; Path=/; SameSite=Lax
+val "a b": a=a%20b; Path=/; SameSite=Lax
+val "a;b": a=a%3Bb; Path=/; SameSite=Lax
+val "\"": a=%22; Path=/; SameSite=Lax
+val "%": a=%25; Path=/; SameSite=Lax
+val "+": a=%2B; Path=/; SameSite=Lax
+val "é": a=%C3%A9; Path=/; SameSite=Lax
+val "\ud800": a=%EF%BF%BD; Path=/; SameSite=Lax
+val "/": a=%2F; Path=/; SameSite=Lax
+val ":": a=%3A; Path=/; SameSite=Lax
+val "()": a=(); Path=/; SameSite=Lax
+val "'*!~": a='*!~; Path=/; SameSite=Lax
+val "a\nb": a=a%0Ab; Path=/; SameSite=Lax
+val "日本": a=%E6%97%A5%E6%9C%AC; Path=/; SameSite=Lax
+val ",": a=%2C; Path=/; SameSite=Lax
+val "=": a=%3D; Path=/; SameSite=Lax
+val "@#$&?": a=%40%23%24%26%3F; Path=/; SameSite=Lax
+val "[]{}|\\^`<>": a=%5B%5D%7B%7D%7C%5C%5E%60%3C%3E; Path=/; SameSite=Lax
+path "": a|b|a=b; SameSite=Lax | undefined undefined null
+path "/": a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+path "x": a|b|a=b; Path=x; SameSite=Lax | undefined undefined null
+path "/a b": a|b|a=b; Path=/a b; SameSite=Lax | undefined undefined null
+path "/é": threw TypeError undefined Invalid cookie path: contains invalid characters
+path "/a;b": threw TypeError undefined Invalid cookie path: contains invalid characters
+path "/a\n": threw TypeError undefined Invalid cookie path: contains invalid characters
+path "/": threw TypeError undefined Invalid cookie path: contains invalid characters
+path "/a,b": a|b|a=b; Path=/a,b; SameSite=Lax | undefined undefined null
+path " ": a|b|a=b; Path= ; SameSite=Lax | undefined undefined null
+path "/\"": a|b|a=b; Path=/"; SameSite=Lax | undefined undefined null
+dom "": a|b|a=b; Path=/; SameSite=Lax | undefined undefined 
+sdom "": a|b|a=b; Path=/; SameSite=Lax | undefined undefined 
+dom "A.B": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "A.B": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom ".x": a|b|a=b; Domain=.x; Path=/; SameSite=Lax | undefined undefined .x
+sdom ".x": a|b|a=b; Domain=.x; Path=/; SameSite=Lax | undefined undefined .x
+dom "a b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "é": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "é": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a;b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a;b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a\n": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a\n": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a,b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a,b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom " ": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom " ": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a:80": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a:80": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a/b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a/b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "a_b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "a_b": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "*": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "*": threw TypeError undefined Invalid cookie domain: contains invalid characters
+dom "xn--a": a|b|a=b; Domain=xn--a; Path=/; SameSite=Lax | undefined undefined xn--a
+sdom "xn--a": a|b|a=b; Domain=xn--a; Path=/; SameSite=Lax | undefined undefined xn--a
+dom "[::1]": threw TypeError undefined Invalid cookie domain: contains invalid characters
+sdom "[::1]": threw TypeError undefined Invalid cookie domain: contains invalid characters
+ma 0: a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+sma 0: a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+ma -1: a|b|a=b; Path=/; Max-Age=-1; SameSite=Lax | undefined -1 null
+sma -1: a|b|a=b; Path=/; Max-Age=-1; SameSite=Lax | undefined -1 null
+ma 1.5: a|b|a=b; Path=/; Max-Age=1.5; SameSite=Lax | undefined 1.5 null
+sma 1.5: a|b|a=b; Path=/; Max-Age=1.5; SameSite=Lax | undefined 1.5 null
+ma 100000000000000000000: a|b|a=b; Path=/; Max-Age=100000000000000000000; SameSite=Lax | undefined 100000000000000000000 null
+sma 100000000000000000000: a|b|a=b; Path=/; Max-Age=100000000000000000000; SameSite=Lax | undefined 100000000000000000000 null
+ma Infinity: a|b|a=b; Path=/; Max-Age=Infinity; SameSite=Lax | undefined Infinity null
+sma Infinity: threw TypeError undefined The provided value is non-finite
+ma NaN: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sma NaN: threw TypeError undefined The provided value is non-finite
+ma -Infinity: a|b|a=b; Path=/; Max-Age=-Infinity; SameSite=Lax | undefined -Infinity null
+sma -Infinity: threw TypeError undefined The provided value is non-finite
+ma 5: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ma null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sma null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ma undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sma undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ma true: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sma true: a|b|a=b; Path=/; Max-Age=1; SameSite=Lax | undefined 1 null
+ma 5: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ma [object Object]: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sma [object Object]: threw TypeError undefined The provided value is non-finite
+ma 9007199254740992: a|b|a=b; Path=/; Max-Age=9007199254740992; SameSite=Lax | undefined 9007199254740992 null
+sma 9007199254740992: a|b|a=b; Path=/; Max-Age=9007199254740992; SameSite=Lax | undefined 9007199254740992 null
+ma 0: a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+sma 0: a|b|a=b; Path=/; Max-Age=0; SameSite=Lax | undefined 0 null
+ex 0: a|b|a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) undefined null
+sex 0: a|b|a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) undefined null
+ex -1: a|b|a=b; Path=/; Expires=Wed, 31 Dec 1969 23:59:59 GMT; SameSite=Lax | Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time) undefined null
+sex -1: a|b|a=b; Path=/; Expires=Wed, 31 Dec 1969 23:59:59 GMT; SameSite=Lax | Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time) undefined null
+ex 1.5: a|b|a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:01 GMT-0800 (Pacific Standard Time) undefined null
+sex 1.5: a|b|a=b; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Lax | Wed Dec 31 1969 16:00:01 GMT-0800 (Pacific Standard Time) undefined null
+ex 100000000000000000000: a|b|a=b; Path=/; SameSite=Lax | Invalid Date undefined null
+sex 100000000000000000000: a|b|a=b; Path=/; SameSite=Lax | Invalid Date undefined null
+ex 1000000000000: a|b|a=b; Path=/; Expires=Fri, 27 Sep 33658 01:46:40 GMT; SameSite=Lax | Thu Sep 26 33658 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+sex 1000000000000: a|b|a=b; Path=/; Expires=Fri, 27 Sep 33658 01:46:40 GMT; SameSite=Lax | Thu Sep 26 33658 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+ex Infinity: threw RangeError undefined expires must be a valid Number (or Date)
+sex Infinity: threw RangeError undefined expires must be a valid Number (or Date)
+ex NaN: threw RangeError undefined expires must be a valid Number (or Date)
+sex NaN: threw RangeError undefined expires must be a valid Number (or Date)
+ex 5: threw TypeError undefined Invalid cookie expiration date
+sex 5: threw TypeError undefined Invalid cookie expiration date
+ex null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sex null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ex undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sex undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ex true: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received true
+sex true: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received true
+ex 5: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received 5n
+sex 5: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received 5n
+ex [object Object]: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received {}
+sex [object Object]: threw TypeError ERR_INVALID_ARG_VALUE The argument 'expires' Invalid expires value. Must be a Date or a number. Received {}
+ex Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sun, 09 Sep 2001 01:46:40 GMT; SameSite=Lax | Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+sex Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sun, 09 Sep 2001 01:46:40 GMT; SameSite=Lax | Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+ex Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time): a|b|a=b; Path=/; Expires=Wed, 31 Dec 1969 23:59:59 GMT; SameSite=Lax | Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time) undefined null
+sex Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time): a|b|a=b; Path=/; Expires=Wed, 31 Dec 1969 23:59:59 GMT; SameSite=Lax | Wed Dec 31 1969 15:59:59 GMT-0800 (Pacific Standard Time) undefined null
+ex Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sun, 09 Sep 2001 01:46:40 GMT; SameSite=Lax | Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+sex Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sun, 09 Sep 2001 01:46:40 GMT; SameSite=Lax | Sat Sep 08 2001 18:46:40 GMT-0700 (Pacific Daylight Time) undefined null
+ex Fri Sep 12 275760 17:00:00 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sat, 13 Sep 275760 00:00:00 GMT; SameSite=Lax | Fri Sep 12 275760 17:00:00 GMT-0700 (Pacific Daylight Time) undefined null
+sex Fri Sep 12 275760 17:00:00 GMT-0700 (Pacific Daylight Time): a|b|a=b; Path=/; Expires=Sat, 13 Sep 275760 00:00:00 GMT; SameSite=Lax | Fri Sep 12 275760 17:00:00 GMT-0700 (Pacific Daylight Time) undefined null
+ex Invalid Date: threw RangeError undefined expires must be a valid Date (or Number)
+sex Invalid Date: threw RangeError undefined expires must be a valid Date (or Number)
+ex Wed, 21 Oct 2015 07:28:00 GMT: a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+sex Wed, 21 Oct 2015 07:28:00 GMT: a|b|a=b; Path=/; Expires=Wed, 21 Oct 2015 07:28:00 GMT; SameSite=Lax | Wed Oct 21 2015 00:28:00 GMT-0700 (Pacific Daylight Time) undefined null
+ss undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sss undefined: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ss null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sss null: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ss : threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+sss : threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ss lax: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+sss lax: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ss LAX: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+sss LAX: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+ss 5: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+sss 5: threw TypeError undefined Invalid sameSite value. Must be 'strict', 'lax', or 'none'
+ss none: a|b|a=b; Path=/; SameSite=None | undefined undefined null
+sss none: a|b|a=b; Path=/; SameSite=None | undefined undefined null
+bools undefined: [ false, false, false ]
+bools null: [ false, false, false ]
+bools 0: [ false, false, false ]
+bools 1: [ true, true, true ]
+bools : [ false, false, false ]
+bools x: [ true, true, true ]
+bools [object Object]: [ true, true, true ]
+opts undefined: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+opts null: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+opts 5: threw TypeError undefined Options must be an object
+opts x: threw TypeError undefined Options must be an object
+opts () => {}: a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+opts : a|b|a=b; Path=/; SameSite=Lax | undefined undefined null
+expired: [ true, true, false, false, true ]
+same expires: [ false, true, true ]
+written: [ 'x+y%41', 'a=x+y%41; Path=/; SameSite=Lax', 'a=x%2By%2541; Path=/; SameSite=Lax', [ 'a=x%2By%2541; Path=/; SameSite=Lax' ], 'x+y%41' ]
+order opts: name,value,domain,path,expires,maxAge,secure,httpOnly,partitioned,sameSite
+mset opts: [ [ 'a=b; Path=/; Max-Age=5; Secure; SameSite=Lax', 'q=later; Path=/; SameSite=Lax' ], 'later' ]
+mdel: threw TypeError undefined Invalid cookie domain: contains invalid characters
+mdel2: [ 'a=; Path=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' ]
+mdel opts bad: threw TypeError undefined Options must be an object
+mset dup: [ [ 'a=x; Path=/; SameSite=Lax', 'b=y; Path=/; SameSite=Lax' ], [ [ 'a', 'x' ], [ 'b', 'y' ] ], 2, { a: 'x', b: 'y' } ]
+mset sym: threw TypeError undefined Cannot convert a Symbol value to a string
+mget sym: threw TypeError undefined Cannot convert a Symbol value to a string
+iter proto: [ '[object CookieMap Iterator]', '[object CookieMap Iterator]', 'function', true, { value: [ 'a', '1' ], done: false }, { value: undefined, done: true }, { value: undefined, done: true } ]
+iter live: [ 'a1', 'a1', 'c3' ]
+iter live2: [ 'x1', 'n11', 'n21', 'n31' ]
+fe args: [ 5 ]
+fe bad: threw TypeError ERR_INVALID_ARG_TYPE Cannot call callback on a non-function
+fe none: threw TypeError ERR_INVALID_ARG_TYPE Cannot call callback on a non-function
+brand2: threw TypeError ERR_INVALID_THIS Can only call Cookie.toString on instances of Cookie
+brand3: threw TypeError ERR_INVALID_THIS Can only call CookieMap.get on instances of CookieMap
+insp: [ '[Object: null prototype] {\n  "name": "a",\n  "value": "b",\n  "domain": "x",\n  "path": "/",\n  "expires": 1970-01-01T00:00:05.000Z,\n  "maxAge": 6,\n  "secure": false,\n  "sameSite": "lax",\n  "httpOnly": false,\n  "partitioned": false,\n}', '{\n  q: [Object: null prototype] {\n    "name": "a",\n    "value": "b",\n    "path": "/",\n    "secure": false,\n    "sameSite": "lax",\n    "httpOnly": false,\n    "partitioned": false,\n  },\n}', '{\n  q: {\n    "a": "1",\n  },\n}', '{}', '{ q: CookieMap {} }' ]
+nested: threw TypeError undefined Expected arrays of exactly two strings
+bool: threw TypeError undefined Invalid initializer type
+fn: 0
+arr empty: 0
+iter: 0
+str arr: threw TypeError undefined Expected each element to be an array of two strings
+objproto: [ [ 'b', '2' ] ]
+jsonproto: [ [ '__proto__', 'constructor' ], true ]
+d 1000: none E -30610224000000
+d Fri, 31 Dec 9999 23:59:59 GMT: 253402300799000 253402300799000 253402300799000
+d Wed, 21 Oct 2015 07:28:00 PST: 1445441280000 1445441280000 1445441280000
+d Oct 21 2015: 1445410800000 1445410800000 1445410800000
+d 2015-10-21T07:28:00Z: none E 1445412480000
+d 2015-10-21: none E 1445385600000
+d +002015-10-21: none E 1445385600000
+d 2015/10/21: 1445410800000 1445410800000 1445410800000
+d 10/21/2015: 1445410800000 1445410800000 1445410800000
+d 21/10/2015: none E NaN
+d Wed, 21 Oct 2015: 1445410800000 1445410800000 1445410800000
+d Wednesday, 21-Oct-15 07:28:00 GMT: 1445412480000 1445412480000 1445412480000
+d 21 October 2015 7:28: 1445437680000 1445437680000 1445437680000
+d 21 Oct 2015 07:28:00 GMT+0200: 1445405280000 1445405280000 1445405280000
+d 21 Oct 2015 25:00: none E NaN
+d 32 Oct 2015: none E NaN
+d Oct: none E NaN
+d 2015: none E 1420070400000
+d 5000: none E 95617584000000
+d 21 Oct 70: 25340400000 25340400000 25340400000
+d 21 Oct 49: 2518412400000 2518412400000 2518412400000
+d Wed, 21 Oct 2015 07:28:00.123 GMT: none E 1445412480123
+d Wed, 21 Oct 2015 7:28 PM: 1445480880000 1445480880000 1445480880000
+d 1 1 1: none E 978336000000
+d Thu, 01 Jan 1960 00:00:00 GMT: -315619200000 -315619200000 -315619200000
+d Wed,21 Oct 2015 07:28:00 GMT (x): 1445412480000 1445412480000 1445412480000
+d Mon, 21 Oct 2015 07:28:00 UT: 1445412480000 1445412480000 1445412480000
+d 01-Jan-1970 00:00:01 GMT: 1000 1000 1000
+d Jan 1 2030 00:00:00 GMT-08:00: 1893484800000 1893484800000 1893484800000
+d 2030 Jan 1: none E 1893484800000
+d NaN: none E NaN
+d 12:00: none E NaN
+d 2015-10: none E 1443657600000
+d 2015-1-2: none E 1420185600000
+d 2015-10-21 07:28: none E 1445437680000
+d 2015-10-21 07:28:00 GMT: none E 1445412480000
+d T: none E NaN
+dec %20%zz: " %zz""%20%zz"
+dec é%20: "é ""é%20"
+dec %E4é: "�é""%E4é"
+dec %41%: "A%""%41%"
+dec NaNf:
+dec %00: "\u0000""%00"
+dec %C3%A9%: "é%""%C3%A9%"
+dec %E4%BD: "�""%E4%BD"
+dec %F0%9F%98%80: "😀""%F0%9F%98%80"
+dec %2: "%2""%2"
+dec 日%41: threw TypeError undefined cookie string is not a valid HTTP header value
+dec %41%zz%42: "A%zzB""%41%zz%42"
+dec %C3é: "�é""%C3é"
+dec %80%41: "�A""%80%41"
+dec +%2B: "++""+%2B"
+dec %41日%E4: threw TypeError undefined cookie string is not a valid HTTP header value
+del e: threw TypeError undefined Invalid cookie name: contains invalid characters
+del n: threw TypeError undefined Cookie name is required
+del nul: threw TypeError undefined Cookie name is required
+del undef: threw TypeError undefined Cookie name is required
+del objn: threw TypeError undefined Invalid cookie name: contains invalid characters
+del arg2: [ 'a=; Path=/x; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' ]
+exp ms: [ 1500, 1500, 1000 ]
+json: [ '{"name":"a","value":"b","path":"","expires":"1970-01-01T00:00:05.000Z","maxAge":1,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false}', 'name,value,path,expires,maxAge,secure,sameSite,httpOnly,partitioned', '{"name":"a","value":"b","path":"/","expires":null,"secure":false,"sameSite":"lax","httpOnly":false,"partitioned":false}' ]
+set undefined: [ 'a=undefined; Path=/; SameSite=Lax', 'b=5; Path=/; SameSite=Lax', 'c=x; Path=/; SameSite=Lax' ]
+set opts bad: threw TypeError undefined Options must be an object
+set undef1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+set null1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+set cookie2: [ 'a=b; Path=/; SameSite=Lax' ]
+set obj2: [ 'a=b; Path=/; SameSite=Lax' ]
+new 3: a=b; Path=/; SameSite=Lax
+obj value num: a=5; Path=/; SameSite=Lax
+obj noval: a=; Path=/; SameSite=Lax
+obj cookie: a=b; Path=/x; SameSite=Lax
+obj nameE: threw TypeError undefined name is required
+obj bad: threw TypeError undefined Invalid cookie name: contains invalid characters
+fn: threw TypeError undefined name is required
+new str1: threw TypeError undefined Invalid cookie name: contains invalid characters
+strobj: threw TypeError undefined name is required
+map val coerc: [ [ 'a', 'null' ], [ 'b', 'undefined' ], [ 'c', '[object Object]' ], [ 'd', 'true' ] ]
+map dup arr: [ [ [ 'a', '1' ], [ 'a', '2' ] ], 2, { a: '1' }, '1' ]
+map 0 arg: 0
+map cm: 0
+map toSet: []
+fe mut: [ 'a', 'a', 'b' ]
+identity: [ [ 'a', '1' ], 'a', '1', true ]
+long: threw TypeError undefined Invalid cookie path: contains invalid characters
+dates: 2015-10-21T07:28:00.000Z
+hv: 0,10,13
+nm: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,59,61,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255
+nmp: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,59,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255
+ph: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,59,60,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255
+wr: 1,2,3,4,5,6,7,8,9,11,12,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,34,37,44,92,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255
+mapcoerce: [ '1', '2', true ]
+empty: [ false, null, 0, [], [], {}, [ 'e=; Path=/; SameSite=Lax', 'a=; Path=/; SameSite=Lax' ] ]
+empty2: [ true, '', 2, [ [ 'a', '' ], [ 'b', '' ] ], { a: '', b: '' } ]
+own: [ 'k=v; Path=/y; SameSite=Lax' ]
+own2: [ 'x=z; Path=/; SameSite=Lax' ]
+dels: [ [ 'a=; Path=/q; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax' ], 0, false ]
+itproto: [ [ 'next', 'Symbol(Symbol.toStringTag)' ], true, { value: 'a!', done: false } ]
+name: threw TypeError undefined name is required
+nameu: undefined=v; Path=/; SameSite=Lax
+namen: null=v; Path=/; SameSite=Lax
+names: threw TypeError undefined Cannot convert a Symbol value to a string
+objname: null=1; Path=/; SameSite=Lax
+objname5: 5=null; Path=/; SameSite=Lax
+objval: 5=undefined; Path=/; SameSite=Lax
+from: threw TypeError ERR_MISSING_ARGS Not enough arguments
+mset3: [ 'a=; Path=/; SameSite=Lax', 'b=undefined; Path=/; SameSite=Lax' ]
+sub: [ 1, false, [] ]
+order: Options must be an object
+exit 0

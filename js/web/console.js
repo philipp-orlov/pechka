@@ -44,7 +44,11 @@ class Console {
         else native.write(toErr ? 2 : 1, text);
     }
     _format(fd, args) {
-        if (plainStrings(args)) return args.join(' ');
+        if (plainStrings(args)) {
+            let text = args.length ? args[0] : '';  // (not `join`, which a program can change)
+            for (let i = 1; i < args.length; i++) text += ' ' + args[i];
+            return text;
+        }
         return this._out ? formatWithOptions({ colors: false }, ...args) : bunFormat().formatArgs(args);
     }
     // (A subscriber can change the arguments.)

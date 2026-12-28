@@ -1214,6 +1214,10 @@ void installCoreNatives(Runtime& rt, Value& native)
     def(ctx, native, "evalScript", [&ctx](CallInfo& ci) -> Value {
         return ctx.eval(ci.arg(0).toString(), ci.arg(1).isUndefined() ? "[eval]" : ci.arg(1).toString());
     }, 2);
+    // compileScript(source, name): a function that runs such a script, each time it is called; throws the SyntaxError of one that is none.
+    def(ctx, native, "compileScript", [&ctx](CallInfo& ci) -> Value {
+        return ctx.function("", [&ctx, script = ctx.compile(ci.arg(0).toString(), ci.arg(1).toString())](CallInfo&) -> Value { return ctx.run(script); });
+    }, 2);
 
     // refuseStrings: the level of --disallow-code-generation-from-strings; withStrings(fn): fn(), which may make code
     // from strings at any level (js/internal/code_strings.js).

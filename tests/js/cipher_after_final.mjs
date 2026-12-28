@@ -27,3 +27,16 @@ for (const [alg, i] of [['aes-256-gcm', iv], ['aes-256-cbc', Buffer.alloc(16, 2)
     }
     console.log(h.digest('hex'));
 }
+
+// A decipher of a kept context without a tag does not take the tag of the message before it.
+{
+    const { createCipheriv, createDecipheriv } = crypto, key = Buffer.alloc(32, 5), out = [];
+    for (let i = 0; i < 40; i++) {
+        const nonce = Buffer.alloc(12, i >> 2), c = createCipheriv('aes-256-gcm', key, nonce), text = Buffer.concat([c.update('message'), c.final()]);
+        const d = createDecipheriv('aes-256-gcm', key, nonce);
+        if (i % 4 !== 3) d.setAuthTag(i % 4 === 2 ? Buffer.alloc(16, 9) : c.getAuthTag());
+        const plain = d.update(text).toString();
+        try { d.final(); out.push(plain); } catch (e) { out.push(e.name); }
+    }
+    console.log(new Set(out.map((x, i) => i % 4 + x)));
+}

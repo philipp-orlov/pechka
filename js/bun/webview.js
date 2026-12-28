@@ -5,7 +5,7 @@
 'use strict';
 
 const { makeError, codes } = require('internal/errors');
-const { EventTarget, kListeners } = require('web/events');
+const { EventTarget, listenersOf } = require('web/events');
 const path = require('node/path');
 const io = native.io;
 
@@ -404,8 +404,7 @@ function onEvent(s, method, params) {
             if (s.console !== null) toConsole(s, params);
             break;
     }
-    const listeners = s.view[kListeners];
-    if (listeners !== undefined && listeners.has(method)) {
+    if (listenersOf(s.view, method).length !== 0) {
         const { MessageEvent } = require('web/websocket');
         s.view.dispatchEvent(new MessageEvent(method, { data: params }));
     }

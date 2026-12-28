@@ -1,8 +1,9 @@
 // node:url: the WHATWG classes, file URL helpers, and the legacy parse, format and resolve.
 'use strict';
 
-const { URL, URLSearchParams, domainToASCII } = require('web/url');
+const { URL, URLSearchParams } = require('web/url');
 const path = require('node/path');
+const { makeError } = require('internal/errors');
 
 /// A file URL whose path is the path as it stands: nothing to decode, no `.` or `..` part.
 const kPlainFile = /^file:\/\/(?!.*\/\.)\/[\w\-.\/~@+,=!$&'()*:;]*$/;
@@ -138,17 +139,35 @@ function urlParse(url, parseQueryString, slashesDenoteHost) {
     u.href = urlFormat(u);
     return u;
 }
+/// The host that a URL has for `domain`; '' when it is none.
+function domainToASCII(domain) {
+    if (arguments.length === 0) throw makeError(TypeError, 'ERR_MISSING_ARGS', 'The "domain" argument must be specified');
+    domain = `${domain}`;
+    const [host] = /^[^/\\?#]*/.exec(domain);
+    if (host === '' || /^\[.*\].|@|^[^[]*:/.test(host)) return '';
+    const url = URL.parse(`http://${domain}/`);
+    return url === null ? '' : url.hostname;
+}
+function domainToUnicode(domain) {
+    if (arguments.length === 0) domainToASCII();
+    return require('node/punycode').toUnicode(domainToASCII(domain));
+}
+
 function urlFormat(obj, options) {
     if (typeof obj === 'string') obj = urlParse(obj);
     if (obj instanceof URL) {
-        const o = options || {};
-        let href = obj.protocol + (obj.host ? '//' : '');
-        if (o.auth !== false && (obj.username || obj.password)) href += obj.username + (obj.password ? ':' + obj.password : '') + '@';
-        href += o.unicode ? obj.host : obj.host;
-        href += obj.pathname;
-        if (o.search !== false) href += obj.search;
-        if (o.fragment !== false) href += obj.hash;
-        return href;
+        let href = obj.href;
+        if (!options) return href;
+        // The parts that are not wanted are cut out of the text.
+        const wanted = (name) => options[name] === undefined || options[name] === null || Boolean(options[name]);
+        const hash = href.indexOf('#'), rest = hash === -1 ? href : href.slice(0, hash), query = rest.indexOf('?');
+        const head = query === -1 ? rest : rest.slice(0, query);
+        href = head + (query !== -1 && wanted('search') ? rest.slice(query) : '') + (hash !== -1 && wanted('fragment') ? href.slice(hash) : '');
+        if (obj.host === '') return href;
+        const start = obj.protocol.length + 2, path = href.indexOf('/', start), at = href.lastIndexOf('@', path === -1 ? undefined : path);
+        const auth = at > start ? href.slice(start, at + 1) : '';
+        const host = options.unicode ? domainToUnicode(obj.hostname) + (obj.port && ':' + obj.port) : obj.host;
+        return href.slice(0, start) + (wanted('auth') ? auth : '') + host + href.slice(start + auth.length + obj.host.length);
     }
     let auth = obj.auth || '';
     if (auth) auth = encodeURIComponent(auth).replace(/%3A/i, ':') + '@';
@@ -193,8 +212,7 @@ Url.prototype.resolve = function (rel) { return urlResolve(this.href, rel); };
 
 module.exports = {
     fileURLToPathBuffer: (url, options) => Buffer.from(fileURLToPath(url, options)),
-    URL, URLSearchParams, fileURLToPath, pathToFileURL, urlToHttpOptions, domainToASCII,
-    domainToUnicode: (d) => String(d).toLowerCase(),
+    URL, URLSearchParams, fileURLToPath, pathToFileURL, urlToHttpOptions, domainToASCII, domainToUnicode,
     parse: urlParse, format: urlFormat, resolve: urlResolve, resolveObject: (s, r) => urlParse(urlResolve(s, r)), Url,
     get URLPattern() { return require('web/urlpattern').URLPattern; },
 };

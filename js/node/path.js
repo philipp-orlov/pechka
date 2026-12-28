@@ -4,7 +4,7 @@
 
 function assertPath(p, name = 'path') {
     if (typeof p !== 'string') {
-        const e = new TypeError(`The "${name}" argument must be of type string. Received ${p === null ? 'null' : typeof p}`);
+        const e = new TypeError(`The "${name}" property must be of type string, got ${typeof p}`);
         e.code = 'ERR_INVALID_ARG_TYPE';
         throw e;
     }
@@ -79,7 +79,34 @@ function posixCwd() {
 // (Each hands its arguments on: no array is made of them.)
 function resolveFromCwd(...args) { return native.text.resolvePaths(posixCwd(), ...args) ?? notResolved(...args); }
 function notResolved(...args) { for (let i = args.length - 1; i >= 0; i--) assertPath(args[i], `paths[${i}]`); }
-function notJoined(...args) { for (const arg of args) assertPath(arg); }
+function notJoined(...args) { for (let i = 0; i < args.length; i++) assertPath(args[i], `paths[${i}]`); }
+
+/// Where `path` ends without the "/" at its end.
+function endOf(path) {
+    let end = path.length;
+    while (end > 0 && path.charCodeAt(end - 1) === 47) end--;
+    return end;
+}
+
+/// Where the name that ends at `end` begins. (Names are short: a loop here costs less than the calls of `lastIndexOf`.)
+function nameOf(path, end) {
+    let i = end - 1;
+    while (i >= 0 && path.charCodeAt(i) !== 47) i--;
+    return i + 1;
+}
+
+/// Where the extension of the name that ends at `end` begins; -1: it has none (".a", "a", "..").
+function dotOf(path, end) {
+    for (let i = end - 1; i > 0; i--) {
+        const code = path.charCodeAt(i);
+        if (code === 47) return -1;
+        if (code !== 46) continue;
+        const before = path.charCodeAt(i - 1);
+        if (before === 47 || (before === 46 && i === end - 1 && (i === 1 || path.charCodeAt(i - 2) === 47))) return -1;
+        return i;
+    }
+    return -1;
+}
 
 const posix = {
     sep: '/',
@@ -110,103 +137,54 @@ const posix = {
     dirname(path) {
         assertPath(path);
         if (path.length === 0) return '.';
-        const hasRoot = path.charCodeAt(0) === 47;
-        let end = -1;
-        let matchedSlash = true;
-        for (let i = path.length - 1; i >= 1; --i) {
-            if (path.charCodeAt(i) === 47) {
-                if (!matchedSlash) {
-                    end = i;
-                    break;
-                }
-            } else {
-                matchedSlash = false;
-            }
-        }
-        if (end === -1) return hasRoot ? '/' : '.';
-        if (hasRoot && end === 1) return '//';
-        return path.slice(0, end);
+        const end = endOf(path), slash = end === 0 ? 0 : nameOf(path, end) - 1;
+        if (slash > 1) return path.slice(0, slash);
+        return slash === -1 ? '.' : slash === 0 ? '/' : path.charCodeAt(0) === 47 ? '//' : path[0];
     },
     basename(path, suffix) {
-        if (suffix !== undefined) assertPath(suffix, 'suffix');
+        if (suffix !== undefined) assertPath(suffix, 'ext');
         assertPath(path);
-        let start = 0;
+        const last = endOf(path);
+        let start = nameOf(path, last);
+        if (suffix === undefined || suffix.length === 0 || suffix.length > path.length) return path.slice(start, last);
+        if (last - start > suffix.length) return path.slice(start, path.endsWith(suffix, last) ? last - suffix.length : last);
+        // (The suffix is as long as the name, or longer.)
+        if (suffix === path) return '';
+        start = 0;
         let end = -1;
         let matchedSlash = true;
-        if (suffix !== undefined && suffix.length > 0 && suffix.length <= path.length) {
-            if (suffix === path) return '';
-            let extIdx = suffix.length - 1;
-            let firstNonSlashEnd = -1;
-            for (let i = path.length - 1; i >= 0; --i) {
-                const code = path.charCodeAt(i);
-                if (code === 47) {
-                    if (!matchedSlash) {
-                        start = i + 1;
-                        break;
-                    }
-                } else {
-                    if (firstNonSlashEnd === -1) {
-                        matchedSlash = false;
-                        firstNonSlashEnd = i + 1;
-                    }
-                    if (extIdx >= 0) {
-                        if (code === suffix.charCodeAt(extIdx)) {
-                            if (--extIdx === -1) end = i;
-                        } else {
-                            extIdx = -1;
-                            end = firstNonSlashEnd;
-                        }
-                    }
-                }
-            }
-            if (start === end) end = firstNonSlashEnd;
-            else if (end === -1) end = path.length;
-            return path.slice(start, end);
-        }
-        for (let i = path.length - 1; i >= 0; --i) {
-            if (path.charCodeAt(i) === 47) {
-                if (!matchedSlash) {
-                    start = i + 1;
-                    break;
-                }
-            } else if (end === -1) {
-                matchedSlash = false;
-                end = i + 1;
-            }
-        }
-        if (end === -1) return '';
-        return path.slice(start, end);
-    },
-    extname(path) {
-        assertPath(path);
-        let startDot = -1;
-        let startPart = 0;
-        let end = -1;
-        let matchedSlash = true;
-        let preDotState = 0;
+        let extIdx = suffix.length - 1;
+        let firstNonSlashEnd = -1;
         for (let i = path.length - 1; i >= 0; --i) {
             const code = path.charCodeAt(i);
             if (code === 47) {
                 if (!matchedSlash) {
-                    startPart = i + 1;
+                    start = i + 1;
                     break;
                 }
-                continue;
-            }
-            if (end === -1) {
-                matchedSlash = false;
-                end = i + 1;
-            }
-            if (code === 46) {
-                if (startDot === -1) startDot = i;
-                else if (preDotState !== 1) preDotState = 1;
-            } else if (startDot !== -1) {
-                preDotState = -1;
+            } else {
+                if (firstNonSlashEnd === -1) {
+                    matchedSlash = false;
+                    firstNonSlashEnd = i + 1;
+                }
+                if (extIdx >= 0) {
+                    if (code === suffix.charCodeAt(extIdx)) {
+                        if (--extIdx === -1) end = i;
+                    } else {
+                        extIdx = -1;
+                        end = firstNonSlashEnd;
+                    }
+                }
             }
         }
-        if (startDot === -1 || end === -1 || preDotState === 0 || (preDotState === 1 && startDot === end - 1 && startDot === startPart + 1))
-            return '';
-        return path.slice(startDot, end);
+        if (start === end) end = firstNonSlashEnd;
+        else if (end === -1) end = path.length;
+        return path.slice(start, end);
+    },
+    extname(path) {
+        assertPath(path);
+        const end = endOf(path), dot = dotOf(path, end);
+        return dot === -1 ? '' : path.slice(dot, end);
     },
     format(obj) {
         if (obj === null || typeof obj !== 'object') {
@@ -221,55 +199,15 @@ const posix = {
     },
     parse(path) {
         assertPath(path);
-        const ret = { root: '', dir: '', base: '', ext: '', name: '' };
-        if (path.length === 0) return ret;
-        const isAbsolute = path.charCodeAt(0) === 47;
-        let start;
-        if (isAbsolute) {
-            ret.root = '/';
-            start = 1;
-        } else {
-            start = 0;
-        }
-        let startDot = -1;
-        let startPart = 0;
-        let end = -1;
-        let matchedSlash = true;
-        let i = path.length - 1;
-        let preDotState = 0;
-        for (; i >= start; --i) {
-            const code = path.charCodeAt(i);
-            if (code === 47) {
-                if (!matchedSlash) {
-                    startPart = i + 1;
-                    break;
-                }
-                continue;
-            }
-            if (end === -1) {
-                matchedSlash = false;
-                end = i + 1;
-            }
-            if (code === 46) {
-                if (startDot === -1) startDot = i;
-                else if (preDotState !== 1) preDotState = 1;
-            } else if (startDot !== -1) {
-                preDotState = -1;
-            }
-        }
-        if (end !== -1) {
-            const start2 = startPart === 0 && isAbsolute ? 1 : startPart;
-            if (startDot === -1 || preDotState === 0 || (preDotState === 1 && startDot === end - 1 && startDot === startPart + 1)) {
-                ret.base = ret.name = path.slice(start2, end);
-            } else {
-                ret.name = path.slice(start2, startDot);
-                ret.base = path.slice(start2, end);
-                ret.ext = path.slice(startDot, end);
-            }
-        }
-        if (startPart > 0) ret.dir = path.slice(0, startPart - 1);
-        else if (isAbsolute) ret.dir = '/';
-        return ret;
+        const isAbsolute = path.length !== 0 && path.charCodeAt(0) === 47, root = isAbsolute ? '/' : '';
+        const end = endOf(path);
+        if (end === 0) return { root, dir: root, base: '', ext: '', name: '' };
+        const start = nameOf(path, end), slash = start - 1;
+        const base = path.slice(start, end), dir = slash > 0 ? path.slice(0, slash) : root;
+        // ("/.." has the name "." and the extension ".", as in Node.)
+        const dot = slash === 0 && base === '..' ? 2 : dotOf(path, end);
+        if (dot === -1) return { root, dir, base, ext: '', name: base };
+        return { root, dir, base, ext: path.slice(dot, end), name: path.slice(start, dot) };
     },
     matchesGlob(path, pattern) {
         return require('internal/glob').globToRegExp(pattern).test(path);
@@ -437,7 +375,7 @@ const win32 = {
         let firstPart;
         for (let i = 0; i < args.length; ++i) {
             const arg = args[i];
-            assertPath(arg);
+            assertPath(arg, `paths[${i}]`);
             if (arg.length > 0) {
                 if (joined === undefined) joined = firstPart = arg;
                 else joined += `\\${arg}`;
@@ -554,7 +492,7 @@ const win32 = {
         return path.slice(0, end);
     },
     basename(path, suffix) {
-        if (suffix !== undefined) assertPath(suffix, 'suffix');
+        if (suffix !== undefined) assertPath(suffix, 'ext');
         assertPath(path);
         let start = 0;
         if (path.length >= 2 && isDriveLetter(path.charCodeAt(0)) && path.charCodeAt(1) === 58) start = 2;

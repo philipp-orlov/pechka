@@ -143,6 +143,10 @@ class Formatter {
             this.seen.push(v);
             try { return this.entries(Object.hasOwn(proto, 'constructor') ? proto.constructor.name : proto[Symbol.toStringTag], Reflect.ownKeys(shown).map((k) => [typeof k === 'symbol' ? `[${String(k)}]` : k, shown[k]]), depth, indent); } finally { this.seen.pop(); }
         }
+        const cookies = internal.loaded('bun/cookie');
+        if (cookies !== undefined && (v instanceof cookies.Cookie || v instanceof cookies.CookieMap)) {
+            return this.entries(v instanceof cookies.Cookie ? '[Object: null prototype]' : '', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
+        }
         const custom = v[kCustom];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||
             (typeof URLSearchParams === 'function' && v instanceof URLSearchParams) ||
@@ -202,7 +206,7 @@ class Formatter {
             if (typeof Response === 'function' && v instanceof Response) {
                 return this.exchange('Response', v, ['ok', 'url', 'status', 'statusText', 'headers', 'redirected', 'bodyUsed'], ',', depth, indent);
             }
-            if (typeof Request === 'function' && v instanceof Request) return this.exchange('Request', v, ['method', 'url', 'headers'], '', depth, indent);
+            if (typeof Request === 'function' && v instanceof Request) return this.exchange(v[Symbol.toStringTag], v, 'params' in v ? ['method', 'url', 'params', 'headers'] : ['method', 'url', 'headers'], '', depth, indent);
             if (typeof URLSearchParams === 'function' && v instanceof URLSearchParams) {
                 return this.entries('URLSearchParams', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
             }
@@ -250,8 +254,8 @@ class Formatter {
     object(v, depth, indent) {
         const proto = Object.getPrototypeOf(v);
         let name = '';
-        const isModule = proto === null && v[Symbol.toStringTag] === 'Module';
-        if (proto === null) name = isModule ? 'Module' : '[Object: null prototype]';
+        const isModule = proto !== Object.prototype && (proto === null || Object.hasOwn(v, Symbol.toStringTag)) && require('node/util_types').isModuleNamespaceObject(v);
+        if (proto === null || isModule) name = isModule ? 'Module' : '[Object: null prototype]';
         else if (proto !== Object.prototype) {
             const ctor = proto.constructor;
             name = typeof ctor === 'function' && ctor.name && ctor.name !== 'Object' ? ctor.name : '';
@@ -277,8 +281,14 @@ class Formatter {
         }
         // As Bun: after its own properties, an object shows what its prototypes add (a class's methods and accessors),
         // the nearest first, up to Object.prototype.
-        if (proto !== null && proto !== kObjectProto) {
+        if (proto !== null && proto !== kObjectProto && !isModule) {
             let shown;
+            // (The accessors of events and signals are shown by what they return.)
+            const events = internal.loaded('web/events');
+            if (events !== undefined && v instanceof events.Event) {
+                list.unshift(['isTrusted', v.isTrusted]);
+                shown = new Set(Reflect.ownKeys(v)).add('isTrusted');
+            }
             for (let p = proto; p !== null && p !== kObjectProto; p = Object.getPrototypeOf(p)) {
                 const inherited = Reflect.ownKeys(p);
                 if (inherited.length === 1 && inherited[0] === 'constructor') continue;
@@ -287,7 +297,8 @@ class Formatter {
                     if (k === 'constructor' || k === Symbol.toStringTag || shown.has(k)) continue;
                     shown.add(k);
                     const d = Object.getOwnPropertyDescriptor(p, k);
-                    list.push([k, d.get || d.set ? { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' } : d.value]);
+                    if (d.get && events !== undefined && events.interfaces.has(p)) list.push([k, d.get.call(v)]);
+                    else list.push([k, d.get || d.set ? { __accessor: d.get && d.set ? '[Getter/Setter]' : d.get ? '[Getter]' : '[Setter]' } : d.value]);
                 }
             }
         }

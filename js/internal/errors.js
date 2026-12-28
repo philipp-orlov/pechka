@@ -46,7 +46,7 @@ function describe(value) {
     }
     let shown = String(value);
     if (typeof value === 'string') shown = `'${shown.length > 28 ? shown.slice(0, 25) + '...' : shown}'`;
-    return `type ${typeof value} (${shown})`;
+    return `type ${typeof value} (${shown}${typeof value === 'bigint' ? 'n' : ''})`;
 }
 
 const codes = {

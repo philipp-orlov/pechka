@@ -424,7 +424,7 @@ function formatNamespace(ctx, value, depth, keys) {
     const out = [];
     for (const k of keys) {
         // A binding that has no value yet throws when it is read.
-        try { out.push(formatProperty(ctx, value, depth, k, false)); }
+        try { out.push(formatProperty(ctx, { [k]: value[k] }, depth, k, false)); }
         catch { out.push(`${formatKey(ctx, k, true)}: ${ctx.stylize('<uninitialized>', 'special')}`); }
     }
     keys.length = 0;
@@ -488,8 +488,8 @@ function formatRaw(ctx, value, what, depth, inTyped) {
         } else if (what === 0 || what > 19) {
             if (what === 21) open = '[Arguments] {';
             else if (what === 23) return formatBuffer(ctx, value, name, tag, keys, 'SharedArrayBuffer', depth, inTyped);
-            else if (name === null && tag === 'Module' && isNamespace(value)) {
-                open = '[Module: null prototype] {';
+            else if (tag === 'Module' && isNamespace(value)) {
+                open = 'Module <[Object: null prototype] {}> [Module] {';  // (as Bun)
                 entries = (c, v, d) => formatNamespace(c, v, d, keys);
             } else if (name !== 'Object' || tag !== '') open = `${prefixOf(name, tag, 'Object')}{`;
             if (keys.length === 0 && more === undefined) return `${open}}`;

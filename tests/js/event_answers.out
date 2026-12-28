@@ -1,0 +1,138 @@
+new: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+statics: AT_TARGET,BUBBLING_PHASE,CAPTURING_PHASE,NONE,length,name,prototype
+protoCAP: [ 1, 2, 0 ]
+init undef: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+cinit undef: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+init nul: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+cinit nul: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+init num: threw TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received type number (5)
+init str: threw TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received type string ('x')
+init fn: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+cinit fn: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+init all: type=x target=null srcElement=null currentTarget=null bubbles=true cancelable=true composed=true defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+cinit all: type=x target=null srcElement=null currentTarget=null bubbles=true cancelable=true composed=true defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+init det: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+cinit det: type=x target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=7
+type none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+ctype none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+type undef: type=undefined target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+ctype undef: type=undefined target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+type nul: type=null target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+ctype nul: type=null target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+type num: type=5 target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+ctype num: type=5 target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+type obj: type=q target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+ctype obj: type=q target=null srcElement=null currentTarget=null bubbles=false cancelable=false composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=null
+AS new: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+ce: [ null, null, 0 ]
+ce init: type=b target=null srcElement=null currentTarget=null bubbles=true cancelable=true composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=5
+init: type=b target=null srcElement=null currentTarget=null bubbles=true cancelable=true composed=false defaultPrevented=false returnValue=true isTrusted=false eventPhase=0 cancelBubble=false detail=undefined
+init none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+sym Event: Symbol(Symbol.toStringTag)
+st Event: AT_TARGET,BUBBLING_PHASE,CAPTURING_PHASE,NONE,length,name,prototype
+len CustomEvent: 1 constructor:f1c detail:gec initCustomEvent:f1ec
+sym CustomEvent: Symbol(Symbol.toStringTag)
+st CustomEvent: length,name,prototype
+len EventTarget: 0 addEventListener:f2ec constructor:f0c dispatchEvent:f1ec removeEventListener:f2ec
+sym EventTarget: Symbol(Symbol.toStringTag)
+st EventTarget: length,name,prototype
+len AbortSignal: 0 aborted:gec constructor:f0c onabort:gsec reason:gec throwIfAborted:f0ec
+sym AbortSignal: Symbol(Symbol.toStringTag)
+st AbortSignal: abort,any,length,name,prototype,timeout
+len AbortController: 0 abort:f0ec constructor:f0c signal:gec
+sym AbortController: Symbol(Symbol.toStringTag)
+st AbortController: length,name,prototype
+tags: [object Event],[object CustomEvent],[object EventTarget],[object AbortController],[object AbortSignal]
+ET keys: [ 0, 0, '', '', 0 ]
+add none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+rem none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+add one: threw TypeError ERR_MISSING_ARGS Not enough arguments
+rem one: threw TypeError ERR_MISSING_ARGS Not enough arguments
+rem nul: undefined
+rem undef: undefined
+add num: threw TypeError ERR_INVALID_ARG_TYPE Argument 2 ('listener') to EventTarget.addEventListener must be an object
+rem num: threw TypeError ERR_INVALID_ARG_TYPE Argument 2 ('listener') to EventTarget.removeEventListener must be an object
+add str: threw TypeError ERR_INVALID_ARG_TYPE Argument 2 ('listener') to EventTarget.addEventListener must be an object
+rem str: threw TypeError ERR_INVALID_ARG_TYPE Argument 2 ('listener') to EventTarget.removeEventListener must be an object
+add obj: undefined
+rem obj: undefined
+add optnum: undefined
+rem optnum: undefined
+add optnull: undefined
+rem optnull: undefined
+add optstr: undefined
+rem optstr: undefined
+add sigbad: threw TypeError undefined Type error
+rem sigbad: undefined
+add signull: threw TypeError undefined Type error
+rem signull: undefined
+add sigundef: undefined
+rem sigundef: undefined
+add sigobj: threw TypeError undefined Type error
+rem sigobj: undefined
+disp none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+disp nul: threw TypeError ERR_INVALID_ARG_TYPE Argument 1 ('event') to EventTarget.dispatchEvent must be an instance of Event
+disp str: threw TypeError ERR_INVALID_ARG_TYPE Argument 1 ('event') to EventTarget.dispatchEvent must be an instance of Event
+disp obj: threw TypeError ERR_INVALID_ARG_TYPE Argument 1 ('event') to EventTarget.dispatchEvent must be an instance of Event
+order: [ 2, 3, 1, 4, 5 ]
+dup: 5
+handleEvent: [\n  true, 'a',  2, 1,\n  true, true, 0, true,\n  null, 0\n]
+this: true
+added later: [ 1, 1, 2 ]
+removed later: [ 1 ]
+readded: [ 1 ]
+stop: [\n  1,     true, 2,\n  false, 1,    true,\n  2\n]
+prestop: [ 1, 1 ]
+prevent: [\n  false, true,  true,\n  false, true,  false,\n  true,  false, true,\n  false, true,  false,\n  true\n]
+passive: [ false, true ]
+redispatch: [ 'Error', 'ERR_EVENT_RECURSION', 'The event "a" is already being dispatched', false ]
+redispatch init: a
+onabort: [\n  'a',     'on',\n  'abort', true,\n  true,    false,\n  false,   'b'\n]
+onabort values: [ null, null, 'object', 'function', null ]
+onabort order: [ 'y', 'a' ]
+onabort dispatched: [ [ 'x' ], false ]
+reasons: [ 'AbortError', 20, 'The operation was aborted.', true, true, 'AbortError', null, 0, 'x' ]
+throwIf: [ 'AbortError', 5, null, undefined ]
+timeout none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+timeout neg: threw TypeError undefined Value -1 is outside the range [0, 9007199254740991]
+timeout nan: threw TypeError undefined Value NaN is outside the range [0, 9007199254740991]
+timeout str: false
+timeout nul: false
+timeout frac: false
+timeout big: threw TypeError undefined Value 9007199254740992 is outside the range [0, 9007199254740991]
+timeout inf: threw TypeError undefined Value Infinity is outside the range [0, 9007199254740991]
+timeout bigint: threw TypeError undefined Conversion from 'BigInt' to 'number' is not allowed.
+timeout undef: threw TypeError undefined Value NaN is outside the range [0, 9007199254740991]
+any none: threw TypeError ERR_INVALID_ARG_TYPE signals can not be converted to sequence
+any nul: threw TypeError ERR_INVALID_ARG_TYPE signals can not be converted to sequence
+any empty: [ false, undefined ]
+any bad: threw TypeError ERR_INVALID_ARG_TYPE The "signals[0]" argument must be an instance of AbortSignal. Received type number (5)
+any mixed: threw TypeError ERR_INVALID_ARG_TYPE The "signals[1]" argument must be an instance of AbortSignal. Received null
+any set: [ true, 3 ]
+any two: [ true, 1 ]
+any gen: [ true, 9 ]
+any str: threw TypeError ERR_INVALID_ARG_TYPE The "signals[0]" argument must be an instance of AbortSignal. Received type string ('a')
+any one: false
+any order: src1,true,src2,true,true,d,true,e,true,true
+any twice: [ 1, 'b' ]
+sig remove: 1
+sig remove order: [ '1' ]
+getter opts: capture,once,passive,signal,capture,bubbles,cancelable,composed,bubbles,cancelable,composed,detail
+proto target: threw TypeError ERR_INVALID_THIS Can only call EventTarget.addEventListener on instances of EventTarget
+foreign this: threw TypeError ERR_INVALID_THIS Can only call EventTarget.addEventListener on instances of EventTarget
+undefined this: 1
+insp ET: EventTarget {}
+insp AC: AbortController {}
+insp AS: AbortSignal {}
+binsp Event: Event {\n  isTrusted: false,\n  type: "x",\n  target: null,\n  currentTarget: null,\n  eventPhase: 0,\n  cancelBubble: false,\n  bubbles: false,\n  cancelable: false,\n  defaultPrevented: false,\n  composed: false,\n  timeStamp: T,\n  srcElement: null,\n  returnValue: true,\n  composedPath: [Function: composedPath],\n  stopPropagation: [Function: stopPropagation],\n  stopImmediatePropagation: [Function: stopImmediatePropagation],\n  preventDefault: [Function: preventDefault],\n  initEvent: [Function: initEvent],\n  NONE: 0,\n  CAPTURING_PHASE: 1,\n  AT_TARGET: 2,\n  BUBBLING_PHASE: 3,\n}
+binsp CustomEvent: CustomEvent {\n  isTrusted: false,\n  detail: {\n    a: 1,\n  },\n  initCustomEvent: [Function: initCustomEvent],\n  type: "x",\n  target: null,\n  currentTarget: null,\n  eventPhase: 0,\n  cancelBubble: false,\n  bubbles: false,\n  cancelable: false,\n  defaultPrevented: false,\n  composed: false,\n  timeStamp: T,\n  srcElement: null,\n  returnValue: true,\n  composedPath: [Function: composedPath],\n  stopPropagation: [Function: stopPropagation],\n  stopImmediatePropagation: [Function: stopImmediatePropagation],\n  preventDefault: [Function: preventDefault],\n  initEvent: [Function: initEvent],\n  NONE: 0,\n  CAPTURING_PHASE: 1,\n  AT_TARGET: 2,\n  BUBBLING_PHASE: 3,\n}
+binsp ET: EventTarget {\n  addEventListener: [Function: addEventListener],\n  removeEventListener: [Function: removeEventListener],\n  dispatchEvent: [Function: dispatchEvent],\n}
+binsp AC: AbortController {\n  signal: AbortSignal {\n    aborted: false,\n    reason: undefined,\n    onabort: null,\n    throwIfAborted: [Function: throwIfAborted],\n    addEventListener: [Function: addEventListener],\n    removeEventListener: [Function: removeEventListener],\n    dispatchEvent: [Function: dispatchEvent],\n  },\n  abort: [Function: abort],\n}
+binsp AS: AbortSignal {\n  aborted: true,\n  reason: 5,\n  onabort: null,\n  throwIfAborted: [Function: throwIfAborted],\n  addEventListener: [Function: addEventListener],\n  removeEventListener: [Function: removeEventListener],\n  dispatchEvent: [Function: dispatchEvent],\n}
+timestamp: [ 'number', true ]
+DOMEx undef: [ 'Error', 'null' ]
+uncaught boom
+throwing listener: [ 1, 2, true ]
+timeout fired TimeoutError 23 The operation timed out. true
+unc rej
+exit 0

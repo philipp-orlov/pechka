@@ -762,6 +762,51 @@ void installPkeyNatives(Runtime& rt, Value& native)
         return o;
     }, 1);
 
+    // [kind, member...] of a key's JWK, the members in Node's order as base64url text (kinds: kJwkKinds of crypto_keys.js); null
+    // for a key that `params` has to be asked about.
+    def(ctx, n, "jwk", [&ctx](CallInfo& ci) -> Value {
+        Key* k = keyOf(ci, 0);
+        const keys::Numbers* const numbers = k->m->known();
+        const bool priv = ci.arg(1).toBool() && k->priv;
+        if (!numbers)
+            return Value::null();
+        Value out[9];
+        std::size_t count = 1;
+        const auto put = [&](std::string_view v) {
+            out[count++] = ctx.strFill8((v.size() * 8 + 5) / 6, [&](std::uint8_t* to) { encodeBase64Into(v, true, to); });
+        };
+        int kind;
+        std::size_t used = priv ? 2 : 1;
+        switch (k->m->type()) {
+        case EVP_PKEY_RSA: kind = 0; used = priv ? 8 : 2; break;
+        case EVP_PKEY_ED25519: kind = 1; break;
+        case EVP_PKEY_X25519: kind = 2; break;
+        case EVP_PKEY_EC:
+            switch (numbers->curve->nid) {
+            case NID_X9_62_prime256v1: kind = 3; break;
+            case NID_secp384r1: kind = 4; break;
+            case NID_secp521r1: kind = 5; break;
+            default: return Value::null();
+            }
+            break;
+        default: return Value::null();
+        }
+        for (std::size_t i = 0; i < used; ++i)
+            if (numbers->v[i].empty())
+                return Value::null();
+        out[0] = Value(std::int32_t(kind));
+        std::size_t next = 0;
+        if (kind >= 3) {
+            const std::string_view point = numbers->v[next++];
+            const std::size_t size = std::size_t(numbers->curve->size);
+            put(point.substr(1, size));
+            put(point.substr(1 + size));
+        }
+        for (; next < used; ++next)
+            put(numbers->v[next]);
+        return ctx.array(out, count);
+    }, 2);
+
     def(ctx, n, "fromParams", [&ctx](CallInfo& ci) -> Value {
         const std::string type = ci.arg(0).toString();
         const Value o = ci.arg(1);

@@ -153,12 +153,12 @@ EventEmitter.prototype.on = EventEmitter.prototype.addListener;
 EventEmitter.prototype.prependListener = function prependListener(type, listener) { return addListener(this, type, listener, true); };
 
 function onceWrap(target, type, listener) {
-    let fired = false;
-    function onceWrapper() {
-        if (fired) return;
+    let call = listener;  // null: it ran
+    function onceWrapper(...args) {
+        if (call === null) return;
+        call = null;
         target.removeListener(type, onceWrapper);
-        fired = true;
-        return arguments.length === 0 ? listener.call(target) : listener.apply(target, arguments);
+        return listener.apply(target, args);
     }
     onceWrapper.listener = listener;
     return onceWrapper;
@@ -362,7 +362,7 @@ function on(emitter, event, options = {}) {
 
 function getEventListeners(target, type) {
     if (typeof target.listeners === 'function') return target.listeners(type);
-    if (typeof target._getListeners === 'function') return target._getListeners(type);
+    if (target instanceof EventTarget) return require('web/events').listenersOf(target, type);
     return [];
 }
 const kMaxEventTargetListeners = Symbol('events.maxEventTargetListeners');

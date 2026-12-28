@@ -1,0 +1,34 @@
+cap stop: [ 2, 3, 1 ]
+cap stopnow: [ 2 ]
+pre stop: [ [ 2, 1 ], false ]
+cancelBubble set: [ false, true, true ]
+cap adds: [\n  'c',    'b',\n  'new',  '|',\n  'newc', 'b',\n  'new'\n]
+once nested: [ 1, 2, 2 ]
+dispatch in listener other: [ 'b', 'a' ]
+two targets: [ true, true, true ]
+abort order alg: [ 'hit', 'c', 's2' ]
+any chain reason: [ [ 'c', 'a', 'b' ], 7, 7 ]
+any made during: [ true ]
+abort in abort: [ 'd', 'c', 's' ]
+reason same: [ true, true, 'The operation was aborted.', 20 ]
+reason identity throw: true
+ac abort brand: threw TypeError ERR_INVALID_THIS Can only call AbortController.abort on instances of AbortController
+disp brand: threw TypeError ERR_INVALID_THIS Can only call EventTarget.dispatchEvent on instances of EventTarget
+initEvent during: [ 'a', false ]
+initEvent resets: [ 'q', false, false, false, false, false ]
+sub onabort: [ 1 ]
+string types: [ 1, 2 ]
+fn handleEvent: [ 'f' ]
+return false: true
+on return false: false
+extend signal: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+extend ctl: [ true, true ]
+ctl signal same: true
+events lib: function
+names: [ 'Event', 'composedPath', 'get type', 'addEventListener' ]
+tag desc: [ { value: 'Event', writable: false, enumerable: false, configurable: true }, { value: 'EventTarget', writable: false, enumerable: false, configurable: true }, { value: 'AbortSignal', writable: false, enumerable: false, configurable: true } ]
+msg none: threw TypeError ERR_MISSING_ARGS Not enough arguments
+msg min: [ null, '', '', null, [] ]
+close none: [ 0, '', false ]
+err none: [ '', null, '', 0, 0 ]
+exit 0

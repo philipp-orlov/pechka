@@ -1,0 +1,9 @@
+one
+one two three
+n 5 true null undefined
+{
+  a: 1,
+  b: "x",
+} [ 1, 2 ]
+x and 5 rest
+exit 0

@@ -11,4 +11,10 @@ pad Error ERR_CRYPTO_INVALID_STATE Invalid state for operation setAutoPadding
 tag Error ERR_CRYPTO_INVALID_STATE Invalid state for operation getAuthTag
 tag Error ERR_CRYPTO_INVALID_STATE Invalid state for operation getAuthTag
 0af15a7ad8e1edabeb9fc24d29d24e46f47479b884068b1b4cf4188c15e7ffa5
+Set(4) {
+  "0message",
+  "1message",
+  "2Error",
+  "3Error",
+}
 exit 0

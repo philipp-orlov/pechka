@@ -3,7 +3,7 @@
 // read a line from the standard input.
 'use strict';
 
-const { EventTarget } = require('web/events');
+const { EventTarget, listenersOf } = require('web/events');
 
 const scope = new EventTarget();
 function addEventListener(type, listener) {
@@ -36,7 +36,7 @@ function setHandler(name, fn) {
 /// A 'message' listener or an onmessage handler holds the loop open, as in Bun.
 function hold() {
     const empty = handlers.onmessage !== null && handlers.onmessage.fn === null ? 1 : 0;
-    native.channel.hold(scope._getListeners('message').length > empty);
+    native.channel.hold(listenersOf(scope, 'message').length > empty);
 }
 
 /// A line of the standard input without its end; null at the end of the input.

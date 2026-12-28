@@ -136,7 +136,7 @@ function cloneWhole(value, options) {
 }
 
 function reportError(e) {
-    internal.onUncaught(e);
+    internal.onUncaughtBeside(e);
 }
 
 const navigator = {

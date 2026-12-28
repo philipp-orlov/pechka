@@ -1,0 +1,10 @@
+/a/5 200 [ "n=v%20w; Path=/; SameSite=Lax", "x=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax" ] application/json;charset=utf-8 "[\"[object BunRequest]\",true,true,true,\"1\",\" z\",2,\"5\"]"
+/own 200 [ "own=1", "q=1; Path=/; HttpOnly; SameSite=Lax" ] text/plain;charset=utf-8 "x"
+/read 200 [] text/plain;charset=utf-8 "null"
+/async 200 [ "late=2; Path=/; SameSite=Lax" ] text/x "b"
+/stream 200 [ "s=3; Path=/; SameSite=Lax" ] null "st"
+/file 206 [ "f=4; Path=/; SameSite=Lax" ] text/javascript;charset=utf-8 "// Th"
+/shown 200 [] text/plain;charset=utf-8 "BunRequest (0 KB) {"
+/method 204 [ "b=text; Path=/; SameSite=Lax" ] null ""
+/other 200 [] text/plain;charset=utf-8 "[object Request] false false"
+exit 0

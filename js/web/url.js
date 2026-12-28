@@ -9,22 +9,29 @@ function failure(input, base) {
     if (base !== undefined) e.base = base;
     return e;
 }
+// (As UTS #46 maps: compatibility forms made the usual ones, and what cannot be seen left out.)
+const mapped = (text) => text.normalize('NFKC').toLowerCase().replace(/。/g, '.').replace(/[\u00ad\u200b\u2060\ufe00-\ufe0f\ufeff]/g, '').normalize('NFC');
 function domainToASCII(domain) {
-    // (As UTS #46 maps: compatibility forms made the usual ones, and what cannot be seen left out.)
-    const lower = domain.normalize('NFKC').toLowerCase().replace(/。/g, '.').replace(/[\u00ad\u200b\u2060\ufe00-\ufe0f\ufeff]/g, '');
+    const lower = mapped(domain);
     if (lower.includes('\ufffd')) return null;
     try {
         const { encode, decode } = require('node/punycode');
         return lower.split('.').map((l) => {
-            if (/[^\x00-\x7f]/.test(l)) return 'xn--' + encode(l.normalize('NFC'));
-            if (l.startsWith('xn--') && !/[^\x00-\x7f]/.test(decode(l.slice(4)))) throw new RangeError('nothing but ASCII');
-            return l;
+            const ascii = !/[^\x00-\x7f]/.test(l);
+            if (l.startsWith('xn--')) {
+                // It has to be the punycode of a name that is as mapping leaves it, with letters beyond ASCII.
+                const name = ascii ? decode(l.slice(4)) : '';
+                if (!/[^\x00-\x7f]/.test(name) || /[\p{C}\p{Z}]/u.test(name) || mapped(name) !== name) throw new RangeError('no name');
+                return l;
+            }
+            if (ascii) return l;
+            if (/[\p{C}\p{Z}]/u.test(l)) throw new RangeError('a character that a name cannot have');
+            return 'xn--' + encode(l);
         }).join('.');
     } catch {
         return null;
     }
 }
-
 
 // Where the parts of the URL begin that the native made last (`url::Places`).
 const places = new Uint32Array(7);

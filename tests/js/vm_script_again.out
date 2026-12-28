@@ -1,0 +1,16 @@
+1 + SyntaxError
+return 1 SyntaxError
+await 1 SyntaxError
+number 5
+none undefined
+object 7
+symbol TypeError
+again [ 1, 2, 3, 3 ]
+function false
+own 0
+contexts 4,12,6,14,8 47
+eval 6001000
+eval names undefined1,undefined2,undefined3number0
+8 no 0 3 add 3
+1 at once
+exit 0

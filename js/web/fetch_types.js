@@ -832,7 +832,8 @@ function rawHeaderList(request) {
 }
 /// A Request from what the server parsed, with nothing checked or built until asked for (Bun.serve's hot path).
 /// `url` is the whole URL, or null with `scheme` and `target` given: the URL is then made when `url` is read.
-function requestFromServer(url, method, rawHeaders, body, scheme, target, id) {
+function requestFromServer(url, method, rawHeaders, body, scheme, target, id, params) {
+    if (params !== undefined) return new RouteRequest(url, method, rawHeaders, body, scheme, target, id, params);
     return new ServerRequest(url, method, rawHeaders, body, scheme, target, id);
 }
 // A constructor with Request's prototype: the engine sets the fields of an object it constructs three times faster
@@ -848,6 +849,27 @@ function ServerRequest(url, method, rawHeaders, body, scheme, target, id) {
     this._id = id;
 }
 ServerRequest.prototype = Request.prototype;
+/// The request of a route of Bun.serve, with the parts of its path and its cookies.
+function RouteRequest(url, method, rawHeaders, body, scheme, target, id, params) {
+    this._url = url;
+    this._scheme = scheme;
+    this._target = target;
+    this._method = method;
+    this._headers = null;
+    this._rawHeaders = rawHeaders;
+    this._bodyState = body === null ? null : new BodyState(body);
+    this._id = id;
+    this._params = params;
+    this._cookies = null;  // a CookieMap, once the handler asked for it: the answer sends what changed in it
+}
+RouteRequest.prototype = Object.create(Request.prototype, {
+    params: { get() { return this._params; }, enumerable: true, configurable: true },
+    cookies: {
+        get() { return this._cookies !== null ? this._cookies : (this._cookies = new (require('bun/cookie').CookieMap)(this.headers.get('cookie'))); },
+        enumerable: true, configurable: true,
+    },
+    [Symbol.toStringTag]: { value: 'BunRequest', configurable: true },
+});
 
 function cloneBody(obj) {
     const b = obj._bodyState;

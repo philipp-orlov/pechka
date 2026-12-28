@@ -49,7 +49,7 @@ module.exports = {
     isBooleanObject: (v) => kind(v) === 4,
     isBigIntObject: (v) => kind(v) === 8,
     isSymbolObject: (v) => kind(v) === 7,
-    isModuleNamespaceObject: (v) => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === null && v[Symbol.toStringTag] === 'Module',
+    isModuleNamespaceObject: (v) => v !== null && typeof v === 'object' && v[Symbol.toStringTag] === 'Module' && [null, require('internal/loader').kRequired].includes(Object.getPrototypeOf(v)),
     isExternal: () => false,
     isEventTarget: (v) => v instanceof EventTarget,
     isWeakRef: (v) => typeof WeakRef === 'function' && v instanceof WeakRef,
