@@ -1,0 +1,67 @@
+== many: 0
+120 7260 m10.js m11.js (x) => x + 1
+== names: 0
+"a.js"
+"b.ts"
+"c.cjs"
+"folder/index.js"
+"folder/index.js"
+"own/lib/start.js"
+"lib.v2/index.js"
+{"data":[1,2]}
+"both.ts"
+"a.js"
+"é.js ünï 💚"
+MODULE_NOT_FOUND Cannot find module './none'
+MODULE_NOT_FOUND Cannot find module './folder/none.js'
+MODULE_NOT_FOUND Cannot find module './a/b'
+MODULE_NOT_FOUND Cannot find module 'no-such-package'
+MODULE_NOT_FOUND Cannot find module './data.txt/x'
+== made while it loads: 0
+second
+made after!
+MODULE_NOT_FOUND
+late
+MODULE_NOT_FOUND
+new
+first again
+== errors nobody meets: 0
+fine
+== a syntax error: 0
+a
+caught
+b
+== an error thrown: 1
+a
+TypeError: thrown
+== an exit: 7
+a
+== a cycle: 0
+true true true false
+== where: 0
+a.js:4:16
+== texts: 0
+bom "after the mark"
+shebang "after the line"
+crlf "a\nb"
+glob {"glob":1}
+macro ["macro","macro"]
+sloppy [1,8,"object"]
+jsx [true,true]
+== modules: 0
+default of a 2 from,own d.js 3 c.cjs true
+== links: 0
+<dir>/real/index.js,<dir>/real/part.js
+<dir>/real/part.js
+true
+== packages: 0
+[ "one", "one's four", "/" ] two by require three four
+== the cache: 0
+true true
+2 2
+set
+made up
+2 2
+== a worker: 0
+1,2,3 worker 1,2,3
+exit 0

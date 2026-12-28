@@ -55,6 +55,7 @@ function install() {
         return i < 0 ? real.stat(path, follow, cb) : answer(cb, statOf(i));
     };
     fsn.kind = (path) => (indexOf(path) < 0 ? real.kind(path) : 1);
+    native.fileAt = native.compileFile = () => undefined;  // (the loader asks `kind` and `readFile`)
     fsn.access = (path, mode, cb) => (indexOf(path) < 0 ? real.access(path, mode, cb) : answer(cb, undefined));
     fsn.open = (path, flags, mode, cb) => {
         const i = indexOf(path);

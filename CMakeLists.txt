@@ -183,6 +183,8 @@ add_library(pechka_rt STATIC
     src/rt/runtime.cpp
     src/rt/os.cpp
     src/rt/standalone.cpp
+    src/native/module_files.cpp
+    src/native/modules_ahead.cpp
     src/native/natives_core.cpp
     src/native/bundle_graph.cpp
     src/native/natives_fs.cpp
