@@ -154,12 +154,13 @@ EventEmitter.prototype.prependListener = function prependListener(type, listener
 
 function onceWrap(target, type, listener) {
     let call = listener;  // null: it ran
-    function onceWrapper(...args) {
+    // (An arrow function has no `prototype`, which would be made when the property is set.)
+    const onceWrapper = (...args) => {
         if (call === null) return;
         call = null;
         target.removeListener(type, onceWrapper);
         return listener.apply(target, args);
-    }
+    };
     onceWrapper.listener = listener;
     return onceWrapper;
 }
