@@ -79,8 +79,8 @@ function moved(t) {
 /// `send(bytes, length)` with `value` and what moves with it (`t` of `moving`).
 function sendWith(value, t, send) {
     if (t === null) return ser.serializeFor(value, send);
-    ser.serializeFor(value, send, t.ports);
-    moved(t);
+    // (They move before the message goes: its reader, on another thread, may take them at once.)
+    ser.serializeFor(value, (bytes, length) => { moved(t); send(bytes, length); }, t.ports);
 }
 /// `value` as bytes of its own, with what `transfer` lists.
 function pack(value, transfer) {
