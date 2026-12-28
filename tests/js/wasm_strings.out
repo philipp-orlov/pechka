@@ -1,0 +1,13 @@
+0 15
+hello, wörld é hello, 😀é fedcba x丁一 
+s RuntimeError RuntimeError 1 1 0 0 0
+A A 😀 é RuntimeError
+98 19968 RuntimeError RuntimeError
+128512 56832 55357 RuntimeError
+3 0 RuntimeError a一 RuntimeError
+[ "bc", "ef", "", "", "一b" ]
+1 0 1 1 0 RuntimeError
+-1 1 0 -1 1 RuntimeError
+hgfedcb
+LinkError true true
+exit 0
