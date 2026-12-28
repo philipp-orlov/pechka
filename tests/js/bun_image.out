@@ -272,6 +272,210 @@ progressive jpeg to 1/2 32x24 f344573cf524 32 24
 4:2:2 jpeg to 1/4 12x8 8044c6b0769d 12 8
 gray jpeg to 1/8 6x4 4e0f852f007f 6 4
 odd jpeg to 1/2, turned 15x19 30174a734edf 15 19
+noise420.jpg to 1/8 8x6 3edfa640feee 8 6
+noise420.jpg to 2/8 16x12 b5fdcf7b7ebc 16 12
+noise420.jpg to 3/8 24x18 706c80f01270 24 18
+noise420.jpg to 4/8 32x24 f344573cf524 32 24
+noise420.jpg to 5/8 40x30 27b953a0bbc8 40 30
+noise420.jpg to 6/8 48x36 8aeaea0b718c 48 36
+noise420.jpg to 7/8 56x42 6680eefdd9dc 56 42
+noise420.jpg to 8/8 64x48 5f7673d1953d 64 48
+  box 19 undefined 19x14 2bcdd24b984b 19 14
+  box 27 14 27x14 70c07e890f3d 27 14
+  box 41 33 41x33 a1a6e2d0f4e5 41 33
+  box 55 9 55x9 5f650e276464 55 9
+  nearest 19 undefined 19x14 822bd3fd8e74 19 14
+  nearest 27 14 27x14 e11b13dbe25b 27 14
+  nearest 41 33 41x33 737c1cb9cc84 41 33
+  nearest 55 9 55x9 d760dccaa157 55 9
+  lanczos3 19 undefined 19x14 d731446f08cd 19 14
+  lanczos3 27 14 27x14 3afda5908a2c 27 14
+  lanczos3 41 33 41x33 bc42d695c45a 41 33
+  lanczos3 55 9 55x9 823a23593dda 55 9
+  placeholder 343516ab000a
+  cut at 0.95 64x48 d221783562b0 64 48
+  cut at 0.95, smaller 24x18 ff634fac0888 24 18
+  cut at 0.8 64x48 6ca26b5222d5 64 48
+  cut at 0.8, smaller 24x18 51c7e937d5cc 24 18
+  cut at 0.65 64x48 0fc7b5e109b7 64 48
+  cut at 0.65, smaller 24x18 da0c93f977e5 24 18
+  cut at 0.5 64x48 ec8d573277ae 64 48
+  cut at 0.5, smaller 24x18 867617c39bba 24 18
+q90_422.jpg to 1/8 6x4 8127235bfdde 6 4
+q90_422.jpg to 2/8 12x8 8044c6b0769d 12 8
+q90_422.jpg to 3/8 18x12 09280f8e59b4 18 12
+q90_422.jpg to 4/8 24x16 712efc1c9234 24 16
+q90_422.jpg to 5/8 30x20 8bbd437aec0b 30 20
+q90_422.jpg to 6/8 36x24 7e91f83b54b6 36 24
+q90_422.jpg to 7/8 42x28 f7763c211ab1 42 28
+q90_422.jpg to 8/8 48x32 f9f28b7b96b9 48 32
+  box 19 undefined 19x12 620460eeacf4 19 12
+  box 27 14 27x14 2dd92f40ba65 27 14
+  box 41 33 41x33 279c6ad81577 41 33
+  box 55 9 55x9 5fc8840867b2 55 9
+  nearest 19 undefined 19x12 084f0fc71816 19 12
+  nearest 27 14 27x14 e69d7644ccb1 27 14
+  nearest 41 33 41x33 6372adab2aaa 41 33
+  nearest 55 9 55x9 27aa667683cf 55 9
+  lanczos3 19 undefined 19x12 39727b71463a 19 12
+  lanczos3 27 14 27x14 fe6c7f72b190 27 14
+  lanczos3 41 33 41x33 4b947eba94df 41 33
+  lanczos3 55 9 55x9 02d965fa4070 55 9
+  placeholder f851b960f027
+  cut at 0.95 48x32 96f48c8b7d17 48 32
+  cut at 0.95, smaller 18x12 27f337e1634a 18 12
+  cut at 0.8 48x32 157100f9ca36 48 32
+  cut at 0.8, smaller 18x12 b3d723b917d2 18 12
+  cut at 0.65 48x32 eafa19eb1ca5 48 32
+  cut at 0.65, smaller 18x12 cc0b3bdc065b 18 12
+  cut at 0.5 48x32 3b5b8e984e52 48 32
+  cut at 0.5, smaller 18x12 e19f5bc261ec 18 12
+gray.jpg to 1/8 6x4 4e0f852f007f 6 4
+gray.jpg to 2/8 12x8 f387a0b32204 12 8
+gray.jpg to 3/8 18x12 f80b6f6ff8b1 18 12
+gray.jpg to 4/8 24x16 da4a198dfa1f 24 16
+gray.jpg to 5/8 30x20 f800744bb422 30 20
+gray.jpg to 6/8 36x24 fbcf07c10bad 36 24
+gray.jpg to 7/8 42x28 48c90d1aaeeb 42 28
+gray.jpg to 8/8 48x32 6157909516c2 48 32
+  box 19 undefined 19x12 a576611b7a17 19 12
+  box 27 14 27x14 2f7bc0edee2b 27 14
+  box 41 33 41x33 0648991db53d 41 33
+  box 55 9 55x9 4e3063bfd11e 55 9
+  nearest 19 undefined 19x12 f1d361427ed6 19 12
+  nearest 27 14 27x14 03f8e347f2b4 27 14
+  nearest 41 33 41x33 53a22dbf1854 41 33
+  nearest 55 9 55x9 242acc0f7cb1 55 9
+  lanczos3 19 undefined 19x12 daffb96c4309 19 12
+  lanczos3 27 14 27x14 117f108a3adb 27 14
+  lanczos3 41 33 41x33 4ddf4d6e5b1e 41 33
+  lanczos3 55 9 55x9 c3cf956a7730 55 9
+  placeholder 261cd336f04a
+  cut at 0.95 48x32 4e199aaa5230 48 32
+  cut at 0.95, smaller 18x12 6887e0172ecc 18 12
+  cut at 0.8 48x32 040134dd493a 48 32
+  cut at 0.8, smaller 18x12 5c02b3220292 18 12
+  cut at 0.65 48x32 2a8f55b97ebe 48 32
+  cut at 0.65, smaller 18x12 b7659b324a06 18 12
+  cut at 0.5 48x32 30734f371a41 48 32
+  cut at 0.5, smaller 18x12 ec8308f69ffc 18 12
+odd420.jpg to 1/8 5x4 f2464d78e1a5 5 4
+odd420.jpg to 2/8 10x8 b78f50d7341b 10 8
+odd420.jpg to 3/8 14x11 b63524b5a2d2 14 11
+odd420.jpg to 4/8 19x15 4e5d95eb5e5d 19 15
+odd420.jpg to 5/8 24x19 1704f8510105 24 19
+odd420.jpg to 6/8 28x22 a6e7ce3414a7 28 22
+odd420.jpg to 7/8 33x26 4d85884e8434 33 26
+odd420.jpg to 8/8 37x29 5ce4c3f0c0d6 37 29
+  box 19 undefined 19x15 482e92be35dc 19 15
+  box 27 14 27x14 b4e39ee19100 27 14
+  box 41 33 41x33 3c103ae9ae76 41 33
+  box 55 9 55x9 ab0cc1a6df3d 55 9
+  nearest 19 undefined 19x15 ccb06c69269e 19 15
+  nearest 27 14 27x14 f03b67a4877b 27 14
+  nearest 41 33 41x33 3c103ae9ae76 41 33
+  nearest 55 9 55x9 5c8dea840efe 55 9
+  lanczos3 19 undefined 19x15 51ae7d3737b9 19 15
+  lanczos3 27 14 27x14 5dd18302d403 27 14
+  lanczos3 41 33 41x33 7b9a47c242f7 41 33
+  lanczos3 55 9 55x9 34f5a9e71ce6 55 9
+  placeholder 559b0a4b2e1c
+  cut at 0.95 37x29 df8b2dbb6b1e 37 29
+  cut at 0.95, smaller 14x11 3d2db09d274b 14 11
+  cut at 0.8 37x29 71669ea64c04 37 29
+  cut at 0.8, smaller 14x11 c175a666656a 14 11
+  cut at 0.65 37x29 29ae57a87fba 37 29
+  cut at 0.65, smaller 14x11 50644af8a436 14 11
+  cut at 0.5 37x29 97f4feee3214 37 29
+  cut at 0.5, smaller 14x11 9fc54b3547f6 14 11
+rst.jpg to 1/8 8x6 3edfa640feee 8 6
+rst.jpg to 2/8 16x12 b5fdcf7b7ebc 16 12
+rst.jpg to 3/8 24x18 706c80f01270 24 18
+rst.jpg to 4/8 32x24 f344573cf524 32 24
+rst.jpg to 5/8 40x30 27b953a0bbc8 40 30
+rst.jpg to 6/8 48x36 8aeaea0b718c 48 36
+rst.jpg to 7/8 56x42 6680eefdd9dc 56 42
+rst.jpg to 8/8 64x48 5f7673d1953d 64 48
+  box 19 undefined 19x14 2bcdd24b984b 19 14
+  box 27 14 27x14 70c07e890f3d 27 14
+  box 41 33 41x33 a1a6e2d0f4e5 41 33
+  box 55 9 55x9 5f650e276464 55 9
+  nearest 19 undefined 19x14 822bd3fd8e74 19 14
+  nearest 27 14 27x14 e11b13dbe25b 27 14
+  nearest 41 33 41x33 737c1cb9cc84 41 33
+  nearest 55 9 55x9 d760dccaa157 55 9
+  lanczos3 19 undefined 19x14 d731446f08cd 19 14
+  lanczos3 27 14 27x14 3afda5908a2c 27 14
+  lanczos3 41 33 41x33 bc42d695c45a 41 33
+  lanczos3 55 9 55x9 823a23593dda 55 9
+  placeholder 343516ab000a
+  cut at 0.95 64x48 0db004db4648 64 48
+  cut at 0.95, smaller 24x18 e6ca9096aa48 24 18
+  cut at 0.8 64x48 3eb954b8d2a8 64 48
+  cut at 0.8, smaller 24x18 80b6d6cffb53 24 18
+  cut at 0.65 64x48 2eb5e50a5711 64 48
+  cut at 0.65, smaller 24x18 d51364588578 24 18
+  cut at 0.5 64x48 68bd4104d045 64 48
+  cut at 0.5, smaller 24x18 46a3dd851988 24 18
+noiseprog.jpg to 1/8 8x6 3edfa640feee 8 6
+noiseprog.jpg to 2/8 16x12 b5fdcf7b7ebc 16 12
+noiseprog.jpg to 3/8 24x18 706c80f01270 24 18
+noiseprog.jpg to 4/8 32x24 f344573cf524 32 24
+noiseprog.jpg to 5/8 40x30 27b953a0bbc8 40 30
+noiseprog.jpg to 6/8 48x36 8aeaea0b718c 48 36
+noiseprog.jpg to 7/8 56x42 6680eefdd9dc 56 42
+noiseprog.jpg to 8/8 64x48 5f7673d1953d 64 48
+  box 19 undefined 19x14 2bcdd24b984b 19 14
+  box 27 14 27x14 70c07e890f3d 27 14
+  box 41 33 41x33 a1a6e2d0f4e5 41 33
+  box 55 9 55x9 5f650e276464 55 9
+  nearest 19 undefined 19x14 822bd3fd8e74 19 14
+  nearest 27 14 27x14 e11b13dbe25b 27 14
+  nearest 41 33 41x33 737c1cb9cc84 41 33
+  nearest 55 9 55x9 d760dccaa157 55 9
+  lanczos3 19 undefined 19x14 d731446f08cd 19 14
+  lanczos3 27 14 27x14 3afda5908a2c 27 14
+  lanczos3 41 33 41x33 bc42d695c45a 41 33
+  lanczos3 55 9 55x9 823a23593dda 55 9
+  placeholder 343516ab000a
+  cut at 0.95 64x48 0c2a96bceccb 64 48
+  cut at 0.95, smaller 24x18 3c8e6de34947 24 18
+  cut at 0.8 64x48 e2fc1507090f 64 48
+  cut at 0.8, smaller 24x18 d3e24dc46cf4 24 18
+  cut at 0.65 rejected ERR_IMAGE_DECODE_FAILED
+  cut at 0.65, smaller rejected ERR_IMAGE_DECODE_FAILED
+  cut at 0.5 64x48 8097804c40b9 64 48
+  cut at 0.5, smaller 24x18 e8f175078dc5 24 18
+o6.jpg to 1/8 4x6 e26062d39444 4 6
+o6.jpg to 2/8 8x12 9cf01c52f14a 8 12
+o6.jpg to 3/8 12x18 d2a89768bb6e 12 18
+o6.jpg to 4/8 16x24 8b43d966b117 16 24
+o6.jpg to 5/8 20x30 9efc90d8af30 20 30
+o6.jpg to 6/8 24x36 442b93301e46 24 36
+o6.jpg to 7/8 28x42 98e6eb427aaa 28 42
+o6.jpg to 8/8 32x48 6dc88dc41cad 32 48
+  box 19 undefined 19x28 d19f05c3aa38 19 28
+  box 27 14 27x14 1be0d1b3326f 27 14
+  box 41 33 41x33 dafcfb26306f 41 33
+  box 55 9 55x9 1ac90d5c36bd 55 9
+  nearest 19 undefined 19x28 72ffae1ee14d 19 28
+  nearest 27 14 27x14 b257b7c6e801 27 14
+  nearest 41 33 41x33 d4c62367687c 41 33
+  nearest 55 9 55x9 37ebf956fe16 55 9
+  lanczos3 19 undefined 19x28 8ff24a40626c 19 28
+  lanczos3 27 14 27x14 b4967a094cb4 27 14
+  lanczos3 41 33 41x33 bc929c010f17 41 33
+  lanczos3 55 9 55x9 e77f279f7b79 55 9
+  placeholder aec137047b60
+  cut at 0.95 32x48 7b2ea24ad450 32 48
+  cut at 0.95, smaller 12x18 fe66f86430a4 12 18
+  cut at 0.8 32x48 4f90f52cc99e 32 48
+  cut at 0.8, smaller 12x18 163744b9783f 12 18
+  cut at 0.65 32x48 b29fa1dbdf64 32 48
+  cut at 0.65, smaller 12x18 9db566a377bb 12 18
+  cut at 0.5 rejected ERR_IMAGE_DECODE_FAILED
+  cut at 0.5, smaller rejected ERR_IMAGE_DECODE_FAILED
+no Huffman tables 64x48 5f7673d1953d 64 48
 jpeg Uint8Array 022a7b7cedd9 48 32
 jpeg 50 Uint8Array 6e62d0e3fcf7 48 32
 jpeg 100 Uint8Array 5838d73787a0 48 32
@@ -298,6 +502,8 @@ jpeg to jpeg 88a37e530ea2
   noiseprog.jpg aec2e3dbe399
   o6.jpg dd7f5ad7179a
   cut a982ab278a26
+  cut 53c0a573eb8d
+  cut 41e1524a8218
   large ae78c0d347b5 fa1a60983fe6 f8a2497453fb 1dfb46ba8a02 662a847aff6a 4d9ae5aad65e ca29f74af724
 png undefined 6 31c63a7e4498 true
 png {"compressionLevel":0} 6 31c63a7e4498 true

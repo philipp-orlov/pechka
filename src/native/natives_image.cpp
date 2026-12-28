@@ -8,7 +8,9 @@
 //     error: null; an errno of the read; or Bun's error code, with the message in place of the bytes
 //     bytes: the encoded picture over memory the engine frees (no copy); null for mode 0
 // With a callback the work runs on the pool.
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -141,15 +143,16 @@ struct Job
             if (flop)
                 orientation = composeOrientation(orientation, 2);
         }
-        std::uint32_t w = orientation >= 5 ? info.height : info.width, h = orientation >= 5 ? info.width : info.height;
-        // The size to resize to.
-        std::uint32_t tw = w, th = h;
-        if (mode == 2) {
-            // ThumbHash takes a picture of at most 100 pixels a side.
-            const double scale = std::min(1.0, 100.0 / std::max(w, h));
-            tw = std::max<std::uint32_t>(1, std::uint32_t(std::lround(w * scale)));
-            th = std::max<std::uint32_t>(1, std::uint32_t(std::lround(h * scale)));
-        } else if (resizeWidth > 0) {
+        const std::uint32_t w = orientation >= 5 ? info.height : info.width, h = orientation >= 5 ? info.width : info.height;
+        // The size to resize a picture of `w`x`h` to.
+        const auto sizeOf = [&](std::uint32_t w, std::uint32_t h) -> std::pair<std::uint32_t, std::uint32_t> {
+            if (mode == 2) {
+                // ThumbHash takes a picture of at most 100 pixels a side.
+                const double scale = std::min(1.0, 100.0 / std::max(w, h));
+                return {std::max<std::uint32_t>(1, std::uint32_t(std::lround(w * scale))), std::max<std::uint32_t>(1, std::uint32_t(std::lround(h * scale)))};
+            }
+            if (!(resizeWidth > 0))
+                return {w, h};
             double rw = resizeWidth, rh = resizeHeight > 0 ? resizeHeight : std::max(1.0, std::floor(rw * h / w));
             if (inside) {
                 const double scale = std::min(rw / w, rh / h);
@@ -158,14 +161,13 @@ struct Job
             }
             if (rw * rh > maxPixels)
                 tooMany();
-            if (!(withoutEnlargement && (rw > w || rh > h))) {
-                tw = std::uint32_t(rw);
-                th = std::uint32_t(rh);
-            }
-        }
+            if (withoutEnlargement && (rw > w || rh > h))
+                return {w, h};
+            return {std::uint32_t(rw), std::uint32_t(rh)};
+        };
 
         const unsigned threads = unsigned(os::usableCores());
-        if (source == Format::Jpeg && target == Format::Jpeg && orientation == 1 && tw == w && th == h && !modulated) {
+        if (source == Format::Jpeg && target == Format::Jpeg && orientation == 1 && sizeOf(w, h) == std::pair(w, h) && !modulated) {
             out.reset(new std::string());
             recodeJpeg(data, size, quality, progressive, profileOf(data, size, source), *out, threads);
             return;
@@ -178,18 +180,20 @@ struct Job
         } else if (source == Format::Bmp) {
             decodeBmp(data, size, pixels);
         } else {
-            // A JPEG that becomes half its size or less is decoded at a half, a quarter or an eighth: the whole picture
-            // never takes memory. (Bun also decodes at 3/8, 5/8, 6/8 and 7/8; pechka has no inverse DCT of those sizes.)
-            int shrink = 1;
-            const auto covers = [&](unsigned by) { return (w + by - 1) / by >= tw && (h + by - 1) / by >= th; };
-            while (shrink < 8 && covers(unsigned(shrink) * 2))
-                shrink *= 2;
-            decodeJpeg(data, size, pixels, shrink, threads);
+            // A JPEG that becomes smaller is decoded at the fewest eighths of its size that have the width and height asked for: the
+            // whole picture never takes memory. (As in Bun the width stands for a height that is not given, and a placeholder has 100 of both.)
+            int eighths = 8;
+            const auto tw = mode == 2 ? 100 : std::uint32_t(resizeWidth), th = mode != 2 && resizeHeight > 0 ? std::uint32_t(resizeHeight) : tw;
+            const auto covers = [&](std::uint64_t by) { return (w * by + 7) / 8 >= tw && (h * by + 7) / 8 >= th; };
+            while (tw > 0 && eighths > 1 && covers(unsigned(eighths) - 1))
+                --eighths;
+            decodeJpeg(data, size, pixels, eighths, threads);
         }
         const std::string profile = mode == 1 ? profileOf(data, size, source) : std::string();
         std::string().swap(input);
         copy.reset();
         orient(pixels, orientation, threads);
+        const auto [tw, th] = sizeOf(pixels.width, pixels.height);
         resize(pixels, tw, th, mode == 2 ? Filter::Box : filter, threads);
         if (mode == 1 && modulated)
             modulate(pixels, brightness, saturation, threads);
@@ -210,6 +214,26 @@ struct Job
             encodePng(pixels, png, profile, *out, threads);
     }
 };
+
+// The memory that is kept for the next picture goes back when no picture used it for this long, or for twice as long.
+constexpr std::chrono::seconds kIdle{1};
+std::atomic<bool> waits{false};
+
+void waitForIdle(Runtime& rt, std::shared_ptr<void> end)
+{
+    rt.loop().addTimer(kIdle, [&rt, end = std::move(end), seen = keptMemoryUses()] {
+        if (keptMemoryUses() != seen)
+            waitForIdle(rt, end);
+    });
+}
+
+/// After a picture, on the thread of the loop.
+void pictureDone(Runtime& rt)
+{
+    // (It goes back with the last timer: also when a worker ends before that.)
+    if (keptMemoryUses() != 0 && !waits.exchange(true))
+        waitForIdle(rt, std::shared_ptr<void>(nullptr, [](void*) { waits = false, forgetKeptMemory(); }));
+}
 
 void releaseString(void*, void* owner) { delete static_cast<std::string*>(owner); }
 
@@ -261,6 +285,7 @@ void installImageNatives(Runtime& rt, Value& native)
 
         const auto result = [&rt, job]() -> std::vector<Value> {
             script::Context& c = rt.context();
+            pictureDone(rt);
             if (job->readError != 0)
                 return {Value(double(job->readError))};
             if (job->code != nullptr)

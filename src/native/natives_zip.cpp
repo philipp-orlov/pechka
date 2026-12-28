@@ -96,7 +96,7 @@ std::string_view viewOf(const Value& v, std::string& scratch)
 /// From this size the Uint8Array takes over the string's memory: no copy. The string must not hold much spare room.
 constexpr std::size_t kAdoptBytes = 64 * 1024;
 
-Value bytes(script::Context& ctx, std::string& s)
+Value bytes(script::Context& ctx, std::string& s, const Value& prototype = Value())
 {
     if (s.size() >= kAdoptBytes && s.capacity() - s.size() <= s.size() / 8) {
         auto* owned = new std::string(std::move(s));
@@ -104,7 +104,7 @@ Value bytes(script::Context& ctx, std::string& s)
         Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* p) { delete static_cast<std::string*>(p); }, owned);
         return ctx.newUint8Array(buffer, 0, size);
     }
-    Value u8 = ctx.newUint8ArrayUncleared(s.size());
+    Value u8 = ctx.newUint8ArrayUncleared(s.size(), prototype);
     if (!s.empty())
         std::memcpy(u8.bytes().data, s.data(), s.size());
     return u8;
@@ -345,14 +345,14 @@ std::size_t gzipHead(std::string_view data)
 
 /// The data of a gzip file that has one member, of a zstd frame that says its size, or of a small zlib or raw stream, by the decoders of our own. Undefined:
 /// `zip::inflate` is to do it, and has the messages.
-Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, const zip::Options& o)
+Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, const zip::Options& o, const Value& prototype)
 {
     const std::size_t maxOutput = o.maxOutput;
     constexpr std::size_t kRoom = 65536;
     thread_local const std::unique_ptr<std::uint8_t[]> room(new std::uint8_t[kRoom]);
     const auto* const p = reinterpret_cast<const std::uint8_t*>(data.data());
     const auto made = [&](std::size_t size) {
-        Value out = ctx.newUint8ArrayUncleared(size);
+        Value out = ctx.newUint8ArrayUncleared(size, prototype);
         if (size)
             std::memcpy(out.bytes().data, room.get(), size);
         return out;
@@ -369,7 +369,7 @@ Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view d
             return Value::undefined();
         // (A few are copied: with room after them the decoder has no end to look for.)
         const bool few = size <= kRoom / 8;
-        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size);
+        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size, prototype);
         std::uint8_t* const to = few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data);
         const Inflated r = inflateWhole(p + head, packed, to, few ? kRoom : size);
         if (!r.good || r.used != packed || r.made != size || zip::crc32({reinterpret_cast<const char*>(to), size}) != tail[0])
@@ -381,7 +381,7 @@ Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view d
         if (!size || (maxOutput && size > maxOutput) || !o.params.empty())
             return Value::undefined();
         const bool few = size <= kRoom / 8;
-        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size);
+        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size, prototype);
         if (!unzstdWhole(p, data.size(), few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data), size))
             return Value::undefined();
         return few ? made(size) : out;
@@ -1132,7 +1132,7 @@ void installZipNatives(Runtime& rt, Value& native)
         paramsOf(ci.arg(6), o);
         if (deflateAtOnce(zip::Format(ci.arg(0).toInt()), data, out, o) != zip::Status::Ok)
             ci.fail(script::ErrorCode::Exception, "deflate failed");
-        return bytes(ctx, out);
+        return bytes(ctx, out, ci.arg(7));
     }, 7);
     def(ctx, n, "inflate", [&ctx](CallInfo& ci) -> Value {
         std::string scratch, out;
@@ -1141,17 +1141,17 @@ void installZipNatives(Runtime& rt, Value& native)
         if (ci.arg(2).isNumber())
             o.maxOutput = std::size_t(ci.arg(2).toDouble());
         paramsOf(ci.arg(3), o);
-        if (Value whole = inflateAtOnce(ctx, zip::Format(ci.arg(0).toInt()), data, o); !whole.isUndefined())
+        if (Value whole = inflateAtOnce(ctx, zip::Format(ci.arg(0).toInt()), data, o, ci.arg(5)); !whole.isUndefined())
             return whole;
         const char* message = "";
         if (kHasDeflate && zip::Format(ci.arg(0).toInt()) <= zip::Format::Auto) {
             InflateStream s(zip::Format(ci.arg(0).toInt()), o.maxOutput, ci.arg(4).toBool());
             const zip::Status st = s.write(data, true, out);
-            return st == zip::Status::End ? bytes(ctx, out) : ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s.message())});
+            return st == zip::Status::End ? bytes(ctx, out, ci.arg(5)) : ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s.message())});
         }
         const zip::Status st = zip::inflate(zip::Format(ci.arg(0).toInt()), data, out, o, &message);
         if (st == zip::Status::Ok)
-            return bytes(ctx, out);
+            return bytes(ctx, out, ci.arg(5));
         return ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(message ? message : "")});
     }, 4);
     def(ctx, n, "stream", [&ctx](CallInfo& ci) -> Value {

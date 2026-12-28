@@ -70,6 +70,7 @@ struct KeptMemory
     std::mutex mutex;
     std::vector<std::pair<void*, std::size_t>> parts;  // the one given back last is the last one
     std::size_t size = 0;                              // of all of them
+    std::size_t uses = 0;                              // how many were given back so far
 };
 KeptMemory& keptMemory()
 {
@@ -131,6 +132,30 @@ void GiveBack::operator()(void* p) const noexcept
     }
     kept.parts.emplace_back(p, size);
     kept.size += size;
+    ++kept.uses;
+}
+
+std::size_t keptMemoryUses() noexcept
+{
+    KeptMemory& kept = keptMemory();
+    const std::lock_guard<std::mutex> lock(kept.mutex);
+    return kept.size != 0 ? kept.uses : 0;
+}
+
+void forgetKeptMemory() noexcept
+{
+    KeptMemory& kept = keptMemory();
+    const std::lock_guard<std::mutex> lock(kept.mutex);
+    for (const auto& [p, size] : kept.parts) {
+#if defined(__linux__)
+        // (The allocator can keep a part for itself: its pages are gone all the same.)
+        const std::uintptr_t from = (std::uintptr_t(p) + 4095) / 4096 * 4096, to = (std::uintptr_t(p) + size) / 4096 * 4096;
+        ::madvise(reinterpret_cast<void*>(from), to - from, MADV_DONTNEED);
+#endif
+        std::free(p);
+    }
+    kept.parts.clear();
+    kept.size = 0;
 }
 
 void Pixels::allocate(std::uint32_t w, std::uint32_t h, std::uint32_t kept)
@@ -606,7 +631,7 @@ struct Taps
         weights.assign(std::size_t(to) * count, 0);
         std::vector<double> w(count);
         for (std::uint32_t i = 0; i < to; ++i) {
-            const double center = (i + 0.5) * scale;
+            const double center = (i + 0.5) / (double(to) / from);  // (in this way, as Bun: the ends of a box are often whole numbers)
             if (filter == Filter::Nearest) {
                 first[i] = std::min(std::uint32_t(center), from - 1);
                 weights[i] = one;

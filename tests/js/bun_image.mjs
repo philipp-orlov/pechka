@@ -221,7 +221,7 @@ for (const options of [{ brightness: 1.2 }, { brightness: 0.5 }, { brightness: 3
 }
 await pixels('modulate keeps alpha', make().modulate({ brightness: 0.5, saturation: 0 }));
 await pixels('modulate, resize', make().modulate({ saturation: 1.5 }).resize(20));
-// A JPEG that becomes a half, a quarter or an eighth is decoded at that size.
+// A JPEG that becomes smaller is decoded at the fewest eighths of its size that are enough.
 const jpeg = () => new I(noise);
 await pixels('jpeg to 1/2', jpeg().resize(32, 24));
 await pixels('jpeg to 1/4', jpeg().resize(16, 12));
@@ -238,6 +238,33 @@ await pixels('progressive jpeg to 1/2', new I(fx('noiseprog.jpg')).resize(32, 24
 await pixels('4:2:2 jpeg to 1/4', new I(fx('q90_422.jpg')).resize(12, 8));
 await pixels('gray jpeg to 1/8', new I(fx('gray.jpg')).resize(6, 4));
 await pixels('odd jpeg to 1/2, turned', new I(fx('odd420.jpg')).rotate(90).resize(15, 19));
+{
+    const names = ['noise420.jpg', 'q90_422.jpg', 'gray.jpg', 'odd420.jpg', 'rst.jpg', 'noiseprog.jpg', 'o6.jpg'];
+    for (const name of names) {
+        const file = fs.readFileSync(fx(name)), { width, height } = await new I(file).metadata();
+        for (let by = 1; by <= 8; by++)
+            await pixels(name + ' to ' + by + '/8', new I(file).resize(Math.ceil(width * by / 8), Math.ceil(height * by / 8), { filter: 'nearest' }));
+        for (const filter of ['box', 'nearest', 'lanczos3'])
+            for (const [w, h] of [[19], [27, 14], [41, 33], [55, 9]]) await pixels('  ' + filter + ' ' + w + ' ' + h, new I(file).resize(w, h, { filter }));
+        const url = await new I(file).placeholder();
+        console.log('  placeholder', hash(png(Buffer.from(url.slice(22), 'base64')).data));
+        // A file that ends too early: what is missing is gray, or in a progressive one as far as the scans before tell.
+        for (const part of [0.95, 0.8, 0.65, 0.5]) {
+            const cut = file.subarray(0, file.length * part);
+            await pixels('  cut at ' + part, new I(cut));
+            await pixels('  cut at ' + part + ', smaller', new I(cut).resize(Math.ceil(width * 3 / 8)));
+        }
+    }
+    // A baseline file with no Huffman tables, as the pictures of a Motion JPEG film, has the standard ones.
+    const file = fs.readFileSync(fx('noise420.jpg')), parts = [file.subarray(0, 2)];
+    for (let at = 2; ;) {
+        const length = file.readUInt16BE(at + 2) + 2;
+        if (file[at + 1] === 0xda) { parts.push(file.subarray(at)); break; }
+        if (file[at + 1] !== 0xc4) parts.push(file.subarray(at, at + length));
+        at += length;
+    }
+    await pixels('no Huffman tables', new I(Buffer.concat(parts)));
+}
 
 // ---- the encoders ----
 for (const [label, image] of [['jpeg', make().jpeg()], ['jpeg 50', make().jpeg({ quality: 50 })], ['jpeg 100', make().jpeg({ quality: 100 })],
@@ -264,7 +291,7 @@ for (const [label, image] of [['jpeg', make().jpeg()], ['jpeg 50', make().jpeg({
     console.log('jpeg to jpeg', hash(all.join()));
     for (const name of ['noise420.jpg', 'q90_422.jpg', 'gray.jpg', 'odd420.jpg', 'rst.jpg', 'scans.jpg', 'noiseprog.jpg', 'o6.jpg'])
         console.log('  ' + name, hash(await new I(fx(name)).jpeg({ quality: 85 }).bytes()));
-    console.log('  cut', hash(await new I(noise.subarray(0, noise.length * 0.95)).jpeg().bytes()));
+    for (const part of [0.95, 0.6, 0.4]) console.log('  cut', hash(await new I(noise.subarray(0, noise.length * part)).jpeg().bytes()));
     // The memory of a large picture goes to the next one.
     const large = [];
     for (const image of [make(), make().modulate({ brightness: 0.5 }), jpeg(), jpeg().flip(), make().rotate(90)])
