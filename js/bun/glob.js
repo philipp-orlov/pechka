@@ -3,7 +3,7 @@
 // negates. A scan leaves out names that start with a dot unless `dot`, and directories unless `onlyFiles: false`.
 'use strict';
 
-const path = require('node/path');
+const path = require('node/path'), fs = require('node/fs');
 
 function escapeRe(c) { return /[.+^${}()|[\]\\/*?]/.test(c) ? '\\' + c : c; }
 
@@ -244,6 +244,17 @@ function matcherOf(p) {
     return { test: (s) => ends(nodes, s, new Set([0])).has(s.length) };
 }
 
+/// A pattern as those that the native search has (text, `*` and `**`), without its braces; undefined when it is another kind.
+function plainOf(p) {
+    if (/[\\[\]()]|\}\*\*|\{[^{}]*(?:[{*/]|\.\.)|\{[^}]*$|^[^{]*\}|\}[^{]*\}/.test(p) || p === '') return undefined;
+    let all = [p];
+    while (all[0].includes('{')) {
+        all = all.flatMap((one) => { const from = one.indexOf('{'), to = one.indexOf('}', from); return one.slice(from + 1, to).split(',').map((t) => one.slice(0, from) + t + one.slice(to + 1)); });
+        if (all.length > 32) return undefined;
+    }
+    return all;
+}
+
 const kCache = new Map();
 
 class Glob {
@@ -273,58 +284,63 @@ class Glob {
     _walk(options) {
         const o = typeof options === 'string' ? { cwd: options } : options || {};
         const cwd = path.resolve(o.cwd || process.cwd());
+        const found = this._found(cwd, o);
+        // (A folder that is not there has nothing: then the system says why.)
+        if (found.length === 0) fs.closeSync(fs.openSync(cwd, fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0)));
+        return found;
+    }
+    _found(cwd, o) {
         const dot = Boolean(o.dot);
         const onlyFiles = o.onlyFiles !== false;
-        const absolute = Boolean(o.absolute);
         const follow = Boolean(o.followSymlinks);
-        const fs = require('node/fs');
-        // The literal directories the pattern starts with: the walk begins there.
-        const segments = this._body.split('/');
-        const fixed = [];
-        for (const s of segments.slice(0, -1)) {
-            if (/[*?[{\\]|[+@!]\(/.test(s) || s === '' || s === '.' || s === '..') break;
-            fixed.push(s);
+        const body = this._body.replace(/\/+$/, ''), slash = body !== this._body;  // (with a slash at the end: a directory)
+        if (body === '') return [];
+        const names = body.split('/').filter((s, i) => s !== '' || i === 0);
+        // The names without wildcards that the pattern starts with: the walk begins there.
+        let fixed = 0;
+        if (!this._negate) while (fixed < names.length && !/[*?[{\\]|[+@!]\(/.test(names[fixed])) fixed++;
+        const lead = names.slice(0, fixed).join('/'), rest = names.slice(fixed);
+        if (rest.length === 0) {
+            if (names[0] === '' || (!slash && /(?:^|\/)\.\.?$/.test(lead))) return [];
+            const at = path.join(cwd, lead);
+            if (!fs.existsSync(at) || (onlyFiles && !fs.statSync(at).isFile())) return [];
+            return [o.absolute ? at : lead];
         }
-        const deep = this._body.includes('**') || /[*+]\([^)]*\//.test(this._body);
-        const maxDepth = deep ? Infinity : segments.length;
+        const root = lead === '' ? (names[0] === '' ? '/' : cwd) : names[0] === '' ? lead : path.join(cwd, lead);
+        const shown = o.absolute ? root.replace(/\/?$/, '/') : fixed === 0 ? '' : lead + '/';
+        const broken = follow && o.throwErrorOnBrokenSymlink;
+        const plain = broken || this._negate || rest.length > 63 ? undefined : plainOf(rest.join('/'));
+        if (plain !== undefined && native.fs.search !== undefined)
+            return native.fs.search(root === '/' ? root : root + '/', shown, plain, dot, onlyFiles, follow, slash);
+        const matcher = fixed === 0 && !slash ? this : new Glob(rest.join('/'));
+        const deep = rest.some((s) => s.includes('**')) || /[*+]\([^)]*\//.test(body);
+        const maxDepth = deep ? Infinity : rest.length;
         const out = [];
-        const self = this;
-        function visit(dirRel, depth) {
-            let entries;
-            try {
-                entries = fs.readdirSync(dirRel ? path.join(cwd, dirRel) : cwd, { withFileTypes: true });
-            } catch (e) {
-                if (o.throwErrorOnBrokenSymlink && e.code === 'ENOENT') throw e;
-                return;
-            }
-            for (const e of entries) {
-                if (!dot && e.name[0] === '.') continue;
-                const rel = dirRel ? dirRel + '/' + e.name : e.name;
-                let isDir = e.isDirectory();
-                if (e.isSymbolicLink()) {
-                    try {
-                        const st = fs.statSync(path.join(cwd, rel));
-                        isDir = st.isDirectory() && follow;
-                        if (st.isDirectory() && !follow && onlyFiles) continue;
-                    } catch (err) {
-                        if (o.throwErrorOnBrokenSymlink) throw err;
-                        continue;
-                    }
+        const visit = (below, depth) => {
+            const read = native.fs.readdir(below ? path.join(root, below) : root, true);
+            if (typeof read === 'number') return;
+            const names = read[0], types = read[1];
+            for (let i = 0; i < names.length; i++) {
+                const name = names[i], type = types[i];  // (a type: 1 a file, 2 a directory, 3 a link)
+                if (!dot && name.charCodeAt(0) === 46) continue;
+                const rel = below ? below + '/' + name : name;
+                let isDir = type === 2, isFile = type === 1;
+                if (type === 3) {
+                    const st = follow ? fs.statSync(path.join(root, rel), { throwIfNoEntry: false }) : undefined;
+                    if (st === undefined && broken) fs.openSync(path.join(root, rel));
+                    isDir = st !== undefined && st.isDirectory();
+                    isFile = st !== undefined && st.isFile();
                 }
-                if ((!isDir || !onlyFiles) && self.match(rel)) out.push(absolute ? path.join(cwd, rel) : rel);
+                if ((isFile || !onlyFiles) && (isDir || !slash) && matcher.match(rel)) out.push(shown + rel);
                 if (isDir && depth + 1 < maxDepth) visit(rel, depth + 1);
             }
-        }
-        const start = fixed.join('/');
-        if (start) {
-            try { if (!fs.statSync(path.join(cwd, start)).isDirectory()) return out; } catch { return out; }
-        }
-        visit(start, fixed.length);
+        };
+        visit('', 0);
         return out;
     }
 
     *scanSync(options) { yield* this._walk(options); }
-    async *scan(options) { yield* this._walk(options); }
+    async *scan(options) { for (const found of this._walk(options)) yield found; }
 }
 
 module.exports = { Glob, toRegExpSource, closing, partsOf, rangeOf };

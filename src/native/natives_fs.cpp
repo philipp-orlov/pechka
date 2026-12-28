@@ -351,6 +351,146 @@ Value run(Runtime& rt, CallInfo& ci, std::size_t cbIndex, Work work)
     return Value::undefined();
 }
 
+/// A search of a directory tree for the paths that one of some patterns has. The names of a pattern are plain text with `*` (any
+/// characters) and `?` (one), or `**` (any directories, or none; at the end all that is below).
+class TreeSearch
+{
+public:
+    static constexpr std::size_t kMostNames = 63;
+    std::vector<std::string> patterns;
+    std::string root;    ///< with a slash at its end
+    std::string shown;   ///< what the paths begin with
+    bool dot = false, onlyFiles = true, follow = false, onlyDirectories = false;
+    std::vector<std::string> found;
+
+    void run()
+    {
+        for (const std::string& p : patterns) {
+            std::vector<std::string_view>& names = split_.emplace_back();
+            for (std::string_view rest = p;;) {
+                const std::size_t slash = rest.find('/');
+                names.push_back(rest.substr(0, slash));
+                if (slash == std::string_view::npos)
+                    break;
+                rest.remove_prefix(slash + 1);
+            }
+        }
+        std::vector<std::uint64_t> at;
+        for (const std::vector<std::string_view>& names : split_)
+            at.push_back(from(names, 0));
+        visit("", at);
+    }
+
+private:
+    /// The names of a pattern that can come next, a bit for each, when the one at `k` can.
+    static std::uint64_t from(const std::vector<std::string_view>& names, std::size_t k) noexcept
+    {
+        std::uint64_t bits = 0;
+        for (; k < names.size(); ++k) {
+            bits |= std::uint64_t(1) << k;
+            if (names[k] != "**")
+                break;
+        }
+        return bits;
+    }
+    static bool nameMatches(std::string_view p, std::string_view s) noexcept
+    {
+        const auto within = [&](std::size_t i) { return i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80; };  // (a character)
+        std::size_t i = 0, k = 0, star = std::string_view::npos, last = 0;
+        while (i < s.size()) {
+            if (k < p.size() && p[k] == '*') {
+                star = ++k;
+                last = i;
+            } else if (k < p.size() && p[k] == '?' && !within(i)) {
+                for (++i, ++k; within(i);)
+                    ++i;
+            } else if (k < p.size() && p[k] == s[i]) {
+                ++i, ++k;
+            } else if (star != std::string_view::npos) {
+                k = star;
+                i = ++last;
+            } else {
+                return false;
+            }
+        }
+        while (k < p.size() && p[k] == '*')
+            ++k;
+        return k == p.size();
+    }
+    /// The directory `below`, where each pattern goes on with the names `at`.
+    void visit(const std::string& below, const std::vector<std::uint64_t>& at)
+    {
+        std::vector<sys::fs::DirEntry> entries;
+        if (sys::fs::readDirectory((root + below).c_str(), entries))
+            return;
+        std::string path = below;
+        std::vector<std::uint64_t> next(at.size());
+        for (const sys::fs::DirEntry& e : entries) {
+            const std::string_view name = e.name;
+            const bool hidden = !dot && name[0] == '.';
+            bool matches = false, goesOn = false;
+            for (std::size_t p = 0; p < split_.size(); ++p) {
+                next[p] = 0;
+                for (std::uint64_t bits = at[p]; bits; bits &= bits - 1) {
+                    const std::size_t k = std::size_t(__builtin_ctzll(bits));
+                    const std::string_view wanted = split_[p][k];
+                    if (wanted == "**") {
+                        if (hidden)
+                            continue;
+                        next[p] |= from(split_[p], k);
+                        matches |= k + 1 == split_[p].size();
+                    } else if ((!hidden || (!wanted.empty() && wanted[0] == '.')) && nameMatches(wanted, name)) {
+                        next[p] |= from(split_[p], k + 1);
+                        matches |= k + 1 == split_[p].size();
+                    }
+                }
+                goesOn |= next[p] != 0;
+            }
+            if (!matches && !goesOn)
+                continue;
+            path.resize(below.size());
+            path += name;
+            bool isDirectory = e.type == sys::fs::EntryType::Directory, isFile = e.type == sys::fs::EntryType::File;
+            if (struct stat st; e.type == sys::fs::EntryType::Symlink && follow && ::stat((root + path).c_str(), &st) == 0) {
+                isDirectory = S_ISDIR(st.st_mode);
+                isFile = S_ISREG(st.st_mode);
+            }
+            if (matches && (isFile || !onlyFiles) && (isDirectory || !onlyDirectories))
+                found.push_back(shown + path);
+            if (isDirectory && goesOn)
+                visit(path + '/', next);
+        }
+    }
+
+    std::vector<std::vector<std::string_view>> split_;
+};
+
+/// The real path of a deep path as the kernel has it for an open file: three calls, not one for each directory. False: ask
+/// another way, also for the error.
+bool kernelRealPath([[maybe_unused]] const std::string& path, [[maybe_unused]] std::string& out)
+{
+#if defined(__linux__)
+    if (std::count(path.begin(), path.end(), '/') < 5 || path.size() != std::strlen(path.c_str()))
+        return false;
+    const int fd = ::open(path.c_str(), O_PATH | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    char link[32], room[4096];
+    std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    const ssize_t n = ::readlink(link, room, sizeof room);
+    ::close(fd);
+    constexpr std::string_view kGone = " (deleted)";
+    const std::string_view real(room, n > 0 ? std::size_t(n) : 0);
+    if (n <= 0 || real.size() == sizeof room || real[0] != '/' ||
+        (real.size() > kGone.size() && real.substr(real.size() - kGone.size()) == kGone))
+        return false;
+    out = real;
+    return true;
+#else
+    return false;
+#endif
+}
+
 template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
@@ -536,6 +676,22 @@ void installFsNatives(Runtime& rt, Value& native)
             }
         });
     }, 3);
+#ifndef _WIN32
+    // search(root, shown, patterns, dot, onlyFiles, follow, onlyDirectories) -> the paths (`TreeSearch`)
+    def(ctx, fs, "search", [&rt](CallInfo& ci) -> Value {
+        TreeSearch t;
+        t.root = ci.arg(0).toString();
+        t.shown = ci.arg(1).toString();
+        for (std::int32_t i = 0; i < ci.arg(2).length(); ++i)
+            t.patterns.push_back(ci.arg(2).get(i).toString());
+        t.dot = ci.arg(3).toBool(), t.onlyFiles = ci.arg(4).toBool(), t.follow = ci.arg(5).toBool(), t.onlyDirectories = ci.arg(6).toBool();
+        return run(rt, ci, 7, [&](Out& o) {
+            t.run();
+            o.names = std::move(t.found);
+            o.kind = Out::Names;
+        });
+    }, 7);
+#endif
     // mkdir(path, mode, recursive, cb?) -> the first directory made (recursive), or undefined
     def(ctx, fs, "mkdir", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();
@@ -587,7 +743,7 @@ void installFsNatives(Runtime& rt, Value& native)
     def(ctx, fs, "realpath", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();
         return run(rt, ci, 1, [path](Out& o) {
-            o.err = sys::fs::realPath(path.c_str(), o.text);
+            o.err = kernelRealPath(path, o.text) ? 0 : sys::fs::realPath(path.c_str(), o.text);
             o.kind = Out::Text;
         });
     }, 2);

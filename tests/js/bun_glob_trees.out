@@ -1,0 +1,587 @@
+"*" {} a.js b.ts 
+"*" {"dot":true} .hid a.js b.ts 
+"*" {"onlyFiles":false} a.js b.ts broken.js e f empty la.js lib link node src 
+"*" {"absolute":true} ROOT/a.js ROOT/b.ts 
+"*" {"followSymlinks":true} a.js b.ts la.js 
+"*" {"dot":true,"onlyFiles":false} .dir .hid a.js b.ts broken.js e f empty la.js lib link node src 
+"*" {"throwErrorOnBrokenSymlink":true} a.js b.ts 
+"**" {} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**" {"dot":true} .dir/x.js .hid a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**" {"onlyFiles":false} a.js b.ts broken.js e f e f/g h.js empty la.js lib lib/index.js lib/x.min.js link node node/a[1].js node/{b}.js node/üñ.js src src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"**" {"absolute":true} ROOT/a.js ROOT/b.ts ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/b.ts ROOT/src/deep/c.js ROOT/src/deep/er/d.tsx ROOT/src/deep/er/node/z.js 
+"**" {"dot":true,"onlyFiles":false} .dir .dir/x.js .hid a.js b.ts broken.js e f e f/g h.js empty la.js lib lib/index.js lib/x.min.js link node node/a[1].js node/{b}.js node/üñ.js src src/.h.js src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"**" {"throwErrorOnBrokenSymlink":true} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*" {} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*" {"dot":true} .dir/x.js .hid a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*" {"onlyFiles":false} a.js b.ts broken.js e f e f/g h.js empty la.js lib lib/index.js lib/x.min.js link node node/a[1].js node/{b}.js node/üñ.js src src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"**/*" {"absolute":true} ROOT/a.js ROOT/b.ts ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/b.ts ROOT/src/deep/c.js ROOT/src/deep/er/d.tsx ROOT/src/deep/er/node/z.js 
+"**/*" {"dot":true,"onlyFiles":false} .dir .dir/x.js .hid a.js b.ts broken.js e f e f/g h.js empty la.js lib lib/index.js lib/x.min.js link node node/a[1].js node/{b}.js node/üñ.js src src/.h.js src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"**/*" {"throwErrorOnBrokenSymlink":true} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"*.js" {} a.js 
+"*.js" {"dot":true} a.js 
+"*.js" {"onlyFiles":false} a.js broken.js la.js 
+"*.js" {"absolute":true} ROOT/a.js 
+"*.js" {"followSymlinks":true} a.js la.js 
+"*.js" {"dot":true,"onlyFiles":false} a.js broken.js la.js 
+"*.js" {"throwErrorOnBrokenSymlink":true} a.js 
+"**/*.js" {} a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/*.js" {"dot":true} .dir/x.js a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/*.js" {"onlyFiles":false} a.js broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/*.js" {"absolute":true} ROOT/a.js ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/deep/c.js ROOT/src/deep/er/node/z.js 
+"**/*.js" {"dot":true,"onlyFiles":false} .dir/x.js a.js broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/*.js" {"throwErrorOnBrokenSymlink":true} a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src/*" {} src/a.js src/b.ts 
+"src/*" {"dot":true} src/.h.js src/a.js src/b.ts 
+"src/*" {"onlyFiles":false} src/a.js src/b.ts src/deep src/up 
+"src/*" {"absolute":true} ROOT/src/a.js ROOT/src/b.ts 
+"src/*" {"followSymlinks":true} src/a.js src/b.ts 
+"src/*" {"dot":true,"onlyFiles":false} src/.h.js src/a.js src/b.ts src/deep src/up 
+"src/*" {"throwErrorOnBrokenSymlink":true} src/a.js src/b.ts 
+"src/**" {} src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"src/**" {"dot":true} src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"src/**" {"onlyFiles":false} src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"src/**" {"absolute":true} ROOT/src/a.js ROOT/src/b.ts ROOT/src/deep/c.js ROOT/src/deep/er/d.tsx ROOT/src/deep/er/node/z.js 
+"src/**" {"dot":true,"onlyFiles":false} src/.h.js src/a.js src/b.ts src/deep src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js src/up 
+"src/**" {"throwErrorOnBrokenSymlink":true} src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"src/**/*.js" {} src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src/**/*.js" {"dot":true} src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src/**/*.js" {"onlyFiles":false} src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src/**/*.js" {"absolute":true} ROOT/src/a.js ROOT/src/deep/c.js ROOT/src/deep/er/node/z.js 
+"src/**/*.js" {"dot":true,"onlyFiles":false} src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src/**/*.js" {"throwErrorOnBrokenSymlink":true} src/a.js src/deep/c.js src/deep/er/node/z.js 
+"*/*.js" {} e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js 
+"*/*.js" {"dot":true} .dir/x.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js 
+"*/*.js" {"onlyFiles":false} e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js 
+"*/*.js" {"absolute":true} ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js 
+"*/*.js" {"followSymlinks":true} e f/g h.js lib/index.js lib/x.min.js link/a.js node/a[1].js node/{b}.js node/üñ.js src/a.js 
+"*/*.js" {"dot":true,"onlyFiles":false} .dir/x.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js 
+"*/*.js" {"throwErrorOnBrokenSymlink":true} e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js 
+"**/deep/**" {} src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/deep/**" {"dot":true} src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/deep/**" {"onlyFiles":false} src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js 
+"**/deep/**" {"absolute":true} ROOT/src/deep/c.js ROOT/src/deep/er/d.tsx ROOT/src/deep/er/node/z.js 
+"**/deep/**" {"dot":true,"onlyFiles":false} src/deep/c.js src/deep/er src/deep/er/d.tsx src/deep/er/node src/deep/er/node/z.js 
+"**/deep/**" {"throwErrorOnBrokenSymlink":true} src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/node/*" {} node/a[1].js node/{b}.js node/üñ.js src/deep/er/node/z.js 
+"**/node/*" {"dot":true} node/a[1].js node/{b}.js node/üñ.js src/deep/er/node/z.js 
+"**/node/*" {"onlyFiles":false} node/a[1].js node/{b}.js node/üñ.js src/deep/er/node/z.js 
+"**/node/*" {"absolute":true} ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/deep/er/node/z.js 
+"**/node/*" {"dot":true,"onlyFiles":false} node/a[1].js node/{b}.js node/üñ.js src/deep/er/node/z.js 
+"**/node/*" {"throwErrorOnBrokenSymlink":true} node/a[1].js node/{b}.js node/üñ.js src/deep/er/node/z.js 
+"{a,b}.*" {} a.js b.ts 
+"{a,b}.*" {"dot":true} a.js b.ts 
+"{a,b}.*" {"onlyFiles":false} a.js b.ts 
+"{a,b}.*" {"absolute":true} ROOT/a.js ROOT/b.ts 
+"{a,b}.*" {"followSymlinks":true} a.js b.ts 
+"{a,b}.*" {"dot":true,"onlyFiles":false} a.js b.ts 
+"{a,b}.*" {"throwErrorOnBrokenSymlink":true} a.js b.ts 
+"**/*.{js,ts}" {} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/node/z.js 
+"**/*.{js,ts}" {"dot":true} .dir/x.js a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/node/z.js 
+"**/*.{js,ts}" {"onlyFiles":false} a.js b.ts broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/node/z.js 
+"**/*.{js,ts}" {"absolute":true} ROOT/a.js ROOT/b.ts ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/b.ts ROOT/src/deep/c.js ROOT/src/deep/er/node/z.js 
+"**/*.{js,ts}" {"dot":true,"onlyFiles":false} .dir/x.js a.js b.ts broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/node/z.js 
+"**/*.{js,ts}" {"throwErrorOnBrokenSymlink":true} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/node/z.js 
+"src/{deep,x}/*.js" {} src/deep/c.js 
+"src/{deep,x}/*.js" {"dot":true} src/deep/c.js 
+"src/{deep,x}/*.js" {"onlyFiles":false} src/deep/c.js 
+"src/{deep,x}/*.js" {"absolute":true} ROOT/src/deep/c.js 
+"src/{deep,x}/*.js" {"followSymlinks":true} src/deep/c.js 
+"src/{deep,x}/*.js" {"dot":true,"onlyFiles":false} src/deep/c.js 
+"src/{deep,x}/*.js" {"throwErrorOnBrokenSymlink":true} src/deep/c.js 
+"*.min.js" {}  
+"*.min.js" {"dot":true}  
+"*.min.js" {"onlyFiles":false}  
+"*.min.js" {"absolute":true}  
+"*.min.js" {"followSymlinks":true}  
+"*.min.js" {"dot":true,"onlyFiles":false}  
+"*.min.js" {"throwErrorOnBrokenSymlink":true}  
+"**/*.min.js" {} lib/x.min.js 
+"**/*.min.js" {"dot":true} lib/x.min.js 
+"**/*.min.js" {"onlyFiles":false} lib/x.min.js 
+"**/*.min.js" {"absolute":true} ROOT/lib/x.min.js 
+"**/*.min.js" {"dot":true,"onlyFiles":false} lib/x.min.js 
+"**/*.min.js" {"throwErrorOnBrokenSymlink":true} lib/x.min.js 
+"./*.js" {} ./a.js 
+"./*.js" {"dot":true} ./a.js 
+"./*.js" {"onlyFiles":false} ./a.js ./broken.js ./la.js 
+"./*.js" {"absolute":true} ROOT/a.js 
+"./*.js" {"followSymlinks":true} ./a.js ./la.js 
+"./*.js" {"dot":true,"onlyFiles":false} ./a.js ./broken.js ./la.js 
+"./*.js" {"throwErrorOnBrokenSymlink":true} ./a.js 
+"./src/*.js" {} ./src/a.js 
+"./src/*.js" {"dot":true} ./src/.h.js ./src/a.js 
+"./src/*.js" {"onlyFiles":false} ./src/a.js 
+"./src/*.js" {"absolute":true} ROOT/src/a.js 
+"./src/*.js" {"followSymlinks":true} ./src/a.js 
+"./src/*.js" {"dot":true,"onlyFiles":false} ./src/.h.js ./src/a.js 
+"./src/*.js" {"throwErrorOnBrokenSymlink":true} ./src/a.js 
+"src/" {}  
+"src/" {"dot":true}  
+"src/" {"onlyFiles":false} src 
+"src/" {"absolute":true}  
+"src/" {"followSymlinks":true}  
+"src/" {"dot":true,"onlyFiles":false} src 
+"src/" {"throwErrorOnBrokenSymlink":true}  
+"src" {}  
+"src" {"dot":true}  
+"src" {"onlyFiles":false} src 
+"src" {"absolute":true}  
+"src" {"followSymlinks":true}  
+"src" {"dot":true,"onlyFiles":false} src 
+"src" {"throwErrorOnBrokenSymlink":true}  
+"a.js" {} a.js 
+"a.js" {"dot":true} a.js 
+"a.js" {"onlyFiles":false} a.js 
+"a.js" {"absolute":true} ROOT/a.js 
+"a.js" {"followSymlinks":true} a.js 
+"a.js" {"dot":true,"onlyFiles":false} a.js 
+"a.js" {"throwErrorOnBrokenSymlink":true} a.js 
+"" {}  
+"" {"dot":true}  
+"" {"onlyFiles":false}  
+"" {"absolute":true}  
+"" {"followSymlinks":true}  
+"" {"dot":true,"onlyFiles":false}  
+"" {"throwErrorOnBrokenSymlink":true}  
+"*/" {}  
+"*/" {"dot":true}  
+"*/" {"onlyFiles":false} e f empty lib node src 
+"*/" {"absolute":true}  
+"*/" {"followSymlinks":true}  
+"*/" {"dot":true,"onlyFiles":false} .dir e f empty lib node src 
+"*/" {"throwErrorOnBrokenSymlink":true}  
+"nope/*" {}  
+"nope/*" {"dot":true}  
+"nope/*" {"onlyFiles":false}  
+"nope/*" {"absolute":true}  
+"nope/*" {"followSymlinks":true}  
+"nope/*" {"dot":true,"onlyFiles":false}  
+"nope/*" {"throwErrorOnBrokenSymlink":true}  
+"a.js/*" {}  
+"a.js/*" {"dot":true}  
+"a.js/*" {"onlyFiles":false}  
+"a.js/*" {"absolute":true}  
+"a.js/*" {"followSymlinks":true}  
+"a.js/*" {"dot":true,"onlyFiles":false}  
+"a.js/*" {"throwErrorOnBrokenSymlink":true}  
+"*.*" {} a.js b.ts 
+"*.*" {"dot":true} .hid a.js b.ts 
+"*.*" {"onlyFiles":false} a.js b.ts broken.js la.js 
+"*.*" {"absolute":true} ROOT/a.js ROOT/b.ts 
+"*.*" {"followSymlinks":true} a.js b.ts la.js 
+"*.*" {"dot":true,"onlyFiles":false} .dir .hid a.js b.ts broken.js la.js 
+"*.*" {"throwErrorOnBrokenSymlink":true} a.js b.ts 
+"**/*.*" {} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*.*" {"dot":true} .dir/x.js .hid a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*.*" {"onlyFiles":false} a.js b.ts broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*.*" {"absolute":true} ROOT/a.js ROOT/b.ts ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/b.ts ROOT/src/deep/c.js ROOT/src/deep/er/d.tsx ROOT/src/deep/er/node/z.js 
+"**/*.*" {"dot":true,"onlyFiles":false} .dir .dir/x.js .hid a.js b.ts broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+"**/*.*" {"throwErrorOnBrokenSymlink":true} a.js b.ts e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/b.ts src/deep/c.js src/deep/er/d.tsx src/deep/er/node/z.js 
+".*" {} .hid 
+".*" {"dot":true} .hid 
+".*" {"onlyFiles":false} .dir .hid 
+".*" {"absolute":true} ROOT/.hid 
+".*" {"followSymlinks":true} .hid 
+".*" {"dot":true,"onlyFiles":false} .dir .hid 
+".*" {"throwErrorOnBrokenSymlink":true} .hid 
+"**/.*" {} .hid src/.h.js 
+"**/.*" {"dot":true} .hid src/.h.js 
+"**/.*" {"onlyFiles":false} .dir .hid src/.h.js 
+"**/.*" {"absolute":true} ROOT/.hid ROOT/src/.h.js 
+"**/.*" {"dot":true,"onlyFiles":false} .dir .hid src/.h.js 
+"**/.*" {"throwErrorOnBrokenSymlink":true} .hid src/.h.js 
+"link/*" {} link/a.js link/b.ts 
+"link/*" {"dot":true} link/.h.js link/a.js link/b.ts 
+"link/*" {"onlyFiles":false} link/a.js link/b.ts link/deep link/up 
+"link/*" {"absolute":true} ROOT/link/a.js ROOT/link/b.ts 
+"link/*" {"followSymlinks":true} link/a.js link/b.ts 
+"link/*" {"dot":true,"onlyFiles":false} link/.h.js link/a.js link/b.ts link/deep link/up 
+"link/*" {"throwErrorOnBrokenSymlink":true} link/a.js link/b.ts 
+"link/**" {} link/a.js link/b.ts link/deep/c.js link/deep/er/d.tsx link/deep/er/node/z.js 
+"link/**" {"dot":true} link/.h.js link/a.js link/b.ts link/deep/c.js link/deep/er/d.tsx link/deep/er/node/z.js 
+"link/**" {"onlyFiles":false} link/a.js link/b.ts link/deep link/deep/c.js link/deep/er link/deep/er/d.tsx link/deep/er/node link/deep/er/node/z.js link/up 
+"link/**" {"absolute":true} ROOT/link/a.js ROOT/link/b.ts ROOT/link/deep/c.js ROOT/link/deep/er/d.tsx ROOT/link/deep/er/node/z.js 
+"link/**" {"dot":true,"onlyFiles":false} link/.h.js link/a.js link/b.ts link/deep link/deep/c.js link/deep/er link/deep/er/d.tsx link/deep/er/node link/deep/er/node/z.js link/up 
+"link/**" {"throwErrorOnBrokenSymlink":true} link/a.js link/b.ts link/deep/c.js link/deep/er/d.tsx link/deep/er/node/z.js 
+"e f/*" {} e f/g h.js 
+"e f/*" {"dot":true} e f/g h.js 
+"e f/*" {"onlyFiles":false} e f/g h.js 
+"e f/*" {"absolute":true} ROOT/e f/g h.js 
+"e f/*" {"followSymlinks":true} e f/g h.js 
+"e f/*" {"dot":true,"onlyFiles":false} e f/g h.js 
+"e f/*" {"throwErrorOnBrokenSymlink":true} e f/g h.js 
+"**/ü*" {} node/üñ.js 
+"**/ü*" {"dot":true} node/üñ.js 
+"**/ü*" {"onlyFiles":false} node/üñ.js 
+"**/ü*" {"absolute":true} ROOT/node/üñ.js 
+"**/ü*" {"dot":true,"onlyFiles":false} node/üñ.js 
+"**/ü*" {"throwErrorOnBrokenSymlink":true} node/üñ.js 
+"***" {} a.js b.ts 
+"***" {"dot":true} .hid a.js b.ts 
+"***" {"onlyFiles":false} a.js b.ts broken.js e f empty la.js lib link node src 
+"***" {"absolute":true} ROOT/a.js ROOT/b.ts 
+"***" {"dot":true,"onlyFiles":false} .dir .hid a.js b.ts broken.js e f empty la.js lib link node src 
+"***" {"throwErrorOnBrokenSymlink":true} a.js b.ts 
+"**/**/*.js" {} a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/**/*.js" {"dot":true} .dir/x.js a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/**/*.js" {"onlyFiles":false} a.js broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/**/*.js" {"absolute":true} ROOT/a.js ROOT/e f/g h.js ROOT/lib/index.js ROOT/lib/x.min.js ROOT/node/a[1].js ROOT/node/{b}.js ROOT/node/üñ.js ROOT/src/a.js ROOT/src/deep/c.js ROOT/src/deep/er/node/z.js 
+"**/**/*.js" {"dot":true,"onlyFiles":false} .dir/x.js a.js broken.js e f/g h.js la.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"**/**/*.js" {"throwErrorOnBrokenSymlink":true} a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"src//a.js" {} src/a.js 
+"src//a.js" {"dot":true} src/a.js 
+"src//a.js" {"onlyFiles":false} src/a.js 
+"src//a.js" {"absolute":true} ROOT/src/a.js 
+"src//a.js" {"followSymlinks":true} src/a.js 
+"src//a.js" {"dot":true,"onlyFiles":false} src/a.js 
+"src//a.js" {"throwErrorOnBrokenSymlink":true} src/a.js 
+"src/***" {} src/a.js src/b.ts 
+"src/***" {"dot":true} src/.h.js src/a.js src/b.ts 
+"src/***" {"onlyFiles":false} src/a.js src/b.ts src/deep src/up 
+"src/***" {"absolute":true} ROOT/src/a.js ROOT/src/b.ts 
+"src/***" {"dot":true,"onlyFiles":false} src/.h.js src/a.js src/b.ts src/deep src/up 
+"src/***" {"throwErrorOnBrokenSymlink":true} src/a.js src/b.ts 
+"*a*" {} a.js 
+"*a*" {"dot":true} a.js 
+"*a*" {"onlyFiles":false} a.js la.js 
+"*a*" {"absolute":true} ROOT/a.js 
+"*a*" {"followSymlinks":true} a.js la.js 
+"*a*" {"dot":true,"onlyFiles":false} a.js la.js 
+"*a*" {"throwErrorOnBrokenSymlink":true} a.js 
+"src/../a.js" {} src/../a.js 
+"src/../a.js" {"dot":true} src/../a.js 
+"src/../a.js" {"onlyFiles":false} src/../a.js 
+"src/../a.js" {"absolute":true} ROOT/a.js 
+"src/../a.js" {"followSymlinks":true} src/../a.js 
+"src/../a.js" {"dot":true,"onlyFiles":false} src/../a.js 
+"src/../a.js" {"throwErrorOnBrokenSymlink":true} src/../a.js 
+"**/up/*.js" {}  
+"**/up/*.js" {"dot":true}  
+"**/up/*.js" {"onlyFiles":false}  
+"**/up/*.js" {"absolute":true}  
+"**/up/*.js" {"dot":true,"onlyFiles":false}  
+"**/up/*.js" {"throwErrorOnBrokenSymlink":true}  
+"{src,lib}/**/*.js" {} lib/index.js lib/x.min.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"{src,lib}/**/*.js" {"dot":true} lib/index.js lib/x.min.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"{src,lib}/**/*.js" {"onlyFiles":false} lib/index.js lib/x.min.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"{src,lib}/**/*.js" {"absolute":true} ROOT/lib/index.js ROOT/lib/x.min.js ROOT/src/a.js ROOT/src/deep/c.js ROOT/src/deep/er/node/z.js 
+"{src,lib}/**/*.js" {"dot":true,"onlyFiles":false} lib/index.js lib/x.min.js src/.h.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"{src,lib}/**/*.js" {"throwErrorOnBrokenSymlink":true} lib/index.js lib/x.min.js src/a.js src/deep/c.js src/deep/er/node/z.js 
+"?.js" {} a.js 
+"?.js" {"dot":true} a.js 
+"?.js" {"onlyFiles":false} a.js 
+"?.js" {"absolute":true} ROOT/a.js 
+"?.js" {"followSymlinks":true} a.js 
+"?.js" {"dot":true,"onlyFiles":false} a.js 
+"?.js" {"throwErrorOnBrokenSymlink":true} a.js 
+"[ab].js" {} a.js 
+"[ab].js" {"dot":true} a.js 
+"[ab].js" {"onlyFiles":false} a.js 
+"[ab].js" {"absolute":true} ROOT/a.js 
+"[ab].js" {"followSymlinks":true} a.js 
+"[ab].js" {"dot":true,"onlyFiles":false} a.js 
+"[ab].js" {"throwErrorOnBrokenSymlink":true} a.js 
+"!a.js" {} b.ts 
+"!a.js" {"dot":true} .hid b.ts 
+"!a.js" {"onlyFiles":false} b.ts broken.js e f empty la.js lib link node src 
+"!a.js" {"absolute":true} ROOT/b.ts 
+"!a.js" {"followSymlinks":true} b.ts la.js 
+"!a.js" {"dot":true,"onlyFiles":false} .dir .hid b.ts broken.js e f empty la.js lib link node src 
+"!a.js" {"throwErrorOnBrokenSymlink":true} b.ts 
+"**/er/**/*.js" {} src/deep/er/node/z.js 
+"**/er/**/*.js" {"dot":true} src/deep/er/node/z.js 
+"**/er/**/*.js" {"onlyFiles":false} src/deep/er/node/z.js 
+"**/er/**/*.js" {"absolute":true} ROOT/src/deep/er/node/z.js 
+"**/er/**/*.js" {"dot":true,"onlyFiles":false} src/deep/er/node/z.js 
+"**/er/**/*.js" {"throwErrorOnBrokenSymlink":true} src/deep/er/node/z.js 
+"src/**/er/*" {} src/deep/er/d.tsx 
+"src/**/er/*" {"dot":true} src/deep/er/d.tsx 
+"src/**/er/*" {"onlyFiles":false} src/deep/er/d.tsx src/deep/er/node 
+"src/**/er/*" {"absolute":true} ROOT/src/deep/er/d.tsx 
+"src/**/er/*" {"dot":true,"onlyFiles":false} src/deep/er/d.tsx src/deep/er/node 
+"src/**/er/*" {"throwErrorOnBrokenSymlink":true} src/deep/er/d.tsx 
+"src/deep/er" {}  
+"src/deep/er" {"dot":true}  
+"src/deep/er" {"onlyFiles":false} src/deep/er 
+"src/deep/er" {"absolute":true}  
+"src/deep/er" {"followSymlinks":true}  
+"src/deep/er" {"dot":true,"onlyFiles":false} src/deep/er 
+"src/deep/er" {"throwErrorOnBrokenSymlink":true}  
+"**/er" {}  
+"**/er" {"dot":true}  
+"**/er" {"onlyFiles":false} src/deep/er 
+"**/er" {"absolute":true}  
+"**/er" {"dot":true,"onlyFiles":false} src/deep/er 
+"**/er" {"throwErrorOnBrokenSymlink":true}  
+"ROOT/nonexist" *.js scanSync throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" *.js scan throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" **/*.js scanSync throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" **/*.js scan throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" a.js scanSync throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" a.js scan throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" * scanSync throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/nonexist" * scan throws Error ENOENT ENOENT: no such file or directory, open 'ROOT/nonexist' open
+"ROOT/a.js" *.js scanSync throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" *.js scan throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" **/*.js scanSync throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" **/*.js scan throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" a.js scanSync throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" a.js scan throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" * scanSync throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"ROOT/a.js" * scan throws Error ENOTDIR ENOTDIR: not a directory, open 'ROOT/a.js' open
+"." *.js scanSync a.js
+"." *.js scan a.js
+"." **/*.js scanSync a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"." **/*.js scan a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"." a.js scanSync a.js
+"." a.js scan a.js
+"." * scanSync a.js b.ts
+"." * scan a.js b.ts
+"ROOT/" *.js scanSync a.js
+"ROOT/" *.js scan a.js
+"ROOT/" **/*.js scanSync a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"ROOT/" **/*.js scan a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"ROOT/" a.js scanSync a.js
+"ROOT/" a.js scan a.js
+"ROOT/" * scanSync a.js b.ts
+"ROOT/" * scan a.js b.ts
+"" *.js scanSync a.js
+"" *.js scan a.js
+"" **/*.js scanSync a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"" **/*.js scan a.js e f/g h.js lib/index.js lib/x.min.js node/a[1].js node/{b}.js node/üñ.js src/a.js src/deep/c.js src/deep/er/node/z.js
+"" a.js scanSync a.js
+"" a.js scan a.js
+"" * scanSync a.js b.ts
+"" * scan a.js b.ts
+a.js a.js index.js,x.min.js
+"../*" {} ../side.js
+"../*" {"onlyFiles":false} ../in ../sib ../side.js
+"../*" {"dot":true} ../side.js
+"../*" {"absolute":true} TOP/side.js
+"../*" {"followSymlinks":true} ../side.js
+"../*" {"followSymlinks":true,"onlyFiles":false} ../in ../sib ../side.js
+"../*/*.js" {} ../in/a.js ../sib/z.js
+"../*/*.js" {"onlyFiles":false} ../in/a.js ../in/broken.js ../in/la.js ../sib/z.js
+"../*/*.js" {"dot":true} ../in/a.js ../sib/z.js
+"../*/*.js" {"absolute":true} ROOT/a.js TOP/sib/z.js
+"../*/*.js" {"followSymlinks":true} ../in/a.js ../in/la.js ../sib/z.js
+"../*/*.js" {"followSymlinks":true,"onlyFiles":false} ../in/a.js ../in/broken.js ../in/la.js ../sib/z.js
+"../in/*.js" {} ../in/a.js
+"../in/*.js" {"onlyFiles":false} ../in/a.js ../in/broken.js ../in/la.js
+"../in/*.js" {"dot":true} ../in/a.js
+"../in/*.js" {"absolute":true} ROOT/a.js
+"../in/*.js" {"followSymlinks":true} ../in/a.js ../in/la.js
+"../in/*.js" {"followSymlinks":true,"onlyFiles":false} ../in/a.js ../in/broken.js ../in/la.js
+"ROOT/*.js" {} ROOT/a.js
+"ROOT/*.js" {"onlyFiles":false} ROOT/a.js ROOT/broken.js ROOT/la.js
+"ROOT/*.js" {"dot":true} ROOT/a.js
+"ROOT/*.js" {"absolute":true} ROOT/a.js
+"ROOT/*.js" {"followSymlinks":true} ROOT/a.js ROOT/la.js
+"ROOT/*.js" {"followSymlinks":true,"onlyFiles":false} ROOT/a.js ROOT/broken.js ROOT/la.js
+"ROOT/src/a.js" {} 
+"ROOT/src/a.js" {"onlyFiles":false} 
+"ROOT/src/a.js" {"dot":true} 
+"ROOT/src/a.js" {"absolute":true} 
+"ROOT/src/a.js" {"followSymlinks":true} 
+"ROOT/src/a.js" {"followSymlinks":true,"onlyFiles":false} 
+"ROOT/src/*" {} ROOT/src/a.js
+"ROOT/src/*" {"onlyFiles":false} ROOT/src/a.js ROOT/src/deep
+"ROOT/src/*" {"dot":true} ROOT/src/a.js
+"ROOT/src/*" {"absolute":true} ROOT/src/a.js
+"ROOT/src/*" {"followSymlinks":true} ROOT/src/a.js
+"ROOT/src/*" {"followSymlinks":true,"onlyFiles":false} ROOT/src/a.js ROOT/src/deep
+"./src/../*.js" {} ./src/../a.js
+"./src/../*.js" {"onlyFiles":false} ./src/../a.js ./src/../broken.js ./src/../la.js
+"./src/../*.js" {"dot":true} ./src/../a.js
+"./src/../*.js" {"absolute":true} ROOT/a.js
+"./src/../*.js" {"followSymlinks":true} ./src/../a.js ./src/../la.js
+"./src/../*.js" {"followSymlinks":true,"onlyFiles":false} ./src/../a.js ./src/../broken.js ./src/../la.js
+"./" {} 
+"./" {"onlyFiles":false} .
+"./" {"dot":true} 
+"./" {"absolute":true} 
+"./" {"followSymlinks":true} 
+"./" {"followSymlinks":true,"onlyFiles":false} .
+"." {} 
+"." {"onlyFiles":false} 
+"." {"dot":true} 
+"." {"absolute":true} 
+"." {"followSymlinks":true} 
+"." {"followSymlinks":true,"onlyFiles":false} 
+".." {} 
+".." {"onlyFiles":false} 
+".." {"dot":true} 
+".." {"absolute":true} 
+".." {"followSymlinks":true} 
+".." {"followSymlinks":true,"onlyFiles":false} 
+"../" {} 
+"../" {"onlyFiles":false} ..
+"../" {"dot":true} 
+"../" {"absolute":true} 
+"../" {"followSymlinks":true} 
+"../" {"followSymlinks":true,"onlyFiles":false} ..
+"./." {} 
+"./." {"onlyFiles":false} 
+"./." {"dot":true} 
+"./." {"absolute":true} 
+"./." {"followSymlinks":true} 
+"./." {"followSymlinks":true,"onlyFiles":false} 
+".dir/*" {} .dir/x.js
+".dir/*" {"onlyFiles":false} .dir/x.js
+".dir/*" {"dot":true} .dir/.y.js .dir/x.js
+".dir/*" {"absolute":true} ROOT/.dir/x.js
+".dir/*" {"followSymlinks":true} .dir/x.js
+".dir/*" {"followSymlinks":true,"onlyFiles":false} .dir/x.js
+".dir/x.js" {} .dir/x.js
+".dir/x.js" {"onlyFiles":false} .dir/x.js
+".dir/x.js" {"dot":true} .dir/x.js
+".dir/x.js" {"absolute":true} ROOT/.dir/x.js
+".dir/x.js" {"followSymlinks":true} .dir/x.js
+".dir/x.js" {"followSymlinks":true,"onlyFiles":false} .dir/x.js
+".hid" {} .hid
+".hid" {"onlyFiles":false} .hid
+".hid" {"dot":true} .hid
+".hid" {"absolute":true} ROOT/.hid
+".hid" {"followSymlinks":true} .hid
+".hid" {"followSymlinks":true,"onlyFiles":false} .hid
+"./.hid" {} ./.hid
+"./.hid" {"onlyFiles":false} ./.hid
+"./.hid" {"dot":true} ./.hid
+"./.hid" {"absolute":true} ROOT/.hid
+"./.hid" {"followSymlinks":true} ./.hid
+"./.hid" {"followSymlinks":true,"onlyFiles":false} ./.hid
+".*" {} .hid
+".*" {"onlyFiles":false} .dir .hid
+".*" {"dot":true} .hid
+".*" {"absolute":true} ROOT/.hid
+".*" {"followSymlinks":true} .hid
+".*" {"followSymlinks":true,"onlyFiles":false} .dir .hid
+"**/.*" {} .hid
+"**/.*" {"onlyFiles":false} .dir .hid src/.h
+"**/.*" {"dot":true} .dir/.y.js .hid
+"**/.*" {"absolute":true} ROOT/.hid
+".*/*" {} .dir/x.js
+".*/*" {"onlyFiles":false} .dir/x.js
+".*/*" {"dot":true} .dir/.y.js .dir/x.js
+".*/*" {"absolute":true} ROOT/.dir/x.js
+".*/*" {"followSymlinks":true} .dir/x.js
+".*/*" {"followSymlinks":true,"onlyFiles":false} .dir/x.js
+".dir/**" {} .dir/x.js
+".dir/**" {"onlyFiles":false} .dir/x.js
+".dir/**" {"dot":true} .dir/.y.js .dir/x.js
+".dir/**" {"absolute":true} ROOT/.dir/x.js
+"src/.h/*" {} src/.h/q.js
+"src/.h/*" {"onlyFiles":false} src/.h/q.js
+"src/.h/*" {"dot":true} src/.h/q.js
+"src/.h/*" {"absolute":true} ROOT/src/.h/q.js
+"src/.h/*" {"followSymlinks":true} src/.h/q.js
+"src/.h/*" {"followSymlinks":true,"onlyFiles":false} src/.h/q.js
+"src/**/.h/*" {} src/.h/q.js
+"src/**/.h/*" {"onlyFiles":false} src/.h/q.js
+"src/**/.h/*" {"dot":true} src/.h/q.js
+"src/**/.h/*" {"absolute":true} ROOT/src/.h/q.js
+"*" {} a.js
+"*" {"onlyFiles":false} a.js broken.js la.js link src
+"*" {"dot":true} .hid a.js
+"*" {"absolute":true} ROOT/a.js
+"*" {"followSymlinks":true} a.js la.js
+"*" {"followSymlinks":true,"onlyFiles":false} a.js broken.js la.js link src
+"broken.js" {} 
+"broken.js" {"onlyFiles":false} 
+"broken.js" {"dot":true} 
+"broken.js" {"absolute":true} 
+"broken.js" {"followSymlinks":true} 
+"broken.js" {"followSymlinks":true,"onlyFiles":false} 
+"la.js" {} la.js
+"la.js" {"onlyFiles":false} la.js
+"la.js" {"dot":true} la.js
+"la.js" {"absolute":true} ROOT/la.js
+"la.js" {"followSymlinks":true} la.js
+"la.js" {"followSymlinks":true,"onlyFiles":false} la.js
+"link" {} 
+"link" {"onlyFiles":false} link
+"link" {"dot":true} 
+"link" {"absolute":true} 
+"link" {"followSymlinks":true} 
+"link" {"followSymlinks":true,"onlyFiles":false} link
+"link/" {} 
+"link/" {"onlyFiles":false} link
+"link/" {"dot":true} 
+"link/" {"absolute":true} 
+"link/" {"followSymlinks":true} 
+"link/" {"followSymlinks":true,"onlyFiles":false} link
+"*/deep/*" {} src/deep/c.js
+"*/deep/*" {"onlyFiles":false} src/deep/c.js src/deep/up
+"*/deep/*" {"dot":true} src/deep/c.js
+"*/deep/*" {"absolute":true} ROOT/src/deep/c.js
+"*/deep/*" {"followSymlinks":true} link/deep/c.js src/deep/c.js
+"*/deep/*" {"followSymlinks":true,"onlyFiles":false} link/deep/c.js link/deep/up src/deep/c.js src/deep/up
+"link/deep/*" {} link/deep/c.js
+"link/deep/*" {"onlyFiles":false} link/deep/c.js link/deep/up
+"link/deep/*" {"dot":true} link/deep/c.js
+"link/deep/*" {"absolute":true} ROOT/link/deep/c.js
+"link/deep/*" {"followSymlinks":true} link/deep/c.js
+"link/deep/*" {"followSymlinks":true,"onlyFiles":false} link/deep/c.js link/deep/up
+"./**/*.js" {} ./a.js ./src/a.js ./src/deep/c.js
+"./**/*.js" {"onlyFiles":false} ./a.js ./broken.js ./la.js ./src/a.js ./src/deep/c.js
+"./**/*.js" {"dot":true} ./.dir/.y.js ./.dir/x.js ./a.js ./src/.h/q.js ./src/a.js ./src/deep/c.js
+"./**/*.js" {"absolute":true} ROOT/a.js ROOT/src/a.js ROOT/src/deep/c.js
+"./**" {} ./a.js ./src/a.js ./src/deep/c.js
+"./**" {"onlyFiles":false} ./a.js ./broken.js ./la.js ./link ./src ./src/a.js ./src/deep ./src/deep/c.js ./src/deep/up
+"./**" {"dot":true} ./.dir/.y.js ./.dir/x.js ./.hid ./a.js ./src/.h/q.js ./src/a.js ./src/deep/c.js
+"./**" {"absolute":true} ROOT/a.js ROOT/src/a.js ROOT/src/deep/c.js
+"src/./a.js" {} src/./a.js
+"src/./a.js" {"onlyFiles":false} src/./a.js
+"src/./a.js" {"dot":true} src/./a.js
+"src/./a.js" {"absolute":true} ROOT/src/a.js
+"src/./a.js" {"followSymlinks":true} src/./a.js
+"src/./a.js" {"followSymlinks":true,"onlyFiles":false} src/./a.js
+"src/deep/../*.js" {} src/deep/../a.js
+"src/deep/../*.js" {"onlyFiles":false} src/deep/../a.js
+"src/deep/../*.js" {"dot":true} src/deep/../a.js
+"src/deep/../*.js" {"absolute":true} ROOT/src/a.js
+"src/deep/../*.js" {"followSymlinks":true} src/deep/../a.js
+"src/deep/../*.js" {"followSymlinks":true,"onlyFiles":false} src/deep/../a.js
+"{.,src}/*.js" {} src/a.js
+"{.,src}/*.js" {"onlyFiles":false} src/a.js
+"{.,src}/*.js" {"dot":true} src/a.js
+"{.,src}/*.js" {"absolute":true} ROOT/src/a.js
+"{.,src}/*.js" {"followSymlinks":true} src/a.js
+"{.,src}/*.js" {"followSymlinks":true,"onlyFiles":false} src/a.js
+"src/deep/" {} 
+"src/deep/" {"onlyFiles":false} src/deep
+"src/deep/" {"dot":true} 
+"src/deep/" {"absolute":true} 
+"src/deep/" {"followSymlinks":true} 
+"src/deep/" {"followSymlinks":true,"onlyFiles":false} src/deep
+"//a.js" {} 
+"//a.js" {"onlyFiles":false} 
+"//a.js" {"dot":true} 
+"//a.js" {"absolute":true} 
+"//a.js" {"followSymlinks":true} 
+"//a.js" {"followSymlinks":true,"onlyFiles":false} 
+"a.js/" {} a.js
+"a.js/" {"onlyFiles":false} a.js
+"a.js/" {"dot":true} a.js
+"a.js/" {"absolute":true} ROOT/a.js
+"a.js/" {"followSymlinks":true} a.js
+"a.js/" {"followSymlinks":true,"onlyFiles":false} a.js
+"./a.js/" {} ./a.js
+"./a.js/" {"onlyFiles":false} ./a.js
+"./a.js/" {"dot":true} ./a.js
+"./a.js/" {"absolute":true} ROOT/a.js
+"./a.js/" {"followSymlinks":true} ./a.js
+"./a.js/" {"followSymlinks":true,"onlyFiles":false} ./a.js
+TOP/a/b/c/d/e
+TOP/a/b/c/d/e
+TOP/a/b/c/d/e/f (deleted)
+TOP/a/b/c/d/e/f (deleted)
+TOP/a/b/c/d/e
+TOP/a/b/c/d/e
+ELOOP
+ELOOP
+ENOENT
+ENOENT
+ENOTDIR
+ENOTDIR
+exit 0
