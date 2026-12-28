@@ -20,7 +20,7 @@ namespace pechka {
 namespace {
 
 constexpr unsigned kWindow = 32768, kLeastMatch = 4, kMaxMatch = 258;
-constexpr unsigned kMostRowBits = 13;
+constexpr unsigned kRowBits = 13, kLongRowBits = 15;  // the tables' sizes, and those for the levels that look longest
 constexpr std::size_t kAtOnce = 512;       // the places that are hashed at once
 constexpr std::size_t kRound = 65536;       // the places of a search: the data, and what a match can reach before it
 constexpr std::size_t kGroup = 16384;       // the most data of one group, whose sequences are in the same block
@@ -365,7 +365,7 @@ struct Group
 /// What one call works with.
 struct Deflater
 {
-    alignas(64) std::uint32_t rows[2][std::size_t(1) << kMostRowBits];  ///< the last place of each hash: of four bytes, and of ten
+    alignas(64) std::uint32_t rows[2][std::size_t(1) << kLongRowBits];  ///< the last place of each hash: of four bytes, and of fourteen
     alignas(64) std::uint32_t before[kRound + 16];                      ///< for each place, what its two rows had
     Match found[kRound / kLeastMatch + kMostParts];
     Sequence sequences[kBatch / kLeastMatch + kMostGroups];
@@ -380,20 +380,21 @@ struct Deflater
     std::uint32_t worth;  ///< what a match of the next round must save
 
     void enter(std::size_t from, std::size_t size) noexcept;
-    void slide(std::size_t by) noexcept;
-    void round(std::size_t from, std::size_t size, bool last) noexcept;
+    void slide(std::size_t by, bool chains) noexcept;
+    template <class Finder>
+    void round(std::size_t from, std::size_t size, bool last, Finder finder) noexcept;
     void blocks(Bits& bits, const std::uint8_t* data, bool last) noexcept;
-    void run(std::string_view given, std::string_view window, bool last, std::string& made);
+    void run(std::string_view given, std::string_view window, bool last, std::string& made, unsigned looks);
 };
 
-/// The hashes of the four bytes (`out`) and of the ten (`longs`) at each of the first `n` places, `n` rounded up to 16.
+/// The hashes of the four bytes (`out`) and of the fourteen (`longs`) at each of the first `n` places, `n` rounded up to 16.
 void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, std::size_t n, unsigned bits) noexcept
 {
     static constexpr std::uint8_t kLow[16] = {0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6};
     const uint8x16_t low = vld1q_u8(kLow), high = vaddq_u8(low, vdupq_n_u8(4));
     const uint32x4_t factor = vdupq_n_u32(0x9E3779B1u);
     const int16x8_t down = vdupq_n_s16(std::int16_t(int(bits) - 16));
-    for (std::size_t i = 0; i < n + 16; i += 8) {
+    for (std::size_t i = 0; i < n + 24; i += 8) {
         const uint8x16_t v = vld1q_u8(p + i);
         const uint32x4_t x = vmulq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(v, low)), factor);
         const uint32x4_t y = vmulq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(v, high)), factor);
@@ -401,7 +402,8 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
     }
     const auto longer = [&](std::size_t i) {
         const uint16x8_t h = vmlaq_n_u16(vld1q_u16(out + i), vld1q_u16(out + i + 4), 0x9E37);
-        return vshlq_u16(vmlaq_n_u16(h, vld1q_u16(out + i + 6), 0xC2B3), down);
+        const uint16x8_t l = vmlaq_n_u16(vld1q_u16(out + i + 7), vld1q_u16(out + i + 10), 0x9E37);
+        return vshlq_u16(vmlaq_n_u16(h, l, 0xC2B3), down);
     };
     for (std::size_t i = 0; i < n; i += 16) {
         const uint16x8_t x = longer(i), y = longer(i + 8);
@@ -416,13 +418,15 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
 /// What a match saves, in bits about: four for each byte, less those that its distance less one takes above its highest one.
 /// One that saves less is none, and one must save more where the literals take fewer bits than text's (the rows of a picture):
 /// `kWorthLess` for each bit below `kLiteral`.
-constexpr std::uint32_t kWorth = 20, kMostWorth = 48;
-constexpr float kLiteral = 4.5f, kWorthLess = 16;
+constexpr std::uint32_t kWorth = 17, kMostWorth = 24;
+constexpr float kLiteral = 4.5f, kWorthLess = 8;
 
 /// The best match that begins at one of `kLooks` places from `at` on, of the two candidates that each of them has in `places`:
 /// what it is worth, how many places follow the one where it begins and its length (32: that or more), and the complement of its
-/// distance less one, in 8, 2, 6 and 16 bits. Of two as good the earlier and then the nearer one is the greater number.
-[[gnu::always_inline]] inline std::uint32_t search(const std::uint8_t* data, std::size_t at, const std::uint16_t* places) noexcept
+/// distance less one, in 8, 2, 6 and 16 bits. Of two as good the earlier and then the nearer one is the greater number. 0: none is
+/// worth `least`. `LastWaits`: one at the last of the places is taken when there is no other only.
+template <bool LastWaits>
+[[gnu::always_inline]] inline std::uint32_t search(const std::uint8_t* data, std::size_t at, const std::uint16_t* places, std::uint32_t least) noexcept
 {
     static constexpr std::uint8_t kIndex[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     static constexpr std::uint16_t kPlace[8] = {0, 0, 1, 1, 2, 2, 3, 3}, kFollow[8] = {3 << 6, 3 << 6, 2 << 6, 2 << 6, 1 << 6, 1 << 6, 0, 0};
@@ -441,9 +445,13 @@ constexpr float kLiteral = 4.5f, kWorthLess = 16;
     const uint16x8_t length = vaddl_u8(first, vand_u8(more, vceq_u8(first, vdup_n_u8(16))));
     // (A place that is none is 0: too far, or as good as any other.)
     const uint16x8_t away = vsubq_u16(vaddq_u16(vdupq_n_u16(std::uint16_t(at - 1)), vld1q_u16(kPlace)), vld1q_u16(places));
-    const uint16x8_t worth = vsliq_n_u16(vorrq_u16(length, vld1q_u16(kFollow)), vaddq_u16(vclzq_u16(away), vshlq_n_u16(length, 2)), 8);
+    // (16 and 4 times 32 at most: there is room for what the places before the last one have more.)
+    static constexpr std::uint16_t kSure[8] = {100, 100, 100, 100, 100, 100, 0, 0};
+    const uint16x8_t worth = vaddq_u16(vclzq_u16(away), vshlq_n_u16(length, 2));
+    const uint16x8_t rank = vsliq_n_u16(vorrq_u16(length, vld1q_u16(kFollow)), LastWaits ? vaddq_u16(worth, vld1q_u16(kSure)) : worth, 8);
     const uint16x8_t near = vcltq_u16(away, vdupq_n_u16(std::uint16_t(std::min<std::size_t>(at, kWindow))));
-    const uint16x8_t good = vandq_u16(worth, vandq_u16(near, vcgeq_u16(length, vdupq_n_u16(kLeastMatch))));
+    const uint16x8_t enough = vandq_u16(vcgeq_u16(length, vdupq_n_u16(kLeastMatch)), vcgeq_u16(worth, vdupq_n_u16(std::uint16_t(least))));
+    const uint16x8_t good = vandq_u16(rank, vandq_u16(near, enough));
     const uint16x8_t below = vmvnq_u16(away);
     return vmaxvq_u32(vmaxq_u32(vreinterpretq_u32_u16(vzip1q_u16(below, good)), vreinterpretq_u32_u16(vzip2q_u16(below, good))));
 }
@@ -455,12 +463,12 @@ constexpr float kLiteral = 4.5f, kWorthLess = 16;
     return a;
 }
 
-/// Of the candidates of the places from `at` on the longest match above `m.length`, 32 or more.
-[[gnu::noinline]] Match longest(const std::uint8_t* data, std::uint32_t at, const std::uint16_t* places, Match m) noexcept
+/// Of the candidates of the places from `at` on, eight in each of the `rows`, the longest match above `m.length`, 32 or more.
+[[gnu::noinline]] Match longest(const std::uint8_t* data, std::uint32_t at, const std::uint16_t* places, unsigned rows, Match m) noexcept
 {
     m.length = std::uint16_t(matchLength(data + m.at, data + m.at - m.away - 1, kMaxMatch));
-    for (unsigned k = 0; k < 2 * kLooks; ++k) {
-        const std::uint32_t here = at + k / 2, away = here - places[k] - 1;
+    for (unsigned k = 0; k < 2 * kLooks * rows && m.length < kMaxMatch; ++k) {
+        const std::uint32_t here = at + k / 2 % kLooks, away = here - places[k] - 1;
         // (What does not go on where the longest one so far ends is shorter.)
         if (away >= kWindow || load64(data + places[k] + m.length - 7) != load64(data + here + m.length - 7))
             continue;
@@ -470,21 +478,60 @@ constexpr float kLiteral = 4.5f, kWorthLess = 16;
     return m;
 }
 
-/// Looks for a match at the next places of a part. It goes on after the match, or without one after the places.
-[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint32_t* before, std::uint32_t worth, Part& part) noexcept
+/// The candidates of a place are the last ones of its two rows.
+struct Nearest
 {
-    const auto* const places = reinterpret_cast<const std::uint16_t*>(before + part.at);
-    const std::uint32_t best = search(data, part.at, places);
-    const bool some = best >> 24 >= worth;
+    static constexpr std::size_t kParts = pechka::kParts;
+    static constexpr std::uint32_t kLastSure = kLooks - 2;  ///< a short match after that place waits for a look at the places after it
+    const std::uint32_t* before;
+
+    const std::uint16_t* places(std::uint32_t at) const noexcept { return reinterpret_cast<const std::uint16_t*>(before + at); }
+    [[gnu::always_inline]] std::uint32_t best(const std::uint8_t* data, std::uint32_t at, std::uint32_t least) noexcept { return search<false>(data, at, places(at), least); }
+    [[gnu::always_inline]] Match longest(const std::uint8_t* data, std::uint32_t at, Match m) noexcept { return pechka::longest(data, at, places(at), 1, m); }
+};
+
+/// The candidates of a place are the last ones of its two rows, those that were the last ones there, and so on, `looks` times two.
+struct Chained
+{
+    static constexpr std::size_t kParts = 1;  ///< (enough to do in one)
+    static constexpr std::uint32_t kLastSure = 0;
+    static constexpr unsigned kMostLooks = 8;
+    const std::uint32_t* before;
+    unsigned looks;
+    std::uint16_t places[2 * kLooks * kMostLooks] = {};
+
+    [[gnu::always_inline]] std::uint32_t best(const std::uint8_t* data, std::uint32_t at, std::uint32_t least) noexcept
+    {
+        std::memcpy(places, before + at, 16);
+        std::uint32_t most = search<true>(data, at, places, least);
+        for (std::uint16_t *row = places, *const end = places + 2 * kLooks * (looks - 1); row != end; row += 2 * kLooks) {
+            std::uint16_t* const next = row + 2 * kLooks;
+            for (unsigned k = 0; k < 2 * kLooks; k += 2) {
+                next[k] = std::uint16_t(before[row[k]]);
+                next[k + 1] = std::uint16_t(before[row[k + 1]] >> 16);
+            }
+            most = std::max(most, search<true>(data, at, next, least));
+        }
+        return most;
+    }
+    [[gnu::always_inline]] Match longest(const std::uint8_t* data, std::uint32_t at, Match m) noexcept { return pechka::longest(data, at, places, looks, m); }
+};
+
+/// Looks for a match at the next places of a part. It goes on after the match, or without one after the places.
+template <class Finder>
+[[gnu::always_inline]] inline void step(const std::uint8_t* data, Finder& finder, std::uint32_t worth, Part& part) noexcept
+{
+    const std::uint32_t best = finder.best(data, part.at, worth);
+    const bool some = best != 0;
     // (Where nothing is found for long, it looks at fewer places.)
     const std::uint32_t on = part.at + std::uint32_t(kLooks) + (part.at - part.done >> 5);
     Match m = {part.at + 3 - (best >> 22 & 3), std::uint16_t(best >> 16 & 63), std::uint16_t(~best)};
     if (m.length == kLong) [[unlikely]]
-        m = longest(data, part.at, places, m);
+        m = finder.longest(data, part.at, m);
     m.length = std::uint16_t(std::min<std::uint32_t>(m.length, part.end - m.at));
     std::memcpy(part.next, &m, sizeof m);
-    // (A short one that begins at the last of the places waits for a look at those after it.)
-    const bool wait = some & (m.at - part.at == kLooks - 1) & (m.length < 16);
+    // (A short one that begins late waits for a look at the places after it.)
+    const bool wait = some & (m.at - part.at > Finder::kLastSure) & (m.length < kLong);
     part.next += some & !wait;
     part.done = pick(some & !wait, m.at + m.length, part.done);
     part.at = pick(some, pick(wait, m.at, m.at + m.length), on);
@@ -723,12 +770,27 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
 void Deflater::enter(std::size_t from, std::size_t size) noexcept
 {
     alignas(64) std::uint16_t hashes[kAtOnce + 64], longs[kAtOnce + 16];
-    for (const std::size_t end = from + size; from < end; from += kAtOnce) {
-        const std::size_t n = std::min(end - from, kAtOnce);
-        hashAll(copy + kBefore + from, hashes, longs, n, rowBits);
+    const std::uint8_t* const data = copy + kBefore;
+    constexpr std::size_t kFlat = 64, kRest = 16;
+    for (const std::size_t end = from + size; from < end;) {
+        std::size_t n = std::min(end - from, kAtOnce);
+        // Where a byte repeats for long, as in the rows of icons, the last place with the same bytes is the one before.
+        for (std::size_t i = from == 0 ? kFlat / 2 : 0; i + kFlat <= n; i += kFlat / 2) {
+            if (load64(data + from + i) != load64(data + from + i - 1) || std::memcmp(data + from + i, data + from + i - 1, kFlat) != 0)
+                continue;
+            if (i != 0) {
+                n = i;
+                break;
+            }
+            const std::size_t to = from + matchLength(data + from, data + from - 1, end - from) - kRest;
+            for (; from < to; ++from)
+                before[from] = std::uint32_t(from - 1) * 0x10001;
+            n = std::min(end - from, kAtOnce);
+        }
+        hashAll(data + from, hashes, longs, n, rowBits);
         std::memset(hashes + n, 0, 6);
         std::memset(longs + n, 0, 6);  // (the places are taken by fours)
-        // Few stores, and none of two bytes, which takes longer. That is also why only every other place goes into the table of ten.
+        // Few stores, and none of two bytes, which takes longer. That is also why only every other place goes into the table of fourteen.
         for (std::size_t i = 0; i < n; i += 4) {
             const std::uint64_t h = load64(reinterpret_cast<const std::uint8_t*>(hashes + i)), l = load64(reinterpret_cast<const std::uint8_t*>(longs + i));
             const auto last = [&](unsigned k) { return std::uint64_t(std::exchange(rows[0][h >> 16 * k & 0xFFFF], std::uint32_t(from + i + k))); };
@@ -738,13 +800,21 @@ void Deflater::enter(std::size_t from, std::size_t size) noexcept
                                           c | g << 16 | d << 32 | std::uint64_t(rows[1][l >> 48]) << 48};
             std::memcpy(before + from + i, two, 16);
         }
+        from += n;
     }
 }
 
 /// The last places of a round, as many as a match can reach, become the first ones of the next round: they move down by so many.
-void Deflater::slide(std::size_t by) noexcept
+/// `chains`: also what came before them is wanted again.
+void Deflater::slide(std::size_t by, bool chains) noexcept
 {
     std::memmove(copy + kBefore, copy + kBefore + by, kWindow);
+    if (chains) {
+        const uint16x8_t less = vdupq_n_u16(std::uint16_t(by));
+        auto* const to = reinterpret_cast<std::uint16_t*>(before);
+        for (std::size_t i = 0; i < 2 * kWindow; i += 8)
+            vst1q_u16(to + i, vqsubq_u16(vld1q_u16(to + 2 * by + i), less));
+    }
     const uint32x4_t less = vdupq_n_u32(std::uint32_t(by));
     for (auto& table : rows)
         for (std::size_t i = 0; i < std::size_t(1) << rowBits; i += 4)
@@ -752,22 +822,23 @@ void Deflater::slide(std::size_t by) noexcept
 }
 
 /// Makes the sequences of `size` bytes from `from` on, which are in the rows. `last`: there is no other round.
-void Deflater::round(std::size_t from, std::size_t size, bool last) noexcept
+template <class Finder>
+void Deflater::round(std::size_t from, std::size_t size, bool last, Finder finder) noexcept
 {
     const std::uint8_t* const data = copy + kBefore;
     const std::uint32_t least = worth;
     const std::size_t count = (size + kGroup - 1) / kGroup;
-    const std::size_t each = size < 128 ? 1 : kParts, parts = count * each, room = std::size(found) / parts;
+    const std::size_t each = size < 128 ? 1 : Finder::kParts, parts = count * each, room = std::size(found) / parts;
     const auto partAt = [&](std::size_t k) { return std::uint32_t(from + (k == parts ? size : size / parts * k)); };
     Part part[kMostParts];
     for (std::size_t k = 0; k < parts; ++k)
         part[k] = {partAt(k), std::max(partAt(k + 1), std::uint32_t(kTail)) - std::uint32_t(kTail), partAt(k + 1), partAt(k), found + k * room, found + k * room};
     // (The processor searches in one part while it waits for another. One that is done gives its place to the next one.)
-    if (parts > 1) {
+    if (parts >= 4) {
         unsigned which[4] = {0, 1, 2, 3}, next = 4;
         Part a = part[0], b = part[1], c = part[2], d = part[3];
         const auto goesOn = [&](Part& p, unsigned& k) __attribute__((always_inline)) {
-            step(data, before, least, p);
+            step(data, finder, least, p);
             if (p.at < p.stop) [[likely]]
                 return true;
             part[k] = p;
@@ -788,7 +859,7 @@ void Deflater::round(std::size_t from, std::size_t size, bool last) noexcept
         more = false;
         for (std::size_t k = 0; k < parts; ++k)
             if (part[k].at < part[k].stop) {
-                step(data, before, least, part[k]);
+                step(data, finder, least, part[k]);
                 more = true;
             }
     }
@@ -831,11 +902,11 @@ void Deflater::blocks(Bits& bits, const std::uint8_t* data, bool last) noexcept
     groupCount = 0;
 }
 
-void Deflater::run(std::string_view given, std::string_view window, bool last, std::string& made)
+void Deflater::run(std::string_view given, std::string_view window, bool last, std::string& made, unsigned looks)
 {
     const auto* data = reinterpret_cast<const std::uint8_t*>(given.data());
     std::size_t used = std::min<std::size_t>(window.size(), kWindow);
-    rowBits = std::min(kMostRowBits, unsigned(std::bit_width(given.size() + used)));
+    rowBits = std::min(looks > 2 ? kLongRowBits : kRowBits, unsigned(std::bit_width(given.size() + used)));
     std::memset(rows[0], 0, sizeof(std::uint32_t) << rowBits);
     std::memset(rows[1], 0, sizeof(std::uint32_t) << rowBits);
     to = sequences;
@@ -848,6 +919,7 @@ void Deflater::run(std::string_view given, std::string_view window, bool last, s
     Bits bits{out};
     const std::uint8_t* from = data;  // what is not written yet
     std::size_t entered = 0;
+    unsigned now = looks == kAsPacked ? 2 : looks;
     for (const std::uint8_t* const end = data + given.size();;) {
         const std::size_t n = std::min<std::size_t>(end - data, (kRound - used) / kGroup * kGroup);
         std::memcpy(room + used, data, n);
@@ -855,7 +927,14 @@ void Deflater::run(std::string_view given, std::string_view window, bool last, s
         enter(entered, used + n - entered);
         data += n;
         const bool whole = data == end;
-        round(used, n, whole);
+        const Sequence* const first = to;
+        const std::uint8_t* const firstLiteral = lits;
+        now > 1 ? round(used, n, whole, Chained{before, now}) : round(used, n, whole, Nearest{before});
+        if (looks == kAsPacked) {
+            // (Three bytes a match, about. A second look finds more in the rows of icons, and costs much in those of photos.)
+            const std::size_t packed = std::size_t(to - first) * 3 + std::size_t(lits - firstLiteral);
+            now = packed * 8 < n ? 2 : 1;
+        }
         if (whole || groupCount + kWindow / kGroup > kMostGroups) {
             blocks(bits, from, whole && last);
             from = data;
@@ -873,21 +952,21 @@ void Deflater::run(std::string_view given, std::string_view window, bool last, s
         }
         if (whole)
             return;
-        slide(used + n - kWindow);
+        slide(used + n - kWindow, now > 1);
         entered = used = kWindow;
     }
 }
 
 }  // namespace
 
-bool deflate(std::string_view data, std::string_view window, bool last, std::string& out)
+bool deflate(std::string_view data, std::string_view window, bool last, std::string& out, unsigned looks)
 {
     thread_local std::unique_ptr<Deflater> kept;
     if (!kept)
         kept.reset(new (std::nothrow) Deflater);
     if (!kept)
         return false;
-    kept->run(data, window, last, out);
+    kept->run(data, window, last, out, std::min(looks, Chained::kMostLooks));
     return true;
 }
 
@@ -922,7 +1001,7 @@ std::uint32_t adler32(std::string_view given, std::uint32_t initial) noexcept
 
 namespace pechka {
 
-bool deflate(std::string_view, std::string_view, bool, std::string&) { return false; }
+bool deflate(std::string_view, std::string_view, bool, std::string&, unsigned) { return false; }
 std::uint32_t adler32(std::string_view, std::uint32_t) noexcept { return 0; }
 
 }  // namespace pechka

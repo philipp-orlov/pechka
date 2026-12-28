@@ -22,8 +22,13 @@ inline constexpr bool kHasDeflate = false;
 #endif
 
 /// Appends `data`, a byte or more, to `out` as a raw deflate stream. A match can reach into the `window`, what was before it. When
-/// it is not the `last` part of a stream, it ends with a whole byte and the next part can follow. False: there is no memory.
-bool deflate(std::string_view data, std::string_view window, bool last, std::string& out);
+/// it is not the `last` part of a stream, it ends with a whole byte and the next part can follow. `looks`: how long it looks for a
+/// match, up to 8, each one more about 0.4 ns a byte, for 3% fewer bytes with the second and 1% with the next ones; `kAsPacked`:
+/// twice, but once after data that packed poorly. False: there is no memory.
+inline constexpr unsigned kAsPacked = 0;
+bool deflate(std::string_view data, std::string_view window, bool last, std::string& out, unsigned looks = 1);
+/// The `looks` for a level from 1 to 9, or -1.
+constexpr unsigned looksOf(int level) noexcept { return level < 7 ? 1 : level == 7 ? 3 : level == 8 ? 4 : 8; }
 /// The checksum at the end of a zlib stream; `initial`: that of what was before.
 std::uint32_t adler32(std::string_view data, std::uint32_t initial = 1) noexcept;
 

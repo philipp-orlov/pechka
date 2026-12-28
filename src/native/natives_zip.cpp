@@ -42,6 +42,7 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -135,12 +136,12 @@ void paramsOf(const Value& v, zip::Options& o)
 /// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
 constexpr std::size_t kCheckApart = std::size_t(4) << 20;
 
-/// Whether the encoder of our own is meant: nobody asked for more than the usual level, or for something else. (It is as fast as the
-/// levels below, and what it makes is no larger.)
+/// Whether the encoder of our own is meant: a level at which it packs, and nothing else than usual. (It does the same at all levels up
+/// to the usual one: it is as fast as the levels below, and what it makes is no larger.)
 bool isUsual(const zip::Options& o)
 {
     const zip::Options usual;
-    return (o.level == -1 || (o.level >= 1 && o.level <= usual.level)) && o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
+    return (o.level == -1 || (o.level >= 1 && o.level <= 9)) && o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
 }
 
 /// Data of a kind that `zip::deflate` packs in less time than `deflate`, as its beginning shows: that has few matches, or that
@@ -152,16 +153,25 @@ bool isSpecial(std::string_view data)
         return false;
     std::string some;
     deflate(data.substr(0, kLook), {}, true, some);
-    return some.size() > kLook / 3 * 2 || some.size() < kLook / 64;
+    if (some.size() < kLook / 64)
+        return true;
+    // (Has few matches: is not much smaller than the letters alone would be.)
+    std::uint32_t counts[256] = {};
+    for (std::size_t i = 0; i < kLook; ++i)
+        ++counts[static_cast<unsigned char>(data[i])];
+    float bits = 0;
+    for (const std::uint32_t n : counts)
+        bits += n ? float(n) * std::log2(float(kLook) / float(n)) : 0;
+    return float(some.size()) > bits / 8 * 0.95f;
 }
 
-/// Data at the usual level, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.
+/// Data at the levels from 1 to 9, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.
 bool deflateUsual(zip::Format format, int level, std::string_view data, std::string& out, unsigned threads)
 {
     // (Even parts, whose number depends on the size only: the output is the same on every machine.)
     constexpr std::size_t kLeastPart = 128 * 1024, kMostPart = 512 * 1024;
     const std::size_t size = data.size();
-    if (!kHasDeflate || size < kDeflateLeast || isSpecial(data))
+    if (!kHasDeflate || size < kDeflateLeast)
         return false;
     const std::size_t count = (size - 1) / std::clamp((size + 3) / 4, kLeastPart, kMostPart) + 1;
     std::vector<std::string> pieces(count);
@@ -177,7 +187,7 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
             }
             const std::size_t from = size * i / count, end = size * (i + 1) / count;
             try {
-                if (!deflate(data.substr(from, end - from), data.substr(0, from), i + 1 == count, pieces[i]))
+                if (!deflate(data.substr(from, end - from), data.substr(0, from), i + 1 == count, pieces[i], looksOf(level)))
                     good = false;
             } catch (const std::bad_alloc&) {
                 good = false;
@@ -255,11 +265,16 @@ bool zstdInParts(std::string_view data, int level, std::string& out, unsigned th
 }
 #endif
 
-/// `zip::deflate`: at the usual level by an encoder of our own, and of much data the checksum of a gzip file made meanwhile.
-zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, const zip::Options& o)
+/// `zip::deflate`: by an encoder of our own, and of much data the checksum of a gzip file made meanwhile.
+zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string& out, zip::Options o)
 {
-    if (isUsual(o) && format <= zip::Format::Raw && deflateUsual(format, o.level, data, out, o.threads))
-        return zip::Status::Ok;
+    if (isUsual(o) && format <= zip::Format::Raw) {
+        // (The levels above the usual one take much longer for what is special, and make it no smaller.)
+        if (isSpecial(data))
+            o.level = std::min(o.level, zip::Options().level);
+        else if (deflateUsual(format, o.level, data, out, o.threads))
+            return zip::Status::Ok;
+    }
 #if defined(PECHKA_ZSTD_PARTS)
     if (format == zip::Format::Zstd && o.params.empty() && o.dictionary.empty() && zstdInParts(data, o.level == -1 ? ZSTD_CLEVEL_DEFAULT : o.level, out, o.threads))
         return zip::Status::Ok;

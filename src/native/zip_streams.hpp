@@ -19,7 +19,7 @@ void appendHead(zip::Format format, int level, char system, std::string& out);
 /// The end of a gzip or a zlib stream of so many bytes.
 void appendTail(zip::Format format, std::uint32_t check, std::size_t size, std::string& out);
 
-/// Packs by the encoder of our own, whose level is one; `level` is for the head alone. What is written waits until there is much of it.
+/// Packs by the encoder of our own. What is written waits until there is much of it.
 class DeflateStream
 {
 public:
