@@ -154,17 +154,15 @@ bool onCurve(const Curve& c, const Bn& x, const Bn& y)
     return cmp(modMul(y, y, c.p), rhs) == 0;
 }
 
-/// The point of an encoding (uncompressed 04, compressed 02 and 03, hybrid 06 and 07); false when it is none.
+/// The point of an encoding (uncompressed 04, compressed 02 and 03; not the hybrid 06 and 07, as in Bun); false when it is none.
 bool decodePoint(const Curve& c, const unsigned char* data, std::size_t size, Bn& x, Bn& y)
 {
     if (size == 0)
         return false;
     const unsigned char form = data[0];
-    if ((form == 4 || form == 6 || form == 7) && size == 1 + 2 * c.bytes) {
+    if (form == 4 && size == 1 + 2 * c.bytes) {
         x = Bn::fromBytes(data + 1, c.bytes);
         y = Bn::fromBytes(data + 1 + c.bytes, c.bytes);
-        if (form != 4 && (y.isOdd() != (form == 7)))
-            return false;
         return onCurve(c, x, y);
     }
     if ((form == 2 || form == 3) && size == 1 + c.bytes) {
@@ -569,6 +567,17 @@ bool unpackNegative(Point r, const unsigned char* p)
     return true;
 }
 
+/// Whether eight times the point is nothing: then four times it has an x of zero.
+bool isSmall(const Point& p)
+{
+    Point q;
+    for (int i = 0; i < 4; ++i)
+        set(q[i], p[i]);
+    pointAdd(q, q);
+    pointAdd(q, q);
+    return !differ(q[0], gf0);
+}
+/// Accepts no key and no R of small order, as Bun.
 bool verify(const unsigned char* sig, std::size_t sigSize, const unsigned char* msg, std::size_t size, const unsigned char* pub)
 {
     if (sigSize != 64)
@@ -581,7 +590,7 @@ bool verify(const unsigned char* sig, std::size_t sigSize, const unsigned char* 
             return false;
     }
     Point p, q;
-    if (!unpackNegative(q, pub))
+    if (!unpackNegative(q, pub) || isSmall(q))
         return false;
     unsigned char h[64], t[32];
     sha512(h, {{sig, 32}, {pub, 32}, {msg, size}});
@@ -590,7 +599,7 @@ bool verify(const unsigned char* sig, std::size_t sigSize, const unsigned char* 
     scalarBase(q, sig + 32);
     pointAdd(p, q);
     pointPack(t, p);
-    return equal32(sig, t);
+    return equal32(sig, t) && !isSmall(p);
 }
 
 }  // namespace ed

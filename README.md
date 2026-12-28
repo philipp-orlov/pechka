@@ -515,6 +515,9 @@ OpenSSL does the rest: ciphers, SHA, RSA, DSA, the other curves, Ed448, X448, ra
   address in memory depends on the number. On arm64, each operation took one count of instructions and one of branches for
   4,000 private numbers (2026-12-28). No tool has checked the addresses, and x64 was not checked.
 - The check of a signature has only public data, and its time varies.
+- On Windows, pechka's own arithmetic of the curves P-256, P-384, P-521 and secp256k1 is not constant time. It makes a
+  public point from a private number when such a key is read (a JWK, or a key without its point). CNG does the signatures
+  and the shared secrets.
 - scrypt reads memory at addresses that depend on the password: its definition (RFC 7914) asks for that.
 - The secret number of a P-384 signature comes from OpenSSL's `RAND_priv_bytes` alone.
 - The tests have vectors of RFC 8032, RFC 7748, RFC 6979 and NIST (SigVer and ECC CDH). `tests/js/keys_refused.mjs` has
