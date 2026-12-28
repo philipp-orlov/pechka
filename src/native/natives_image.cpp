@@ -42,7 +42,8 @@ const char* nameOf(Format f)
 struct Job
 {
     std::string path, input;
-    const std::uint8_t* data = nullptr;  // the file: `input`'s, or the caller's when the work runs at once
+    Large<std::uint8_t> copy;
+    const std::uint8_t* data = nullptr;  // the file: `input`'s, `copy`, or the caller's when the work runs at once
     std::size_t size = 0;
     // The options.
     int mode = 0;  // 0 metadata, 1 encode, 2 placeholder
@@ -164,6 +165,11 @@ struct Job
         }
 
         const unsigned threads = unsigned(os::usableCores());
+        if (source == Format::Jpeg && target == Format::Jpeg && orientation == 1 && tw == w && th == h && !modulated) {
+            out.reset(new std::string());
+            recodeJpeg(data, size, quality, progressive, profileOf(data, size, source), *out, threads);
+            return;
+        }
         Pixels pixels;
         if (source == Format::Png) {
             decodePng(data, size, pixels);
@@ -182,6 +188,7 @@ struct Job
         }
         const std::string profile = mode == 1 ? profileOf(data, size, source) : std::string();
         std::string().swap(input);
+        copy.reset();
         orient(pixels, orientation, threads);
         resize(pixels, tw, th, mode == 2 ? Filter::Box : filter, threads);
         if (mode == 1 && modulated)
@@ -221,10 +228,11 @@ void installImageNatives(Runtime& rt, Value& native)
             job->path = ci.arg(0).toString();
         } else {
             const Value::Bytes b = ci.arg(0).bytes();
-            if (now)
-                job->data = b.data, job->size = b.size;
-            else
-                job->input.assign(reinterpret_cast<const char*>(b.data), b.size);
+            job->data = b.data, job->size = b.size;
+            if (!now) {
+                job->copy = large<std::uint8_t>(b.size);
+                job->data = static_cast<const std::uint8_t*>(std::memcpy(job->copy.get(), b.data, b.size));
+            }
         }
         const Value o = ci.arg(1);
         const auto number = [&o](std::uint32_t i) { return o.get(i).toDouble(); };

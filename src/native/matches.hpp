@@ -91,8 +91,9 @@ struct Effort
     bool sparse;    ///< fewer anchors
     unsigned many;  ///< the bytes that the first table goes by
     /// Where the second table looks, which goes by 4 bytes: nowhere, but after data with few matches; at the anchors; and at all
-    /// places too that no match of the first one has; at all places, as the first one, which then goes by 12 bytes.
-    enum { Nowhere, Anchors, Gaps, All } fours;
+    /// places too that no match of the first one has; at all places, as the first one, which then goes by 12 bytes; and so for the
+    /// rows of pictures, but by 5 bytes, and with no first table after data that has short matches only.
+    enum { Nowhere, Anchors, Gaps, All, Pixels } fours;
 };
 constexpr U32 kFours = 0x9E3779B1u;
 
@@ -127,7 +128,11 @@ private:
     template <bool Second> void look(std::size_t n) noexcept;
     template <bool Second> std::size_t candidates(std::size_t n) noexcept;
     std::size_t gaps(std::size_t n, U32 at, U32 end) noexcept;
-    std::size_t all(U32 begin, U32 end, bool only) noexcept;
+    std::size_t all(U32 begin, U32 end, bool only) noexcept
+    {
+        return effort_.fours == Effort::All ? all<4, false>(begin, end, only) : short_ ? all<5, true>(begin, end, only) : all<5, false>(begin, end, only);
+    }
+    template <unsigned Bytes, bool Alone> std::size_t all(U32 begin, U32 end, bool only) noexcept;
     void lookFours(std::size_t n) noexcept;
     std::size_t candidatesOfFours(std::size_t n, std::size_t set) noexcept;
     std::size_t merge(std::size_t n, std::size_t m) noexcept;
@@ -137,7 +142,7 @@ private:
     std::size_t runs(U32 at, U32 to, U32 bound) noexcept;
     void proceed(U32 bound, Found& found) noexcept;
     void search(U32 at, U32 to, U32 bound, Found& found, std::size_t n = 0) noexcept;
-    std::size_t compare(std::size_t first, std::size_t n, U32 end) noexcept;
+    template <bool Short = false> std::size_t compare(std::size_t first, std::size_t n, U32 end) noexcept;
     std::size_t further(std::size_t n) noexcept;
     void choose(std::size_t n, Found& found) noexcept;
 
@@ -164,6 +169,7 @@ private:
     bool lean_ = false;  ///< there were few matches in the data before
     bool without_ = false;  ///< see `anchors`
     bool poor_ = false;  ///< there were next to no matches in the data before
+    bool short_ = false;    ///< `Pixels`: the matches of the data before were short ones
     // A round.
     struct Four
     {
@@ -388,7 +394,8 @@ template <U32 Window> std::size_t Matches<Window>::merge(std::size_t n, std::siz
 }
 
 /// All places from `begin` to `end` go into both tables, and those where these found something are kept (`only`: they go in only).
-template <U32 Window> std::size_t Matches<Window>::all(U32 begin, U32 end, bool only) noexcept
+/// The second table goes by `Bytes`; `Alone`: there is no first one.
+template <U32 Window> template <unsigned Bytes, bool Alone> std::size_t Matches<Window>::all(U32 begin, U32 end, bool only) noexcept
 {
     static constexpr Byte kFirst[16] = {0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6};
     constexpr std::size_t kAtOnce = 1024;
@@ -418,8 +425,9 @@ template <U32 Window> std::size_t Matches<Window>::all(U32 begin, U32 end, bool 
                 o[2] = std::exchange(t[U32(i1)], U32(e1));
                 o[3] = std::exchange(t[i1 >> 32], U32(e1 >> 32));
             };
-            look(twelve, table, 0);
-            look(four, table2, 1);
+            if constexpr (!Alone)
+                look(twelve, table, 0);
+            look(Bytes == 4 ? four : vmlaq_n_u32(four, lanes(x, vaddq_u8(bytes, vdupq_n_u8(Bytes - 4))), 0x85EBCA77u), table2, 1);
         }
         if (only)
             continue;
@@ -427,7 +435,7 @@ template <U32 Window> std::size_t Matches<Window>::all(U32 begin, U32 end, bool 
             const uint32x4_t at = vaddq_u32(vdupq_n_u32(from + U32(4 * i)), iota), reach = vminq_u32(window, vsubq_u32(at, first));
             // (Not 0 either: a place that two calls put in.)
             uint32x4_t in = vdupq_n_u32(0), d = in;
-            for (const unsigned k : {1, 0}) {
+            for (unsigned k = 2; k-- != unsigned(Alone);) {
                 const uint32x4_t away = vsubq_u32(entry[k][i], old[k][i]), some = vcltq_u32(vaddq_u32(away, less), reach);
                 d = vbslq_u32(some, away, d);
                 in = vorrq_u32(in, some);
@@ -445,35 +453,42 @@ template <U32 Window> std::size_t Matches<Window>::all(U32 begin, U32 end, bool 
     return c;
 }
 
-/// Where the `n` matches from the one with the number `begin` on begin and end. The number after the last one.
-template <U32 Window> std::size_t Matches<Window>::compare(std::size_t begin, std::size_t n, U32 end) noexcept
+/// Where the `n` matches from the one with the number `begin` on begin and end. The number after the last one. (`Short`: less is
+/// compared at once.)
+template <U32 Window> template <bool Short> std::size_t Matches<Window>::compare(std::size_t begin, std::size_t n, U32 end) noexcept
 {
     if (n == 0)
         return 0;
     static constexpr Byte kBefore[16] = {15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}, kAfter[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     const uint8x16_t b0 = vld1q_u8(kBefore), a0 = vld1q_u8(kAfter), a1 = vaddq_u8(a0, vdupq_n_u8(16)), a2 = vaddq_u8(a0, vdupq_n_u8(32));
-    const uint32x4_t low = vdupq_n_u32(255), all = vdupq_n_u32(kAhead), behind = vdupq_n_u32(kBehind), least = vdupq_n_u32(begin_), stop = vdupq_n_u32(end), four = vdupq_n_u32(4);
+    const uint32x4_t low = vdupq_n_u32(255), all = vdupq_n_u32(Short ? 16 : kAhead), behind = vdupq_n_u32(kBehind), least = vdupq_n_u32(begin_), stop = vdupq_n_u32(end), four = vdupq_n_u32(4);
     n += begin;
     for (unsigned k = 0; k < 3; ++k) {
         set_.at[n + k] = set_.at[n - 1];
         set_.away[n + k] = set_.away[n - 1];
     }
-    // A byte of a lane has the first place that differs of 16, or 255: the lowest one of those before, the others of those after.
+    // A byte of a lane has the first place that differs of 16, or 255: the lowest one of those before, the others of those after. (Or
+    // of 8: two of those before, two of those after.)
     const auto differs = [&](std::size_t i) {
         const Byte *const p = data + set_.at[i], *const q = p - set_.away[i];
         const auto at = [&](std::ptrdiff_t k, uint8x16_t places) { return vorrq_u8(vceqq_u8(vld1q_u8(p + k), vld1q_u8(q + k)), places); };
-        return vpminq_u8(vpminq_u8(at(-16, b0), at(0, a0)), vpminq_u8(at(16, a1), at(32, a2)));
+        const uint8x16_t near = vpminq_u8(at(-16, b0), at(0, a0));
+        if constexpr (Short)
+            return near;
+        else
+            return vpminq_u8(near, vpminq_u8(at(16, a1), at(32, a2)));
     };
     std::size_t f = 0;
     uint32x4_t index = vaddq_u32(vld1q_u32(kIota), vdupq_n_u32(U32(begin)));
     for (std::size_t i = begin; i < n; i += 4, index = vaddq_u32(index, four)) {
         const uint8x16_t bytes = vpminq_u8(vpminq_u8(differs(i), differs(i + 1)), vpminq_u8(differs(i + 2), differs(i + 3)));
         const uint32x4_t v = vreinterpretq_u32_u8(bytes);
-        const uint8x16_t after = vminq_u8(vminq_u8(vreinterpretq_u8_u32(vshrq_n_u32(v, 8)), vreinterpretq_u8_u32(vshrq_n_u32(v, 16))), vreinterpretq_u8_u32(vshrq_n_u32(v, 24)));
+        const uint8x16_t one = vreinterpretq_u8_u32(vshrq_n_u32(v, 8)), two = vreinterpretq_u8_u32(vshrq_n_u32(v, 16)), three = vreinterpretq_u8_u32(vshrq_n_u32(v, 24));
+        const uint8x16_t before = Short ? vminq_u8(bytes, one) : bytes, after = Short ? vminq_u8(two, three) : vminq_u8(vminq_u8(one, two), three);
         const uint32x4_t length = vminq_u32(vandq_u32(vreinterpretq_u32_u8(after), low), all), at = vld1q_u32(set_.at + i);
         // (Before the first place there may be bytes that are not of the data.)
         const uint32x4_t most = vminq_u32(behind, vsubq_u32(vsubq_u32(at, vld1q_u32(set_.away + i)), least));
-        vst1q_u32(set_.from + i, vsubq_u32(at, vminq_u32(vandq_u32(v, low), most)));
+        vst1q_u32(set_.from + i, vsubq_u32(at, vminq_u32(vandq_u32(vreinterpretq_u32_u8(before), low), most)));
         vst1q_u32(set_.to + i, vminq_u32(vaddq_u32(at, length), stop));
         const unsigned m = laneMask(vceqq_u32(length, all));
         keep(far_ + f, index, orderOf(m));
@@ -662,47 +677,43 @@ template <U32 Window> void Matches<Window>::choose(std::size_t n, Found& found) 
         vst1q_s32(end_ + i, vreinterpretq_s32_u32(end));
         vst1q_s32(saves_ + i, vreinterpretq_s32_u32(vsubq_u32(vsubq_u32(end, first), cost)));
     }
-    // The most that matches save of which one is the last, with what they would save less by each literal before its end. A match
-    // goes by the last three, and by the best one of all others.
+    // The most that matches save of which one is the last, and where it ends, in the same unit: they save less by each literal before
+    // that. A match goes by the last three, and by the best one of all others.
     struct Last
     {
-        int saves, less;
+        int saves, end;
         U32 which;
-        /// What is left of it when the next match begins at `at`.
-        int with(int at) const noexcept
-        {
-            int v = less + at;
-            asm("cmp %w0, %w1\n\tcsel %w0, %w0, %w1, lt" : "+r"(v) : "r"(saves) : "cc");
-            return v;
-        }
+        /// What a match that begins at `at` takes from it: 0 or less.
+        int lost(int at) const noexcept { return (at - end) & ((at - end) >> 31); }
         void orBetter(const Last& b) noexcept
         {
-            asm("cmp %w0, %w3\n\tcsel %w0, %w0, %w3, ge\n\tcsel %w1, %w1, %w4, ge\n\tcsel %w2, %w2, %w5, ge" : "+&r"(saves), "+&r"(less), "+&r"(which) : "r"(b.saves), "r"(b.less), "r"(b.which) : "cc");
+            asm("cmp %w0, %w3\n\tcsel %w0, %w0, %w3, ge\n\tcsel %w1, %w1, %w4, ge\n\tcsel %w2, %w2, %w5, ge" : "+&r"(saves), "+&r"(end), "+&r"(which) : "r"(b.saves), "r"(b.end), "r"(b.which) : "cc");
         }
     };
     constexpr U32 kNone = ~0u;
-    const Last none{0, -int(done * literalCost), kNone};
+    const Last none{0, int(done * literalCost), kNone};
     Last one = none, two = none, three = none, best = none;
     const int *const firsts = own(first_), *const ends = own(end_), *const saves = own(saves_);
     U32* const befores = own(before_);
     for (std::size_t i = 0; i < n; ++i) {
-        const int at = firsts[i];
-        int most = best.with(at);
+        const int at = firsts[i], own = saves[i];
+        int most = best.saves + best.lost(at);
         U32 which = best.which;
-        const auto orBetter = [&](const Last& b) __attribute__((always_inline)) {
-            const int v = b.with(at);
-            asm("cmp %w0, %w2\n\tcsel %w0, %w0, %w2, ge\n\tcsel %w1, %w1, %w3, ge" : "+&r"(most), "+&r"(which) : "r"(v), "r"(b.which) : "cc");
+        const auto orBetter = [&](int v, U32 w) __attribute__((always_inline)) {
+            asm("cmp %w0, %w2\n\tcsel %w0, %w0, %w2, ge\n\tcsel %w1, %w1, %w3, ge" : "+&r"(most), "+&r"(which) : "r"(v), "r"(w) : "cc");
         };
-        orBetter(three);
-        orBetter(two);
-        orBetter(one);
+        orBetter(three.saves + three.lost(at), three.which);
+        orBetter(two.saves + two.lost(at), two.which);
+        // (What the one before saves is known last. So it takes part in as little as can be.)
+        most += own;
+        int rest = one.lost(at) + own;
+        asm("" : "+r"(rest));
+        orBetter(one.saves + rest, one.which);
         befores[i] = which;
         best.orBetter(three);
         three = two;
         two = one;
-        one.saves = most + saves[i];
-        one.less = one.saves - ends[i];
-        one.which = U32(i);
+        one = {most, ends[i], U32(i)};
     }
     best.orBetter(three);
     best.orBetter(two);
@@ -743,6 +754,7 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
     effort_ = effort;
     poor_ = false;
     lean_ = false;
+    short_ = false;
     last_ = lastButOne_ = 0;
     literalCost = 23;
     rows_ = false;
@@ -775,7 +787,7 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
     }
     for (; at < known; at += kChunk) {
         const U32 to = std::min(at + kChunk, known);
-        if (effort_.fours == Effort::All) {
+        if (effort_.fours >= Effort::All) {
             all(at, to, true);
         } else {
             const std::size_t n = anchors(at, to);
@@ -788,7 +800,7 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
 /// `find` for data with no run. `n`: how many anchors it has, when they are made.
 template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, Found& found, std::size_t n) noexcept
 {
-    if (effort_.fours == Effort::All) {
+    if (effort_.fours >= Effort::All) {
         // (What a match has already goes into the tables only.)
         const U32 from = std::clamp(done, at, to);
         all(at, from, true);
@@ -800,7 +812,7 @@ template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, Fo
         second ? look<true>(n) : look<false>(n);
         n = second ? candidates<true>(n) : candidates<false>(n);
     }
-    n = further(compare(0, n, bound));
+    n = further(short_ ? compare<true>(0, n, bound) : compare(0, n, bound));
     if (effort_.fours == Effort::Gaps) {
         const std::size_t left = gaps(n, std::max(done, at), to);
         lookFours(left);
@@ -808,6 +820,15 @@ template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, Fo
             compare(n, m, bound);
             n = further(merge(n, m));
         }
+    }
+    if (effort_.fours == Effort::Pixels) {
+        const Found before = found;
+        const U32 from = done;
+        choose(n, found);
+        const U32 count = U32(found.run - before.run), bytes = done - from - U32(found.literal - before.literal);
+        if (count > 64)
+            short_ = bytes < 10 * count;
+        return;
     }
     if (effort_.fours >= Effort::Gaps || !inRows(n) || wait_-- > 0)
         return choose(n, found);
@@ -883,7 +904,7 @@ template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, Foun
         return;
     }
     std::size_t some = 0, n = 0;
-    if (!poor_ && effort_.fours != Effort::All)
+    if (!poor_ && effort_.fours < Effort::All)
         some = anchors(at, to);
     if (some == 0 || without_) {
         n = runs(at, to, bound);

@@ -288,6 +288,17 @@ jpeg after png Uint8Array 6e62d0e3fcf7 48 32
 progressive jpeg 255 216 false false
   decoded again 48x32 0d4043b774cc 48 32
   the baseline one 48x32 0d4043b774cc 48 32
+jpeg to jpeg 88a37e530ea2
+  noise420.jpg aec2e3dbe399
+  q90_422.jpg 3337bc0f9c94
+  gray.jpg 54e3722329a2
+  odd420.jpg f5d4f16c233c
+  rst.jpg aec2e3dbe399
+  scans.jpg 9f2bb65854ca
+  noiseprog.jpg aec2e3dbe399
+  o6.jpg dd7f5ad7179a
+  cut a982ab278a26
+  large ae78c0d347b5 fa1a60983fe6 f8a2497453fb 1dfb46ba8a02 662a847aff6a 4d9ae5aad65e ca29f74af724
 png undefined 6 31c63a7e4498 true
 png {"compressionLevel":0} 6 31c63a7e4498 true
 png {"compressionLevel":9} 6 31c63a7e4498 true

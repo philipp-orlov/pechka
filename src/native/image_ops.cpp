@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <new>
+#include <utility>
 #include <vector>
 
 #if defined(__linux__)
@@ -54,24 +56,90 @@ void inParallel(unsigned threads, std::size_t count, const std::function<void(st
         throw std::bad_alloc();
 }
 
-void Pixels::allocate(std::uint32_t w, std::uint32_t h)
+namespace {
+
+constexpr std::size_t kHugePage = std::size_t(2) << 20, kLeastKept = std::size_t(1) << 20;
+#if defined(__SANITIZE_ADDRESS__)
+constexpr std::size_t kMostKept = 0;  // so that each access past the end of a part, or after its end, is seen
+#else
+constexpr std::size_t kMostKept = std::size_t(64) << 20;
+#endif
+
+struct KeptMemory
+{
+    std::mutex mutex;
+    std::vector<std::pair<void*, std::size_t>> parts;  // the one given back last is the last one
+    std::size_t size = 0;                              // of all of them
+};
+KeptMemory& keptMemory()
+{
+    static KeptMemory* const kept = new KeptMemory;  // (never destroyed: a job can still run when the process ends)
+    return *kept;
+}
+
+}  // namespace
+
+void* largeMemory(std::size_t& size, bool zeros)
+{
+    const std::size_t wanted = size;
+    if (kMostKept != 0 && size >= kLeastKept) {
+        const std::size_t unit = size >= 2 * kHugePage ? kHugePage : 4096;
+        size = (size + unit - 1) / unit * unit;
+    }
+    if (size >= kLeastKept && size <= kMostKept) {
+        KeptMemory& kept = keptMemory();
+        std::unique_lock<std::mutex> lock(kept.mutex);
+        for (auto part = kept.parts.end(); part != kept.parts.begin();)
+            if ((--part)->second >= size && part->second <= size + size / 4) {
+                void* const p = part->first;
+                size = part->second;
+                kept.size -= size;
+                kept.parts.erase(part);
+                lock.unlock();
+                return zeros ? std::memset(p, 0, wanted) : p;
+            }
+    }
+    void* const p = zeros ? std::calloc(size, 1) : size % kHugePage == 0 ? std::aligned_alloc(kHugePage, size) : std::malloc(size);
+    if (p == nullptr)
+        throw std::bad_alloc();
+#if defined(__linux__)
+    // Of a large part whole huge pages: each of its pages is touched, and there are 500 times fewer to ask for.
+    const std::uintptr_t from = (std::uintptr_t(p) + kHugePage - 1) / kHugePage * kHugePage, to = (std::uintptr_t(p) + wanted) / kHugePage * kHugePage;
+    if (from < to)
+        ::madvise(reinterpret_cast<void*>(from), to - from, MADV_HUGEPAGE);
+#endif
+    return p;
+}
+
+void GiveBack::operator()(void* p) const noexcept
+{
+    if (size < kLeastKept || size > kMostKept) {
+        std::free(p);
+        return;
+    }
+#if defined(MADV_FREE)
+    // The system can have the whole pages when it runs out of memory. (Their values are lost then: nobody needs them.)
+    const std::uintptr_t from = (std::uintptr_t(p) + 4095) / 4096 * 4096, to = (std::uintptr_t(p) + size) / 4096 * 4096;
+    ::madvise(reinterpret_cast<void*>(from), to - from, MADV_FREE);
+#endif
+    KeptMemory& kept = keptMemory();
+    const std::lock_guard<std::mutex> lock(kept.mutex);
+    while (kept.size + size > kMostKept) {
+        std::free(kept.parts.front().first);
+        kept.size -= kept.parts.front().second;
+        kept.parts.erase(kept.parts.begin());
+    }
+    kept.parts.emplace_back(p, size);
+    kept.size += size;
+}
+
+void Pixels::allocate(std::uint32_t w, std::uint32_t h, std::uint32_t kept)
 {
     width = w;
     height = h;
-    const std::size_t size = std::size_t(w) * h * 4 + h;
+    rows = kept;
     rgba.reset();
-#if defined(__linux__)
-    // Of a large picture whole huge pages: each of its pages is touched, and there are 500 times fewer to ask for.
-    constexpr std::size_t kHuge = std::size_t(2) << 20;
-    if (size >= 2 * kHuge) {
-        rgba.reset(static_cast<std::uint8_t*>(std::aligned_alloc(kHuge, (size + kHuge - 1) / kHuge * kHuge)));
-        if (rgba)
-            ::madvise(rgba.get(), size / kHuge * kHuge, MADV_HUGEPAGE);
-    } else
-#endif
-        rgba.reset(static_cast<std::uint8_t*>(std::malloc(size)));
-    if (!rgba)
-        throw std::bad_alloc();
+    rgba = large<std::uint8_t>(std::size_t(w) * kept * 4 + kept);
 }
 
 namespace {

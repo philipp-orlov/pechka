@@ -323,7 +323,7 @@ constexpr Effort effortOf(int level) noexcept
     if (level == 1)
         return {true, 6, Effort::Nowhere};
     if (level > 6)
-        return {false, 12, Effort::All};
+        return {false, 12, level == kLevelOfPixels ? Effort::Pixels : Effort::All};
     return {false, 8, level == 2 || level == 3 ? Effort::Anchors : Effort::Gaps};
 }
 

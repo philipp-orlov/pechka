@@ -322,10 +322,10 @@ bool decodeAtOnce(const std::uint8_t* d, std::size_t n, Header& h, Pixels& out)
     }
     if (packed < 3)
         return false;
-    std::unique_ptr<std::uint8_t[]> joined;
+    Large<std::uint8_t> joined;
     const std::uint8_t* data = reinterpret_cast<const std::uint8_t*>(pieces[0].data());
     if (pieces.size() > 1) {
-        joined.reset(new std::uint8_t[packed]);
+        joined = large<std::uint8_t>(packed);
         std::size_t at = 0;
         for (const std::string_view piece : pieces) {
             std::memcpy(&joined[at], piece.data(), piece.size());
@@ -572,7 +572,7 @@ std::uint32_t joinAdler(std::uint32_t first, std::uint32_t second, std::size_t s
 
 /// The rows at `pixels` (`bpp` bytes a pixel) as a zlib stream, by the encoder of our own: in parts, each made and packed on a
 /// thread, with the rows before it that a match can reach.
-void packRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, int level, unsigned threads)
+void packRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, unsigned threads)
 {
     constexpr std::size_t kPart = 256 * 1024, kReach = 32768;
     const std::size_t n = std::size_t(width) * bpp, rows = std::max<std::size_t>(1, kPart / (n + 1)), count = (height + rows - 1) / rows;
@@ -595,8 +595,7 @@ void packRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width,
         Piece& piece = pieces[i];
         piece.size = (to - from) * (n + 1);
         piece.check = adler32(std::string_view(data, piece.size));
-        // (Below level 7 pictures lose more than text does.)
-        if (!deflate(std::string_view(data, piece.size), std::string_view(data - before * (n + 1), before * (n + 1)), i + 1 == count, piece.bytes, std::max(level, 7)))
+        if (!deflate(std::string_view(data, piece.size), std::string_view(data - before * (n + 1), before * (n + 1)), i + 1 == count, piece.bytes, kLevelOfPixels))
             throw std::bad_alloc();
     });
     std::uint32_t check = 1;
@@ -622,7 +621,7 @@ void writeRows(std::string& out, std::uint8_t* pixels, std::uint32_t width, std:
     const std::size_t idat = beginChunk(out, "IDAT");
     const std::size_t n = std::size_t(width) * bpp;
     if (kHasDeflate && adaptive && level >= 1 && level <= 9 && (n + 1) * height >= kDeflateLeast) {
-        packRows(out, pixels, width, height, bpp, level, threads);
+        packRows(out, pixels, width, height, bpp, threads);
         endChunk(out, idat);
         return;
     }
