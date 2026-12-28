@@ -819,3 +819,6 @@ core, pechka takes 0.64 of the time in the first iteration and 1.15 in later one
     which the module defines them; in Bun they are sorted (`console.log` sorts them here too).
     `Object.getOwnPropertyDescriptor` gives a getter; in Bun it gives a writable value. A new property, `delete`,
     `Object.defineProperty`, `Object.setPrototypeOf` and `Object.freeze` succeed; in Bun they fail.
+20. A `.js` or `.ts` file that has no `import`, no `export`, and no `require`, `module`, `exports` or `this` at its top is
+    a module in strict mode in Bun. Here it is a CommonJS file, not in strict mode. `x = 5` with no declaration of `x`, or
+    a write to a frozen object, throws in Bun and passes here.
