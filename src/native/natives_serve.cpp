@@ -501,10 +501,13 @@ void installServeNatives(Runtime& rt, Value& native)
         } catch (const std::exception& e) {
             ci.fail(script::ErrorCode::Exception, std::string("Failed to start server: ") + e.what());
         }
-        served->onRequest = ci.arg(1);
+        served->onRequest = serve->rt.kept(ci.arg(1));
         served->wsHooks = ci.arg(2);
-        if (served->wsHooks.isObject())
+        if (served->wsHooks.isObject()) {
+            for (const char* name : {"upgrade", "open", "message", "drain", "control", "close"})
+                served->wsHooks.set(name, serve->rt.kept(served->wsHooks.get(name)));
             served->wsMessage = served->wsHooks.get("message");
+        }
         const int id = serve->nextServer++;
         Serve* s = serve.get();
         served->server->onRequest([s, id, statics = served->statics](http::HttpContext& c, std::function<void()> done) {
@@ -750,7 +753,7 @@ void installServeNatives(Runtime& rt, Value& native)
     }, 4);
 
     def(ctx, n, "onStream", [serve](CallInfo& ci) -> Value {
-        serve->onStream = ci.arg(0);
+        serve->onStream = serve->rt.kept(ci.arg(0));
         return Value::undefined();
     }, 1);
     def(ctx, n, "respondStream", [serve](CallInfo& ci) -> Value {

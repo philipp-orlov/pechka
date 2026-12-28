@@ -111,7 +111,7 @@ void installProcessNatives(Runtime& rt, Value& native)
                 }
             }
             *watcher = std::make_unique<net::FdWatcher>(rt.loop(), signalPipe[0]);
-            (*watcher)->start(net::FdWatcher::Readable, [&rt, callback = ci.arg(2)](std::uint32_t) {
+            (*watcher)->start(net::FdWatcher::Readable, [&rt, callback = rt.kept(ci.arg(2))](std::uint32_t) {
                 unsigned char number;
                 while (::read(signalPipe[0], &number, 1) == 1)
                     rt.callback(callback, {Value(int(number))});

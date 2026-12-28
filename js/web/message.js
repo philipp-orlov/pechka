@@ -5,6 +5,7 @@
 
 const { EventTarget, Event, DOMException } = require('web/events');
 const ser = require('internal/serialize');
+const asyncContext = require('internal/async_context');
 const nc = native.channel;
 
 const kState = Symbol('state');
@@ -107,6 +108,8 @@ function arrive(id) {
     return port;
 }
 
+const contextNow = () => (asyncContext.used ? asyncContext.get() : undefined);
+
 // ---- MessagePort ----
 let postId = 0;
 const postBytes = (bytes, length) => nc.post(postId, bytes, length);
@@ -128,7 +131,7 @@ class MessagePort extends EventTarget {
     constructor() {
         if (arguments[0] !== kCreate) throw codeError('Constructor cannot be called', 'ERR_CONSTRUCT_CALL_INVALID');
         super();
-        Object.defineProperty(this, kState, { value: { id: arguments[1], started: false, refed: false } });
+        Object.defineProperty(this, kState, { value: { id: arguments[1], started: false, refed: false, context: contextNow() } });
     }
     postMessage(message) {
         if (arguments.length === 0) throw codeError('Not enough arguments', 'ERR_MISSING_ARGS');
@@ -194,7 +197,7 @@ class BroadcastChannel extends EventTarget {
         super();
         name = String(name);
         const id = nc.open(name);
-        Object.defineProperty(this, kState, { value: { id, name } });
+        Object.defineProperty(this, kState, { value: { id, name, context: contextNow() } });
         live.set(id, this);
     }
     get name() { return this[kState].name; }
@@ -231,6 +234,12 @@ Object.defineProperty(BroadcastChannel.prototype, Symbol.toStringTag, { value: '
 nc.listen((id, bytes, whole) => {
     const target = live.get(id);
     if (target === undefined) return;
+    if (!asyncContext.used) return give(target, id, bytes, whole);
+    // (In the async context that made the port, as in Node.)
+    const around = asyncContext.enter(target[kState].context);
+    try { give(target, id, bytes, whole); } finally { asyncContext.set(around); }
+});
+function give(target, id, bytes, whole) {
     if (bytes === null && whole !== true) {
         // The port closed, or its peer did: then this one closes too.
         live.delete(id);
@@ -248,7 +257,7 @@ nc.listen((id, bytes, whole) => {
     let data;
     try { data = ser.deserializeFrom(bytes); } catch { return void target.dispatchEvent(new MessageEvent('messageerror')); }
     target.dispatchEvent(new MessageEvent('message', { data, ports: ser.lastPorts() }));
-});
+}
 
 /// node:worker_threads' receiveMessageOnPort: the port's next message, taken out of turn.
 function receive(port) {

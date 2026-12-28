@@ -423,7 +423,7 @@ void installFsMoreNatives(Runtime& rt, Value& native)
     def(ctx, n, "watchOpen", [&rt, watches, nextId](CallInfo& ci) -> Value {
         auto w = std::make_shared<Watch>();
         w->rt = &rt;
-        w->onEvent = ci.arg(0);
+        w->onEvent = rt.kept(ci.arg(0));
         rt.ref();
         const double id = (*nextId)++;
         (*watches)[id] = w;
@@ -469,7 +469,7 @@ void installFsMoreNatives(Runtime& rt, Value& native)
         w->fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
         if (w->fd < 0)
             return Value(-errno);
-        w->onEvent = ci.arg(0);
+        w->onEvent = rt.kept(ci.arg(0));
         w->watcher = std::make_unique<net::FdWatcher>(rt.loop(), w->fd);
         std::weak_ptr<Watch> weak = w;
         w->watcher->start(net::FdWatcher::Readable, [&rt, weak](std::uint32_t) {
@@ -521,7 +521,7 @@ void installFsMoreNatives(Runtime& rt, Value& native)
             return Value(-ENOSYS);
         auto w = std::make_shared<Watch>();
         w->api = &api;
-        w->onEvent = ci.arg(0);
+        w->onEvent = rt.kept(ci.arg(0));
         w->feed.rt = &rt;
         w->feed.watch = w;
         rt.ref();

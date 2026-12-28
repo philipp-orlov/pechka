@@ -286,31 +286,40 @@ function prng(size, callback) { return randomBytes(size, callback); }
 function rng(size, callback) { return randomBytes(size, callback); }
 
 // ---- key derivation from a password ----
-function pbkdf2Sync(password, salt, iterations, keylen, digest) {
+/// With a callback the native derives the key on a thread of the pool and calls back later. (On Windows it gives the key.)
+function pbkdf2Key(password, salt, iterations, keylen, digest, callback) {
     if (typeof digest !== 'string') throw codes.ERR_INVALID_ARG_TYPE('digest', 'string', digest);
     if (typeof iterations !== 'number') throw codes.ERR_INVALID_ARG_TYPE('iterations', 'number', iterations);
     if (!(iterations >= 1 && iterations <= 2147483647)) throw codes.ERR_OUT_OF_RANGE('iterations', '>= 1 and <= 2147483647', iterations);
-    const r = nc.pbkdf2(toBytes(password), toBytes(salt), iterations, keylen, digest);
+    const r = nc.pbkdf2(toBytes(password), toBytes(salt), iterations, keylen, digest, callback);
     if (r === null) throw makeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${digest}`);
-    return encodeOut(r);
+    return r;
+}
+function pbkdf2Sync(password, salt, iterations, keylen, digest) {
+    return encodeOut(pbkdf2Key(password, salt, iterations, keylen, digest));
 }
 function pbkdf2(password, salt, iterations, keylen, digest, callback) {
     if (typeof callback !== 'function') throw codes.ERR_INVALID_ARG_TYPE('callback', 'function', callback);
-    const r = pbkdf2Sync(password, salt, iterations, keylen, digest);
-    process.nextTick(callback, null, r);
+    const done = (r) => callback(null, encodeOut(r));
+    const r = pbkdf2Key(password, salt, iterations, keylen, digest, done);
+    if (r !== undefined) process.nextTick(done, r);
 }
-function scryptSync(password, salt, keylen, options = {}) {
+function scryptKey(password, salt, keylen, options, callback) {
     const N = options.N || options.cost || 16384, r = options.r || options.blockSize || 8, p = options.p || options.parallelization || 1;
     const maxmem = options.maxmem || 32 * 1024 * 1024;
-    const out = nc.scrypt(toBytes(password), toBytes(salt), keylen, N, r, p, maxmem);
+    const out = nc.scrypt(toBytes(password), toBytes(salt), keylen, N, r, p, maxmem, callback);
     if (out === null) throw makeError(RangeError, 'ERR_CRYPTO_INVALID_SCRYPT_PARAMS', 'Invalid scrypt params');
-    return encodeOut(out);
+    return out;
+}
+function scryptSync(password, salt, keylen, options = {}) {
+    return encodeOut(scryptKey(password, salt, keylen, options));
 }
 function scrypt(password, salt, keylen, options, callback) {
     if (typeof options === 'function') { callback = options; options = {}; }
     if (typeof callback !== 'function') throw codes.ERR_INVALID_ARG_TYPE('callback', 'function', callback);
-    const r = scryptSync(password, salt, keylen, options);
-    process.nextTick(callback, undefined, r);
+    const done = (r) => callback(undefined, encodeOut(r));
+    const r = scryptKey(password, salt, keylen, options, done);
+    if (r !== undefined) process.nextTick(done, r);
 }
 const kArgon2 = { argon2d: 0, argon2i: 1, argon2id: 2 };
 const kBytesPhrase = 'of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView';

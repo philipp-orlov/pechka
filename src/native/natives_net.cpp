@@ -567,7 +567,7 @@ void installNetNatives(Runtime& rt, Value& native)
         const std::string host = ci.arg(0).toString();
         const std::uint16_t port = std::uint16_t(ci.arg(1).toInt());
         const std::chrono::milliseconds timeout(ci.arg(2).isNumber() ? std::int64_t(ci.arg(2).toDouble()) : 0);
-        const Value done = ci.arg(3);
+        const Value done = st->rt.kept(ci.arg(3));
         auto s = std::make_shared<Sock>();
         s->connecting = std::make_unique<net::TcpConnect>(st->rt.loop());
         const double id = st->next++;
@@ -645,7 +645,7 @@ void installNetNatives(Runtime& rt, Value& native)
         } catch (const std::exception&) {
             return st->rt.context().array({Value(-(errno ? errno : EADDRINUSE))});
         }
-        server->onConnection = ci.arg(2);
+        server->onConnection = st->rt.kept(ci.arg(2));
         const double id = st->next++;
         Server* raw = server.get();
         raw->listener->asyncAccept([st, id](net::socket_t fd) {
@@ -672,7 +672,7 @@ void installNetNatives(Runtime& rt, Value& native)
         const auto it = st->sockets.find(id);
         if (it == st->sockets.end())
             return Value(false);
-        it->second->onData = ci.arg(1);
+        it->second->onData = st->rt.kept(ci.arg(1));
         it->second->reading = true;
         st->readMore(id);
         return Value(true);
@@ -680,7 +680,7 @@ void installNetNatives(Runtime& rt, Value& native)
     def(ctx, n, "httpHeads", [st](CallInfo& ci) -> Value {
         const auto it = st->sockets.find(ci.arg(0).toDouble());
         if (it != st->sockets.end()) {
-            it->second->onHead = ci.arg(1);
+            it->second->onHead = st->rt.kept(ci.arg(1));
             it->second->bufferProto = ci.arg(3);
             it->second->maxHead = ci.arg(1).isFunction() ? std::size_t(ci.arg(2).toDouble()) : 0;
         }
@@ -726,7 +726,7 @@ void installNetNatives(Runtime& rt, Value& native)
             const Value::Bytes b = data.bytes();
             w.bytes.assign(reinterpret_cast<const char*>(b.data), b.size);
         }
-        w.done = ci.arg(2);
+        w.done = st->rt.kept(ci.arg(2));
         w.quiet = ci.arg(3).toBool();
         if (!w.quiet)
             return st->write(id, std::move(w));
@@ -759,7 +759,7 @@ void installNetNatives(Runtime& rt, Value& native)
             return Value(0);
         Write w;
         w.bytes.assign(out, sent);
-        w.done = ci.arg(4);
+        w.done = st->rt.kept(ci.arg(4));
         return st->write(id, std::move(w));
     }, 5);
     // Bun.redis. respRead(socketId, queue): the replies read settle the commands of 'queue'. respHold(socketId, on):
@@ -784,7 +784,7 @@ void installNetNatives(Runtime& rt, Value& native)
             return Value(false);
         Write w;
         respEncodeTo(w.bytes, ci.arg(1));
-        w.done = ci.arg(2);
+        w.done = st->rt.kept(ci.arg(2));
         w.quiet = true;
         it->second->writes.push_back(std::move(w));
         st->writeNext(id);
@@ -797,7 +797,7 @@ void installNetNatives(Runtime& rt, Value& native)
             return Value(false);
         Write w;
         w.shutdown = true;
-        w.done = ci.arg(1);
+        w.done = st->rt.kept(ci.arg(1));
         return st->write(id, std::move(w));
     }, 2);
     def(ctx, n, "close", [st](CallInfo& ci) -> Value {

@@ -288,6 +288,22 @@ script::Value Runtime::callback(const script::Value& fn, const script::Value* ar
     return result;
 }
 
+script::Value Runtime::kept(const script::Value& fn)
+{
+    if (!fn.isFunction())
+        return fn;
+    const script::Value context = ctx_.asyncContext();
+    if (context.isUndefined())
+        return fn;
+    return ctx_.function("", [this, fn, context](script::CallInfo& ci) -> script::Value {
+        const InContext in(ctx_, context);
+        std::vector<script::Value> args;
+        for (int i = 0, n = int(ci.size()); i < n; ++i)
+            args.push_back(ci.arg(i));
+        return fn.call(args);
+    }, 0);
+}
+
 void Runtime::afterCallback()
 {
     // A callback that a native call made at once, inside a job (a socket write that completed in the call): the jobs it
@@ -349,6 +365,12 @@ void Runtime::reportPending()
 
 void Runtime::runBlocking(std::function<void()> work, std::function<void()> done)
 {
+    if (const script::Value context = ctx_.asyncContext(); !context.isUndefined()) {
+        done = [this, context, done = std::move(done)] {
+            const InContext in(ctx_, context);
+            done();
+        };
+    }
     ref();
     struct Op
     {

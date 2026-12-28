@@ -9,8 +9,8 @@
 //   hmac(name, key) -> h | null   (then hashUpdate, hashDigest)
 //   random(view)                  fills the view
 //   timingSafeEqual(a, b)         whether two views hold the same, in a time that does not tell
-//   pbkdf2(password, salt, iterations, length, digest) -> Uint8Array | null
-//   scrypt(password, salt, length, N, r, p, maxmem) -> Uint8Array | null
+//   pbkdf2(password, salt, iterations, length, digest, callback?) -> Uint8Array | null
+//   scrypt(password, salt, length, N, r, p, maxmem, callback?) -> Uint8Array | null
 //   cipher(name, key, iv, decrypt) -> c | null   cipherUpdate(c, data) -> Uint8Array   cipherFinal(c) -> Uint8Array | null
 //   cipherSetAAD(c, data)  cipherGetTag(c, length) -> Uint8Array   cipherSetTag(c, tag)   cipherSetPadding(c, on)
 //   digestNames() -> [names]   cipherNames() -> [names]
@@ -38,6 +38,7 @@
 #include <string>
 
 #include "hash/md5.hpp"
+#include "kdf.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "text_codec.hpp"
 
@@ -497,31 +498,64 @@ void installCryptoNatives(Runtime& rt, Value& native)
             }
         });
     }, 0);
-    def(ctx, n, "pbkdf2", [&ctx](CallInfo& ci) -> Value {
+    // pbkdf2 and scrypt give null for a digest or numbers that do not go. With a callback a thread of the pool does the
+    // work, and the callback gets what would be given (an unknown digest is null at once).
+    struct KeyJob
+    {
+        std::string password, salt, out;
+        std::function<bool(KeyJob&)> work;
+        ~KeyJob()
+        {
+            OPENSSL_cleanse(password.data(), password.size());
+            OPENSSL_cleanse(out.data(), out.size());
+        }
+    };
+    const auto keyJob = [&rt](CallInfo& ci, int size, const Value& callback, std::function<bool(KeyJob&)> work) -> Value {
         const Bytes password(ci.arg(0)), salt(ci.arg(1));
-        const int iterations = ci.arg(2).toInt();
-        const std::size_t length = std::size_t(ci.arg(3).toDouble());
-        const EVP_MD* md = EVP_get_digestbyname(digestName(ci.arg(4).toString()).c_str());
-        if (!md)
+        auto job = std::make_shared<KeyJob>();
+        job->password.assign(reinterpret_cast<const char*>(password.data), password.size);
+        job->salt.assign(reinterpret_cast<const char*>(salt.data), salt.size);
+        job->out.resize(std::size_t(ci.arg(size).toDouble()));
+        job->work = std::move(work);
+        const auto result = [&rt](KeyJob& j) {
+            return j.work ? bytesValue(rt.context(), reinterpret_cast<const unsigned char*>(j.out.data()), j.out.size()) : Value::null();
+        };
+        const auto run = [](KeyJob& j) {
+            if (!j.work(j))
+                j.work = nullptr;
+        };
+        if (!callback.isFunction()) {
+            run(*job);
+            return result(*job);
+        }
+        rt.runBlocking([job, run] { run(*job); }, [job, result, callback] { callback.call({result(*job)}); });
+        return Value::undefined();
+    };
+    def(ctx, n, "pbkdf2", [keyJob](CallInfo& ci) -> Value {
+        const std::string name = digestName(ci.arg(4).toString());
+        const kdf::Hash* const hash = kdf::find(name);
+        const EVP_MD* const md = hash ? nullptr : EVP_get_digestbyname(name.c_str());
+        if (!hash && !md)
             return Value::null();
-        std::string out(length, '\0');
-        if (PKCS5_PBKDF2_HMAC(reinterpret_cast<const char*>(password.data), int(password.size), salt.data, int(salt.size), iterations, md,
-                              int(length), reinterpret_cast<unsigned char*>(&out[0])) != 1)
+        return keyJob(ci, 3, ci.arg(5), [hash, md, iterations = ci.arg(2).toInt()](KeyJob& j) {
+            unsigned char* const out = reinterpret_cast<unsigned char*>(j.out.data());
+            if (hash) {
+                kdf::pbkdf2(*hash, j.password, j.salt, unsigned(iterations), out, j.out.size());
+                return true;
+            }
+            return PKCS5_PBKDF2_HMAC(j.password.data(), int(j.password.size()), reinterpret_cast<const unsigned char*>(j.salt.data()),
+                                     int(j.salt.size()), iterations, md, int(j.out.size()), out) == 1;
+        });
+    }, 6);
+    def(ctx, n, "scrypt", [keyJob](CallInfo& ci) -> Value {
+        const auto number = [&ci](int i) { return std::uint64_t(ci.arg(i).toDouble()); };
+        const std::uint64_t N = number(3), r = number(4), p = number(5);
+        if (!kdf::scryptFits(N, r, p, number(6)))
             return Value::null();
-        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), length);
-    }, 5);
-    def(ctx, n, "scrypt", [&ctx](CallInfo& ci) -> Value {
-        const Bytes password(ci.arg(0)), salt(ci.arg(1));
-        const std::size_t length = std::size_t(ci.arg(2).toDouble());
-        const std::uint64_t N = std::uint64_t(ci.arg(3).toDouble());
-        const std::uint64_t r = std::uint64_t(ci.arg(4).toDouble()), p = std::uint64_t(ci.arg(5).toDouble());
-        const std::uint64_t maxmem = std::uint64_t(ci.arg(6).toDouble());
-        std::string out(length, '\0');
-        if (EVP_PBE_scrypt(reinterpret_cast<const char*>(password.data), password.size, salt.data, salt.size, N, r, p, maxmem,
-                           reinterpret_cast<unsigned char*>(&out[0]), length) != 1)
-            return Value::null();
-        return bytesValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), length);
-    }, 7);
+        return keyJob(ci, 2, ci.arg(7), [N, r, p](KeyJob& j) {
+            return kdf::scrypt(j.password, j.salt, N, r, p, reinterpret_cast<unsigned char*>(j.out.data()), j.out.size());
+        });
+    }, 8);
 
     // cipher(name, key, iv, decrypt, spare) -> a cipher: `spare`, one that is done, begins again.
     def(ctx, n, "cipher", [&ctx](CallInfo& ci) -> Value {

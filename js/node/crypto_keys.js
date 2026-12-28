@@ -501,12 +501,9 @@ function hkdfBytes(digest, ikm, salt, info, keylen) {
     if (typeof keylen !== 'number') throw codes.ERR_INVALID_ARG_TYPE('length', 'number', keylen);
     if (!Number.isInteger(keylen) || keylen < 0 || keylen > 4294967296) throw codes.ERR_OUT_OF_RANGE('length', '>= 0 && <= 4294967296', keylen);
     const name = digest.toLowerCase();
-    const h = nc.hash(name);
-    if (h === null) throw makeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${digest}`);
-    const size = nc.hashDigest(h).length;
-    if (keylen > 255 * size) throw makeError(RangeError, 'ERR_CRYPTO_INVALID_KEYLEN', 'Invalid key length');
     const out = pk.hkdf(name, key, saltBytes, infoBytes, keylen);
-    if (out === null) throw opensslError('HKDF derivation failed');
+    if (out === null) throw makeError(TypeError, 'ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${digest}`);
+    if (out === false) throw makeError(RangeError, 'ERR_CRYPTO_INVALID_KEYLEN', 'Invalid key length');
     return out.buffer;
 }
 function hkdfSync(digest, ikm, salt, info, keylen) {

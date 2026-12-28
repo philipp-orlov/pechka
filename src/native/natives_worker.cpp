@@ -364,7 +364,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
         start->options.worker = link;
         start->link = link;
         const int id = ps->nextId++;
-        ps->workers[id] = ParentState::Entry{link, ci.arg(1), true};
+        ps->workers[id] = ParentState::Entry{link, rt.kept(ci.arg(1)), true};
         spinWorkers(*ps);
         // Events come on this thread (the parent's loop); the entry goes with the exit event.
         std::weak_ptr<ParentState> weak = ps;

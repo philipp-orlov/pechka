@@ -64,7 +64,7 @@ void installUdpNatives(Runtime& rt, Value& native)
         s->udp = std::make_unique<net::UdpSocket>(rt.loop(), ci.arg(0).toInt() == 6 ? 6 : 4, ci.arg(1).toBool(), ci.arg(2).toBool());
         if (s->udp->fd() < 0)
             return Value(-double(errno ? errno : EMFILE));
-        s->onMessage = ci.arg(3);
+        s->onMessage = rt.kept(ci.arg(3));
         const double id = st->nextId++;
         st->sockets[id] = s;
         std::weak_ptr<Socket> weak = s;

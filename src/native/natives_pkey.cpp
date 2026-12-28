@@ -20,7 +20,7 @@
 //   rsaCrypt(key, op, data, padding, oaepHash?, oaepLabel?) -> Uint8Array | null
 //     op: 0 encrypt with the public key, 1 decrypt with the private key, 2 encrypt with the private key,
 //         3 decrypt with the public key
-//   hkdf(digest, key, salt, info, length) -> Uint8Array | null
+//   hkdf(digest, key, salt, info, length) -> Uint8Array | null (no such digest) | false (too long)
 //   modPow(base, exponent, modulus) -> Uint8Array   dhGroup(name) -> Uint8Array | null (the group's prime)
 //   generatePrime(bits, safe, add?, rem?, callback?) -> Uint8Array | null   checkPrime(bytes, checks, callback?) -> bool
 //   ecConvert(curve, point, form) -> Uint8Array | null   cipherInfo(name | nid) -> {..} | undefined
@@ -30,6 +30,7 @@
 //   spkac(op, data) -> bool | Uint8Array | string | null   (op: 0 verify, 1 the public key as PEM, 2 the challenge)
 //   lastError() -> string
 // Windows has no OpenSSL: there the same natives are CNG's and this project's own (pkey_win_*.inc).
+#include "kdf.hpp"
 #include "pechka/rt/runtime.hpp"
 
 #ifdef _WIN32
@@ -804,11 +805,19 @@ void installPkeyNatives(Runtime& rt, Value& native)
     }, 6);
 
     def(ctx, n, "hkdf", [&ctx](CallInfo& ci) -> Value {
-        const EVP_MD* md = EVP_get_digestbyname(ci.arg(0).toString().c_str());
+        const std::string name = ci.arg(0).toString();
         const Bytes key(ci.arg(1)), salt(ci.arg(2)), info(ci.arg(3));
-        std::size_t len = std::size_t(ci.arg(4).toDouble());
+        const std::size_t len = std::size_t(ci.arg(4).toDouble());
+        if (const kdf::Hash* const hash = kdf::find(name)) {
+            const auto span = [](const Bytes& b) { return kdf::Span(reinterpret_cast<const char*>(b.data), b.size); };
+            Value out = ctx.newUint8Array(std::min<std::size_t>(len, 255 * EVP_MAX_MD_SIZE));
+            return kdf::hkdf(*hash, span(key), span(salt), span(info), out.bytes().data, len) ? out : Value(false);
+        }
+        const EVP_MD* md = EVP_get_digestbyname(name.c_str());
         if (!md)
             return Value::null();
+        if (len > std::size_t(255 * EVP_MD_get_size(md)))
+            return Value(false);
         ERR_clear_error();
         EVP_KDF* kdf = EVP_KDF_fetch(nullptr, "HKDF", nullptr);
         EVP_KDF_CTX* kc = EVP_KDF_CTX_new(kdf);

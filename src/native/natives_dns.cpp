@@ -292,7 +292,7 @@ void installDnsNatives(Runtime& rt, Value& native)
         auto out = std::make_shared<Out>();
         out->host = ci.arg(0).toString();
         out->family = ci.arg(1).toInt();
-        const Value cb = ci.arg(2);
+        const Value cb = rt.kept(ci.arg(2));
         rt.runBlocking(
             [out] {
                 addrinfo hints{};
@@ -347,7 +347,7 @@ void installDnsNatives(Runtime& rt, Value& native)
         auto out = std::make_shared<Out>();
         out->address = ci.arg(0).toString();
         out->port = ci.arg(1).toInt();
-        const Value cb = ci.arg(2);
+        const Value cb = rt.kept(ci.arg(2));
         rt.runBlocking(
             [out] {
                 sockaddr_storage ss{};
@@ -395,7 +395,7 @@ void installDnsNatives(Runtime& rt, Value& native)
         auto out = std::make_shared<Out>();
         out->name = ci.arg(0).toString();
         out->type = typeOf(ci.arg(1).toString());
-        const Value cb = ci.arg(2);
+        const Value cb = rt.kept(ci.arg(2));
         if (out->type < 0)
             ci.fail(script::ErrorCode::TypeError, "unknown record type " + ci.arg(1).toString());
         rt.runBlocking(
