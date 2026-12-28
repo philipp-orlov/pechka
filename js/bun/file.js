@@ -97,25 +97,53 @@ class BunFile extends Blob {
         const ownFd = fd === null;
         let position = this._start;
         const end = this._end;
+        let canceled = false, reading = false;
+        let seeks = true;  // (a pipe or a terminal has no positions)
+        const close = () => {
+            if (ownFd && fd !== null) fsn.close(fd);
+            fd = null;
+        };
         return new ReadableStream({
             type: 'bytes',
             async pull(c) {
-                if (fd === null) fd = await call(fsn.open, [path, 0, 0o666], 'open', path);
                 const want = Math.min(chunkSize, end - position);
-                if (want <= 0) { done(c); return; }
-                const buf = new Uint8Array(want);
-                const n = await call(fsn.read, [fd, buf, 0, want, position], 'read', path);
-                if (n === 0) { done(c); return; }
-                position += n;
-                c._enqueue(n === want ? buf : buf.subarray(0, n));
+                let bytes = null, ended = want <= 0;
+                reading = true;
+                try {
+                    if (!ended && fd === null) {
+                        // The open, the first read and, for a file that ends there, the close are one turn of a helper thread.
+                        const [opened, first] = await call(fsn.openRead, [path, want, position], 'open', path);
+                        if (opened === -1) ended = true;
+                        else fd = opened;
+                        if (first.length > 0) bytes = first;
+                    }
+                    if (!ended && !canceled && bytes === null) {
+                        const buf = new Uint8Array(want);
+                        const n = await call(fsn.read, [fd, buf, 0, want, seeks ? position : null], 'read', path).catch((e) => {
+                            if (!seeks || e.code !== 'ESPIPE') throw e;
+                            seeks = false;
+                            return call(fsn.read, [fd, buf, 0, want, null], 'read', path);
+                        });
+                        if (n === 0) ended = true;
+                        else bytes = n === want ? buf : buf.subarray(0, n);
+                    }
+                } catch (e) {
+                    close();
+                    throw e;
+                } finally { reading = false; }
+                if (ended || canceled) close();
+                if (canceled) return;
+                if (bytes !== null) {
+                    position += bytes.length;
+                    c._enqueue(bytes);
+                }
+                if (ended) c.close();
             },
-            cancel() { if (ownFd && fd !== null) fsn.close(fd); fd = null; },
+            cancel() {
+                canceled = true;
+                if (!reading) close();
+            },
         });
-        function done(c) {
-            if (ownFd && fd !== null) fsn.close(fd);
-            fd = null;
-            c.close();
-        }
     }
     writer(options = {}) { return new FileSink(this._path === null ? this._fd : this._path, options); }
     get [Symbol.toStringTag]() { return 'BunFile'; }

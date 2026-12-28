@@ -261,6 +261,7 @@ struct Out
         Number,
         Text,        ///< `text` as a string
         Bytes,       ///< `text` as a Uint8Array
+        Part,        ///< [number, `text` as a Uint8Array]
         MaybeText,   ///< `text` as a string, or undefined when empty
         Names,       ///< `names`
         TypedNames,  ///< [names, types]
@@ -286,6 +287,9 @@ Value toValue(script::Context& ctx, Out& o)
         case Out::Number: return Value(o.number);
         case Out::Text: return utf8String(ctx, o.text);
         case Out::MaybeText: return o.text.empty() ? Value::undefined() : utf8String(ctx, o.text);
+        case Out::Part:
+            o.kind = Out::Bytes;
+            return ctx.array({Value(std::int32_t(o.number)), toValue(ctx, o)});
         case Out::Bytes: {
             if (o.text.size() >= kAdoptBytes) {
                 // A large file: the Uint8Array takes over the buffer it was read into, no copy.
@@ -797,6 +801,35 @@ void installFsNatives(Runtime& rt, Value& native)
             int fd = -1;
             o.err = sys::fs::open(path.c_str(), flags, mode, fd);
             o.kind = Out::Number;
+            o.number = fd;
+        });
+    }, 4);
+    // openRead(path, length, position, cb?) -> [the open file, or -1 when it ended and is closed again, its first bytes]
+    def(ctx, fs, "openRead", [&rt](CallInfo& ci) -> Value {
+        std::string path = ci.arg(0).toString();
+        const std::size_t length = std::min(std::size_t(ci.arg(1).toDouble()), std::size_t(64) << 10);
+        const auto position = std::int64_t(ci.arg(2).toDouble());
+        return run(rt, ci, 3, [path, length, position](Out& o) {
+            int fd = -1;
+            o.kind = Out::Part;
+            sys::fs::Stat st;
+            if ((o.err = sys::fs::open(path.c_str(), 0, 0666, fd)) != 0)
+                return;
+            // (What is no regular file gives what it has when it has it; a fault shows again at the read that follows.)
+            if (sys::fs::fstat(fd, st) == 0 && (st.mode & 0170000) == 0100000) {
+                char few[64 << 10];
+                std::size_t have = 0, done = 0;
+                int err = 0;
+                do {
+                    err = sys::fs::read(fd, few + have, length - have, position + std::int64_t(have), done);
+                    have += done;
+                } while (err == 0 && done != 0 && have < length);
+                o.text.assign(few, have);
+                if (err == 0 && have < length) {
+                    sys::fs::close(fd);
+                    fd = -1;
+                }
+            }
             o.number = fd;
         });
     }, 4);
