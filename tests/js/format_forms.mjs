@@ -9,3 +9,13 @@ const args=[['%s',1],['%s',-0],['%s',5n],['%s',null],['%s',undefined],['%s',Symb
 args.forEach((a,i)=>T('f'+i,()=>format(...a)));
 T('fo',()=>formatWithOptions({colors:true},'%s %O',{a:1},{a:1},{b:2})); T('fo bad',()=>formatWithOptions(5,'a')); T('fo2',()=>formatWithOptions({compact:true},'%o',{a:1})); T('fo num',()=>formatWithOptions({numericSeparator:true},'%d %s %i',12345,12345,12345,12345)); T('colors num',()=>JSON.stringify(formatWithOptions({colors:true},'%s %d',12345,1)));
 for(const k of Object.keys(util).sort()) if(typeof util[k]==='function'&&/^is/.test(k)) T(k,()=>[1,'a',null,undefined,[],{},new Error('x').name,new Date(0),/a/,()=>1,Buffer.alloc(1),Symbol()].map(v=>{try{return +util[k](v)}catch{return 'x'}}).join(''));
+
+// A format is read once and kept: the same one with other arguments, fewer and more; and more formats than are kept.
+for (let round = 0; round < 2; round++) {
+    for (const args of [[], ['a'], ['a', 2], ['a', 2, 'c'], ['a', 2, 'c', 'd', 5, null]]) console.log(format('%% %s %x %d%% %s %', ...args));
+    console.log([format('%c%s%c.', 'color: red', 'x', ''), format('%', 1), format('%%', 1), format('%%'), format('%%%s', 1), format('%s%', 1), format('', 1, 'b')].join(' | '));
+    console.log([format('%s', { toString() { return format('%s-%s', 1) + format('%s', 'in'); } }), format('n', 1, -0, 1.5, NaN), format('%s and %s', 'x'.repeat(3), -0)].join(' | '));
+}
+let sum = 0;
+for (let i = 0; i < 1000; i++) sum += format(`${i % 450} %s ${i % 7}%%`, i).length;
+console.log(sum, format('%s '.repeat(80), ...Array.from({ length: 81 }, (_, i) => i)));

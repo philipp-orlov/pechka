@@ -764,52 +764,82 @@ function formatWithOptions(opts, ...args) {
     return formatArgs(opts, args);
 }
 function format(...args) { return formatArgs(undefined, args); }
+/// A format in its parts: the letters that take an argument, what is before each, and what is after the last one.
+const formats = new Map();
+function partsOf(text) {
+    let parts = formats.get(text);
+    if (parts !== undefined) return parts;
+    const letters = [], before = [];
+    let rest = '', last = 0;
+    for (let p = text.indexOf('%'); p >= 0 && p < text.length - 1; p = text.indexOf('%', p + 2)) {
+        const c = text[p + 1];
+        if (c === '%') {
+            rest += text.slice(last, p + 1);
+        } else if ('sdifjoOc'.includes(c)) {
+            letters.push(c);
+            before.push(rest + text.slice(last, p));
+            rest = '';
+        } else {
+            continue;
+        }
+        last = p + 2;
+    }
+    parts = { letters, before, rest: rest + text.slice(last) };
+    // (The formats of a program are few and short; one that it makes anew each time is not worth its memory.)
+    if (text.length <= 200) {
+        if (formats.size === 200) formats.clear();
+        formats.set(text, parts);
+    }
+    return parts;
+}
+function formatNumeric(v, turn, separate) {
+    return typeof v === 'bigint' ? formatBigInt(plain, v, separate) : formatNumber(plain, typeof v === 'symbol' ? NaN : turn(v), separate);
+}
 function formatArgs(opts, args) {
     const first = args[0];
     let a = 0, out = '', join = '';
     if (typeof first === 'string') {
         if (args.length === 1) return first;
-        const separate = opts !== undefined && opts.numericSeparator !== undefined ? opts.numericSeparator : defaultOptions.numericSeparator;
-        const number = (v, turn) => typeof v === 'bigint' ? formatBigInt(plain, v, separate) : formatNumber(plain, typeof v === 'symbol' ? NaN : turn(v), separate);
-        let last = 0;
-        for (let p = first.indexOf('%'); p >= 0 && p < first.length - 1; p = first.indexOf('%', p + 2)) {
-            const c = first.charCodeAt(p + 1);
-            if (c === 37) {
-                out += first.slice(last, p + 1);
-                last = p + 2;
-                continue;
-            }
-            if (a + 1 === args.length) continue;
-            let s;
-            switch (c) {
-                case 115: {  // s
-                    const v = args[++a];
-                    if (typeof v === 'number' || typeof v === 'bigint') s = number(v, Number);
-                    else if (typeof v !== 'object' || v === null || !toStringIsBuiltIn(v)) s = String(v);
-                    else s = inspect(v, { ...opts, depth: 0, colors: false, compact: 3 });
-                    break;
+        a = 1;
+        join = ' ';
+        if (!first.includes('%')) {
+            out = first;
+        } else {
+            const separate = opts !== undefined && opts.numericSeparator !== undefined ? opts.numericSeparator : defaultOptions.numericSeparator;
+            const { letters, before, rest } = partsOf(first);
+            for (let i = 0; i < letters.length; i++) {
+                const c = letters[i];
+                let s;
+                if (a === args.length) {
+                    s = '%' + c;
+                } else {
+                    const v = args[a++];
+                    switch (c) {
+                        case 's':
+                            if (typeof v === 'string') s = v;
+                            else if (typeof v === 'number' || typeof v === 'bigint') s = formatNumeric(v, Number, separate);
+                            else if (typeof v !== 'object' || v === null || !toStringIsBuiltIn(v)) s = String(v);
+                            else s = inspect(v, { ...opts, depth: 0, colors: false, compact: 3 });
+                            break;
+                        case 'd': s = formatNumeric(v, Number, separate); break;
+                        case 'i': s = formatNumeric(v, parseInt, separate); break;
+                        case 'f': s = typeof v === 'symbol' ? 'NaN' : formatNumber(plain, parseFloat(v), separate); break;
+                        case 'j': s = toJSON(v); break;
+                        case 'o': s = inspect(v, { ...opts, showHidden: true, showProxy: true, depth: 4 }); break;
+                        case 'O': s = inspect(v, opts); break;
+                        case 'c': s = ''; break;
+                    }
                 }
-                case 100: s = number(args[++a], Number); break;  // d
-                case 105: s = number(args[++a], parseInt); break;  // i
-                case 102: s = typeof args[++a] === 'symbol' ? 'NaN' : formatNumber(plain, parseFloat(args[a]), separate); break;  // f
-                case 106: s = toJSON(args[++a]); break;  // j
-                case 111: s = inspect(args[++a], { ...opts, showHidden: true, showProxy: true, depth: 4 }); break;  // o
-                case 79: s = inspect(args[++a], opts); break;  // O
-                case 99: ++a; s = ''; break;  // c
-                default: continue;
+                out += before[i] + s;
             }
-            out += first.slice(last, p) + s;
-            last = p + 2;
-        }
-        if (last !== 0) {
-            a++;
-            join = ' ';
-            if (last < first.length) out += first.slice(last);
+            out += rest;
         }
     }
     for (; a < args.length; a++) {
         const v = args[a];
-        out += join + (typeof v === 'string' ? v : inspect(v, opts));
+        if (typeof v === 'string') out += join + v;
+        else if (typeof v === 'number' && opts === undefined && !defaultOptions.colors) out += join + formatNumber(plain, v, defaultOptions.numericSeparator);
+        else out += join + inspect(v, opts);
         join = ' ';
     }
     return out;
