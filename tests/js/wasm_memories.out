@@ -1,0 +1,18 @@
+memory a,memory b function put,function get,function copy,function size,function grow,function alias,memory own,memory a
+true true 65536 4030201 9 0
+11 22 33 11 22 33
+RuntimeError 1 1 2 1 0 RuntimeError RuntimeError
+1 -1 0 131072 0 RuntimeError
+11 RuntimeError 5006
+10129559440 1 2 2 2 LinkError
+Memory i64 TypeError
+Memory x TypeError
+Memory null TypeError
+Memory i32 true
+Memory undefined true
+Table i64 TypeError
+Table x TypeError
+Table null TypeError
+Table i32 true
+Table undefined true
+exit 0
