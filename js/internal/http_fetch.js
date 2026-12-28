@@ -199,7 +199,7 @@ function start(request, url, redirects, body) {
     const encoding = decompress ? 'gzip, deflate, br, zstd' : 'identity';
     // With no header from the program, the client writes them itself (`encoding` in their place).
     let headers = encoding, keepAlive = true;
-    if (request.headers._map.size !== 0 || (extra.session !== undefined && extra.session !== null)) {
+    if (request.headers.count !== 0 || (extra.session !== undefined && extra.session !== null)) {
         const user = [];
         for (const [k, v] of request.headers) user.push(k, v);
         [headers, keepAlive] = outgoingHeaders(user, hostHeader(host, port, tls ? 443 : 80), encoding, body === null ? null : body.length);

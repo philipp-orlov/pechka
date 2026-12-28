@@ -31,7 +31,7 @@ for (const [n, c] of Object.entries(kNames)) {
 class Event {
     constructor(type, init = {}) {
         if (arguments.length === 0) throw new TypeError('The "type" argument must be specified');
-        this._type = String(type);
+        this._type = typeof type === 'string' ? type : String(type);
         this._bubbles = !!(init && init.bubbles);
         this._cancelable = !!(init && init.cancelable);
         this._composed = !!(init && init.composed);

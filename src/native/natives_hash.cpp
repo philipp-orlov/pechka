@@ -107,7 +107,7 @@ void installHashNatives(Runtime& rt, Value& native)
         const Value other = outer.arg(0);
         for (const Kind& kind : kKinds)
             made.set(kind.name, ctx.function(kind.name, [&ctx, &kind, other](script::CallInfo& ci) -> Value {
-                const Value data = ci.arg(0);
+                const Value& data = ci.arg(0);
                 const std::uint64_t seed = seedOf(ci.arg(1));
                 const std::uint64_t v = hashOf(kind, data.isString() || data.isTypedArray() || data.isArrayBuffer() || data.isDataView() ? data : other.call({data}), seed);
                 return kind.wide ? ctx.bigUint64(v) : Value(double(v));

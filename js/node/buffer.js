@@ -48,7 +48,7 @@ function encodeString(string, enc) {
         case 'utf8': return text.encodeUtf8(string, FastBuffer.prototype);
         case 'hex': return text.decodeHex(string, FastBuffer.prototype);
         case 'base64': case 'base64url': return text.decodeBase64(string, FastBuffer.prototype);
-        case 'ascii': case 'latin1': return text.encodeLatin1(string, FastBuffer.prototype);
+        case 'ascii': case 'latin1': return few.encode(string, bufferProto) ?? text.encodeLatin1(string, FastBuffer.prototype);
         case 'utf16le': return text.encodeUtf16le(string, FastBuffer.prototype);
     }
     throw codes.ERR_UNKNOWN_ENCODING(enc);
@@ -99,11 +99,15 @@ Buffer.from = function from(value, encodingOrOffset, length) {
         }
         if (Array.isArray(value) && value.valueOf === objectValueOf) return fromArrayLike(value);
         if (value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') {
-            const offset = encodingOrOffset === undefined ? 0 : +encodingOrOffset;
-            const len = length === undefined ? value.byteLength - offset : +length;
-            if (offset > value.byteLength) throw codes.ERR_OUT_OF_RANGE('offset', `<= ${value.byteLength}`, offset);
-            if (offset + len > value.byteLength) throw codes.ERR_OUT_OF_RANGE('length', `<= ${value.byteLength - offset}`, len);
-            return new FastBuffer(value, offset, len);
+            const offset = encodingOrOffset === undefined ? 0 : +encodingOrOffset || 0, room = value.byteLength - offset;
+            if (offset < 0 || room < 0) throw outside('offset');
+            let len = room;
+            if (length !== undefined) {
+                len = +length;
+                if (!(len > 0)) len = 0;
+                else if (len > room) throw outside('length');
+            }
+            return few.view(value, offset, len, bufferProto) ?? new FastBuffer(value, offset, len);
         }
         if (ArrayBuffer.isView(value)) {
             const b = new FastBuffer(value.length);
@@ -121,6 +125,11 @@ Buffer.from = function from(value, encodingOrOffset, length) {
     }
     throw codes.ERR_INVALID_ARG_TYPE('first argument', 'string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object', value);
 };
+function outside(name) {
+    const e = new RangeError(`"${name}" is outside of buffer bounds`);
+    e.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
+    return e;
+}
 const objectValueOf = Object.prototype.valueOf;
 function fromArrayLike(a) {
     const n = a.length >>> 0;
@@ -142,12 +151,18 @@ Buffer.byteLength = function byteLength(string, encoding) {
         case 'ascii': case 'latin1': return string.length;
         case 'utf16le': return string.length * 2;
         case 'hex': return string.length >>> 1;
-        default: return encodeString(string, enc).length;
+        default: {
+            // As Node and Bun count it: from the length, without a look at the characters before the end.
+            let n = string.length;
+            if (n && string.charCodeAt(n - 1) === 61) n--;
+            if (n > 1 && string.charCodeAt(n - 1) === 61) n--;
+            return Math.floor(n * 3 / 4);
+        }
     }
 };
 Buffer.compare = function compare(a, b) {
     if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('buf1', 'Buffer or Uint8Array', a);
-    return compareBytes(a, 0, a.length, b, 0, b.length);
+    return few.order(a, b) ?? compareBytes(a, 0, a.length, b, 0, b.length);
 };
 function compareBytes(a, aStart, aEnd, b, bStart, bEnd) {
     // Whole ranges inside two byte arrays are compared by the native at once; short ones, and anything else, here.
@@ -241,15 +256,15 @@ proto.toString = function toString(encoding, start, end) {
         case 'hex': return text.encodeHex(this, start, end);
         case 'base64': return text.encodeBase64(this, start, end, false);
         case 'base64url': return text.encodeBase64(this, start, end, true);
-        case 'latin1': return text.decodeLatin1(this, start, end, false);
-        case 'ascii': return text.decodeLatin1(this, start, end, true);
+        case 'latin1': return few.latin1(this, start, end) ?? text.decodeLatin1(this, start, end, false);
+        case 'ascii': return few.text(this, start, end) ?? text.decodeLatin1(this, start, end, true);
         case 'utf16le': return text.decodeUtf16le(this, start, end);
     }
 };
 proto.toLocaleString = proto.toString;
 proto.equals = function equals(other) {
     if (!(other instanceof Uint8Array)) throw codes.ERR_INVALID_ARG_TYPE('otherBuffer', 'Buffer or Uint8Array', other);
-    return this === other || (this.length === other.length && compareBytes(this, 0, this.length, other, 0, other.length) === 0);
+    return this === other || (this.length === other.length && (few.order(this, other) ?? compareBytes(this, 0, this.length, other, 0, other.length)) === 0);
 };
 proto.compare = function compare(target, targetStart = 0, targetEnd = target.length, sourceStart = 0, sourceEnd = this.length) {
     return compareBytes(this, sourceStart, sourceEnd, target, targetStart, targetEnd);
@@ -280,7 +295,7 @@ function copyRest(self, target, targetStart, sourceStart, sourceEnd) {
     if (sourceEnd > length) sourceEnd = length;
     if (targetStart >= target.length || sourceStart >= sourceEnd) return 0;
     const n = Math.min(sourceEnd - sourceStart, target.length - targetStart);
-    text.copyBytes(target, targetStart, self, sourceStart, n);
+    if (few.copy(target, targetStart, self, sourceStart, n) === undefined) text.copyBytes(target, targetStart, self, sourceStart, n);
     return n;
 }
 proto.copy = function copy(target, targetStart, sourceStart, sourceEnd) {
@@ -330,9 +345,13 @@ proto.write = function write(string, offset, length, encoding) {
         const r = text.encodeUtf8Into(string, this, offset, length);
         return typeof r === 'number' ? r : r[1];
     }
+    if (enc === 'hex') {
+        const n = few.hex(string, this, offset, length);
+        if (n !== undefined) return n;
+    }
     const bytes = encodeString(string, enc);
     const n = Math.min(bytes.length, length);
-    this.set(bytes.subarray(0, n), offset);
+    if (few.copy(this, offset, bytes, 0, n) === undefined) this.set(bytes.subarray(0, n), offset);
     return n;
 };
 function checkPlace(value, name, most) {
@@ -350,9 +369,10 @@ proto.fill = function fill(value, offset, end, encoding) {
     if (offset !== 0) checkPlace(offset, 'offset', 2 ** 32);
     if (end !== this.length) checkPlace(end, 'end', this.length);
     if (typeof value === 'number' || typeof value === 'boolean') {
-        Uint8Array.prototype.fill.call(this, Number(value) & 255, offset, end);
+        Uint8Array.prototype.fill.call(this, value & 255, offset, end);
         return this;
     }
+    if (typeof value === 'string' && (encoding === undefined || encoding === 'utf8') && few.fill(this, offset, end, value)) return this;
     const bytes = typeof value === 'string' ? encodeString(value, encodingOrThrow(encoding)) : value;
     if (bytes.length === 0) {
         if (typeof value === 'string' && value.length > 0) throw codes.ERR_INVALID_ARG_VALUE('value', value);
@@ -427,7 +447,7 @@ function swap(buf, size) {
         e.code = 'ERR_INVALID_BUFFER_SIZE';
         throw e;
     }
-    text.swapBytes(buf, size);
+    if (few.swap(buf, size) === undefined) text.swapBytes(buf, size);
     return buf;
 }
 proto.swap16 = function swap16() { return swap(this, 2); };
@@ -618,71 +638,56 @@ const intMethods = {
         return offset + 4;
     },
 };
-// The numbers of 4 and 8 bytes that are no integers of 32 bits: their bytes go through a small array that all of them share.
-const raw = new Uint8Array(8);
-const floats = new Float32Array(raw.buffer), doubles = new Float64Array(raw.buffer), longs = new BigInt64Array(raw.buffer), ulongs = new BigUint64Array(raw.buffer);
+// The other numbers of 4 and 8 bytes: their bits go through two words that all of them share (`words[0]` has the low ones).
+const words = new Uint32Array(2), floats = new Float32Array(words.buffer), doubles = new Float64Array(words.buffer);
+const longs = new BigInt64Array(words.buffer), ulongs = new BigUint64Array(words.buffer);
+/// Checks the place of `more + 1` bytes.
 function checkEnds(buf, offset, more) {
     numberOffset(offset);
     if (buf[offset] === undefined || buf[offset + more] === undefined) boundsError(offset, buf.length - (more + 1));
 }
-function take4(buf, at) {
-    checkEnds(buf, at, 3);
-    raw[0] = buf[at]; raw[1] = buf[at + 1]; raw[2] = buf[at + 2]; raw[3] = buf[at + 3];
-}
-function take4Swapped(buf, at) {
-    checkEnds(buf, at, 3);
-    raw[3] = buf[at]; raw[2] = buf[at + 1]; raw[1] = buf[at + 2]; raw[0] = buf[at + 3];
-}
-function take8(buf, at) {
-    checkEnds(buf, at, 7);
-    raw[0] = buf[at]; raw[1] = buf[at + 1]; raw[2] = buf[at + 2]; raw[3] = buf[at + 3];
-    raw[4] = buf[at + 4]; raw[5] = buf[at + 5]; raw[6] = buf[at + 6]; raw[7] = buf[at + 7];
-}
-function take8Swapped(buf, at) {
-    checkEnds(buf, at, 7);
-    raw[7] = buf[at]; raw[6] = buf[at + 1]; raw[5] = buf[at + 2]; raw[4] = buf[at + 3];
-    raw[3] = buf[at + 4]; raw[2] = buf[at + 5]; raw[1] = buf[at + 6]; raw[0] = buf[at + 7];
-}
-function put4(buf, at) {
-    buf[at] = raw[0]; buf[at + 1] = raw[1]; buf[at + 2] = raw[2]; buf[at + 3] = raw[3];
-    return at + 4;
-}
-function put4Swapped(buf, at) {
-    buf[at] = raw[3]; buf[at + 1] = raw[2]; buf[at + 2] = raw[1]; buf[at + 3] = raw[0];
-    return at + 4;
-}
-function put8(buf, at) {
-    buf[at] = raw[0]; buf[at + 1] = raw[1]; buf[at + 2] = raw[2]; buf[at + 3] = raw[3];
-    buf[at + 4] = raw[4]; buf[at + 5] = raw[5]; buf[at + 6] = raw[6]; buf[at + 7] = raw[7];
-    return at + 8;
-}
-function put8Swapped(buf, at) {
-    buf[at] = raw[7]; buf[at + 1] = raw[6]; buf[at + 2] = raw[5]; buf[at + 3] = raw[4];
-    buf[at + 4] = raw[3]; buf[at + 5] = raw[2]; buf[at + 6] = raw[1]; buf[at + 7] = raw[0];
-    return at + 8;
-}
+const word = (buf, at) => buf[at] | buf[at + 1] << 8 | buf[at + 2] << 16 | buf[at + 3] << 24;
+const wordSwapped = (buf, at) => buf[at] << 24 | buf[at + 1] << 16 | buf[at + 2] << 8 | buf[at + 3];
+function putWord(buf, at, v) { buf[at] = v; buf[at + 1] = v >>> 8; buf[at + 2] = v >>> 16; buf[at + 3] = v >>> 24; }
+function putWordSwapped(buf, at, v) { buf[at] = v >>> 24; buf[at + 1] = v >>> 16; buf[at + 2] = v >>> 8; buf[at + 3] = v; }
+function take(buf, at) { checkEnds(buf, at, 7); words[0] = word(buf, at); words[1] = word(buf, at + 4); }
+function takeSwapped(buf, at) { checkEnds(buf, at, 7); words[1] = wordSwapped(buf, at); words[0] = wordSwapped(buf, at + 4); }
+function put(buf, at) { putWord(buf, at, words[0]); putWord(buf, at + 4, words[1]); return at + 8; }
+function putSwapped(buf, at) { putWordSwapped(buf, at, words[1]); putWordSwapped(buf, at + 4, words[0]); return at + 8; }
 function checkBigInt(value, signed) {
     if (typeof value !== 'bigint') throw codes.ERR_INVALID_ARG_TYPE('value', 'bigint', value);
     if (signed ? value !== BigInt.asIntN(64, value) : value !== BigInt.asUintN(64, value))
         throw codes.ERR_OUT_OF_RANGE('value', signed ? '>= -(2n ** 63n) and < 2n ** 63n' : '>= 0n and < 2n ** 64n', value);
 }
+// (BigInts are read and written by the engine; what it refuses is wrong, or not a plain byte array.)
+function loadRest(buf, offset, unsigned, swapped) {
+    if (swapped) takeSwapped(buf, offset);
+    else take(buf, offset);
+    return (unsigned ? ulongs : longs)[0];
+}
+function storeRest(buf, offset, value, unsigned, swapped) {
+    checkBigInt(value, !unsigned);
+    checkEnds(buf, offset, 7);
+    ulongs[0] = value;
+    return swapped ? putSwapped(buf, offset) : put(buf, offset);
+}
 Object.assign(intMethods, {
-    readFloatLE(offset = 0) { take4(this, offset); return floats[0]; },
-    readFloatBE(offset = 0) { take4Swapped(this, offset); return floats[0]; },
-    readDoubleLE(offset = 0) { take8(this, offset); return doubles[0]; },
-    readDoubleBE(offset = 0) { take8Swapped(this, offset); return doubles[0]; },
-    readBigInt64LE(offset = 0) { take8(this, offset); return longs[0]; },
-    readBigInt64BE(offset = 0) { take8Swapped(this, offset); return longs[0]; },
-    readBigUInt64LE(offset = 0) { take8(this, offset); return ulongs[0]; },
-    readBigUInt64BE(offset = 0) { take8Swapped(this, offset); return ulongs[0]; },
-    writeFloatLE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; return put4(this, offset); },
-    writeFloatBE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; return put4Swapped(this, offset); },
-    writeDoubleLE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return put8(this, offset); },
-    writeDoubleBE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return put8Swapped(this, offset); },
-    writeBigInt64LE(value, offset = 0) { checkBigInt(value, true); checkEnds(this, offset, 7); longs[0] = value; return put8(this, offset); },
-    writeBigInt64BE(value, offset = 0) { checkBigInt(value, true); checkEnds(this, offset, 7); longs[0] = value; return put8Swapped(this, offset); },
-    writeBigUInt64LE(value, offset = 0) { checkBigInt(value, false); checkEnds(this, offset, 7); ulongs[0] = value; return put8(this, offset); },
-    writeBigUInt64BE(value, offset = 0) { checkBigInt(value, false); checkEnds(this, offset, 7); ulongs[0] = value; return put8Swapped(this, offset); },
+    readFloatLE(offset = 0) { checkEnds(this, offset, 3); words[0] = word(this, offset); return floats[0]; },
+    readFloatBE(offset = 0) { checkEnds(this, offset, 3); words[0] = wordSwapped(this, offset); return floats[0]; },
+    readDoubleLE(offset = 0) { take(this, offset); return doubles[0]; },
+    readDoubleBE(offset = 0) { takeSwapped(this, offset); return doubles[0]; },
+    readBigInt64LE(offset = 0) { return few.load(this, offset, false, false) ?? loadRest(this, offset, false, false); },
+    readBigInt64BE(offset = 0) { return few.load(this, offset, false, true) ?? loadRest(this, offset, false, true); },
+    readBigUInt64LE(offset = 0) { return few.load(this, offset, true, false) ?? loadRest(this, offset, true, false); },
+    readBigUInt64BE(offset = 0) { return few.load(this, offset, true, true) ?? loadRest(this, offset, true, true); },
+    writeFloatLE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; putWord(this, offset, words[0]); return offset + 4; },
+    writeFloatBE(value, offset = 0) { value = +value; checkEnds(this, offset, 3); floats[0] = value; putWordSwapped(this, offset, words[0]); return offset + 4; },
+    writeDoubleLE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return put(this, offset); },
+    writeDoubleBE(value, offset = 0) { value = +value; checkEnds(this, offset, 7); doubles[0] = value; return putSwapped(this, offset); },
+    writeBigInt64LE(value, offset = 0) { return few.store(this, offset, value, false, false) ?? storeRest(this, offset, value, false, false); },
+    writeBigInt64BE(value, offset = 0) { return few.store(this, offset, value, false, true) ?? storeRest(this, offset, value, false, true); },
+    writeBigUInt64LE(value, offset = 0) { return few.store(this, offset, value, true, false) ?? storeRest(this, offset, value, true, false); },
+    writeBigUInt64BE(value, offset = 0) { return few.store(this, offset, value, true, true) ?? storeRest(this, offset, value, true, true); },
 });
 for (const name of Object.keys(intMethods)) {
     Object.defineProperty(intMethods[name], 'length', { value: name.startsWith('read') ? 1 : 2, configurable: true });

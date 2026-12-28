@@ -245,6 +245,16 @@ void installCoreNatives(Runtime& rt, Value& native)
 
     // ---- the loop ----
     def(ctx, native, "now", [&rt](CallInfo&) -> Value { return Value(rt.nowMs()); });
+    ctx.numberEntry(native.get("now"), &rt, [](void* data, script::Context::NumberEntry& entry) {
+        entry.target = data;
+        entry.call = [](void* target, std::uint64_t* slots) {
+            const double now = static_cast<Runtime*>(target)->nowMs();
+            std::memcpy(slots, &now, sizeof now);
+            return 0;
+        };
+        entry.result = script::Context::NumberEntry::Double;
+        return true;
+    });
     // A pending promise with no resolving functions, and its settling: a client's command costs one cell, not the
     // promise, its two functions and the executor of `new Promise`.
     // With an argument, that is the promise's prototype (a class of the client's that extends Promise).

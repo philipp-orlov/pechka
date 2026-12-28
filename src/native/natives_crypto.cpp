@@ -589,7 +589,9 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (int(key.size) != EVP_CIPHER_get_key_length(cipher))
             ci.fail(script::ErrorCode::RangeError, "Invalid key length");
         auto* const spare = static_cast<Cipher*>(ci.arg(4).nativeHandle(cipherKey()));
-        if (spare && EVP_CIPHER_CTX_get0_cipher(spare->ctx) == cipher && !spare->aead && int(iv.size) == EVP_CIPHER_get_iv_length(cipher)) {
+        // (Of those with a tag only GCM, and only to encrypt: the length of the tag to check would stay.)
+        if (spare && EVP_CIPHER_CTX_get0_cipher(spare->ctx) == cipher && int(iv.size) == EVP_CIPHER_CTX_get_iv_length(spare->ctx)
+            && (!spare->aead || (EVP_CIPHER_get_mode(cipher) == EVP_CIPH_GCM_MODE && !decrypt && EVP_CIPHER_CTX_is_encrypting(spare->ctx)))) {
             EVP_CIPHER_CTX_set_padding(spare->ctx, 1);
             spare->pads = true, spare->held = 0;
             if (EVP_CipherInit_ex(spare->ctx, nullptr, nullptr, key.data, iv.size ? iv.data : nullptr, decrypt ? 0 : 1) == 1)

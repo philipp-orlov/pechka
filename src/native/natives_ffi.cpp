@@ -426,7 +426,7 @@ Value invoke(Ffi& st, const Signature& sig, void* fn, CallInfo& ci)
     if (sig.stackBytes)
         std::memset(s, 0, sizeof s);
     std::vector<std::string> text;
-    const std::vector<Value>& args = ci.args();
+    const script::CallInfo::Args args = ci.args();
     const Value undefined = Value::undefined();
     std::size_t i = 0;
     for (const Place& p : sig.args) {

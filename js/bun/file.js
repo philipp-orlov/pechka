@@ -107,7 +107,7 @@ class BunFile extends Blob {
                 const n = await call(fsn.read, [fd, buf, 0, want, position], 'read', path);
                 if (n === 0) { done(c); return; }
                 position += n;
-                c.enqueue(n === want ? buf : buf.subarray(0, n));
+                c._enqueue(n === want ? buf : buf.subarray(0, n));
             },
             cancel() { if (ownFd && fd !== null) fsn.close(fd); fd = null; },
         });

@@ -2,15 +2,7 @@
 // allocUnsafe, deepMatch, indexOfLine, mmap, randomUUIDv5, Bun.dns, and a few constants.
 'use strict';
 
-async function chunksOf(stream) {
-    const reader = stream.getReader();
-    const out = [];
-    for (;;) {
-        const { value, done } = await reader.read();
-        if (done) return out;
-        out.push(value);
-    }
-}
+const chunksOf = async (stream) => require('web/streams').chunksOf(stream);
 const bytesOf = (c) => (typeof c === 'string' ? Buffer.from(c) : c instanceof ArrayBuffer ? new Uint8Array(c)
     : ArrayBuffer.isView(c) ? new Uint8Array(c.buffer, c.byteOffset, c.byteLength) : Buffer.from(String(c)));
 

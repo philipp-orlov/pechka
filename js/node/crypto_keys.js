@@ -132,7 +132,7 @@ function toJwk(handle, priv) {
     }
     if (info.type === 'ed25519' || info.type === 'x25519' || info.type === 'ed448' || info.type === 'x448') {
         const crv = info.type[0].toUpperCase() + info.type.slice(1);
-        return priv ? { crv, d: b64(p.priv), x: b64(p.pub), kty: 'OKP' } : { crv, x: b64(p.pub), kty: 'OKP' };
+        return priv ? { kty: 'OKP', crv, x: b64(p.pub), d: b64(p.priv) } : { kty: 'OKP', crv, x: b64(p.pub) };
     }
     throw makeError(Error, 'ERR_CRYPTO_JWK_UNSUPPORTED_KEY_TYPE', 'Unsupported JWK Key Type.');
 }
@@ -268,7 +268,8 @@ function nativeKey(input, wantPrivate, allowed = wantPrivate ? 'private' : 'priv
         return f.data;
     }
     if (format === 'jwk') return fromJwk(key, wantPrivate);
-    const bytes = bytesOf(key, encoding, 'key');
+    const whole = typeof key === 'string' && encoding === undefined;
+    const bytes = whole ? key : bytesOf(key, encoding, 'key');
     const pass = passphrase === undefined || passphrase === null ? undefined : bytesOf(passphrase, undefined, 'key.passphrase');
     let handle;
     if (format === 'pem') {
@@ -295,8 +296,7 @@ function createPublicKey(key) {
     const source = key !== null && typeof key === 'object' && !view(key) && key.key instanceof KeyObject ? key.key : key;
     if (source instanceof KeyObject && source.type !== 'private')
         throw makeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${source.type}, expected private.`);
-    const handle = nativeKey(key, false);
-    return wrap('public', pk.info(handle).priv ? pk.publicOf(handle) : handle);
+    return wrap('public', pk.publicOf(nativeKey(key, false)));
 }
 
 // ---- sign and verify ----

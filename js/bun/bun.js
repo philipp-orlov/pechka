@@ -70,7 +70,7 @@ function randomUUIDv7(encoding = 'hex', timestamp) {
     return encoding === 'buffer' ? bytes : bytes.toString(encoding);
 }
 
-const peek = (p) => native.peek(p);
+const peek = (p) => native.kinds.settled(p);
 peek.status = (p) => {
     const s = native.promiseState(p);
     if (s === undefined) return 'fulfilled';
@@ -141,7 +141,7 @@ const Bun = {
     deepEquals: (a, b, strict) => require('internal/deep_equal').deepEqual(a, b, !!strict),
     escapeHTML,
     stringWidth,
-    stripANSI: (s) => require('node/util').stripVTControlCharacters(s),
+    stripANSI: (s) => native.text.stripEscapes(`${s}`),
     peek,
     randomUUIDv7,
     resolveSync: (specifier, from) => {

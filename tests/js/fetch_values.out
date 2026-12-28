@@ -1,0 +1,357 @@
+h all:  [["a","2"],["b","1, 3"],["c","5"],["set-cookie","x=1"],["set-cookie","y=2"]]
+h keys:  ["a","b","c","set-cookie","set-cookie"]
+h vals:  ["2","1, 3","5","x=1","y=2"]
+h count:  5
+h len:  undefined
+h get:  ["1, 3","x=1, y=2",null,"5"]
+h gsc:  ["x=1","y=2"]
+h ga:  ["x=1","y=2"]
+h ga2: threw TypeError undefined Only "set-cookie" is supported.
+h ga3: threw TypeError undefined Only "set-cookie" is supported.
+h has:  [true,false]
+h insp0:  "Headers {}"
+h it:  ["[object Headers Iterator]","function"]
+h h0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h h1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h g0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h s1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h d0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h hs0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+h gb: threw TypeError undefined Invalid header name: 'a b'
+h hb: threw TypeError undefined Invalid header name: 'a b'
+h db: threw TypeError undefined Invalid header name: 'a b'
+h ab: threw TypeError undefined Invalid header name: 'a b'
+h ae: threw TypeError undefined Invalid header name: ''
+h av: threw TypeError undefined Header 'a' has invalid value
+h av2: threw TypeError undefined Header 'a' has invalid value
+h av3:  "é\u0001"
+h an:  [["a","null"],["b","undefined"],["c","[object Object]"]]
+h null: threw TypeError ERR_INVALID_ARG_TYPE The "init" argument must be an instance of Headers, Array, or Object. Received null
+h und:  []
+h num: threw TypeError ERR_INVALID_ARG_TYPE The "init" argument must be an instance of Headers, Array, or Object. Received type number (5)
+h str: threw TypeError ERR_INVALID_ARG_TYPE The "init" argument must be an instance of Headers, Array, or Object. Received type string ('ab')
+h pairs:  [["a","1, 2"]]
+h p3: threw TypeError undefined Header sub-sequence must contain exactly two items
+h p1: threw TypeError undefined Header sub-sequence must contain exactly two items
+h pstr: threw TypeError ERR_INVALID_ARG_TYPE Value is not a sequence
+h map:  [["x","y"]]
+h copy:  [["a","2"],["b","1, 3"],["c","5"],["set-cookie","x=1"],["set-cookie","y=2"]]
+h arrv:  [["a","1,2"]]
+h usp:  [["a","1"],["b","2"]]
+h live:  ["a","b"]
+h live2:  ["a","c","d"]
+h each0: threw TypeError ERR_INVALID_ARG_TYPE Cannot call callback on a non-function
+h ck:  [["cookie","a=1; b=2"],["set-cookie","a, b"],"a=1; b=2"]
+h sc:  [["set-cookie","c"]]
+h tojl:  ["accept","content-type","x-foo","z","accept","content-type","x-foo","z"]
+h getter:  ["a","b","sb"]
+h proto:  []
+h und2:  [["a","undefined"],["b","null"]]
+b size:  [11,"text/plain"]
+b text: P "ab€\u0001\u0002zz\u0002\u0001"
+b bytes: P Uint8Array[97,98,226,130,172,1,2,122,122,2,1]
+b ab: P AB[97,98,226,130,172,1,2,122,122,2,1]
+b json: P {"a":1}
+b sur: P "a�"
+b bom: P "ab"
+b bom2: P {"a":1}
+b bombytes: P "A"
+b b0:  Blob(undefined,,0)
+b bn:  Blob(undefined,,0)
+b bu:  Blob(undefined,,0)
+b bs: threw TypeError ERR_INVALID_ARG_TYPE new Blob() expects an Array
+b bo: threw TypeError ERR_INVALID_ARG_TYPE new Blob() expects an Array
+b arr: P "a,b"
+b dv: P Uint8Array[2]
+b opt:  Blob(undefined,,1)
+b opt5:  Blob(undefined,,1)
+b end: P "a\nb"
+b endb:  Blob(undefined,,1)
+b ty2:  ""
+b ty3:  ""
+b ty4:  ""
+b ty5:  "text/html"
+b sl:  Blob(undefined,a/b,3)
+b sl2:  Blob(undefined,,3)
+b sl3:  0
+b sl4:  0
+b sl6:  11
+b sl7:  3
+b sl8:  11
+b insp:  "Blob (11 bytes) {\n  type: \"text/plain\"\n}"
+b insp2:  "Blob (0 KB)"
+b str:  "[object Blob]"
+b order:  ["p","t"]
+b detached: P Uint8Array[0,0,0,0]
+b own: P "abc"
+b own2: P "abc"
+b stream: P ["Uint8Array[97,98,226,130,172,1,2,122,122,2,1]"]
+b st0: P []
+f f0: threw TypeError ERR_INVALID_ARG_TYPE new File(bits, name) expects at least 2 arguments
+f f1: threw TypeError ERR_INVALID_ARG_TYPE new File(bits, name) expects at least 2 arguments
+f f4:  "undefined"
+f f5:  "a/b"
+f f6:  [0,5.7,-5]
+f f7:  "Blob"
+f f8:  ""
+f fs: threw TypeError ERR_INVALID_ARG_TYPE new Blob() expects an Array
+r str:  [null,false,false,200,"","default","",true]
+r str text: P "hé"
+r str bytes: P Uint8Array[104,195,169]
+r str arrayBuffer: P AB[104,195,169]
+r str blob: P Blob(undefined,text/plain;charset=utf-8,3)
+q str:  [null,false,false]
+q str text: P "hé"
+r empty:  [null,false,false,200,"","default","",true]
+r empty text: P ""
+r empty bytes: P Uint8Array[]
+r empty arrayBuffer: P AB[]
+r empty blob: P Blob(undefined,,0)
+q empty:  [null,false,false]
+q empty text: P ""
+r bytes:  [null,false,false,200,"","default","",true]
+r bytes text: P "hi"
+r bytes bytes: P Uint8Array[104,105]
+r bytes arrayBuffer: P AB[104,105]
+r bytes blob: P Blob(undefined,text/plain;charset=utf-8,2)
+q bytes:  [null,false,false]
+q bytes text: P "hi"
+r buf:  [null,false,false,200,"","default","",true]
+r buf text: P "hi"
+r buf bytes: P Uint8Array[104,105]
+r buf arrayBuffer: P AB[104,105]
+r buf blob: P Blob(undefined,text/plain;charset=utf-8,2)
+q buf:  [null,false,false]
+q buf text: P "hi"
+r blob:  ["a/b",false,false,200,"","default","",true]
+r blob text: P "hi"
+r blob bytes: P Uint8Array[104,105]
+r blob arrayBuffer: P AB[104,105]
+r blob blob: P Blob(undefined,a/b,2)
+q blob:  ["a/b",false,false]
+q blob text: P "hi"
+r blobn:  [null,false,false,200,"","default","",true]
+r blobn text: P "hi"
+r blobn bytes: P Uint8Array[104,105]
+r blobn arrayBuffer: P AB[104,105]
+r blobn blob: P Blob(undefined,text/plain;charset=utf-8,2)
+q blobn:  [null,false,false]
+q blobn text: P "hi"
+r usp:  ["application/x-www-form-urlencoded;charset=UTF-8",false,false,200,"","default","",true]
+r usp text: P "a=1"
+r usp bytes: P Uint8Array[97,61,49]
+r usp arrayBuffer: P AB[97,61,49]
+q usp:  ["application/x-www-form-urlencoded;charset=UTF-8",false,false]
+q usp text: P "a=1"
+r null:  [null,false,true,200,"","default","",true]
+r null text: P ""
+r null bytes: P Uint8Array[]
+r null arrayBuffer: P AB[]
+r null blob: P Blob(undefined,,0)
+q null:  [null,false,true]
+q null text: P ""
+r und:  [null,false,true,200,"","default","",true]
+r und text: P ""
+r und bytes: P Uint8Array[]
+r und arrayBuffer: P AB[]
+r und blob: P Blob(undefined,,0)
+q und:  [null,false,true]
+q und text: P ""
+r num:  [null,false,false,200,"","default","",true]
+r num text: P "5"
+r num bytes: P Uint8Array[53]
+r num arrayBuffer: P AB[53]
+r num json: P 5
+r num blob: P Blob(undefined,text/plain;charset=utf-8,1)
+q num:  [null,false,false]
+q num text: P "5"
+r obj:  [null,false,false,200,"","default","",true]
+r obj text: P "[object Object]"
+r obj bytes: P Uint8Array[91,111,98,106,101,99,116,32,79,98,106,101,99,116,93]
+r obj arrayBuffer: P AB[91,111,98,106,101,99,116,32,79,98,106,101,99,116,93]
+r obj blob: P Blob(undefined,text/plain;charset=utf-8,15)
+q obj:  [null,false,false]
+q obj text: P "[object Object]"
+r stream:  [null,false,false,200,"","default","",true]
+r stream text: P "hi"
+r stream bytes: P Uint8Array[104,105]
+r stream arrayBuffer: P AB[104,105]
+r stream blob: P Blob(undefined,,2)
+q stream:  [null,false,false]
+q stream text: P "hi"
+r gen:  [null,false,false,200,"","default","",true]
+r gen text: P "hi"
+r gen bytes: P Uint8Array[104,105]
+r gen arrayBuffer: P AB[104,105]
+r gen blob: P Blob(undefined,,2)
+q gen:  [null,false,false]
+q gen text: P "hi"
+r arr:  [null,false,false,200,"","default","",true]
+r arr text: P "hi"
+r arr bytes: P Uint8Array[104,105]
+r arr arrayBuffer: P AB[104,105]
+r arr blob: P Blob(undefined,text/plain;charset=utf-8,2)
+q arr:  [null,false,false]
+q arr text: P "hi"
+r dv:  [null,false,false,200,"","default","",true]
+r dv text: P "h"
+r dv bytes: P Uint8Array[104]
+r dv arrayBuffer: P AB[104]
+r dv blob: P Blob(undefined,text/plain;charset=utf-8,1)
+q dv:  [null,false,false]
+q dv text: P "h"
+r date:  [null,false,false,200,"","default","",true]
+r date text: P "Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time)"
+r date bytes: P Uint8Array[87,101,100,32,68,101,99,32,51,49,32,49,57,54,57,32,49,54,58,48,48,58,48,48,32,71,77,84,45,48,56,48,48,32,40,80,97,99,105,102,105,99,32,83,116,97,110,100,97,114,100,32,84,105,109,101,41]
+r date arrayBuffer: P AB[87,101,100,32,68,101,99,32,51,49,32,49,57,54,57,32,49,54,58,48,48,58,48,48,32,71,77,84,45,48,56,48,48,32,40,80,97,99,105,102,105,99,32,83,116,97,110,100,97,114,100,32,84,105,109,101,41]
+r date blob: P Blob(undefined,text/plain;charset=utf-8,57)
+q date:  [null,false,false]
+q date text: P "Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time)"
+r bool:  [null,false,false,200,"","default","",true]
+r bool text: P "true"
+r bool bytes: P Uint8Array[116,114,117,101]
+r bool arrayBuffer: P AB[116,114,117,101]
+r bool json: P true
+r bool blob: P Blob(undefined,text/plain;charset=utf-8,4)
+q bool:  [null,false,false]
+q bool text: P "true"
+twice text: threw TypeError ERR_BODY_ALREADY_USED Body already used
+used text: P [true,true]
+locked text: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+nullb text: P ["\"\"",false]
+clone used text: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+twice bytes: threw TypeError ERR_BODY_ALREADY_USED Body already used
+used bytes: P [true,true]
+locked bytes: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+nullb bytes: P ["Uint8Array[]",false]
+clone used bytes: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+twice arrayBuffer: threw TypeError ERR_BODY_ALREADY_USED Body already used
+used arrayBuffer: P [true,true]
+locked arrayBuffer: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+nullb arrayBuffer: P ["AB[]",false]
+clone used arrayBuffer: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+twice json: threw TypeError ERR_BODY_ALREADY_USED Body already used
+used json: P [true,true]
+locked json: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+clone used json: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+twice blob: threw TypeError ERR_BODY_ALREADY_USED Body already used
+used blob: P [true,true]
+locked blob: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+nullb blob: P ["Blob(undefined,,0)",false]
+clone used blob: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+twice formData: threw TypeError ERR_BODY_ALREADY_USED Body already used
+locked formData: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+nullb formData: P ["\"Can't decode form data from body because of incorrect MIME type/boundary\"",false]
+clone used formData: threw TypeError ERR_BODY_ALREADY_USED Body is disturbed or locked
+R st: threw RangeError undefined The status provided (700) must be 101 or in the range of [200, 599]
+R st2: threw RangeError undefined The status provided (100) must be 101 or in the range of [200, 599]
+R st3:  204
+R st4:  201
+R st5:  204
+R st6:  101
+R stt:  "x\ny"
+R stt2:  "5"
+R red:  [301,"http://a.b/c%20d",[["location","http://a.b/c%20d"]]]
+R red2:  "/a"
+R red3: threw RangeError undefined Failed to execute 'redirect' on 'Response': Invalid status code
+R red4:  307
+R err:  [0,"error",false]
+R json:  [201,[["content-type","application/json;charset=utf-8"],["x","1"]]]
+R json2: threw TypeError undefined Value is not JSON serializable
+R json3: P "{\"a\":1}"
+R json4:  404
+R json6:  "q"
+R insp:  "Response (1 bytes) {\n  ok: true,\n  url: \"\",\n  status: 200,\n  statusText: \"\",\n  headers: Headers {},\n  redirected: false,\n  bodyUsed: false,\n  Blob (1 bytes)\n}"
+R insp2:  "Response (0 KB) {\n  ok: false,\n  url: \"\",\n  status: 404,\n  statusText: \"\",\n  headers: Headers {\n    \"a\": \"1\",\n  },\n  redirected: false,\n  bodyUsed: false\n}"
+R snames:  ["error","json","length","name","prototype","redirect"]
+R clone: P ["abc","abc",201,[["a","1"]]]
+R setct:  [["content-type","c/d"]]
+Q u: threw TypeError ERR_INVALID_URL Failed to construct 'Request': Invalid URL "x"
+Q u0: threw TypeError undefined Failed to construct 'Request': expected non-empty string or object, got undefined
+Q ucred:  "http://u:p@h/"
+Q m:  ["GET","POST","PATCH","foo","QUERY"]
+Q insp:  "Request (1 bytes) {\n  method: \"POST\",\n  url: \"http://a/\",\n  headers: Headers {\n    \"a\": \"1\",\n  }\n  Blob (1 bytes)\n}"
+Q clone: P ["abc","abc","POST",[["a","1"]]]
+Q re2: P ["PUT",[["q","1"]],"abc"]
+Q obj:  "http://a/b"
+204 text: P [false,"abc",204]
+status 101:  101
+status 103: threw RangeError undefined The status provided (103) must be 101 or in the range of [200, 599]
+status 205:  205
+status 304:  304
+status 199: threw RangeError undefined The status provided (199) must be 101 or in the range of [200, 599]
+status 200:  200
+status 599:  599
+status 600: threw RangeError undefined The status provided (600) must be 101 or in the range of [200, 599]
+status 0: threw RangeError undefined The status provided (0) must be 101 or in the range of [200, 599]
+status -1: threw RangeError undefined The status provided (-1) must be 101 or in the range of [200, 599]
+status 200.5:  200
+status 200:  200
+status abc: threw RangeError undefined The status provided (0) must be 101 or in the range of [200, 599]
+status null: threw RangeError undefined The status provided (0) must be 101 or in the range of [200, 599]
+status true: threw RangeError undefined The status provided (1) must be 101 or in the range of [200, 599]
+status NaN: threw RangeError undefined The status provided (0) must be 101 or in the range of [200, 599]
+status 10000000000: threw RangeError undefined The status provided (10000000000) must be 101 or in the range of [200, 599]
+hu:  []
+jnull: P "null"
+jfn: threw TypeError undefined Value is not JSON serializable
+jsym: threw TypeError undefined Value is not JSON serializable
+jst:  "q"
+jinitnull:  200
+red obj:  [307,[["a","1"],["location","/x"]]]
+red 300: threw RangeError undefined Failed to execute 'redirect' on 'Response': Invalid status code
+red obj2:  "/x"
+red u:  "http://a.b/c"
+red 0: threw RangeError undefined Failed to execute 'redirect' on 'Response': Invalid status code
+red null:  302
+red str:  301
+red sp:  "http://a.b/"
+Q cred: P ["http://u:p@h/x","GET",[],"","include"]
+Q url: P ["http://a/b","GET",[],"","include"]
+Q objurl: P ["http://a/b","PUT",[["a","1"]],"x","include"]
+Q objno: threw TypeError undefined Failed to construct 'Request': url is required.
+Q num: threw TypeError undefined Failed to construct 'Request': expected non-empty string or object, got number
+Q empty: threw TypeError undefined Failed to construct 'Request': url is required.
+Q rel: threw TypeError ERR_INVALID_URL Failed to construct 'Request': Invalid URL "/x"
+Q reqobj: P ["http://a/b","POST",[],"","include"]
+Q tostr: P ["http://q/","GET",[],"","include"]
+Q mn: P ["http://a/","GET",[],"","include"]
+Q connect: P ["http://a/","CONNECT",[],"","include"]
+Q five: P ["http://a/","GET",[],"","include"]
+Q nulli: P ["http://a/","GET",[],"","include"]
+Qsig:  [true,true,true]
+tick str text: ok 1
+tick bytes text: ok 1
+tick null text: ok 1
+tick blob text: ok 1
+tick resp blob text: ok 1
+tick str body text: ok 1
+tick str json: ok 1
+tick bytes json: no 1
+tick null json: no 1
+tick blob json: ok 1
+tick resp blob json: ok 1
+tick str body json: ok 1
+tick str bytes: ok 1
+tick bytes bytes: ok 1
+tick null bytes: ok 1
+tick blob bytes: ok 1
+tick resp blob bytes: ok 1
+tick str body bytes: ok 1
+tick str arrayBuffer: ok 1
+tick bytes arrayBuffer: ok 1
+tick null arrayBuffer: ok 1
+tick blob arrayBuffer: ok 1
+tick resp blob arrayBuffer: ok 1
+tick str body arrayBuffer: ok 1
+tick str blob: ok 1
+tick bytes blob: ok 1
+tick null blob: ok 1
+tick resp blob blob: ok 1
+tick str body blob: ok 1
+tick form: ok 1
+tick formx: no 1
+fetch x: threw TypeError ERR_INVALID_URL fetch() URL is invalid
+fetch http://%: threw TypeError ERR_INVALID_URL fetch() URL is invalid
+fetch http://a:99999: threw TypeError ERR_INVALID_URL fetch() URL is invalid
+exit 0
