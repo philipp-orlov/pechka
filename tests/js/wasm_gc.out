@@ -1,0 +1,14 @@
+object 7 true 5 true 1 true
+null 0 undefined TypeError
+-3 true
+5 -1073741824 -1073741824 0
+null 12 1099511627776 1.5 text true undefined -0
+true true true s 9
+0 0 0 0
+RuntimeError RuntimeError RuntimeError TypeError TypeError
+true one 2 null
+true -3
+1005 10
+200010000 kept 500500 text 1001 4499500
+200010000 kept true false
+exit 0

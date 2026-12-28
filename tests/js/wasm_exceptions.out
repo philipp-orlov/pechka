@@ -1,0 +1,15 @@
+true true false 7 true undefined
+TypeError RangeError TypeError
+true 1.5 true
+true text
+true 2000 true true
+text 2000 text text
+true 42 true true
+5 6 7
+3000 2.5
+1001 6001
+2000
+120210000
+function,tag,tag tag
+LinkError LinkError
+exit 0

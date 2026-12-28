@@ -1,0 +1,6 @@
+true true 65536 true
+TypeError LinkError
+RuntimeError RuntimeError RuntimeError 1 2 0
+20000 20005 14464 14464 0 20005 20006
+1 65536 131072 true 0 20006 RangeError
+exit 0
