@@ -480,10 +480,12 @@ executable, a command line tool, and a WebSocket chat.
   own `Intl`, before the move to the engine's. The engine's tool passes 3,391 of the 3,421 tests of `intl402`, `Temporal` included.
   The error messages of `Intl` and of `DisposableStack` are the engine's, not JavaScriptCore's.
   The 19 WebAssembly programs of JetStream 3 against Bun 1.5.0, arm64, two cores, median of 7 runs: the geometric mean of
-  the times is 0.74 of Bun's for the first round and 0.82 for the later ones. Later rounds in ms, Bun's in parentheses:
+  the times is 0.68 of Bun's for the first round and 0.83 for the later ones. First rounds in ms, Bun's in parentheses:
+  HashSet 15 (25), tsf 23 (32), sqlite3 74 (118), Dart-flute 497 (699) and 97 (219), Kotlin 753 (1,118), transformers.js
+  249 (333) and 1,405 (1,574), tfjs 461 (828), dotnet 373 (540) and 183 (208). Later rounds:
   HashSet 6.7 (8.6), quicksort 5.2 (10.1), gcc-loops 4.7 (12.3), tsf 10.6 (10.8), richards 10.3 (12.1), sqlite3 22.6
-  (24.0), Dart-flute 408 (549) and 55 (69), Kotlin 491 (514), transformers.js 20.7 (21.6) and 900 (879), tfjs 1,304
-  (2,344) and with vectors 954 (917), argon2 13.4 (15.5), 8bitbench 107 (123), zlib 29.8 (29.6), dotnet 139 (149) and 54
+  (24.0), Dart-flute 408 (549) and 55 (69), Kotlin 491 (514), transformers.js 20.6 (21.3) and 871 (875), tfjs 1,275
+  (2,374) and with vectors 942 (919), argon2 13.4 (15.5), 8bitbench 107 (123), zlib 29.8 (29.6), dotnet 139 (149) and 54
   (56), j2cl-box2d 11.7 (13.9). `node:wasi` runs preview 1 programs on it: arguments, the environment, clocks, random numbers, the
   standard streams and files below the `preopens` folders; no sockets and no `poll_oneoff`.
 - Every module of Bun's `builtinModules` loads, with Bun's export names but for a few internal ones. New since
@@ -789,8 +791,8 @@ core, pechka takes 0.64 of the time in the first iteration and 1.15 in later one
 10. `structuredClone`: 100 objects with a Date and a Map 6.9 us, pechka 9.3 us; a small object 12 ns, pechka 98 ns.
 11. `HTMLRewriter` is JavaScript: 1 MB of HTML with 5,000 matches 2.3 ms, pechka 8.3 ms. An FFI call of `abs` takes 4.4
     ns, pechka 4.7 ns.
-12. WebAssembly: two of the 19 programs of JetStream 3 take 4 % (tfjs with vectors) or 2 % (whisper) more than in Bun;
-    zlib is level. On x86-64 there are no vectors, collected types, exceptions and atomics, and the code
+12. WebAssembly: one of the 19 programs of JetStream 3 takes 3 % more than in Bun (tfjs with vectors); zlib and whisper
+    are level. On x86-64 there are no vectors, collected types, exceptions and atomics, and the code
     is not as good as on arm64. Machine code is made for arm64 and x86-64 (SSE4.1 and POPCNT); other machines run the
     interpreter.
 13. `Intl` loads the system's ICU at its first use; Bun has ICU built in. A process that makes one `Intl.NumberFormat`
