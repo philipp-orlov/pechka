@@ -8,7 +8,14 @@ const timers = require('internal/timers');
 
 const flags = new Int32Array(native.flags.buffer);  // [0]: nextTick callbacks are queued (read by C++ after each callback)
 
-const process = new EventEmitter();
+/// An emitter that gets many properties. (`new EventEmitter` would give all others room for as many.)
+function emitterForMany() {
+    const e = Object.create(EventEmitter.prototype);
+    EventEmitter.call(e);
+    return e;
+}
+
+const process = emitterForMany();
 Object.defineProperty(process, Symbol.toStringTag, { value: 'process', configurable: true });
 
 // ---- fields ----
@@ -220,7 +227,7 @@ function emitExit() {
 
 // stdout, stderr and stdin: writes go out at once, as in Bun.
 function makeWriter(fd) {
-    const w = new EventEmitter();
+    const w = emitterForMany();
     w.fd = fd;
     w.isTTY = native.isatty(fd);
     w.writable = true;

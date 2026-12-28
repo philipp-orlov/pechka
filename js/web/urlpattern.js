@@ -204,7 +204,11 @@ function compile(input, encode, options) {
     const { source, names } = regexpOf(parts, segment);
     let regexp;
     try { regexp = new RegExp(source, options.ignoreCase ? 'ui' : 'u'); } catch { throw new TypeError('Unable to create RegExp object regular expression from provided URLPattern string.'); }
-    return { pattern: patternOf(parts, options, segment), regexp, names, hasRegExpGroups: parts.some((p) => p.type === 'regexp') };
+    // What needs no regular expression: `*`, as the text of a component has no end of a line, and a text alone.
+    const one = parts.length === 1 && parts[0].modifier === 'none' ? parts[0] : null;
+    const any = one !== null && one.type === 'full-wildcard' && one.prefix === '' && one.suffix === '';
+    const text = options.ignoreCase ? null : parts.length === 0 ? '' : one !== null && one.type === 'fixed-text' ? one.value : null;
+    return { pattern: patternOf(parts, options, segment), regexp, names, hasRegExpGroups: parts.some((p) => p.type === 'regexp'), any, text };
 }
 
 // ---- the canonical form of each component's text ----
@@ -214,6 +218,8 @@ function percentEncode(s, keep) {
     for (const b of native.text.encodeUtf8(s)) out += keep(b) ? String.fromCharCode(b) : '%' + (b < 16 ? '0' : '') + b.toString(16).toUpperCase();
     return out;
 }
+/// Text that a URL has as it is in its path, its search and its hash. (With a dot a part of a path can go away.)
+const kPlain = /^[\w\-/~!$&()*+,;=:@]*$/;
 const encoders = {
     protocol(value) {
         if (value === '') return value;
@@ -260,7 +266,7 @@ const encoders = {
         return protocol !== undefined && kSpecial[protocol] === port ? '' : port;
     },
     pathname(value) {
-        if (value === '') return value;
+        if (kPlain.test(value)) return value;
         const leading = value[0] === '/';
         const u = dummy();
         u.pathname = leading ? value : '/-' + value;
@@ -269,13 +275,13 @@ const encoders = {
     // (A path of a scheme that is not special: with a slash first, Bun treats it as a special scheme's.)
     opaquePathname(value) { return value[0] === '/' ? encoders.pathname(value) : percentEncode(value, (b) => b >= 0x20 && b <= 0x7e); },
     search(value) {
-        if (value === '') return value;
+        if (kPlain.test(value)) return value;
         const u = dummy();
         u.search = value;
         return u.search.slice(1);
     },
     hash(value) {
-        if (value === '') return value;
+        if (kPlain.test(value)) return value;
         const u = dummy();
         u.hash = value;
         return u.hash.slice(1);
@@ -454,6 +460,34 @@ function parseConstructorString(input) {
 // ---- URLPattern ----
 const kState = Symbol('state');
 
+function urlOf(input, baseURL) {
+    try { return baseURL === undefined ? new URL(input) : new URL(input, baseURL); } catch { return null; }
+}
+/// One component of a URL, without the sign that says which it is.
+function valueOf(url, name) {
+    switch (name) {
+        case 'protocol': return url.protocol.slice(0, -1);
+        case 'username': return url.username;
+        case 'password': return url.password;
+        case 'hostname': return url.hostname;
+        case 'port': return url.port;
+        case 'pathname': return url.pathname;
+        case 'search': return url.search.slice(1);
+        default: return url.hash.slice(1);
+    }
+}
+/// Whether the pattern matches: `match` with no result made, and of a URL only what the pattern asks for.
+function matches(pattern, input, baseURL) {
+    if (input !== null && typeof input === 'object') return match(pattern, input, baseURL) !== null;
+    const url = urlOf(String(input), baseURL === undefined ? undefined : String(baseURL));
+    if (url === null) return false;
+    const asked = pattern[kState].asked;
+    for (let i = 0; i < asked.length; i++) {
+        const { name, component } = asked[i], value = valueOf(url, name);
+        if (component.text !== null ? value !== component.text : !component.regexp.test(value)) return false;
+    }
+    return true;
+}
 /// The URL's components to match: of a string (with a base), or of an init. Null when it is no URL.
 function valuesOf(input, baseURL) {
     if (input !== null && typeof input === 'object') {
@@ -463,8 +497,8 @@ function valuesOf(input, baseURL) {
         for (const name of kComponents) if (processed[name] === undefined) processed[name] = '';
         return processed;
     }
-    let url;
-    try { url = baseURL === undefined ? new URL(String(input)) : new URL(String(input), String(baseURL)); } catch { return null; }
+    const url = urlOf(input, baseURL);
+    if (url === null) return null;
     return {
         protocol: url.protocol.slice(0, -1), username: url.username, password: url.password, hostname: url.hostname, port: url.port,
         pathname: url.pathname, search: url.search.slice(1), hash: url.hash.slice(1),
@@ -484,6 +518,10 @@ function match(pattern, input, baseURL) {
     const result = { inputs: baseURL === undefined ? [input] : [input, baseURL] };
     for (const name of kComponents) {
         const component = pattern[kState][name];
+        if (component.any) {
+            result[name] = { input: values[name], groups: { [component.names[0]]: values[name] } };
+            continue;
+        }
         const found = component.regexp.exec(values[name]);
         if (found === null) return null;
         const groups = {};
@@ -526,10 +564,12 @@ class URLPattern {
         else state.pathname = compile(processed.pathname, encoders.opaquePathname, loose);
         state.search = compile(processed.search, encoders.search, loose);
         state.hash = compile(processed.hash, encoders.hash, loose);
+        state.asked = [];
+        for (const name of kComponents) if (!state[name].any) state.asked.push({ name, component: state[name] });
         Object.defineProperty(this, kState, { value: state });
     }
     get hasRegExpGroups() { return kComponents.some((name) => this[kState][name].hasRegExpGroups); }
-    test() { return match(this, arguments.length === 0 || arguments[0] === undefined ? {} : arguments[0], arguments[1]) !== null; }
+    test() { return matches(this, arguments.length === 0 || arguments[0] === undefined ? {} : arguments[0], arguments[1]); }
     exec() { return match(this, arguments.length === 0 || arguments[0] === undefined ? {} : arguments[0], arguments[1]); }
 }
 for (const name of kComponents) {
