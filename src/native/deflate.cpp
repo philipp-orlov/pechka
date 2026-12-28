@@ -300,6 +300,14 @@ struct Counts
     }
     /// About how many bits the symbols take with a code of their own.
     float bits() const noexcept { return of(lit, 288) + of(dist, 32); }
+    /// About how many bits the literals take, and how many there are.
+    std::pair<float, float> literals() const noexcept
+    {
+        uint32x4_t n = vdupq_n_u32(0);
+        for (unsigned i = 0; i < 256; i += 4)
+            n = vaddq_u32(n, vld1q_u32(lit + i));
+        return {of(lit, 256), float(vaddvq_u32(n))};
+    }
     void add(const Counts& c) noexcept
     {
         for (unsigned i = 0; i < 288; ++i)
@@ -369,6 +377,7 @@ struct Deflater
     Sequence* to;
     std::uint8_t* lits;
     unsigned groupCount;
+    std::uint32_t worth;  ///< what a match of the next round must save
 
     void enter(std::size_t from, std::size_t size) noexcept;
     void slide(std::size_t by) noexcept;
@@ -405,8 +414,10 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
 }
 
 /// What a match saves, in bits about: four for each byte, less those that its distance less one takes above its highest one.
-/// One that saves less is none.
-constexpr std::uint32_t kWorth = 20;
+/// One that saves less is none, and one must save more where the literals take fewer bits than text's (the rows of a picture):
+/// `kWorthLess` for each bit below `kLiteral`.
+constexpr std::uint32_t kWorth = 20, kMostWorth = 48;
+constexpr float kLiteral = 4.5f, kWorthLess = 16;
 
 /// The best match that begins at one of `kLooks` places from `at` on, of the two candidates that each of them has in `places`:
 /// what it is worth, how many places follow the one where it begins and its length (32: that or more), and the complement of its
@@ -460,11 +471,11 @@ constexpr std::uint32_t kWorth = 20;
 }
 
 /// Looks for a match at the next places of a part. It goes on after the match, or without one after the places.
-[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint32_t* before, Part& part) noexcept
+[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint32_t* before, std::uint32_t worth, Part& part) noexcept
 {
     const auto* const places = reinterpret_cast<const std::uint16_t*>(before + part.at);
     const std::uint32_t best = search(data, part.at, places);
-    const bool some = best >> 24 >= kWorth;
+    const bool some = best >> 24 >= worth;
     // (Where nothing is found for long, it looks at fewer places.)
     const std::uint32_t on = part.at + std::uint32_t(kLooks) + (part.at - part.done >> 5);
     Match m = {part.at + 3 - (best >> 22 & 3), std::uint16_t(best >> 16 & 63), std::uint16_t(~best)};
@@ -744,6 +755,7 @@ void Deflater::slide(std::size_t by) noexcept
 void Deflater::round(std::size_t from, std::size_t size) noexcept
 {
     const std::uint8_t* const data = copy + kBefore;
+    const std::uint32_t least = worth;
     const std::size_t count = (size + kGroup - 1) / kGroup;
     const std::size_t each = size < 128 ? 1 : kParts, parts = count * each, room = std::size(found) / parts;
     const auto partAt = [&](std::size_t k) { return std::uint32_t(from + (k == parts ? size : size / parts * k)); };
@@ -755,7 +767,7 @@ void Deflater::round(std::size_t from, std::size_t size) noexcept
         unsigned which[4] = {0, 1, 2, 3}, next = 4;
         Part a = part[0], b = part[1], c = part[2], d = part[3];
         const auto goesOn = [&](Part& p, unsigned& k) __attribute__((always_inline)) {
-            step(data, before, p);
+            step(data, before, least, p);
             if (p.at < p.stop) [[likely]]
                 return true;
             part[k] = p;
@@ -776,12 +788,20 @@ void Deflater::round(std::size_t from, std::size_t size) noexcept
         more = false;
         for (std::size_t k = 0; k < parts; ++k)
             if (part[k].at < part[k].stop) {
-                step(data, before, part[k]);
+                step(data, before, least, part[k]);
                 more = true;
             }
     }
     for (std::size_t k = 0; k < parts; k += each)
         gather(data, partAt(k), partAt(k + each), part + k, part + k + each, groups[groupCount++], to, lits);
+    float bits = 0, literals = 0;
+    for (std::size_t k = groupCount - count; k < groupCount; ++k) {
+        const auto [b, n] = groups[k].counts.literals();
+        bits += b;
+        literals += n;
+    }
+    if (literals >= 64)
+        worth = std::uint32_t(std::clamp(kWorth + kWorthLess * (kLiteral - bits / literals), float(kWorth), float(kMostWorth)));
 }
 
 /// Writes the groups: one goes into the block of the one before it when a code for both takes no more than two would.
@@ -819,6 +839,7 @@ void Deflater::run(std::string_view given, std::string_view window, bool last, s
     to = sequences;
     lits = literals;
     groupCount = 0;
+    worth = kWorth;
     std::uint8_t* const room = copy + kBefore;
     if (used)
         std::memcpy(room, window.data() + window.size() - used, used);

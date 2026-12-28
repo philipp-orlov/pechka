@@ -55,6 +55,7 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 
 #include "deflate.hpp"
 #include "inflate.hpp"
+#include "on_threads.hpp"
 #include "text_codec.hpp"
 #include "zip_streams.hpp"
 #include "zstd_decode.hpp"
@@ -152,21 +153,6 @@ bool isSpecial(std::string_view data)
     std::string some;
     deflate(data.substr(0, kLook), {}, true, some);
     return some.size() > kLook / 3 * 2 || some.size() < kLook / 64;
-}
-
-/// `work` on this thread and on up to `threads` - 1 others, until each has ended.
-void onThreads(std::size_t threads, const std::function<void()>& work)
-{
-    std::vector<std::thread> helpers;
-    try {
-        while (helpers.size() + 1 < threads)
-            helpers.emplace_back(work);
-    } catch (const std::system_error&) {
-        // No more threads: those there are do the work.
-    }
-    work();
-    for (std::thread& t : helpers)
-        t.join();
 }
 
 /// Data at the usual level, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.

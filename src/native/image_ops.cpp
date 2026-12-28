@@ -4,24 +4,74 @@
 // The rest of Bun.Image's pixel work: naming a file's format, the GIF and BMP decoders, turns and mirrors, the
 // resampling kernels, modulate, and the ThumbHash placeholder.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <vector>
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+#if defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#define PECHKA_IMAGE_NEON
+#endif
+
 #include "image_codec.hpp"
+#include "on_threads.hpp"
 
 namespace pechka::image {
 
 bool pngSize(const std::uint8_t* d, std::size_t n, std::uint32_t& w, std::uint32_t& h);
 bool jpegSize(const std::uint8_t* d, std::size_t size, std::uint32_t& w, std::uint32_t& h, int& orientation);
 
+std::string jpegProfile(const std::uint8_t* d, std::size_t size);
+std::string pngProfile(const std::uint8_t* d, std::size_t size);
+
 void decodeFailed() { throw Failure{"ERR_IMAGE_DECODE_FAILED", "Image: decode failed"}; }
+
+void inParallel(unsigned threads, std::size_t count, const std::function<void(std::size_t)>& work)
+{
+    if (threads < 2 || count < 2) {
+        for (std::size_t i = 0; i < count; ++i)
+            work(i);
+        return;
+    }
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> good{true};
+    onThreads(std::min<std::size_t>(threads, count), [&]() noexcept {
+        for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < count;) {
+            try {
+                work(i);
+            } catch (const std::bad_alloc&) {
+                good = false;
+            }
+        }
+    });
+    if (!good)
+        throw std::bad_alloc();
+}
 
 void Pixels::allocate(std::uint32_t w, std::uint32_t h)
 {
     width = w;
     height = h;
-    rgba.reset(new std::uint8_t[std::size_t(w) * h * 4 + h]);
+    const std::size_t size = std::size_t(w) * h * 4 + h;
+    rgba.reset();
+#if defined(__linux__)
+    // Of a large picture whole huge pages: each of its pages is touched, and there are 500 times fewer to ask for.
+    constexpr std::size_t kHuge = std::size_t(2) << 20;
+    if (size >= 2 * kHuge) {
+        rgba.reset(static_cast<std::uint8_t*>(std::aligned_alloc(kHuge, (size + kHuge - 1) / kHuge * kHuge)));
+        if (rgba)
+            ::madvise(rgba.get(), size / kHuge * kHuge, MADV_HUGEPAGE);
+    } else
+#endif
+        rgba.reset(static_cast<std::uint8_t*>(std::malloc(size)));
+    if (!rgba)
+        throw std::bad_alloc();
 }
 
 namespace {
@@ -263,7 +313,21 @@ void decodeBmp(const std::uint8_t* d, std::size_t n, Pixels& out)
     for (std::uint32_t y = 0; y < h; ++y) {
         const std::uint8_t* src = d + offset + std::size_t(signedH < 0 ? y : h - 1 - y) * stride;
         std::uint8_t* dst = out.rgba.get() + std::size_t(y) * std::size_t(w) * 4;
-        for (std::int32_t x = 0; x < w; ++x, src += bytes, dst += 4) {
+        std::int32_t x = 0;
+#if defined(PECHKA_IMAGE_NEON)
+        for (; x + 16 <= w; x += 16, src += 16 * bytes, dst += 64) {
+            uint8x16x4_t to;
+            if (bytes == 3) {
+                const uint8x16x3_t from = vld3q_u8(src);
+                to = {{from.val[2], from.val[1], from.val[0], vdupq_n_u8(255)}};
+            } else {
+                const uint8x16x4_t from = vld4q_u8(src);
+                to = {{from.val[2], from.val[1], from.val[0], vdupq_n_u8(255)}};
+            }
+            vst4q_u8(dst, to);
+        }
+#endif
+        for (; x < w; ++x, src += bytes, dst += 4) {
             dst[0] = src[2], dst[1] = src[1], dst[2] = src[0], dst[3] = 255;
         }
     }
@@ -315,8 +379,9 @@ int composeOrientation(int first, int second)
     return 1;
 }
 
-void orient(Pixels& image, int orientation)
+void orient(Pixels& image, int orientation, unsigned threads)
 {
+    threads = threadsFor(image.width, image.height, threads);
     const std::uint32_t w = image.width, h = image.height;
     std::uint32_t* px = reinterpret_cast<std::uint32_t*>(image.rgba.get());
     if (orientation <= 1 || orientation > 8)
@@ -338,18 +403,59 @@ void orient(Pixels& image, int orientation)
     }
     Pixels turned;
     turned.allocate(h, w);
-    std::uint32_t* to = reinterpret_cast<std::uint32_t*>(turned.rgba.get());
-    for (std::uint32_t y = 0; y < w; ++y) {
-        // A row of the result is a column of the source, read down or up.
-        std::uint32_t sx, sy, nx, ny;
-        sourceOf(orientation, w, h, 0, y, sx, sy);
-        sourceOf(orientation, w, h, h > 1 ? 1 : 0, y, nx, ny);
-        const std::ptrdiff_t stride = (std::ptrdiff_t(ny) - std::ptrdiff_t(sy)) * std::ptrdiff_t(w);
-        const std::uint32_t* from = px + std::size_t(sy) * w + sx;
-        for (std::uint32_t x = 0; x < h; ++x, from += stride)
-            *to++ = *from;
-    }
+    std::uint32_t* const to = reinterpret_cast<std::uint32_t*>(turned.rgba.get());
+    // By squares, so that the rows and the columns of one are in the cache; in strips of whole squares.
+    constexpr std::uint32_t kSide = 16;
+#if defined(PECHKA_IMAGE_NEON)
+    constexpr std::uint32_t kAcross = kSide;
+#else
+    const std::uint32_t kAcross = h;  // (with no vectors the squares cost more than they save)
+#endif
+    inParallel(threads, (w + kSide - 1) / kSide, [&](std::size_t strip) {
+        const std::uint32_t top = std::uint32_t(strip) * kSide, bottom = std::min(w, top + kSide);
+        for (std::uint32_t left = 0; left < h; left += kAcross) {
+            const std::uint32_t right = std::min(h, left + kAcross);
+#if defined(PECHKA_IMAGE_NEON)
+            if (right - left == kSide && bottom - top == kSide) {
+                // Squares of four: four rows of the source, turned, are parts of four rows of the result.
+                for (std::uint32_t y = top; y < bottom; y += 4)
+                    for (std::uint32_t x = left; x < right; x += 4) {
+                        const std::ptrdiff_t stride = orientation == 5 || orientation == 8 ? std::ptrdiff_t(w) : -std::ptrdiff_t(w);
+                        const bool mirrored = orientation >= 7;
+                        std::uint32_t sx, sy;
+                        sourceOf(orientation, w, h, x, mirrored ? y + 3 : y, sx, sy);
+                        const std::uint32_t* const from = px + std::size_t(sy) * w + sx;
+                        const uint32x4_t r0 = vld1q_u32(from), r1 = vld1q_u32(from + stride), r2 = vld1q_u32(from + 2 * stride), r3 = vld1q_u32(from + 3 * stride);
+                        const uint64x2_t a = vreinterpretq_u64_u32(vtrn1q_u32(r0, r1)), b = vreinterpretq_u64_u32(vtrn2q_u32(r0, r1));
+                        const uint64x2_t c = vreinterpretq_u64_u32(vtrn1q_u32(r2, r3)), d = vreinterpretq_u64_u32(vtrn2q_u32(r2, r3));
+                        const uint64x2_t rows[4] = {vtrn1q_u64(a, c), vtrn1q_u64(b, d), vtrn2q_u64(a, c), vtrn2q_u64(b, d)};
+                        for (std::uint32_t k = 0; k < 4; ++k)
+                            vst1q_u32(to + std::size_t(mirrored ? y + 3 - k : y + k) * h + x, vreinterpretq_u32_u64(rows[k]));
+                    }
+                continue;
+            }
+#endif
+            for (std::uint32_t y = top; y < bottom; ++y) {
+                // A row of the result is a column of the source, read down or up.
+                std::uint32_t sx, sy;
+                sourceOf(orientation, w, h, left, y, sx, sy);
+                const std::ptrdiff_t stride = orientation == 5 || orientation == 8 ? std::ptrdiff_t(w) : -std::ptrdiff_t(w);
+                const std::uint32_t* from = px + std::size_t(sy) * w + sx;
+                std::uint32_t* at = to + std::size_t(y) * h + left;
+                for (std::uint32_t* const end = at + (right - left); at != end; from += stride)
+                    *at++ = *from;
+            }
+        }
+    });
     image = std::move(turned);
+}
+
+std::string profileOf(const std::uint8_t* data, std::size_t size, Format format)
+{
+    std::string profile = format == Format::Jpeg ? jpegProfile(data, size) : format == Format::Png ? pngProfile(data, size) : std::string();
+    if (profile.size() >= 40 && profile.compare(36, 4, "acsp") == 0 && profile.compare(16, 4, "RGB ") != 0)
+        profile.clear();
+    return profile;
 }
 
 // ---- resize ----
@@ -483,8 +589,29 @@ void resizeRow(const std::uint8_t* row, std::uint32_t sw, std::uint8_t* out, std
         }
         const std::int32_t* w = &taps.weights[std::size_t(x) * n];
         const std::size_t most = std::min<std::size_t>(n, sw - taps.first[x]);
+        std::size_t k = 0;
+#if defined(PECHKA_IMAGE_NEON)
+        // (A weight is at most one, which is 1 << 14.)
+        int32x4_t s0 = vdupq_n_s32(0), s1 = s0, s2 = s0, s3 = s0;
+        for (; k + 4 <= most; k += 4, p += 16) {
+            const uint8x16_t four = vld1q_u8(p);
+            const int16x4_t weights = vmovn_s32(vld1q_s32(w + k));
+            const int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(four))), hi = vreinterpretq_s16_u16(vmovl_high_u8(four));
+            s0 = vmlal_lane_s16(s0, vget_low_s16(lo), weights, 0), s1 = vmlal_lane_s16(s1, vget_high_s16(lo), weights, 1);
+            s2 = vmlal_lane_s16(s2, vget_low_s16(hi), weights, 2), s3 = vmlal_lane_s16(s3, vget_high_s16(hi), weights, 3);
+        }
+        for (; k < most; ++k, p += 4) {
+            std::uint32_t one;
+            std::memcpy(&one, p, 4);
+            s0 = vmlal_n_s16(s0, vget_low_s16(vreinterpretq_s16_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(one))))), std::int16_t(w[k]));
+        }
+        const uint16x4_t sum = vqrshrun_n_s32(vaddq_s32(vaddq_s32(s0, s1), vaddq_s32(s2, s3)), kWeightBits);
+        const std::uint32_t pixel = vget_lane_u32(vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(sum, sum))), 0);
+        std::memcpy(out, &pixel, 4);
+        continue;
+#endif
         std::int32_t r = 0, g = 0, b = 0, a = 0;
-        for (std::size_t k = 0; k < most; ++k, p += 4) {
+        for (; k < most; ++k, p += 4) {
             r += p[0] * w[k], g += p[1] * w[k], b += p[2] * w[k], a += p[3] * w[k];
         }
         out[0] = fromFixed(r), out[1] = fromFixed(g), out[2] = fromFixed(b), out[3] = fromFixed(a);
@@ -493,7 +620,7 @@ void resizeRow(const std::uint8_t* row, std::uint32_t sw, std::uint8_t* out, std
 
 }  // namespace
 
-void resize(Pixels& image, std::uint32_t width, std::uint32_t height, Filter filter)
+void resize(Pixels& image, std::uint32_t width, std::uint32_t height, Filter filter, unsigned threads)
 {
     if (width == image.width && height == image.height)
         return;
@@ -504,34 +631,60 @@ void resize(Pixels& image, std::uint32_t width, std::uint32_t height, Filter fil
     Pixels result;
     result.allocate(width, height);
     const std::size_t n = down.count, stride = std::size_t(width) * 4;
-    std::vector<std::uint8_t> kept(n * stride);
-    std::vector<std::int64_t> held(n, -1);  // the source row each kept row holds
-    std::vector<std::int32_t> sums(stride);
-    for (std::uint32_t y = 0; y < height; ++y) {
-        const std::int32_t* weights = &down.weights[std::size_t(y) * n];
-        const std::size_t most = std::min<std::size_t>(n, image.height - down.first[y]);
-        std::uint8_t* out = result.rgba.get() + std::size_t(y) * stride;
-        if (n == 1) {
-            resizeRow(image.rgba.get() + std::size_t(down.first[y]) * image.width * 4, image.width, out, width, across);
-            continue;
-        }
-        std::fill(sums.begin(), sums.end(), 0);
-        for (std::size_t k = 0; k < most; ++k) {
-            const std::int32_t weight = weights[k];
-            if (weight == 0)
+    threads = threadsFor(image.width, image.height, threads);
+    const std::size_t strips = threads < 2 ? 1 : std::min<std::size_t>(height, threads);
+    inParallel(threads, strips, [&](std::size_t strip) {
+        std::vector<std::uint8_t> kept(n * stride);
+        std::vector<std::int64_t> held(n, -1);  // the source row each kept row holds
+        std::vector<const std::uint8_t*> rows(n);
+        std::vector<std::int32_t> used(n), sums(stride);
+        for (std::uint32_t y = std::uint32_t(height * strip / strips), end = std::uint32_t(height * (strip + 1) / strips); y < end; ++y) {
+            const std::int32_t* weights = &down.weights[std::size_t(y) * n];
+            const std::size_t most = std::min<std::size_t>(n, image.height - down.first[y]);
+            std::uint8_t* out = result.rgba.get() + std::size_t(y) * stride;
+            if (n == 1) {
+                resizeRow(image.rgba.get() + std::size_t(down.first[y]) * image.width * 4, image.width, out, width, across);
                 continue;
-            const std::size_t source = down.first[y] + k, slot = source % n;
-            std::uint8_t* row = &kept[slot * stride];
-            if (held[slot] != std::int64_t(source)) {
-                resizeRow(image.rgba.get() + source * image.width * 4, image.width, row, width, across);
-                held[slot] = std::int64_t(source);
             }
-            for (std::size_t i = 0; i < stride; ++i)
-                sums[i] += row[i] * weight;
+            std::size_t count = 0;
+            for (std::size_t k = 0; k < most; ++k) {
+                if (weights[k] == 0)
+                    continue;
+                const std::size_t source = down.first[y] + k, slot = source % n;
+                std::uint8_t* row = &kept[slot * stride];
+                if (held[slot] != std::int64_t(source)) {
+                    resizeRow(image.rgba.get() + source * image.width * 4, image.width, row, width, across);
+                    held[slot] = std::int64_t(source);
+                }
+                rows[count] = row;
+                used[count++] = weights[k];
+            }
+            std::size_t i = 0;
+#if defined(PECHKA_IMAGE_NEON)
+            for (; i + 16 <= stride; i += 16) {
+                int32x4_t s0 = vdupq_n_s32(0), s1 = s0, s2 = s0, s3 = s0;
+                for (std::size_t k = 0; k < count; ++k) {
+                    const uint8x16_t v = vld1q_u8(rows[k] + i);
+                    const int16x8_t lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(v))), hi = vreinterpretq_s16_u16(vmovl_high_u8(v)), w = vdupq_n_s16(std::int16_t(used[k]));
+                    s0 = vmlal_s16(s0, vget_low_s16(lo), vget_low_s16(w)), s1 = vmlal_high_s16(s1, lo, w);
+                    s2 = vmlal_s16(s2, vget_low_s16(hi), vget_low_s16(w)), s3 = vmlal_high_s16(s3, hi, w);
+                }
+                const uint16x8_t lo = vcombine_u16(vqrshrun_n_s32(s0, kWeightBits), vqrshrun_n_s32(s1, kWeightBits));
+                const uint16x8_t hi = vcombine_u16(vqrshrun_n_s32(s2, kWeightBits), vqrshrun_n_s32(s3, kWeightBits));
+                vst1q_u8(out + i, vcombine_u8(vqmovn_u16(lo), vqmovn_u16(hi)));
+            }
+#endif
+            std::fill(sums.begin(), sums.end(), 0);
+            for (std::size_t k = 0; k < count; ++k) {
+                const std::uint8_t* const row = rows[k];
+                const std::int32_t weight = used[k];
+                for (std::size_t at = i; at < stride; ++at)
+                    sums[at] += row[at] * weight;
+            }
+            for (; i < stride; ++i)
+                out[i] = fromFixed(sums[i]);
         }
-        for (std::size_t i = 0; i < stride; ++i)
-            out[i] = fromFixed(sums[i]);
-    }
+    });
     image = std::move(result);
 }
 
@@ -546,18 +699,47 @@ void resize(Pixels& image, std::uint32_t width, std::uint32_t height, Filter fil
 #define PECHKA_NO_CONTRACT
 #endif
 
-PECHKA_NO_CONTRACT void modulate(Pixels& image, double brightness, double saturation)
+PECHKA_NO_CONTRACT static void modulateRows(std::uint8_t* p, std::size_t n, float b, float s)
 {
-    // Bun's: the brightness multiplies, the saturation moves a color from or to its luma (BT.601); alpha stays.
-    const float b = float(std::max(0.0, brightness)), s = float(std::max(0.0, saturation));
-    std::uint8_t* p = image.rgba.get();
-    for (std::size_t i = 0, n = std::size_t(image.width) * image.height; i < n; ++i, p += 4) {
+    std::size_t i = 0;
+#if defined(PECHKA_IMAGE_NEON)
+    for (; i + 8 <= n; i += 8, p += 32) {
+        uint8x8x4_t v = vld4_u8(p);
+        const auto half = [&](int side, uint8x8_t from) __attribute__((always_inline)) {
+            const uint16x8_t wide = vmovl_u8(from);
+            return vmulq_n_f32(vcvtq_f32_u32(vmovl_u16(side == 0 ? vget_low_u16(wide) : vget_high_u16(wide))), b);
+        };
+        uint16x4_t out[3][2];
+        for (int side = 0; side < 2; ++side) {
+            const float32x4_t c[3] = {half(side, v.val[0]), half(side, v.val[1]), half(side, v.val[2])};
+            const float32x4_t luma = vaddq_f32(vaddq_f32(vmulq_n_f32(c[0], 0.299f), vmulq_n_f32(c[1], 0.587f)), vmulq_n_f32(c[2], 0.114f));
+            for (int k = 0; k < 3; ++k)
+                out[k][side] = vqmovun_s32(vcvtq_s32_f32(vaddq_f32(vaddq_f32(luma, vmulq_n_f32(vsubq_f32(c[k], luma), s)), vdupq_n_f32(0.5f))));
+        }
+        for (int k = 0; k < 3; ++k)
+            v.val[k] = vqmovn_u16(vcombine_u16(out[k][0], out[k][1]));
+        vst4_u8(p, v);
+    }
+#endif
+    for (; i < n; ++i, p += 4) {
         const float r = p[0] * b, g = p[1] * b, bl = p[2] * b;
         const float luma = 0.299f * r + 0.587f * g + 0.114f * bl;
         const float c[3] = {luma + (r - luma) * s, luma + (g - luma) * s, luma + (bl - luma) * s};
         for (int k = 0; k < 3; ++k)
             p[k] = std::uint8_t(c[k] <= 0 ? 0 : c[k] >= 255 ? 255 : int(c[k] + 0.5f));
     }
+}
+
+void modulate(Pixels& image, double brightness, double saturation, unsigned threads)
+{
+    // Bun's: the brightness multiplies, the saturation moves a color from or to its luma (BT.601); alpha stays.
+    const float b = float(std::max(0.0, brightness)), s = float(std::max(0.0, saturation));
+    threads = threadsFor(image.width, image.height, threads);
+    const std::size_t strips = threads < 2 ? 1 : std::min<std::size_t>(image.height, threads);
+    inParallel(threads, strips, [&](std::size_t i) {
+        const std::size_t from = image.height * i / strips, to = image.height * (i + 1) / strips;
+        modulateRows(image.rgba.get() + from * image.width * 4, (to - from) * image.width, b, s);
+    });
 }
 
 // ---- the placeholder: ThumbHash (Evan Wallace's) there and back ----
@@ -600,18 +782,25 @@ void placeholder(const Pixels& in, Pixels& out)
     };
     const auto encode = [&](const std::vector<double>& channel, int nx, int ny) {
         Channel c;
-        std::vector<double> fx(w);
-        for (int cy = 0; cy < ny; ++cy)
-            for (int cx = 0; cx * ny < nx * (ny - cy); ++cx) {
-                double f = 0;
-                for (std::uint32_t x = 0; x < w; ++x)
-                    fx[x] = std::cos(pi / w * cx * (x + 0.5));
-                for (std::uint32_t y = 0; y < h; ++y) {
-                    const double fy = std::cos(pi / h * cy * (y + 0.5));
-                    for (std::uint32_t x = 0; x < w; ++x)
-                        f += channel[x + std::size_t(y) * w] * fx[x] * fy;
+        constexpr int kMost = 8;
+        std::vector<double> fx(std::size_t(w) * kMost);
+        for (int cx = 0; cx < kMost; ++cx)
+            for (std::uint32_t x = 0; x < w; ++x)
+                fx[std::size_t(x) * kMost + std::size_t(cx)] = std::cos(pi / w * cx * (x + 0.5));
+        for (int cy = 0; cy < ny; ++cy) {
+            // (The sums of all the terms of a row at once.)
+            double sums[kMost] = {};
+            for (std::uint32_t y = 0; y < h; ++y) {
+                const double fy = std::cos(pi / h * cy * (y + 0.5));
+                for (std::uint32_t x = 0; x < w; ++x) {
+                    const double v = channel[x + std::size_t(y) * w];
+                    const double* const at = &fx[std::size_t(x) * kMost];
+                    for (int cx = 0; cx < kMost; ++cx)
+                        sums[cx] += v * at[cx] * fy;
                 }
-                f /= double(count);
+            }
+            for (int cx = 0; cx * ny < nx * (ny - cy); ++cx) {
+                const double f = sums[cx] / double(count);
                 if (cx || cy) {
                     c.ac.push_back(f);
                     c.scale = std::max(c.scale, std::fabs(f));
@@ -619,6 +808,7 @@ void placeholder(const Pixels& in, Pixels& out)
                     c.dc = f;
                 }
             }
+        }
         if (c.scale > 0)
             for (double& f : c.ac)
                 f = 0.5 + 0.5 / c.scale * f;

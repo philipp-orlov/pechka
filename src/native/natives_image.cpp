@@ -16,6 +16,7 @@
 #include <string>
 
 #include "image_codec.hpp"
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 
 namespace pechka {
@@ -162,6 +163,7 @@ struct Job
             }
         }
 
+        const unsigned threads = unsigned(os::usableCores());
         Pixels pixels;
         if (source == Format::Png) {
             decodePng(data, size, pixels);
@@ -176,18 +178,19 @@ struct Job
             const auto covers = [&](unsigned by) { return (w + by - 1) / by >= tw && (h + by - 1) / by >= th; };
             while (shrink < 8 && covers(unsigned(shrink) * 2))
                 shrink *= 2;
-            decodeJpeg(data, size, pixels, shrink);
+            decodeJpeg(data, size, pixels, shrink, threads);
         }
+        const std::string profile = mode == 1 ? profileOf(data, size, source) : std::string();
         std::string().swap(input);
-        orient(pixels, orientation);
-        resize(pixels, tw, th, mode == 2 ? Filter::Box : filter);
+        orient(pixels, orientation, threads);
+        resize(pixels, tw, th, mode == 2 ? Filter::Box : filter, threads);
         if (mode == 1 && modulated)
-            modulate(pixels, brightness, saturation);
+            modulate(pixels, brightness, saturation, threads);
         out.reset(new std::string());
         if (mode == 2) {
             Pixels small;
             placeholder(pixels, small);
-            encodePng(small, PngOptions(), *out);
+            encodePng(small, PngOptions(), std::string(), *out, threads);
             width = small.width;
             height = small.height;
             return;
@@ -195,9 +198,9 @@ struct Job
         width = pixels.width;
         height = pixels.height;
         if (target == Format::Jpeg)
-            encodeJpeg(pixels, quality, progressive, *out);
+            encodeJpeg(pixels, quality, progressive, profile, *out, threads);
         else
-            encodePng(pixels, png, *out);
+            encodePng(pixels, png, profile, *out, threads);
     }
 };
 
