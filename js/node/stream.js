@@ -119,42 +119,108 @@ function errorOrDestroy(stream, err) {
 }
 
 // ---- Readable ----
+// The states of a stream have their flags in one number, so that a stream is made fast. What few streams have is in an
+// object of its own, made when the first of it is set; until then it is the one that says what the others have.
+const kState = Symbol('kState'), kRare = Symbol('kRare');
+const kObjectMode = 1 << 0, kEnded = 1 << 1, kConstructed = 1 << 2, kSync = 1 << 3, kErrorEmitted = 1 << 4, kEmitClose = 1 << 5,
+    kAutoDestroy = 1 << 6, kIsDestroyed = 1 << 7, kClosed = 1 << 8, kCloseEmitted = 1 << 9, kErrored = 1 << 24;
+const kEndEmitted = 1 << 10, kReading = 1 << 11, kNeedReadable = 1 << 12, kEmittedReadable = 1 << 13, kReadableListening = 1 << 14,
+    kResumeScheduled = 1 << 15, kReadingMore = 1 << 16, kDataEmitted = 1 << 17, kMultiAwaitDrain = 1 << 18, kEnding = 1 << 19,
+    kHasFlowing = 1 << 20, kFlowing = 1 << 21, kHasPaused = 1 << 22, kPaused = 1 << 23;
+const kFinalCalled = 1 << 10, kNeedDrain = 1 << 11, kWriteEnding = 1 << 12, kFinished = 1 << 13, kDecodeStrings = 1 << 14, kWriting = 1 << 15,
+    kBufferProcessing = 1 << 16, kPrefinished = 1 << 17, kAllBuffers = 1 << 18, kAllNoop = 1 << 19;
+function rareOf(state, none) {
+    if (state[kRare] === none) state[kRare] = { ...none };
+    return state[kRare];
+}
+function sharedFlags(options) {
+    let flags = kConstructed | kSync | kEmitClose | kAutoDestroy;
+    if (options) {
+        if (options.objectMode) flags |= kObjectMode;
+        if (options.emitClose === false) flags &= ~kEmitClose;
+        if (options.autoDestroy === false) flags &= ~kAutoDestroy;
+    }
+    return flags;
+}
+
+const kReadableRare = { errored: null, defaultEncoding: 'utf8', decoder: null, encoding: null, reader: null };  // reader: the iteration under way
 class ReadableState {
     constructor(options, stream, isDuplex) {
-        this.objectMode = !!(options && (options.objectMode || (isDuplex && options.readableObjectMode)));
-        this.highWaterMark = getHighWaterMark(options, isDuplex ? 'readableHighWaterMark' : 'highWaterMark', this.objectMode);
+        let flags = sharedFlags(options);
+        if (isDuplex && options && options.readableObjectMode) flags |= kObjectMode;
+        this.highWaterMark = getHighWaterMark(options, isDuplex ? 'readableHighWaterMark' : 'highWaterMark', (flags & kObjectMode) !== 0);
         this.buffer = [];
         this.length = 0;
         this.pipes = [];
-        this.flowing = null;
-        this.ended = false;
-        this.endEmitted = false;
-        this.reading = false;
-        this.constructed = true;
-        this.sync = true;
-        this.needReadable = false;
-        this.emittedReadable = false;
-        this.readableListening = false;
-        this.resumeScheduled = false;
-        this.errorEmitted = false;
-        this.emitClose = !options || options.emitClose !== false;
-        this.autoDestroy = !options || options.autoDestroy !== false;
-        this.destroyed = false;
-        this.errored = null;
-        this.closed = false;
-        this.closeEmitted = false;
-        this.defaultEncoding = (options && options.defaultEncoding) || 'utf8';
-        this.decoder = null;
-        this.encoding = null;
-        this.dataEmitted = false;
-        this.ending = false;  // endReadableNT waits for its turn
-        this.reader = null;   // the iteration under way (streamToAsyncIterator)
-        if (options && options.encoding) {
-            const { StringDecoder } = require('node/string_decoder');
-            this.decoder = new StringDecoder(options.encoding);
-            this.encoding = options.encoding;
+        this.awaitDrainWriters = null;
+        this[kState] = flags;
+        this[kRare] = kReadableRare;
+        if (options) {
+            if (options.defaultEncoding) this.defaultEncoding = options.defaultEncoding;
+            if (options.encoding) {
+                const { StringDecoder } = require('node/string_decoder');
+                this.decoder = new StringDecoder(options.encoding);
+                this.encoding = options.encoding;
+            }
         }
     }
+    get flowing() { return (this[kState] & kHasFlowing) !== 0 ? (this[kState] & kFlowing) !== 0 : null; }
+    set flowing(value) { this[kState] = (this[kState] & ~(kHasFlowing | kFlowing)) | (value === null || value === undefined ? 0 : value ? kHasFlowing | kFlowing : kHasFlowing); }
+    get paused() { return (this[kState] & kHasPaused) !== 0 ? (this[kState] & kPaused) !== 0 : null; }
+    set paused(value) { this[kState] = (this[kState] & ~(kHasPaused | kPaused)) | (value === null || value === undefined ? 0 : value ? kHasPaused | kPaused : kHasPaused); }
+    get objectMode() { return (this[kState] & kObjectMode) !== 0; }
+    set objectMode(value) { this[kState] = value ? this[kState] | kObjectMode : this[kState] & ~kObjectMode; }
+    get ended() { return (this[kState] & kEnded) !== 0; }
+    set ended(value) { this[kState] = value ? this[kState] | kEnded : this[kState] & ~kEnded; }
+    get constructed() { return (this[kState] & kConstructed) !== 0; }
+    set constructed(value) { this[kState] = value ? this[kState] | kConstructed : this[kState] & ~kConstructed; }
+    get sync() { return (this[kState] & kSync) !== 0; }
+    set sync(value) { this[kState] = value ? this[kState] | kSync : this[kState] & ~kSync; }
+    get errorEmitted() { return (this[kState] & kErrorEmitted) !== 0; }
+    set errorEmitted(value) { this[kState] = value ? this[kState] | kErrorEmitted : this[kState] & ~kErrorEmitted; }
+    get emitClose() { return (this[kState] & kEmitClose) !== 0; }
+    set emitClose(value) { this[kState] = value ? this[kState] | kEmitClose : this[kState] & ~kEmitClose; }
+    get autoDestroy() { return (this[kState] & kAutoDestroy) !== 0; }
+    set autoDestroy(value) { this[kState] = value ? this[kState] | kAutoDestroy : this[kState] & ~kAutoDestroy; }
+    get destroyed() { return (this[kState] & kIsDestroyed) !== 0; }
+    set destroyed(value) { this[kState] = value ? this[kState] | kIsDestroyed : this[kState] & ~kIsDestroyed; }
+    get closed() { return (this[kState] & kClosed) !== 0; }
+    set closed(value) { this[kState] = value ? this[kState] | kClosed : this[kState] & ~kClosed; }
+    get closeEmitted() { return (this[kState] & kCloseEmitted) !== 0; }
+    set closeEmitted(value) { this[kState] = value ? this[kState] | kCloseEmitted : this[kState] & ~kCloseEmitted; }
+    get endEmitted() { return (this[kState] & kEndEmitted) !== 0; }
+    set endEmitted(value) { this[kState] = value ? this[kState] | kEndEmitted : this[kState] & ~kEndEmitted; }
+    get reading() { return (this[kState] & kReading) !== 0; }
+    set reading(value) { this[kState] = value ? this[kState] | kReading : this[kState] & ~kReading; }
+    get needReadable() { return (this[kState] & kNeedReadable) !== 0; }
+    set needReadable(value) { this[kState] = value ? this[kState] | kNeedReadable : this[kState] & ~kNeedReadable; }
+    get emittedReadable() { return (this[kState] & kEmittedReadable) !== 0; }
+    set emittedReadable(value) { this[kState] = value ? this[kState] | kEmittedReadable : this[kState] & ~kEmittedReadable; }
+    get readableListening() { return (this[kState] & kReadableListening) !== 0; }
+    set readableListening(value) { this[kState] = value ? this[kState] | kReadableListening : this[kState] & ~kReadableListening; }
+    get resumeScheduled() { return (this[kState] & kResumeScheduled) !== 0; }
+    set resumeScheduled(value) { this[kState] = value ? this[kState] | kResumeScheduled : this[kState] & ~kResumeScheduled; }
+    get readingMore() { return (this[kState] & kReadingMore) !== 0; }
+    set readingMore(value) { this[kState] = value ? this[kState] | kReadingMore : this[kState] & ~kReadingMore; }
+    get dataEmitted() { return (this[kState] & kDataEmitted) !== 0; }
+    set dataEmitted(value) { this[kState] = value ? this[kState] | kDataEmitted : this[kState] & ~kDataEmitted; }
+    get multiAwaitDrain() { return (this[kState] & kMultiAwaitDrain) !== 0; }
+    set multiAwaitDrain(value) { this[kState] = value ? this[kState] | kMultiAwaitDrain : this[kState] & ~kMultiAwaitDrain; }
+    get ending() { return (this[kState] & kEnding) !== 0; }
+    set ending(value) { this[kState] = value ? this[kState] | kEnding : this[kState] & ~kEnding; }
+    get errored() { return this[kRare].errored; }
+    set errored(value) {
+        this[kState] = value ? this[kState] | kErrored : this[kState] & ~kErrored;
+        if (value !== this[kRare].errored) rareOf(this, kReadableRare).errored = value;
+    }
+    get defaultEncoding() { return this[kRare].defaultEncoding; }
+    set defaultEncoding(value) { if (value !== this[kRare].defaultEncoding) rareOf(this, kReadableRare).defaultEncoding = value; }
+    get decoder() { return this[kRare].decoder; }
+    set decoder(value) { if (value !== this[kRare].decoder) rareOf(this, kReadableRare).decoder = value; }
+    get encoding() { return this[kRare].encoding; }
+    set encoding(value) { if (value !== this[kRare].encoding) rareOf(this, kReadableRare).encoding = value; }
+    get reader() { return this[kRare].reader; }
+    set reader(value) { if (value !== this[kRare].reader) rareOf(this, kReadableRare).reader = value; }
 }
 
 /// Given in place of options: the subclass makes its state when it is first read (node:http's messages).
@@ -215,11 +281,11 @@ Readable.prototype.unshift = function unshift(chunk, encoding) { return readable
 function readableAddChunk(stream, chunk, encoding, addToFront) {
     const state = stream._readableState;
     if (chunk === null) {
-        state.reading = false;
+        state[kState] &= ~kReading;
         onEofChunk(stream, state);
         return false;
     }
-    if (!state.objectMode) {
+    if ((state[kState] & kObjectMode) === 0) {
         if (typeof chunk === 'string') {
             encoding = encoding || state.defaultEncoding;
             if (state.encoding !== encoding) {
@@ -233,22 +299,22 @@ function readableAddChunk(stream, chunk, encoding, addToFront) {
             return false;
         }
         // Nothing to add, but the read is over.
-        if (chunk !== undefined && chunk.length === 0 && !addToFront && !state.ended && !state.destroyed) {
-            state.reading = false;
+        if (chunk !== undefined && chunk.length === 0 && !addToFront && (state[kState] & (kEnded | kIsDestroyed)) === 0) {
+            state[kState] &= ~kReading;
             maybeReadMore(stream, state);
             return state.length < state.highWaterMark || state.length === 0;
         }
     }
-    if (state.destroyed) return false;
+    if ((state[kState] & kIsDestroyed) !== 0) return false;
     if (addToFront) {
         if (state.endEmitted) errorOrDestroy(stream, errorCode(Error, 'ERR_STREAM_UNSHIFT_AFTER_END_EVENT', 'stream.unshift() after end event'));
         else addChunk(stream, state, chunk, true);
-    } else if (state.ended) {
+    } else if ((state[kState] & kEnded) !== 0) {
         errorOrDestroy(stream, ERR_STREAM_PUSH_AFTER_EOF());
         return false;
     } else {
-        state.reading = false;
-        if (state.decoder && !encoding && typeof chunk !== 'string') {
+        state[kState] &= ~kReading;
+        if (state[kRare] !== kReadableRare && state.decoder && !encoding && typeof chunk !== 'string') {
             chunk = state.decoder.write(chunk);
             if (state.objectMode || chunk.length !== 0) addChunk(stream, state, chunk, false);
             else maybeReadMore(stream, state);
@@ -256,18 +322,18 @@ function readableAddChunk(stream, chunk, encoding, addToFront) {
             addChunk(stream, state, chunk, false);
         }
     }
-    return !state.ended && (state.length < state.highWaterMark || state.length === 0);
+    return (state[kState] & kEnded) === 0 && (state.length < state.highWaterMark || state.length === 0);
 }
 
 function addChunk(stream, state, chunk, addToFront) {
-    if (state.flowing && state.length === 0 && !state.sync && stream.listenerCount('data') > 0) {
-        state.dataEmitted = true;
+    if ((state[kState] & (kFlowing | kSync)) === kFlowing && state.length === 0 && stream.listenerCount('data') > 0) {
+        state[kState] |= kDataEmitted;
         emit1(stream, 'data', chunk);
     } else {
-        state.length += state.objectMode ? 1 : chunk.length;
+        state.length += (state[kState] & kObjectMode) !== 0 ? 1 : chunk.length;
         if (addToFront) state.buffer.unshift(chunk);
         else state.buffer.push(chunk);
-        if (state.needReadable) emitReadable(stream);
+        if ((state[kState] & kNeedReadable) !== 0) emitReadable(stream);
     }
     maybeReadMore(stream, state);
 }
@@ -292,43 +358,44 @@ function onEofChunk(stream, state) {
 
 function emitReadable(stream) {
     const state = stream._readableState;
-    state.needReadable = false;
-    if (!state.emittedReadable) {
-        state.emittedReadable = true;
+    state[kState] &= ~kNeedReadable;
+    if ((state[kState] & kEmittedReadable) === 0) {
+        state[kState] |= kEmittedReadable;
         tick(emitReadable_, stream);
     }
 }
 function emitReadable_(stream) {
     const state = stream._readableState;
-    if (!state.destroyed && !state.errored && (state.length || state.ended)) {
+    if ((state[kState] & (kIsDestroyed | kErrored)) === 0 && (state.length !== 0 || (state[kState] & kEnded) !== 0)) {
         emit0(stream, 'readable');
-        state.emittedReadable = false;
+        state[kState] &= ~kEmittedReadable;
     }
-    state.needReadable = !state.flowing && !state.ended && state.length <= state.highWaterMark;
+    if ((state[kState] & (kFlowing | kEnded)) === 0 && state.length <= state.highWaterMark) state[kState] |= kNeedReadable;
+    else state[kState] &= ~kNeedReadable;
     flow(stream);
 }
 
 function maybeReadMore(stream, state) {
-    if (!state.readingMore && state.constructed) {
-        state.readingMore = true;
+    if ((state[kState] & (kReadingMore | kConstructed)) === kConstructed) {
+        state[kState] |= kReadingMore;
         tick(maybeReadMore_, stream, state);
     }
 }
 function maybeReadMore_(stream, state) {
-    while (!state.reading && !state.ended && (state.length < state.highWaterMark || (state.flowing && state.length === 0))) {
+    while ((state[kState] & (kReading | kEnded)) === 0 && (state.length < state.highWaterMark || ((state[kState] & kFlowing) !== 0 && state.length === 0))) {
         const len = state.length;
         stream.read(0);
         if (len === state.length) break;
     }
-    state.readingMore = false;
+    state[kState] &= ~kReadingMore;
 }
 
 function howMuchToRead(n, state) {
-    if (n <= 0 || (state.length === 0 && state.ended)) return 0;
-    if (state.objectMode) return 1;
+    if (n <= 0 || (state.length === 0 && (state[kState] & kEnded) !== 0)) return 0;
+    if ((state[kState] & kObjectMode) !== 0) return 1;
     if (Number.isNaN(n)) return state.length ? state.buffer[0].length : 0;  // (one chunk, as Node since 26)
     if (n <= state.length) return n;
-    return state.ended ? state.length : 0;
+    return (state[kState] & kEnded) !== 0 ? state.length : 0;
 }
 
 Readable.prototype.read = function read(n) {
@@ -337,45 +404,42 @@ Readable.prototype.read = function read(n) {
     const state = this._readableState;
     const nOrig = n;
     if (n > state.highWaterMark) state.highWaterMark = Math.min(2 ** 30, 2 ** Math.ceil(Math.log2(n)));
-    if (n !== 0) state.emittedReadable = false;
-    if (n === 0 && state.needReadable && ((state.highWaterMark !== 0 ? state.length >= state.highWaterMark : state.length > 0) || state.ended)) {
-        if (state.length === 0 && state.ended) endReadable(this);
+    if (n !== 0) state[kState] &= ~kEmittedReadable;
+    else if ((state[kState] & kNeedReadable) !== 0 && ((state.highWaterMark !== 0 ? state.length >= state.highWaterMark : state.length > 0) || (state[kState] & kEnded) !== 0)) {
+        if (state.length === 0 && (state[kState] & kEnded) !== 0) endReadable(this);
         else emitReadable(this);
         return null;
     }
     n = howMuchToRead(n, state);
-    if (n === 0 && state.ended) {
+    if (n === 0 && (state[kState] & kEnded) !== 0) {
         if (state.length === 0) endReadable(this);
         return null;
     }
-    let doRead = state.needReadable;
-    if (state.length === 0 || state.length - n < state.highWaterMark) doRead = true;
-    if (state.ended || state.reading || state.destroyed || state.errored || !state.constructed) doRead = false;
-    else if (doRead) {
-        state.reading = true;
-        state.sync = true;
-        if (state.length === 0) state.needReadable = true;
+    if ((state[kState] & (kEnded | kReading | kIsDestroyed | kErrored | kConstructed)) === kConstructed &&
+        ((state[kState] & kNeedReadable) !== 0 || state.length === 0 || state.length - n < state.highWaterMark)) {
+        state[kState] |= state.length === 0 ? kReading | kSync | kNeedReadable : kReading | kSync;
         try {
             this._read(state.highWaterMark);
         } catch (e) {
             errorOrDestroy(this, e);
         }
-        state.sync = false;
-        if (!state.reading) n = howMuchToRead(nOrig, state);
+        state[kState] &= ~kSync;
+        if ((state[kState] & kReading) === 0) n = howMuchToRead(nOrig, state);
     }
     let ret = n > 0 ? fromList(n, state) : null;
     if (ret === null) {
-        state.needReadable = state.length <= state.highWaterMark;
+        if (state.length <= state.highWaterMark) state[kState] |= kNeedReadable;
+        else state[kState] &= ~kNeedReadable;
         n = 0;
     } else {
-        state.length -= state.objectMode ? 1 : n;
+        state.length -= (state[kState] & kObjectMode) !== 0 ? 1 : n;
     }
     if (state.length === 0) {
-        if (!state.ended) state.needReadable = true;
-        if (nOrig !== n && state.ended) endReadable(this);
+        if ((state[kState] & kEnded) === 0) state[kState] |= kNeedReadable;
+        else if (nOrig !== n) endReadable(this);
     }
-    if (ret !== null && !state.errorEmitted && !state.closeEmitted) {
-        state.dataEmitted = true;
+    if (ret !== null && (state[kState] & (kErrorEmitted | kCloseEmitted)) === 0) {
+        state[kState] |= kDataEmitted;
         emit1(this, 'data', ret);
     }
     return ret;
@@ -383,7 +447,7 @@ Readable.prototype.read = function read(n) {
 
 function fromList(n, state) {
     if (state.length === 0) return null;
-    if (state.objectMode) return state.buffer.shift();
+    if ((state[kState] & kObjectMode) !== 0) return state.buffer.shift();
     if (!n || n >= state.length) {
         let ret;
         if (state.decoder) ret = state.buffer.join('');
@@ -535,7 +599,7 @@ Readable.prototype.isPaused = function isPaused() {
 };
 function flow(stream) {
     const state = stream._readableState;
-    while (state.flowing && stream.read() !== null);
+    while ((state[kState] & kFlowing) !== 0 && stream.read() !== null);
 }
 
 Readable.prototype.pipe = function pipe(dest, pipeOpts) {
@@ -988,44 +1052,80 @@ Readable.from = function from(iterable, opts) {
 };
 
 // ---- Writable ----
+const kBufferedValue = Symbol('kBufferedValue');  // the writes that wait, null when none does
+const kOnFinished = Symbol('kOnFinished');        // the callbacks of `end`, null when there is none
+const kWritableRare = { errored: null, defaultEncoding: 'utf8' };
 class WritableState {
     constructor(options, stream, isDuplex) {
-        this.objectMode = !!(options && (options.objectMode || (isDuplex && options.writableObjectMode)));
-        this.highWaterMark = getHighWaterMark(options, isDuplex ? 'writableHighWaterMark' : 'highWaterMark', this.objectMode);
-        this.finalCalled = false;
-        this.needDrain = false;
-        this.ending = false;
-        this.ended = false;
-        this.finished = false;
-        this.destroyed = false;
-        this.decodeStrings = !(options && options.decodeStrings === false);
-        this.defaultEncoding = (options && options.defaultEncoding) || 'utf8';
+        let flags = sharedFlags(options) | kDecodeStrings | kAllBuffers | kAllNoop;
+        if (options) {
+            if (isDuplex && options.writableObjectMode) flags |= kObjectMode;
+            if (options.decodeStrings === false) flags &= ~kDecodeStrings;
+        }
+        this.highWaterMark = getHighWaterMark(options, isDuplex ? 'writableHighWaterMark' : 'highWaterMark', (flags & kObjectMode) !== 0);
         this.length = 0;
-        this.writing = false;
         this.corked = 0;
-        this.sync = true;
-        this.bufferProcessing = false;
         this.onwrite = onwriteOf(stream);
         this.writecb = null;
         this.writelen = 0;
         this.afterWriteTickInfo = null;
-        this.buffered = [];
         this.bufferedIndex = 0;
-        this.allBuffers = true;
-        this.allNoop = true;
         this.pendingcb = 0;
-        this.constructed = true;
-        this.prefinished = false;
-        this.errorEmitted = false;
-        this.emitClose = !options || options.emitClose !== false;
-        this.autoDestroy = !options || options.autoDestroy !== false;
-        this.errored = null;
-        this.closed = false;
-        this.closeEmitted = false;
-        this[kOnFinished] = [];
+        this[kState] = flags;
+        this[kBufferedValue] = null;
+        this[kOnFinished] = null;
+        this[kRare] = kWritableRare;
+        if (options && options.defaultEncoding) this.defaultEncoding = options.defaultEncoding;
     }
+    get buffered() { return this[kBufferedValue] === null ? [] : this[kBufferedValue]; }
+    get objectMode() { return (this[kState] & kObjectMode) !== 0; }
+    set objectMode(value) { this[kState] = value ? this[kState] | kObjectMode : this[kState] & ~kObjectMode; }
+    get ended() { return (this[kState] & kEnded) !== 0; }
+    set ended(value) { this[kState] = value ? this[kState] | kEnded : this[kState] & ~kEnded; }
+    get constructed() { return (this[kState] & kConstructed) !== 0; }
+    set constructed(value) { this[kState] = value ? this[kState] | kConstructed : this[kState] & ~kConstructed; }
+    get sync() { return (this[kState] & kSync) !== 0; }
+    set sync(value) { this[kState] = value ? this[kState] | kSync : this[kState] & ~kSync; }
+    get errorEmitted() { return (this[kState] & kErrorEmitted) !== 0; }
+    set errorEmitted(value) { this[kState] = value ? this[kState] | kErrorEmitted : this[kState] & ~kErrorEmitted; }
+    get emitClose() { return (this[kState] & kEmitClose) !== 0; }
+    set emitClose(value) { this[kState] = value ? this[kState] | kEmitClose : this[kState] & ~kEmitClose; }
+    get autoDestroy() { return (this[kState] & kAutoDestroy) !== 0; }
+    set autoDestroy(value) { this[kState] = value ? this[kState] | kAutoDestroy : this[kState] & ~kAutoDestroy; }
+    get destroyed() { return (this[kState] & kIsDestroyed) !== 0; }
+    set destroyed(value) { this[kState] = value ? this[kState] | kIsDestroyed : this[kState] & ~kIsDestroyed; }
+    get closed() { return (this[kState] & kClosed) !== 0; }
+    set closed(value) { this[kState] = value ? this[kState] | kClosed : this[kState] & ~kClosed; }
+    get closeEmitted() { return (this[kState] & kCloseEmitted) !== 0; }
+    set closeEmitted(value) { this[kState] = value ? this[kState] | kCloseEmitted : this[kState] & ~kCloseEmitted; }
+    get finalCalled() { return (this[kState] & kFinalCalled) !== 0; }
+    set finalCalled(value) { this[kState] = value ? this[kState] | kFinalCalled : this[kState] & ~kFinalCalled; }
+    get needDrain() { return (this[kState] & kNeedDrain) !== 0; }
+    set needDrain(value) { this[kState] = value ? this[kState] | kNeedDrain : this[kState] & ~kNeedDrain; }
+    get ending() { return (this[kState] & kWriteEnding) !== 0; }
+    set ending(value) { this[kState] = value ? this[kState] | kWriteEnding : this[kState] & ~kWriteEnding; }
+    get finished() { return (this[kState] & kFinished) !== 0; }
+    set finished(value) { this[kState] = value ? this[kState] | kFinished : this[kState] & ~kFinished; }
+    get decodeStrings() { return (this[kState] & kDecodeStrings) !== 0; }
+    set decodeStrings(value) { this[kState] = value ? this[kState] | kDecodeStrings : this[kState] & ~kDecodeStrings; }
+    get writing() { return (this[kState] & kWriting) !== 0; }
+    set writing(value) { this[kState] = value ? this[kState] | kWriting : this[kState] & ~kWriting; }
+    get bufferProcessing() { return (this[kState] & kBufferProcessing) !== 0; }
+    set bufferProcessing(value) { this[kState] = value ? this[kState] | kBufferProcessing : this[kState] & ~kBufferProcessing; }
+    get prefinished() { return (this[kState] & kPrefinished) !== 0; }
+    set prefinished(value) { this[kState] = value ? this[kState] | kPrefinished : this[kState] & ~kPrefinished; }
+    get allBuffers() { return (this[kState] & kAllBuffers) !== 0; }
+    set allBuffers(value) { this[kState] = value ? this[kState] | kAllBuffers : this[kState] & ~kAllBuffers; }
+    get allNoop() { return (this[kState] & kAllNoop) !== 0; }
+    set allNoop(value) { this[kState] = value ? this[kState] | kAllNoop : this[kState] & ~kAllNoop; }
+    get errored() { return this[kRare].errored; }
+    set errored(value) {
+        this[kState] = value ? this[kState] | kErrored : this[kState] & ~kErrored;
+        if (value !== this[kRare].errored) rareOf(this, kWritableRare).errored = value;
+    }
+    get defaultEncoding() { return this[kRare].defaultEncoding; }
+    set defaultEncoding(value) { if (value !== this[kRare].defaultEncoding) rareOf(this, kWritableRare).defaultEncoding = value; }
 }
-const kOnFinished = Symbol('kOnFinished');
 const onwriteOf = (stream) => (er) => onwrite(stream, er);
 
 function Writable(options) {
@@ -1066,17 +1166,15 @@ function _write(stream, chunk, encoding, cb) {
         if (typeof cb !== 'function') cb = nop;
     }
     if (chunk === null) throw ERR_STREAM_NULL_VALUES();
-    if (!state.objectMode) {
+    if ((state[kState] & kObjectMode) === 0) {
         if (typeof chunk === 'string') {
-            if (state.decodeStrings !== false) { chunk = Buffer.from(chunk, encoding); encoding = 'buffer'; }
+            if ((state[kState] & kDecodeStrings) !== 0) { chunk = Buffer.from(chunk, encoding); encoding = 'buffer'; }
         } else if (chunk instanceof Buffer) encoding = 'buffer';
         else if (chunk instanceof Uint8Array) { chunk = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength); encoding = 'buffer'; }
         else throw ERR_INVALID_CHUNK(chunk);
     }
-    let err;
-    if (state.ending) err = ERR_STREAM_WRITE_AFTER_END();
-    else if (state.destroyed) err = ERR_STREAM_DESTROYED('write');
-    if (err) {
+    if ((state[kState] & (kWriteEnding | kIsDestroyed)) !== 0) {
+        const err = state.ending ? ERR_STREAM_WRITE_AFTER_END() : ERR_STREAM_DESTROYED('write');
         process.nextTick(cb, err);
         errorOrDestroy(stream, err);
         return err;
@@ -1103,34 +1201,33 @@ Writable.prototype.setDefaultEncoding = function setDefaultEncoding(encoding) {
 };
 
 function writeOrBuffer(stream, state, chunk, encoding, callback) {
-    const len = state.objectMode ? 1 : chunk.length;
+    const len = (state[kState] & kObjectMode) !== 0 ? 1 : chunk.length;
     state.length += len;
     const ret = state.length < state.highWaterMark;
-    if (!ret) state.needDrain = true;
-    if (state.writing || state.corked || state.errored || !state.constructed) {
-        state.buffered.push({ chunk, encoding, callback });
-        if (state.allBuffers && encoding !== 'buffer') state.allBuffers = false;
-        if (state.allNoop && callback !== nop) state.allNoop = false;
+    if (!ret) state[kState] |= kNeedDrain;
+    if ((state[kState] & (kWriting | kErrored | kConstructed)) !== kConstructed || state.corked) {
+        if (state[kBufferedValue] === null) state[kBufferedValue] = [];
+        state[kBufferedValue].push({ chunk, encoding, callback });
+        if (encoding !== 'buffer') state[kState] &= ~kAllBuffers;
+        if (callback !== nop) state[kState] &= ~kAllNoop;
     } else {
         state.writelen = len;
         state.writecb = callback;
-        state.writing = true;
-        state.sync = true;
+        state[kState] |= kWriting | kSync;
         stream._write(chunk, encoding, state.onwrite);
-        state.sync = false;
+        state[kState] &= ~kSync;
     }
-    return ret && !state.errored && !state.destroyed;
+    return ret && (state[kState] & (kErrored | kIsDestroyed)) === 0;
 }
 
 function doWrite(stream, state, writev, len, chunk, encoding, cb) {
     state.writelen = len;
     state.writecb = cb;
-    state.writing = true;
-    state.sync = true;
-    if (state.destroyed) state.onwrite(ERR_STREAM_DESTROYED('write'));
+    state[kState] |= kWriting | kSync;
+    if ((state[kState] & kIsDestroyed) !== 0) state.onwrite(ERR_STREAM_DESTROYED('write'));
     else if (writev) stream._writev(chunk, state.onwrite);
     else stream._write(chunk, encoding, state.onwrite);
-    state.sync = false;
+    state[kState] &= ~kSync;
 }
 
 function onwriteError(stream, state, er, cb) {
@@ -1142,13 +1239,13 @@ function onwriteError(stream, state, er, cb) {
 
 function onwrite(stream, er) {
     const state = stream._writableState;
-    const sync = state.sync;
+    const sync = (state[kState] & kSync) !== 0;
     const cb = state.writecb;
     if (typeof cb !== 'function') {
         errorOrDestroy(stream, ERR_MULTIPLE_CALLBACK());
         return;
     }
-    state.writing = false;
+    state[kState] &= ~kWriting;
     state.writecb = null;
     state.length -= state.writelen;
     state.writelen = 0;
@@ -1158,7 +1255,7 @@ function onwrite(stream, er) {
         if (sync) process.nextTick(onwriteError, stream, state, er, cb);
         else onwriteError(stream, state, er, cb);
     } else {
-        if (state.buffered.length > state.bufferedIndex) clearBuffer(stream, state);
+        if (state[kBufferedValue] !== null) clearBuffer(stream, state);
         if (sync) {
             if (state.afterWriteTickInfo !== null && state.afterWriteTickInfo.cb === cb) {
                 state.afterWriteTickInfo.count++;
@@ -1176,37 +1273,42 @@ function afterWriteTick({ stream, state, count, cb }) {
     return afterWrite(stream, state, count, cb);
 }
 function afterWrite(stream, state, count, cb) {
-    const needDrain = !state.ending && !stream.destroyed && state.length === 0 && state.needDrain;
-    if (needDrain) {
-        state.needDrain = false;
+    if ((state[kState] & (kWriteEnding | kNeedDrain)) === kNeedDrain && state.length === 0 && !stream.destroyed) {
+        state[kState] &= ~kNeedDrain;
         stream.emit('drain');
     }
     while (count-- > 0) {
         state.pendingcb--;
         cb();
     }
-    if (state.destroyed) errorBuffer(state);
+    if ((state[kState] & kIsDestroyed) !== 0) errorBuffer(state);
     finishMaybe(stream, state);
+}
+function callOnFinished(state, error) {
+    const callbacks = state[kOnFinished];
+    state[kOnFinished] = null;
+    for (const cb of callbacks) cb(error());
 }
 function errorBuffer(state) {
     if (state.writing) return;
-    for (let n = state.bufferedIndex; n < state.buffered.length; ++n) {
-        const { chunk, callback } = state.buffered[n];
+    const buffered = state.buffered;
+    for (let n = state.bufferedIndex; n < buffered.length; ++n) {
+        const { chunk, callback } = buffered[n];
         const len = state.objectMode ? 1 : chunk.length;
         state.length -= len;
         callback(state.errored || ERR_STREAM_DESTROYED('write'));
     }
-    for (const cb of state[kOnFinished].splice(0)) cb(state.errored || ERR_STREAM_DESTROYED('end'));
-    state.buffered = [];
+    if (state[kOnFinished] !== null) callOnFinished(state, () => state.errored || ERR_STREAM_DESTROYED('end'));
+    state[kBufferedValue] = null;
     state.bufferedIndex = 0;
     state.allBuffers = true;
     state.allNoop = true;
 }
 function clearBuffer(stream, state) {
-    if (state.corked || state.bufferProcessing || state.destroyed || !state.constructed) return;
-    const { buffered, bufferedIndex, objectMode } = state;
+    if (state.corked || (state[kState] & (kBufferProcessing | kIsDestroyed | kConstructed)) !== kConstructed) return;
+    const { bufferedIndex, objectMode } = state, buffered = state[kBufferedValue];
+    if (buffered === null) return;
     const bufferedLength = buffered.length - bufferedIndex;
-    if (!bufferedLength) return;
     let i = bufferedIndex;
     state.bufferProcessing = true;
     if (bufferedLength > 1 && stream._writev) {
@@ -1217,7 +1319,7 @@ function clearBuffer(stream, state) {
         const chunks = state.allNoop && i === 0 ? buffered : buffered.slice(i);
         chunks.allBuffers = state.allBuffers;
         doWrite(stream, state, true, state.length, chunks, '', callback);
-        state.buffered = [];
+        state[kBufferedValue] = null;
         state.bufferedIndex = 0;
         state.allBuffers = true;
         state.allNoop = true;
@@ -1227,12 +1329,12 @@ function clearBuffer(stream, state) {
             buffered[i++] = null;
             const len = objectMode ? 1 : chunk.length;
             doWrite(stream, state, false, len, chunk, encoding, callback);
-        } while (i < buffered.length && !state.writing);
+        } while (i < buffered.length && (state[kState] & kWriting) === 0);
         if (i === buffered.length) {
-            state.buffered = [];
+            state[kBufferedValue] = null;
             state.bufferedIndex = 0;
         } else if (i > 256) {
-            state.buffered.splice(0, i);
+            buffered.splice(0, i);
             state.bufferedIndex = 0;
         } else {
             state.bufferedIndex = i;
@@ -1273,14 +1375,15 @@ Writable.prototype.end = function end(chunk, encoding, cb) {
     }
     if (typeof cb === 'function') {
         if (err || state.finished) process.nextTick(cb, err);
+        else if (state[kOnFinished] === null) state[kOnFinished] = [cb];
         else state[kOnFinished].push(cb);
     }
     return this;
 };
 
 function needFinish(state) {
-    return state.ending && !state.destroyed && state.constructed && state.length === 0 && !state.errored &&
-        state.buffered.length === 0 && !state.finished && !state.writing && !state.errorEmitted && !state.closeEmitted;
+    return (state[kState] & (kWriteEnding | kIsDestroyed | kConstructed | kErrored | kFinished | kWriting | kErrorEmitted | kCloseEmitted)) ===
+        (kWriteEnding | kConstructed) && state.length === 0 && state[kBufferedValue] === null;
 }
 function callFinal(stream, state) {
     let called = false;
@@ -1289,7 +1392,7 @@ function callFinal(stream, state) {
         called = true;
         state.pendingcb--;
         if (err) {
-            for (const cb of state[kOnFinished].splice(0)) cb(err);
+            if (state[kOnFinished] !== null) callOnFinished(state, () => err);
             errorOrDestroy(stream, err);
         } else if (needFinish(state)) {
             state.prefinished = true;
@@ -1331,7 +1434,7 @@ function finishMaybe(stream, state, sync) {
 function finish(stream, state) {
     state.pendingcb--;
     state.finished = true;
-    for (const cb of state[kOnFinished].splice(0)) cb();
+    if (state[kOnFinished] !== null) callOnFinished(state, nop);
     stream.emit('finish');
     if (state.autoDestroy) {
         const rState = stream._readableState;
@@ -1342,7 +1445,7 @@ function finish(stream, state) {
 
 Writable.prototype.destroy = function destroy(err, cb) {
     const state = this._writableState;
-    if (!state.destroyed && (state.bufferedIndex < state.buffered.length || state[kOnFinished].length)) process.nextTick(errorBuffer, state);
+    if (!state.destroyed && (state[kBufferedValue] !== null || state[kOnFinished] !== null)) process.nextTick(errorBuffer, state);
     return destroyImpl(this, err, cb);
 };
 Writable.prototype._destroy = function _destroy(err, cb) { cb(err); };
@@ -1425,7 +1528,7 @@ Object.defineProperties(Duplex.prototype, {
 });
 Duplex.prototype.destroy = function destroy(err, cb) {
     const w = this._writableState;
-    if (!w.destroyed && (w.bufferedIndex < w.buffered.length || w[kOnFinished].length)) process.nextTick(errorBuffer, w);
+    if (!w.destroyed && (w[kBufferedValue] !== null || w[kOnFinished] !== null)) process.nextTick(errorBuffer, w);
     return destroyImpl(this, err, cb);
 };
 Duplex.from = function from(body) {
