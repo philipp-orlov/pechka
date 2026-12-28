@@ -69,50 +69,6 @@ function normalizeString(path, allowAboveRoot, separator = '/', isSeparator = is
     return res;
 }
 
-/// `path` for path.posix: without empty segments, "." and "..", but for a ".." of a relative path that nothing is left of to go
-/// up from. A run of segments that stay is one slice, so a path that is normal already is itself.
-function normalPosix(path, absolute) {
-    const length = path.length;
-    let res = '';
-    let start = 0, end = 0;  // what is kept so far: `res`, and after it path.slice(start, end)
-    for (let from = 0, i = 0; i <= length; ++i) {
-        if (i < length && path.charCodeAt(i) !== 47) continue;
-        const size = i - from;
-        let keep = size > 0;
-        if (keep && size <= 2 && path.charCodeAt(from) === 46 && path.charCodeAt(i - 1) === 46) {
-            keep = false;
-            if (size === 2) {
-                if (end > start && !endsUp(path, start, end)) {
-                    do --end; while (end > start && path.charCodeAt(end) !== 47);
-                } else if (end === start && res !== '' && !endsUp(res, 0, res.length)) {
-                    res = res.slice(0, Math.max(0, res.lastIndexOf('/')));
-                } else {
-                    keep = !absolute;
-                }
-            }
-        }
-        if (keep) {
-            if (end === start || from !== end + 1) {
-                if (end > start) res = res === '' ? path.slice(start, end) : `${res}/${path.slice(start, end)}`;
-                start = from;
-            }
-            end = i;
-        }
-        from = i + 1;
-    }
-    if (end > start) {
-        if (res === '') return path.slice(absolute ? start - 1 : start, end);
-        res = `${res}/${path.slice(start, end)}`;
-    }
-    return absolute ? `/${res}` : res;
-}
-
-/// Whether the last segment of text.slice(start, end) is "..".
-function endsUp(text, start, end) {
-    return end - start >= 2 && text.charCodeAt(end - 1) === 46 && text.charCodeAt(end - 2) === 46 &&
-        (end - start === 2 || text.charCodeAt(end - 3) === 47);
-}
-
 /// The current directory as path.posix sees it: on Windows with "/" and without the drive, as Node has it.
 function posixCwd() {
     if (process.platform !== 'win32') return process.cwd();
@@ -120,80 +76,33 @@ function posixCwd() {
     return cwd.slice(cwd.indexOf('/'));
 }
 
+// (Each hands its arguments on: no array is made of them.)
+function resolveFromCwd(...args) { return native.text.resolvePaths(posixCwd(), ...args) ?? notResolved(...args); }
+function notResolved(...args) { for (let i = args.length - 1; i >= 0; i--) assertPath(args[i], `paths[${i}]`); }
+function notJoined(...args) { for (const arg of args) assertPath(arg); }
+
 const posix = {
     sep: '/',
     delimiter: ':',
     resolve(...args) {
-        let resolvedPath = '';
-        let resolvedAbsolute = false;
-        for (let i = args.length - 1; i >= -1 && !resolvedAbsolute; i--) {
-            const path = i >= 0 ? args[i] : posixCwd();
-            assertPath(path, `paths[${i}]`);
-            if (path.length === 0) continue;
-            resolvedPath = `${path}/${resolvedPath}`;
-            resolvedAbsolute = path.charCodeAt(0) === 47;
-        }
-        resolvedPath = normalPosix(resolvedPath, resolvedAbsolute);
-        return resolvedPath.length > 0 ? resolvedPath : '.';
+        return native.text.resolvePaths(...args) ?? resolveFromCwd(...args);
     },
     normalize(path) {
         assertPath(path);
-        if (path.length === 0) return '.';
-        const isAbsolute = path.charCodeAt(0) === 47;
-        const trailingSeparator = path.charCodeAt(path.length - 1) === 47;
-        path = normalPosix(path, isAbsolute);
-        if (path.length === 0) return trailingSeparator ? './' : '.';
-        return trailingSeparator && path !== '/' ? `${path}/` : path;
+        return native.text.joinPaths(path);
     },
     isAbsolute(path) {
         assertPath(path);
         return path.length > 0 && path.charCodeAt(0) === 47;
     },
     join(...args) {
-        if (args.length === 0) return '.';
-        let joined;
-        for (let i = 0; i < args.length; ++i) {
-            const arg = args[i];
-            assertPath(arg);
-            if (arg.length > 0) joined = joined === undefined ? arg : `${joined}/${arg}`;
-        }
-        if (joined === undefined) return '.';
-        return posix.normalize(joined);
+        return native.text.joinPaths(...args) ?? notJoined(...args);
     },
     relative(from, to) {
         assertPath(from, 'from');
         assertPath(to, 'to');
         if (from === to) return '';
-        from = posix.resolve(from);
-        to = posix.resolve(to);
-        if (from === to) return '';
-        const fromStart = 1;
-        const fromEnd = from.length;
-        const fromLen = fromEnd - fromStart;
-        const toStart = 1;
-        const toLen = to.length - toStart;
-        const length = fromLen < toLen ? fromLen : toLen;
-        let lastCommonSep = -1;
-        let i = 0;
-        for (; i < length; i++) {
-            const fromCode = from.charCodeAt(fromStart + i);
-            if (fromCode !== to.charCodeAt(toStart + i)) break;
-            else if (fromCode === 47) lastCommonSep = i;
-        }
-        if (i === length) {
-            if (toLen > length) {
-                if (to.charCodeAt(toStart + i) === 47) return to.slice(toStart + i + 1);
-                if (i === 0) return to.slice(toStart + i);
-            } else if (fromLen > length) {
-                if (from.charCodeAt(fromStart + i) === 47) lastCommonSep = i;
-                else if (i === 0) lastCommonSep = 0;
-            }
-        }
-        let out = '';
-        for (i = fromStart + lastCommonSep + 1; i <= fromEnd; ++i) {
-            if (i === fromEnd || from.charCodeAt(i) === 47) out += out.length === 0 ? '..' : '/..';
-        }
-        return `${out}${to.slice(toStart + lastCommonSep)}`;
+        return native.text.relativePath(from, to) ?? native.text.relativePath(posix.resolve(from), posix.resolve(to));
     },
     toNamespacedPath(path) { return path; },
     dirname(path) {

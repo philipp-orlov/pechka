@@ -1,0 +1,28 @@
+plain mjs 3, 3, 3, function, 3, 3, 3
+plain mts 3, 3, 3, function, 3, 3, 3
+plain js 3, 3, 3, function, 3, 3, 3
+plain ts 3, 3, 3, function, 3, 3, 3
+plain cjs SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+plain cts SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+esm mjs 3, 3, 3, function, 3, 3, 3
+esm mts 3, 3, 3, function, 3, 3, 3
+esm js 3, 3, 3, function, 3, 3, 3
+esm ts 3, 3, 3, function, 3, 3, 3
+esm cjs SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+esm cts SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+cjs mjs 3, 3, 3, function, 3, 3, 3
+cjs mts 3, 3, 3, function, 3, 3, 3
+cjs js SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+cjs ts SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+cjs cjs SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+cjs cts SyntaxError, SyntaxError, SyntaxError, SyntaxError, SyntaxError, 3, 3
+two 1
+require is there function r.mjs
+-e 3 no extension 3
+import dep 0
+require dep 0
+build b1.mjs 0 dep 4 end
+build b1.mjs --minify 0 dep 4 end
+build b2.js 0 3 1
+build b2.js --minify 0 3 1
+exit 0

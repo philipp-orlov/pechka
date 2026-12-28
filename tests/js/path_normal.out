@@ -32,4 +32,11 @@
 "a/b/c/../../d/e/../f" a/d/f
 . . a/b /a/c/d.js ../../b a/b/
 /a/c /b/c / ../../d b
+TypeError ERR_INVALID_ARG_TYPE
+TypeError ERR_INVALID_ARG_TYPE
+TypeError ERR_INVALID_ARG_TYPE
+TypeError ERR_INVALID_ARG_TYPE
+TypeError ERR_INVALID_ARG_TYPE
+/a true true ../b ""
+2003515417
 exit 0

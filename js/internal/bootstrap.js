@@ -35,13 +35,17 @@ function internalRequire(id) {
 }
 
 // ---- globals: each made on first use, then a plain property ----
+// (The internal modules read copies of the globals, `native.keepHostGlobals`: a program that puts something else in the
+// place of one changes nothing for them. This getter serves both.)
 function lazyGlobal(name, make) {
     Object.defineProperty(globalThis, name, {
         configurable: true,
         enumerable: false,
-        get() {
+        get: function get() {
             const value = make();
-            Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
+            native.setHostGlobal(name, value);
+            if (Object.getOwnPropertyDescriptor(globalThis, name)?.get === get)
+                Object.defineProperty(globalThis, name, { value, writable: true, configurable: true, enumerable: false });
             return value;
         },
         set(value) {
@@ -138,11 +142,16 @@ function after(list, run) {
     if (waits !== undefined) waits.then(run).catch((e) => internal.onUncaught(e)); else run();
 }
 
+native.keepHostGlobals();
+
 // ---- the hooks ----
 return {
     runMain() {
         // A worker sets up its side (parentPort, self.onmessage) before its program runs.
-        if (native.worker.isWorker) internalRequire('internal/worker_scope');
+        if (native.worker.isWorker) {
+            internalRequire('internal/worker_scope');
+            native.keepHostGlobals();
+        }
         if (native.watch || (native.command === 'test' && native.argv.some((a) => a === '--watch' || a === '--hot'))) {
             const watch = internalRequire('internal/watch');
             const reporter = watch.reporter();

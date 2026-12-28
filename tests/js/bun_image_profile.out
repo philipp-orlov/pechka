@@ -1,0 +1,23 @@
+jpeg eb87b9c6aa67 progressive 3ca55d114843
+png 0 jpeg read faa3dc79d07e png read eb87b9c6aa67
+turn 0 6854e69cb3a4 94b824bccfdd
+turn 90 93ce51ab30f2 be8a4d26eafb
+turn 180 80a6f6842d3e 3bd504b5a9c3
+turn 270 275796689fae 710db189b6db
+lanczos3 642478d8f581 c16426b76948
+bilinear 9350236e3644 436362c11622
+box 27b326a2c227 86c6fbbe4399
+cubic ffaff5be0471 e40de0030db1
+nearest f29dfe369d85 86c6fbbe4399
+none: 0 , none, none, 0 
+jpeg: 1 2ecc9370437c, ICC Profile 2ecc9370437c, ICC Profile 2ecc9370437c, 1 2ecc9370437c
+jpeg, gray: 0 , none, none, 0 
+jpeg, large: 3 df4e979bad40, ICC Profile df4e979bad40, ICC Profile df4e979bad40, 3 df4e979bad40
+jpeg, last part first: 1 2ecc9370437c, ICC Profile 2ecc9370437c, ICC Profile 2ecc9370437c, 1 2ecc9370437c
+jpeg, a part missing: 0 , none, none, 0 
+jpeg, two: 0 , none, none, 0 
+png: 1 2ecc9370437c, ICC Profile 2ecc9370437c, ICC Profile 2ecc9370437c, 1 2ecc9370437c
+png, cmyk: 0 , none, none, 0 
+png, large: 3 df4e979bad40, ICC Profile df4e979bad40, ICC Profile df4e979bad40, 3 df4e979bad40
+png, no name: 0 , none, none, 0 
+exit 0

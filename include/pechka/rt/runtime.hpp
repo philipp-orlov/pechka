@@ -30,6 +30,15 @@ namespace pechka {
 
 struct WorkerLink;
 
+/// Makes an async context (script::Context::asyncContext) current until the end of the scope.
+struct InContext
+{
+    script::Context& ctx;
+    script::Value around;
+    InContext(script::Context& c, const script::Value& context) : ctx(c), around(c.asyncContext()) { ctx.setAsyncContext(context); }
+    ~InContext() { ctx.setAsyncContext(around); }
+};
+
 class Runtime
 {
 public:
@@ -87,9 +96,12 @@ public:
     /// (undefined after an exception).
     script::Value callback(const script::Value& fn, const script::Value* args, std::size_t count);
     void afterCallback();
+    /// `fn` as a native keeps it to call later: called, it runs in the async context of now (AsyncLocalStorage), as Node's
+    /// handles do. Without a context, `fn` itself.
+    script::Value kept(const script::Value& fn);
 
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
-    /// what it needs; `work` must not touch a Value.
+    /// what it needs; `work` must not touch a Value. `done` runs in the async context of now.
     void runBlocking(std::function<void()> work, std::function<void()> done);
     /// The pool, made with `threads` threads by the first call.
     sched::ThreadPool& pool(std::size_t threads = 4);

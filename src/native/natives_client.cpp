@@ -186,7 +186,7 @@ Value headValue(script::Context& c, const http::ClientResponseHead& head)
 /// The program's side of an exchange: the object its functions are called with, and the array of them.
 struct Listener
 {
-    Value exchange, functions;
+    Value exchange, functions, context;  ///< `context`: the async context they are called in
 
     static Value bytesOf(Runtime& rt, std::string_view bytes)
     {
@@ -198,11 +198,13 @@ struct Listener
     void piece(Runtime& rt, std::string_view bytes) const
     {
         const Value args[3] = {exchange, bytesOf(rt, bytes), Value(false)};
+        const InContext in(rt.context(), context);
         rt.callback(functions.get(1u), args, 3);
     }
     void tell(Runtime& rt, const Report& r) const
     {
         script::Context& c = rt.context();
+        const InContext in(c, context);
         const Value body = r.body.empty() ? Value::null() : bytesOf(rt, r.body);
         if (r.hasHead) {
             const Value args[6] = {exchange, Value(r.head.status), c.str(r.head.reason), headValue(c, r.head), body, Value(r.ended)};
@@ -296,7 +298,7 @@ http::ClientRequest requestOf(const CallInfo& ci, const std::string& agent)
     r.target = ci.arg(6).toString();
     const Value& body = ci.arg(8);
     if (body.isString()) {
-        r.body = body.toString();
+        r.body = wellFormedUtf8(body);
     } else if (!body.isNullish()) {
         const Value::Bytes b = body.bytes();
         r.body.assign(reinterpret_cast<const char*>(b.data), b.size);
@@ -338,7 +340,7 @@ http::ClientRequest requestOf(const Value& o, const RequestKeys& k)
         r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
     const Value body = o.get(k.body);
     if (body.isString()) {
-        r.body = body.toString();
+        r.body = wellFormedUtf8(body);
     } else if (!body.isNullish()) {
         const Value::Bytes b = body.bytes();
         r.body.assign(reinterpret_cast<const char*>(b.data), b.size);
@@ -507,7 +509,7 @@ void installClientNatives(Runtime& rt, Value& native)
                 });
             const double id = state->nextMoved++;
             ++state->moved;
-            state->callbacks.emplace(id, Listener{ci.arg(0), ci.arg(1)});
+            state->callbacks.emplace(id, Listener{ci.arg(0), ci.arg(1), rt.context().asyncContext()});
             http::ClientHandlers h;
             h.onHead = [t, id](http::ClientResponseHead&& head) {
                 Report& r = t->report(id);
@@ -539,7 +541,7 @@ void installClientNatives(Runtime& rt, Value& native)
             Listener to;
             Report report;
         };
-        auto local = std::make_shared<Local>(Local{{ci.arg(0), ci.arg(1)}, {}});
+        auto local = std::make_shared<Local>(Local{{ci.arg(0), ci.arg(1), rt.context().asyncContext()}, {}});
         const auto tell = [rtp, state](Local& l) {
             if (l.report.empty())
                 return;
@@ -601,7 +603,7 @@ void installClientNatives(Runtime& rt, Value& native)
         ClientThread* t = state->thread.get();
         const double id = state->nextMoved++;
         ++state->moved;
-        state->callbacks.emplace(id, Listener{Value(), ci.arg(4)});
+        state->callbacks.emplace(id, Listener{Value(), rt.kept(ci.arg(4)), Value()});
         std::shared_ptr<Mailbox> back = t->toProgram;
         const std::function<void()> finish = [&rt, state, id, d] {
             const auto it = state->callbacks.find(id);
@@ -658,7 +660,7 @@ void installClientNatives(Runtime& rt, Value& native)
         const Value headers = o.get("headers");
         for (std::uint32_t i = 0, len = headers.length(); i + 1 < len; i += 2)
             r.headers.emplace_back(headers.get(i).toString(), headers.get(i + 1).toString());
-        auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{ci.arg(1), ci.arg(2), ci.arg(3), ci.arg(4), ci.arg(5)});
+        auto fns = std::make_shared<std::vector<Value>>(std::vector<Value>{rt.kept(ci.arg(1)), rt.kept(ci.arg(2)), rt.kept(ci.arg(3)), rt.kept(ci.arg(4)), rt.kept(ci.arg(5))});
         Runtime* rtp = &rt;
         auto hold = std::make_shared<bool>(true);
         const double id = state->nextSocket++;

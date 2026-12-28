@@ -60,9 +60,10 @@ const codes = {
     ERR_OUT_OF_RANGE(name, range, value) {
         // A large integer is written in groups of three digits, as Node writes it.
         let received = String(value);
+        const n = typeof value === 'bigint' ? 'n' : '';
         if (typeof value === 'bigint' ? (value > 2n ** 32n || value < -(2n ** 32n)) : Number.isInteger(value) && Math.abs(value) > 2 ** 32)
-            received = received.replace(/\B(?=(\d{3})+$)/g, '_') + (typeof value === 'bigint' ? 'n' : '');
-        return makeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "${name}" is out of range. It must be ${range}. Received ${received}`);
+            received = received.replace(/\B(?=(\d{3})+$)/g, '_');
+        return makeError(RangeError, 'ERR_OUT_OF_RANGE', `The value of "${name}" is out of range. It must be ${range}. Received ${received}${n}`);
     },
     ERR_METHOD_NOT_IMPLEMENTED(name) {
         return makeError(Error, 'ERR_METHOD_NOT_IMPLEMENTED', `The ${name} method is not implemented`);

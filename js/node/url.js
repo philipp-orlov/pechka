@@ -67,9 +67,7 @@ function pathToFileURL(filepath) {
     }
     let resolved = path.resolve(filepath);
     if (filepath.endsWith('/') && !resolved.endsWith('/')) resolved += '/';
-    const u = new URL('file://');
-    u.pathname = resolved.replace(/%/g, '%25').replace(/\\/g, '%5C').replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/\t/g, '%09');
-    return u;
+    return new URL('file://' + resolved.replace(/[%\\\n\r\t?#|~[\]]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')));
 }
 function urlToHttpOptions(url) {
     const o = {

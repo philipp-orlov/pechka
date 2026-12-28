@@ -2,6 +2,7 @@
 // the same natives as fetch (libhttp's client).
 'use strict';
 
+const asyncContext = require('internal/async_context');
 const adopt = require('internal/adopt');
 const { makeError } = require('internal/errors');
 const diagnostics = require('internal/diagnostics');
@@ -750,7 +751,13 @@ class ClientRequest extends OutgoingMessage {
             if (options.signal.aborted) process.nextTick(() => this.destroy(abortError()));
             else options.signal.addEventListener('abort', () => this.destroy(abortError()), { once: true });
         }
-        this.on('finish', () => this._send());
+        // What comes back runs in the async context that made the request.
+        const context = asyncContext.used ? asyncContext.get() : undefined;
+        this.on('finish', () => {
+            if (!asyncContext.used) return this._send();
+            const around = asyncContext.enter(context);
+            try { this._send(); } finally { asyncContext.set(around); }
+        });
         this.socket = { ...(this._tls ? { encrypted: true, authorized: !this._insecure, getPeerCertificate: () => peerCertificate(this) } : null), setTimeout() {}, setNoDelay() {}, setKeepAlive() {}, on() { return this; }, once() { return this; }, destroy() {}, remoteAddress: this.host };
         process.nextTick(() => this.emit('socket', this.socket));
         diagnostics.publish('http.client.request.created', { request: this });

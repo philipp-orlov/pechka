@@ -53,6 +53,9 @@
 #include "script/zone.hpp"
 #include "sys/fs.hpp"
 #include "sys/proc.hpp"
+#include "module_files.hpp"
+#include "modules_ahead.hpp"
+#include "text_codec.hpp"
 
 #if defined(_WIN32)
 #define environ _environ
@@ -92,7 +95,9 @@ void store64(std::string& to, std::uint64_t v)
 std::string_view bytesOf(const Value& v, std::string& scratch)
 {
     if (v.isString()) {
-        scratch = v.toString();
+        if (const std::string_view text = v.latin1(); text.data() && isAscii(text))
+            return text;
+        scratch = wellFormedUtf8(v);
         return scratch;
     }
     const Value::Bytes b = v.bytes();
@@ -621,6 +626,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         return out;
     });
 #else
+    def(ctx, native, "hostname", [&ctx](CallInfo&) -> Value {
+        char host[256] = {};
+        ::gethostname(host, sizeof host - 1);
+        return ctx.str(host);
+    });
     def(ctx, native, "resourceUsage", [&ctx](CallInfo&) -> Value {
         struct rusage ru;
         ::getrusage(RUSAGE_SELF, &ru);
@@ -674,6 +684,70 @@ void installCoreNatives(Runtime& rt, Value& native)
 #endif
 
     // ---- modules ----
+    // fileAt(folder, specifier): `ModuleFiles::find`, undefined when it finds none.
+    struct Modules
+    {
+        ModuleFiles files;
+        std::unique_ptr<ModulesAhead> ahead;
+    };
+    const auto modules = std::make_shared<Modules>();
+    def(ctx, native, "fileAt", [&ctx, modules](CallInfo& ci) -> Value {
+        const std::string found = modules->files.find(ci.arg(0).toString(), ci.arg(1).toString());
+        return found.empty() ? Value::undefined() : ctx.str(found);
+    }, 2);
+    // compileFile(file, ahead) -> as `compile` { ..., packages? }, of a JavaScript file by the names of a CommonJS module, and no
+    // string is made of its text. Undefined: the loader reads the file, for its text is no plain JavaScript or has a syntax error.
+    // `ahead`: the files that it loads are read by other threads from now on (modules_ahead.hpp), up to `endAhead()`;
+    // `packages`: the specifiers among those that are no paths, for `followFiles`.
+    def(ctx, native, "compileFile", [&ctx, modules](CallInfo& ci) -> Value {
+        static const std::vector<std::string> params = {"exports", "require", "module", "__filename", "__dirname"};
+        const std::string file = ci.arg(0).toString();
+        const bool wanted = ci.arg(1).toBool();
+        std::vector<std::string> needs;
+        std::optional<script::ParsedModule> module;
+        if (modules->ahead)
+            module = modules->ahead->take(file);
+        if (module)
+            needs = module->needs();
+        if (!module) {
+            sys::fs::Stat st;
+            module = readModule(file, params, st);
+            if (!module)
+                return Value::undefined();
+            if (wanted) {
+                if (!modules->ahead)
+                    modules->ahead = std::make_unique<ModulesAhead>(modules->files, params);
+                modules->ahead->follow(file, needs = module->needs());
+            }
+        }
+        script::ModuleInfo info;
+        const script::Assembly a = ctx.compileModule(std::move(*module), info);
+        Value out = moduleInfoObject(ctx, info);
+        out.set("fn", ctx.run(a));
+        if (wanted) {
+            Value packages = ctx.array();
+            for (const std::string& specifier : needs)
+                if (specifier[0] != '.' && specifier[0] != '/')
+                    packages.push(ctx.str(specifier));
+            if (packages.length())
+                out.set("packages", packages);
+        }
+        return out;
+    }, 2);
+    // followFiles([file, ...]): the program is about to load these.
+    def(ctx, native, "followFiles", [modules](CallInfo& ci) -> Value {
+        std::vector<std::string> files;
+        const Value list = ci.arg(0);
+        for (std::uint32_t i = 0; i < list.length(); ++i)
+            files.push_back(list.get(i).toString());
+        if (modules->ahead)
+            modules->ahead->follow("/", files);
+        return Value::undefined();
+    }, 1);
+    def(ctx, native, "endAhead", [modules](CallInfo&) -> Value {
+        modules->ahead.reset();
+        return Value::undefined();
+    });
     // compile(source, name, typescript, scriptParams) -> { fn, requests, imports, exports, stars, isModule, isAsync }
     // setReplacements([name, text, ...], [name, ...]): what --define and --drop change in the code compiled from here on.
     const auto replacements = std::make_shared<script::SourceReplacements>();
@@ -1158,6 +1232,13 @@ void installCoreNatives(Runtime& rt, Value& native)
         out.push(s == Value::PromiseState::Pending ? Value::undefined() : result);
         return out;
     }, 1);
+    // peek(value): what a fulfilled or rejected promise holds; any other value itself
+    def(ctx, native, "peek", [](CallInfo& ci) -> Value {
+        Value result;
+        const Value& p = ci.arg(0);
+        return p.isPromise() && p.promiseState(&result) != Value::PromiseState::Pending ? result : p;
+    }, 1);
+    def(ctx, native, "isPromise", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isPromise()); }, 1);
     def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
     // cloneData(object): a deep copy of plain data (script::Context::cloneDataFunction), or undefined for what is not.
     native.set("cloneData", ctx.cloneDataFunction());

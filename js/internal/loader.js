@@ -150,7 +150,7 @@ function kind(p) {
             }
         }
         if (k < 0) k = fsn.kind(p);
-        kindCache.set(p, k);
+        if (k !== 0) kindCache.set(p, k);  // (what is not there now may be made later)
     }
     return k;
 }
@@ -171,7 +171,7 @@ function readPackageJson(dir) {
             if (pj === null || typeof pj !== 'object') pj = {};
         }
     }
-    packageJsonCache.set(file, pj);
+    if (pj !== null || !early) packageJsonCache.set(file, pj);
     return pj;
 }
 
@@ -311,6 +311,7 @@ function resolveMap(map, subpath, conditions) {
 /// The error of a specifier that names nothing, as Bun makes it: a ResolveMessage (internal/messages) with Node's codes.
 
 function notFound(specifier, from, esm, kind) {
+    if (early) return undefined;  // (`followPackages`)
     const pathLike = specifier.startsWith('.') || isPathSpecifier(specifier);
     let message, code = esm ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
     if (specifier.startsWith('node:') && kind !== 'require-resolve') {
@@ -445,15 +446,35 @@ function realOf(id) {
     if (preserveSymlinks || !path.isAbsolute(id)) return id;
     let real = realFiles.get(id);
     if (real === undefined) {
-        real = fsn.realpath(id);
+        real = extensionsSet ? undefined : native.fileAt('/', id);
+        if (real === undefined) real = fsn.realpath(id);
         if (typeof real !== 'string') real = id;
         realFiles.set(id, real);
     }
     return real;
 }
 
+/// What specifiers named in a folder: folder -> specifier -> file. (Only by the runtime's conditions, and not what NODE_PATH led to.)
+const importsOf = new Map(), requiresOf = new Map();
+
 /// What a specifier names, and its query.
 function resolveParts(specifier, fromFile, esm, conds) {
+    if (conds !== undefined || !fromFile || typeof specifier !== 'string' || dirListings !== null) return resolvePartsNow(specifier, fromFile, esm, conds);
+    const dir = path.dirname(fromFile), of = esm ? importsOf : requiresOf;
+    let known = of.get(dir);
+    if (known === undefined) of.set(dir, known = new Map());
+    let id = known.get(specifier);
+    if (id !== undefined) return [id, ''];
+    if (!extensionsSet && !preserveSymlinks && isPathSpecifier(specifier) && !specifier.includes('?')) id = native.fileAt(dir, specifier);
+    if (id === undefined) {
+        const parts = resolvePartsNow(specifier, fromFile, esm, conds);
+        if (parts[1] !== '' || !path.isAbsolute(parts[0]) || process.env.NODE_PATH) return parts;
+        id = parts[0];
+    }
+    known.set(specifier, id);
+    return [id, ''];
+}
+function resolvePartsNow(specifier, fromFile, esm, conds) {
     const [name, query] = splitQuery(String(specifier));
     if (query === '') return [realOf(resolveName(name, fromFile, esm, conds)), ''];
     try {
@@ -607,20 +628,27 @@ Module.Module = Module;
 /// The file of a module: its filename without the query of the import.
 function fileOf(m) { return m._query === undefined ? m.filename : m.filename.slice(0, -m._query.length); }
 
+const modulePaths = new Map();  // folder -> its `nodeModulePaths`
 function nodeModulePaths(from) {
-    const out = [];
     from = path.resolve(from);
+    const known = modulePaths.get(from);
+    if (known !== undefined) return known.slice();
+    const out = [];
     for (let d = from; ; d = path.dirname(d)) {
         if (path.basename(d) !== 'node_modules') out.push(isRoot(d) ? d.slice(0, -1) + kSep + 'node_modules' : d + kSep + 'node_modules');
         if (isRoot(d)) break;
     }
-    return out;
+    modulePaths.set(from, out);
+    return out.slice();
 }
 
 const kTsExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
 const kJsExtensions = new Set(['.js', '.mjs', '.cjs']);
 
 let onRead = null;  // `--watch`: takes each file that is loaded
+
+// While the main module loads: the files that a module names are read and parsed by other threads before they are asked for.
+let ahead = false;
 
 function readSource(filename) {
     if (onRead !== null) onRead(filename);
@@ -629,10 +657,31 @@ function readSource(filename) {
     return text;
 }
 
+/// CommonJS by its extension, or by the package's "type": never an ES module for want of another sign.
+function isCommonJs(filename, ext) {
+    if (ext === '.cjs' || ext === '.cts') return true;
+    if (ext === '.mjs' || ext === '.mts') return false;
+    const scope = packageScope(path.dirname(path.resolve(filename)));  // (that of `-e` is a name alone)
+    return scope !== null && scope[1].type === 'commonjs';
+}
+
+/// `native.compile` with the names of a CommonJS module. A file that declares one of them itself (`const module = 3`) is an ES
+/// module, as in Bun, with no import or export in it too.
+function compileText(source, filename, ext, params, jsx) {
+    const typescript = kTsExtensions.has(ext);
+    try {
+        return native.compile(source, filename, typescript, params, jsx);
+    } catch (e) {
+        if (!(e instanceof SyntaxError) || !/^Identifier '(exports|require|module|__filename|__dirname)' has already/.test(e.message)
+            || isCommonJs(filename, ext)) throw e;
+        return native.compile(source + '\nexport {};', filename, typescript, params, jsx);
+    }
+}
+
 /// A script without an extension, or the code of `-e`, is TSX, as in Bun: what is no JavaScript is made JavaScript.
 function compileBare(source, filename, dir) {
     try {
-        return [native.compile(source, filename, false, kScriptParams), source];
+        return [compileText(source, filename, '', kScriptParams), source];
     } catch (e) {
         if (!(e instanceof SyntaxError)) throw e;
         const pragma = (source.includes('@jsx') ? '' : jsxPragmaFor(dir)) + (process.env.NODE_ENV !== 'production' ? '/* @jsxDev */' : '');
@@ -642,7 +691,7 @@ function compileBare(source, filename, dir) {
             e.message = e.message.replace(filename + '.tsx', () => filename);
             throw e;
         }
-        return [native.compile(source, filename, false, kScriptParams), source];
+        return [compileText(source, filename, '', kScriptParams), source];
     }
 }
 
@@ -657,12 +706,46 @@ function withJsx(source, filename) {
 /// (Few sources have the word: the module that reads them is loaded for those.)
 const mayCallGlob = (source) => source.includes('glob') && require('internal/import_glob').mayCall(source);
 
+/// `compileInto` for a file of plain JavaScript, which is most of them. False: nothing was done.
+function compileFile(m, filename, ext) {
+    if (!kJsExtensions.has(ext) || onRead !== null || mocking !== null || replacing || m.graph) return false;
+    let compiled;
+    try {
+        compiled = native.compileFile(filename, ahead);
+    } catch (e) {
+        if (e instanceof SyntaxError) return false;  // `compileInto` says what is wrong, or reads the file in another way
+        throw e;
+    }
+    if (compiled === undefined || (!compiled.isModule && ext === '.mjs')) return false;
+    m.info = compiled;
+    m.kind = compiled.isModule ? 'esm' : 'cjs';
+    if (compiled.packages !== undefined) followPackages(compiled.packages, filename, compiled.isModule);
+    if (compiled.isModule) link(m);
+    return true;
+}
+
+/// The files of these packages are read ahead. (Nothing is thrown, and a package.json may be there later.)
+function followPackages(specifiers, filename, esm) {
+    const files = [];
+    early = true;
+    for (const specifier of specifiers) {
+        if (builtinId(specifier) !== null) continue;
+        try {
+            const id = resolveParts(specifier, filename, esm)[0];
+            if (!registry.has(id)) files.push(id);
+        } catch {}
+    }
+    early = false;
+    if (files.length !== 0) native.followFiles(files);
+}
+let early = false;
+
 /// Read and compile a file into `m`; the module's dependencies are linked (ES) but nothing runs. `as`: the extension
 /// to read it by, when it is not the file's (a plugin names a loader).
 function compileInto(m, source, filename, as) {
     const ext = as || path.extname(filename);
     if (mayCallGlob(source)) {
-        const r = require('internal/import_glob').expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || native.compile(source, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        const r = require('internal/import_glob').expand(source, filename, module.exports, () => ext === '.mjs' || ext === '.mts' || compileText(source, filename, ext, kScriptParams).isModule);
         source = r.source;
         m.globs = r.replaced;
     }
@@ -674,7 +757,7 @@ function compileInto(m, source, filename, as) {
         return;
     }
     if (mocking !== null) {
-        const r = mocking.hoist(source, filename, (text) => ext === '.mjs' || ext === '.mts' || native.compile(text, filename, kTsExtensions.has(ext), kScriptParams).isModule);
+        const r = mocking.hoist(source, filename, (text) => ext === '.mjs' || ext === '.mts' || compileText(text, filename, ext, kScriptParams).isModule);
         if (r !== null) { source = r.source; m.lazy = r.lazy; }
     }
     if (ext === '.jsx' || ext === '.tsx') source = withJsx(source, filename);
@@ -695,12 +778,12 @@ function compileInto(m, source, filename, as) {
     let compiled, jsx = ext === '.jsx' || ext === '.tsx';
     try {
         compiled = ext === '' && !m.graph ? compileBare(source, filename, path.dirname(filename))[0]
-            : native.compile(source, filename, kTsExtensions.has(ext), params, jsx);
+            : compileText(source, filename, ext, params, jsx);
     } catch (e) {
         // JSX in a .js file, as Bun reads it. (The error of code that is wrong in another way is the first one.)
         if (!(e instanceof SyntaxError) || !kJsExtensions.has(ext) || !source.includes('<')) throw e;
         const pragma = withJsx(source, filename);
-        try { compiled = native.compile(pragma, filename, false, params, true); } catch { throw e; }
+        try { compiled = compileText(pragma, filename, ext, params, true); } catch { throw e; }
         [source, jsx] = [pragma, true];
     }
     // A .mjs or .mts file is an ES module (strict) with no import or export in it too.
@@ -953,7 +1036,7 @@ const kValues = {
 kValues['.yml'] = kValues['.yaml'];
 
 // ---- what the options of the command line change (internal/options) ----
-let mainFields = null, tsconfig = null, preserveSymlinks = false, noMacros = false, replacing = false, jsxOptions = null;
+let mainFields = null, tsconfig = null, preserveSymlinks = false, extensionsSet = false, noMacros = false, replacing = false, jsxOptions = null;
 /// `o`: { replace, loaders, conditions, extensions, mainFields, tsconfig, noAddons, preserveSymlinks, noMacros, jsx }. The text
 /// of what is wrong with it, if something is.
 function configure(o) {
@@ -966,7 +1049,7 @@ function configure(o) {
         if (o.noAddons) set.delete('node-addons');
         for (const c of o.conditions || []) set.add(c);
     }
-    if (o.extensions) kExtensions = o.extensions;
+    if (o.extensions) { kExtensions = o.extensions; extensionsSet = true; }
     if (o.mainFields) mainFields = o.mainFields;
     if (o.tsconfig) tsconfig = o.tsconfig;
     if (o.jsx) jsxOptions = o.jsx;
@@ -998,6 +1081,18 @@ function readValue(m, how, file) {
     m.isValue = true;  // require() gives the namespace
 }
 
+/// The modules that `load` put into `require.cache`: one that the program takes out there is loaded again.
+const listed = new Set();
+/// The module of what the program put there itself.
+function putInCache(record, id) {
+    if (record instanceof Module) return record;
+    const m = new Module(id, null);
+    Object.defineProperty(m, 'exports', { get: () => record.exports, set: (v) => { record.exports = v; }, enumerable: true });
+    m.state = kEvaluated;
+    m.loaded = true;
+    return m;
+}
+
 /// The record for `filename` as an import with `query` and the attribute `type` sees it.
 function load(filename, parent, query = '', type = undefined, esm = true) {
     const mocked = mocking !== null && mocking.find(filename, parent);
@@ -1008,18 +1103,20 @@ function load(filename, parent, query = '', type = undefined, esm = true) {
     const typed = type !== undefined && how !== loaderOf(filename, query, undefined, esm);
     const key = typed ? id + '\0' + how : id;
     let m = registry.get(key);
-    if (m) return m;
+    const cached = Module._cache[id];
+    if (m && (typed || !listed.has(id) || cached === m || (esm && cached !== undefined))) return m;
+    if (!typed && !esm && cached !== undefined) return putInCache(cached, id);
     if (!typed && pluginLoads.length !== 0 && (m = pluginLoaded('file', filename, id, parent)) !== undefined) {
         Module._cache[id] = m;
         return m;
     }
     m = new Module(filename, parent, query);
     registry.set(key, m);
-    if (!typed) Module._cache[id] = m;
+    if (!typed) { Module._cache[id] = m; listed.add(id); }
     if (parent && parent.children) parent.children.push(m);
     try {
         if (Object.hasOwn(kValues, how)) readValue(m, how, filename);
-        else compileInto(m, readSource(filename), filename, how);
+        else if (!compileFile(m, filename, how)) compileInto(m, readSource(filename), filename, how);
     } catch (e) {
         registry.delete(key);
         if (!typed) delete Module._cache[id];
@@ -1068,7 +1165,17 @@ function moduleFor(specifier, parent, esm, type) {
         if (mocked === undefined) throw e;
         return mocked;
     }
-    const m = path.isAbsolute(id) ? load(id, parent, query, type || undefined, esm) : loadBuiltin(id, parent);
+    let m;
+    if (path.isAbsolute(id)) {
+        try { m = load(id, parent, query, type || undefined, esm); } catch (e) {
+            // (The file was there when it was looked for, which can be long before.)
+            if (e.code !== 'ENOENT' || e.syscall !== 'open' || e.path !== id) throw e;
+            (esm ? importsOf : requiresOf).get(path.dirname(fileOf(parent)))?.delete(specifier);
+            throw notFound(specifier, fileOf(parent), esm);
+        }
+    } else {
+        m = loadBuiltin(id, parent);
+    }
     if (mocking !== null) mocking.used(parent, m);
     return m;
 }
@@ -1458,8 +1565,15 @@ function runMain(file) {
     registry.set(filename, m);
     Module._cache[filename] = m;
     process.mainModule = m;
-    compileInto(m, readSource(filename), filename);
-    const r = evaluate(m);
+    ahead = true;
+    let r;
+    try {
+        if (!compileFile(m, filename, path.extname(filename))) compileInto(m, readSource(filename), filename);
+        r = evaluate(m);
+    } finally {
+        ahead = false;
+        native.endAhead();
+    }
     if (r) r.catch((e) => internal.onUncaught(e));
 }
 

@@ -629,7 +629,7 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 std::string bytesOrString(const Value& v)
 {
     if (v.isString())
-        return v.toString();
+        return wellFormedUtf8(v);
     const Value::Bytes b = v.bytes();
     return std::string(reinterpret_cast<const char*>(b.data), b.size);
 }
@@ -791,7 +791,7 @@ void installIoNatives(Runtime& rt, Value& native)
     def(ctx, n, "readStart", [io](CallInfo& ci) -> Value {
         const int fd = ci.arg(0).toInt();
         Pipe& p = io->pipe(fd);
-        p.onData = ci.arg(1);
+        p.onData = io->rt.kept(ci.arg(1));
         p.reading = true;
         io->rearm(p);
 #if defined(_WIN32)
@@ -814,7 +814,7 @@ void installIoNatives(Runtime& rt, Value& native)
         Pipe& p = io->pipe(fd);
         Pipe::Pending w;
         w.data = bytesOrString(ci.arg(1));
-        w.cb = ci.arg(2);
+        w.cb = io->rt.kept(ci.arg(2));
         const bool idle = p.writes.empty();
         p.writes.push_back(std::move(w));
 #if defined(_WIN32)
@@ -877,7 +877,7 @@ void installIoNatives(Runtime& rt, Value& native)
         auto w = std::make_shared<ExitWatch>();
         w->rt = &rt;
         w->pid = r.pid;
-        w->onExit = ci.arg(1);
+        w->onExit = io->rt.kept(ci.arg(1));
         (*exits)[r.pid] = w;
         rt.ref();
         auto& all = *exits;

@@ -10,8 +10,14 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#if defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#define PECHKA_IMAGE_NEON
+#endif
 
+#include "deflate.hpp"
 #include "image_codec.hpp"
+#include "inflate.hpp"
 #include "zip/zip.hpp"
 
 namespace pechka::image {
@@ -70,6 +76,114 @@ void unfilter(int type, std::uint8_t* row, const std::uint8_t* prev, std::size_t
     }
 }
 
+#if defined(PECHKA_IMAGE_NEON)
+[[gnu::always_inline]] inline uint8x8_t loadPixel(const std::uint8_t* p)
+{
+    std::uint32_t v;
+    std::memcpy(&v, p, 4);
+    return vreinterpret_u8_u32(vset_lane_u32(v, vdup_n_u32(0), 0));
+}
+
+/// A row whose filter reads the pixel before: 3, 4, or 0 for one of these that `paeth` tells.
+template <int type>
+struct Along
+{
+    uint8x8_t left, corner;  // the pixels before this one in the row and in the one above
+    uint8x8_t paeth;
+
+    /// The next pixel, of its filtered bytes and of the pixel above.
+    [[gnu::always_inline]] void pixel(uint8x8_t v, uint8x8_t b)
+    {
+        uint8x8_t guess = left;
+        if constexpr (type != 3) {
+            // (The distances as in `filterRow`.)
+            const uint8x8_t pa = vabd_u8(b, corner), pb = vabd_u8(left, corner), beside = vceq_u8(vcge_u8(left, corner), vcge_u8(b, corner));
+            const uint8x8_t pc = vorr_u8(vabd_u8(pa, pb), beside);
+            guess = vbsl_u8(vand_u8(vcle_u8(pa, pb), vcle_u8(pa, pc)), left, vbsl_u8(vcle_u8(pb, pc), b, corner));
+        }
+        if constexpr (type != 4) {
+            const uint8x8_t middle = vhadd_u8(left, b);
+            guess = type == 3 ? middle : vbsl_u8(paeth, guess, middle);
+        }
+        left = vadd_u8(v, guess);
+        corner = b;
+    }
+};
+
+/// `rows` such rows, `stride` bytes each with the number of the filter first, to pixels of four bytes at `out`: each row goes one
+/// pixel behind the one above it, whose pixel is still in a register, so that the processor has the others to do while it waits for one.
+/// `in` has a byte more than the rows. Of pixels of three bytes the fourth one is made 255.
+template <std::size_t bpp, int type, std::size_t rows>
+[[gnu::noinline]] void unfilterAlong(const std::uint8_t* in, std::size_t stride, const std::uint8_t* prev, std::uint8_t* out, std::size_t width)
+{
+    const uint8x8_t opaque = vreinterpret_u8_u32(vdup_n_u32(bpp == 3 ? 0xff000000 : 0));
+    Along<type> row[rows];
+    for (std::size_t r = 0; r < rows; ++r)
+        row[r] = {vdup_n_u8(0), vdup_n_u8(0), vdup_n_u8(in[r * stride] == 4 ? 255 : 0)};
+    const auto one = [&](std::size_t r, std::size_t x) __attribute__((always_inline)) {
+        row[r].pixel(loadPixel(in + r * stride + 1 + x * bpp), r == 0 ? loadPixel(prev + x * 4) : row[r - 1].left);
+        const std::uint32_t whole = vget_lane_u32(vreinterpret_u32_u8(vorr_u8(row[r].left, opaque)), 0);
+        std::memcpy(out + (r * width + x) * 4, &whole, 4);
+    };
+    std::size_t at = 0;
+    const auto ends = [&](std::size_t to) {
+        for (; at < to; ++at)
+            for (std::size_t r = rows; r-- > 0;)
+                if (at >= r && at - r < width)
+                    one(r, at - r);
+    };
+    ends(std::min(rows - 1, width));
+    for (; at < width; ++at) {
+        if constexpr (rows == 4)
+            one(3, at - 3), one(2, at - 2), one(1, at - 1);
+        one(0, at);
+    }
+    ends(width + rows - 1);
+}
+
+/// The filtered rows of a picture of 8-bit RGBA (`bpp` 4) or RGB at `in`, as RGBA at `out`: the same memory, when no row there ends
+/// after the next one of `in` begins.
+template <std::size_t bpp>
+void unfilterPicture(const std::uint8_t* in, std::uint8_t* out, std::size_t width, std::size_t height)
+{
+    const std::size_t stride = width * bpp + 1;
+    const std::vector<std::uint8_t> zero(width * 4, 0);
+    std::vector<std::uint8_t> aside(4 * stride + 1);  // (the rows made can overwrite those that are read)
+    const std::uint8_t* prev = zero.data();
+    const auto isAlong = [](int type) { return type == 3 || type == 4; };
+    for (std::size_t y = 0; y < height;) {
+        const std::uint8_t* const p = in + y * stride;
+        std::uint8_t* const to = out + y * width * 4;
+        const int type = p[0];
+        std::size_t rows = 1;
+        if (isAlong(type)) {
+            if (height - y >= 4 && isAlong(p[stride]) && isAlong(p[2 * stride]) && isAlong(p[3 * stride]))
+                rows = 4;
+            std::memcpy(aside.data(), p, rows * stride);
+            const int sum = rows == 4 ? type + p[stride] + p[2 * stride] + p[3 * stride] : type;
+            (rows == 1 ? type == 3 ? unfilterAlong<bpp, 3, 1> : unfilterAlong<bpp, 4, 1>
+             : sum == 12 ? unfilterAlong<bpp, 3, 4> : sum == 16 ? unfilterAlong<bpp, 4, 4> : unfilterAlong<bpp, 0, 4>)(aside.data(), stride, prev, to, width);
+        } else if (type <= 2) {
+            // None, the pixel before, or the one above.
+            std::memcpy(aside.data(), p, stride);
+            const std::uint8_t* const from = aside.data() + 1;
+            const uint8x8_t opaque = vreinterpret_u8_u32(vdup_n_u32(bpp == 3 ? 0xff000000 : 0));
+            uint8x8_t left = vdup_n_u8(0);
+            for (std::size_t x = 0; x < width; ++x) {
+                const uint8x8_t v = loadPixel(from + x * bpp);
+                left = type == 0 ? v : vadd_u8(v, type == 1 ? left : loadPixel(prev + x * 4));
+                const std::uint32_t whole = vget_lane_u32(vreinterpret_u32_u8(vorr_u8(left, opaque)), 0);
+                std::memcpy(to + x * 4, &whole, 4);
+            }
+        } else {
+            decodeFailed();
+        }
+        y += rows;
+        prev = out + (y - 1) * width * 4;
+    }
+}
+#endif
+
 /// One row of the file's samples as RGBA: `count` pixels to `dst`, `step` pixels apart (the interlace).
 void expand(const Header& h, const std::uint8_t* row, std::uint32_t count, std::uint8_t* dst, std::uint32_t step)
 {
@@ -82,6 +196,11 @@ void expand(const Header& h, const std::uint8_t* row, std::uint32_t count, std::
     switch (h.colorType) {
     case 0:
     case 3:
+        if (h.colorType == 3 && h.depth == 8 && step == 1) {
+            for (std::uint32_t x = 0; x < count; ++x)
+                std::memcpy(dst + std::size_t(x) * 4, h.palette[row[x]], 4);
+            break;
+        }
         for (std::uint32_t x = 0; x < count; ++x, dst += stride) {
             unsigned v, raw;
             if (h.depth >= 8) {
@@ -152,6 +271,92 @@ bool readHeader(const std::uint8_t* d, std::size_t n, Header& h)
            && h.interlace <= 1;
 }
 
+/// The chunks with colors: the palette, and what is transparent.
+void readColors(const std::uint8_t* type, const std::uint8_t* body, std::uint32_t len, Header& h)
+{
+    if (std::memcmp(type, "PLTE", 4) == 0) {
+        for (std::uint32_t i = 0; i < len / 3 && i < 256; ++i)
+            std::memcpy(h.palette[i], body + i * 3, 3);
+    } else if (std::memcmp(type, "tRNS", 4) == 0) {
+        if (h.colorType == 3) {
+            for (std::uint32_t i = 0; i < len && i < 256; ++i)
+                h.palette[i][3] = body[i];
+        } else if (h.colorType == 0 && len >= 2) {
+            h.hasKey = true;
+            h.key[0] = std::uint16_t(body[0] << 8 | body[1]);
+        } else if (h.colorType == 2 && len >= 6) {
+            h.hasKey = true;
+            for (int c = 0; c < 3; ++c)
+                h.key[c] = std::uint16_t(body[c * 2] << 8 | body[c * 2 + 1]);
+        }
+        if (h.hasKey && h.depth < 16)
+            for (std::uint16_t& k : h.key)
+                k &= std::uint16_t((1u << h.depth) - 1);
+    }
+}
+
+/// The usual kind of file, of whole bytes and no interlace: inflated at once into the memory of the picture, at its end, and the
+/// rows made from the first on. False: another kind, or a damaged one, of which nothing is known yet.
+bool decodeAtOnce(const std::uint8_t* d, std::size_t n, Header& h, Pixels& out)
+{
+#if defined(PECHKA_IMAGE_NEON)
+    if (h.depth != 8 || h.interlace != 0)
+        return false;
+    const std::size_t rowBytes = std::size_t(h.width) * std::size_t(h.channels), size = (rowBytes + 1) * h.height, room = std::size_t(h.width) * h.height * 4 + h.height;
+    std::vector<std::string_view> pieces;
+    std::size_t packed = 0;
+    for (std::size_t at = 8; at + 8 <= n;) {
+        const std::uint32_t len = be32(d + at);
+        if (len > n - at - 8)
+            return false;
+        const std::uint8_t *type = d + at + 4, *body = d + at + 8;
+        if (std::memcmp(type, "IDAT", 4) == 0) {
+            pieces.emplace_back(reinterpret_cast<const char*>(body), len);
+            packed += len;
+        } else if (std::memcmp(type, "IEND", 4) == 0) {
+            break;
+        } else if (pieces.empty()) {
+            readColors(type, body, len, h);
+        }
+        at += std::size_t(len) + 12;
+    }
+    if (packed < 3)
+        return false;
+    std::unique_ptr<std::uint8_t[]> joined;
+    const std::uint8_t* data = reinterpret_cast<const std::uint8_t*>(pieces[0].data());
+    if (pieces.size() > 1) {
+        joined.reset(new std::uint8_t[packed]);
+        std::size_t at = 0;
+        for (const std::string_view piece : pieces) {
+            std::memcpy(&joined[at], piece.data(), piece.size());
+            at += piece.size();
+        }
+        data = joined.get();
+    }
+    // (No Adler-32 is looked at: the two bytes of the head are passed over.)
+    std::uint8_t* const pixels = out.rgba.get();
+    const std::uint8_t* const raw = pixels + (room - size);
+    if (const Inflated r = inflateWhole(data + 2, packed - 2, pixels + (room - size), size); !r.good || r.made != size)
+        return false;
+    if (h.colorType == 6 || (h.colorType == 2 && !h.hasKey)) {
+        (h.colorType == 6 ? unfilterPicture<4> : unfilterPicture<3>)(raw, pixels, h.width, h.height);
+        return true;
+    }
+    std::vector<std::uint8_t> prev(rowBytes, 0), row(rowBytes);
+    for (std::uint32_t y = 0; y < h.height; ++y) {
+        const std::uint8_t* const from = raw + y * (rowBytes + 1);
+        std::memcpy(row.data(), from + 1, rowBytes);
+        unfilter(from[0], row.data(), prev.data(), rowBytes, std::size_t(h.channels));
+        expand(h, row.data(), h.width, pixels + std::size_t(y) * h.width * 4, 1);
+        prev.swap(row);
+    }
+    return true;
+#else
+    (void)d, (void)n, (void)h, (void)out;
+    return false;
+#endif
+}
+
 }  // namespace
 
 bool pngSize(const std::uint8_t* d, std::size_t n, std::uint32_t& w, std::uint32_t& h)
@@ -164,6 +369,29 @@ bool pngSize(const std::uint8_t* d, std::size_t n, std::uint32_t& w, std::uint32
     return true;
 }
 
+/// What the chunk iCCP holds: a name of at most 79 bytes, a zero, the method (0), and the profile as zlib packs it.
+std::string pngProfile(const std::uint8_t* d, std::size_t n)
+{
+    for (std::size_t at = 8; at + 8 <= n;) {
+        const std::uint32_t len = be32(d + at);
+        const std::string_view type(reinterpret_cast<const char*>(d) + at + 4, 4), body(reinterpret_cast<const char*>(d) + at + 8, std::min<std::size_t>(len, n - at - 8));
+        if (body.size() < len || type == "IDAT" || type == "IEND")
+            break;
+        if (type == "iCCP") {
+            const std::size_t name = body.find('\0');
+            std::string profile;
+            zip::Options options;
+            options.maxOutput = 255 * (65533 - 14);  // (as much as a JPEG can hold)
+            if (name == 0 || name > 79 || name + 2 > len || body[name + 1] != 0
+                || zip::inflate(zip::Format::Zlib, body.substr(name + 2), profile, options) != zip::Status::Ok)
+                profile.clear();
+            return profile;
+        }
+        at += std::size_t(len) + 12;
+    }
+    return std::string();
+}
+
 void decodePng(const std::uint8_t* d, std::size_t n, Pixels& out)
 {
     Header h;
@@ -174,6 +402,8 @@ void decodePng(const std::uint8_t* d, std::size_t n, Pixels& out)
         h.palette[i][3] = 255;
     }
     out.allocate(h.width, h.height);
+    if (decodeAtOnce(d, n, h, out))
+        return;
 
     // The rows to come: of the picture, or of the seven passes of the interlace.
     static const std::uint8_t passes[7][4] = {{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}};
@@ -230,25 +460,8 @@ void decodePng(const std::uint8_t* d, std::size_t n, Pixels& out)
         const std::uint8_t* body = d + at + 8;
         if (len > n - at - 8)
             decodeFailed();
-        if (std::memcmp(type, "PLTE", 4) == 0) {
-            for (std::uint32_t i = 0; i < len / 3 && i < 256; ++i)
-                std::memcpy(h.palette[i], body + i * 3, 3);
-        } else if (std::memcmp(type, "tRNS", 4) == 0) {
-            if (h.colorType == 3) {
-                for (std::uint32_t i = 0; i < len && i < 256; ++i)
-                    h.palette[i][3] = body[i];
-            } else if (h.colorType == 0 && len >= 2) {
-                h.hasKey = true;
-                h.key[0] = std::uint16_t(body[0] << 8 | body[1]);
-            } else if (h.colorType == 2 && len >= 6) {
-                h.hasKey = true;
-                for (int c = 0; c < 3; ++c)
-                    h.key[c] = std::uint16_t(body[c * 2] << 8 | body[c * 2 + 1]);
-            }
-            if (h.hasKey && h.depth < 16)
-                for (std::uint16_t& k : h.key)
-                    k &= std::uint16_t((1u << h.depth) - 1);
-        } else if (std::memcmp(type, "IDAT", 4) == 0) {
+        readColors(type, body, len, h);
+        if (std::memcmp(type, "IDAT", 4) == 0) {
             std::size_t off = 0;
             for (; headerLeft > 0 && off < len; --headerLeft)
                 ++off;
@@ -290,58 +503,141 @@ void endChunk(std::string& out, std::size_t dataAt)
     put32(out, zip::crc32(std::string_view(out.data() + dataAt - 4, len + 4)));
 }
 
-/// Writes the rows at `pixels` (`bpp` bytes a pixel) as the IDAT chunk. The filtered rows, each one byte longer, are
-/// made over the pixels themselves, from the last row up: a row's filtered form lands on rows that are done, and the
-/// row above it, which its filter reads, is still whole. So `pixels` must have room for `height` more bytes, and
-/// is not a picture afterwards. Then the whole goes to deflate at once (libdeflate when libzip has it: two to three
-/// times zlib's speed). For each row the filter whose output has the least sum of absolute values is taken, the usual
-/// choice; an indexed picture takes no filter.
-void writeRows(std::string& out, std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, int level, bool adaptive)
+/// A row with a filter: its number, and the `n` bytes of `row` less what the filter makes of the row above it, `prev`, and
+/// of the pixel before (`bpp` bytes). The filter is the one whose output has the least sum of absolute values, the usual
+/// choice. `lines` has room for five rows and 16 bytes each.
+void filterRow(const std::uint8_t* row, const std::uint8_t* prev, std::size_t n, std::size_t bpp, std::uint8_t* lines, std::uint8_t* to)
 {
+    const std::size_t room = n + 16;
+    std::uint8_t *f0 = lines, *f1 = f0 + room, *f2 = f1 + room, *f3 = f2 + room, *f4 = f3 + room;
+    std::uint32_t sum[5] = {};
+    const auto add = [&](std::size_t i) {
+        for (int f = 0; f < 5; ++f)
+            sum[f] += std::uint32_t(std::abs(std::int8_t(lines[std::size_t(f) * room + i])));
+    };
+    std::size_t i = 0;
+    for (; i < bpp; ++i) {
+        const int b = prev[i], v = row[i];
+        f0[i] = f1[i] = std::uint8_t(v);
+        f2[i] = f4[i] = std::uint8_t(v - b);
+        f3[i] = std::uint8_t(v - (b >> 1));
+        add(i);
+    }
+#if defined(PECHKA_IMAGE_NEON)
+    while (i + 16 <= n) {
+        uint16x8_t sums[5] = {vdupq_n_u16(0), vdupq_n_u16(0), vdupq_n_u16(0), vdupq_n_u16(0), vdupq_n_u16(0)};
+        // (No sum of 16 bits overflows in 255 steps.)
+        for (const std::size_t end = std::min(n, i + 16 * 255); i + 16 <= end; i += 16) {
+            const uint8x16_t v = vld1q_u8(row + i), a = vld1q_u8(row + i - bpp), b = vld1q_u8(prev + i), c = vld1q_u8(prev + i - bpp);
+            // The distances of Paeth's a + b - c to each of them. That to c is their sum, which is no less than any, when c is not between
+            // them, and else their difference.
+            const uint8x16_t pa = vabdq_u8(b, c), pb = vabdq_u8(a, c), beside = vceqq_u8(vcgeq_u8(a, c), vcgeq_u8(b, c));
+            const uint8x16_t pc = vorrq_u8(vabdq_u8(pa, pb), beside);
+            const uint8x16_t takesA = vandq_u8(vcleq_u8(pa, pb), vcleq_u8(pa, pc)), takesB = vcleq_u8(pb, pc);
+            const uint8x16_t line[5] = {v, vsubq_u8(v, a), vsubq_u8(v, b), vsubq_u8(v, vhaddq_u8(a, b)), vsubq_u8(v, vbslq_u8(takesA, a, vbslq_u8(takesB, b, c)))};
+            for (int f = 0; f < 5; ++f) {
+                vst1q_u8(lines + std::size_t(f) * room + i, line[f]);
+                sums[f] = vpadalq_u8(sums[f], vreinterpretq_u8_s8(vabsq_s8(vreinterpretq_s8_u8(line[f]))));
+            }
+        }
+        for (int f = 0; f < 5; ++f)
+            sum[f] += vaddlvq_u16(sums[f]);
+    }
+#endif
+    for (; i < n; ++i) {
+        const int a = row[i - bpp], b = prev[i], c = prev[i - bpp], v = row[i];
+        f0[i] = std::uint8_t(v);
+        f1[i] = std::uint8_t(v - a);
+        f2[i] = std::uint8_t(v - b);
+        f3[i] = std::uint8_t(v - ((a + b) >> 1));
+        f4[i] = std::uint8_t(v - paeth(a, b, c));
+        add(i);
+    }
+    int best = 0;
+    for (int f = 1; f < 5; ++f)
+        if (sum[f] < sum[best])
+            best = f;
+    to[0] = std::uint8_t(best);
+    std::memcpy(to + 1, lines + std::size_t(best) * room, n);
+}
+
+/// The checksum of two pieces of data after each other, of those of each and the size of the second.
+std::uint32_t joinAdler(std::uint32_t first, std::uint32_t second, std::size_t size)
+{
+    constexpr std::uint32_t kPrime = 65521;
+    const std::uint32_t a = (first & 0xffff) + (second & 0xffff) + kPrime - 1;
+    const std::uint32_t b = (first >> 16) + (second >> 16) + std::uint32_t(std::uint64_t(size % kPrime) * ((first & 0xffff) + kPrime - 1) % kPrime);
+    return b % kPrime << 16 | a % kPrime;
+}
+
+/// The rows at `pixels` (`bpp` bytes a pixel) as a zlib stream, by the encoder of our own: in parts, each made and packed on a
+/// thread, with the rows before it that a match can reach.
+void packRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, unsigned threads)
+{
+    constexpr std::size_t kPart = 256 * 1024, kReach = 32768;
+    const std::size_t n = std::size_t(width) * bpp, rows = std::max<std::size_t>(1, kPart / (n + 1)), count = (height + rows - 1) / rows;
+    const std::vector<std::uint8_t> zero(n, 0);
+    struct Piece
+    {
+        std::string bytes;
+        std::uint32_t check;
+        std::size_t size;
+    };
+    std::vector<Piece> pieces(count);
+    inParallel(threads, count, [&](std::size_t i) {
+        const std::size_t from = i * rows, to = std::min<std::size_t>(height, from + rows), before = std::min(from, kReach / (n + 1) + 1);
+        std::unique_ptr<std::uint8_t[]> filtered(new std::uint8_t[(to - from + before) * (n + 1)]), lines(new std::uint8_t[(n + 16) * 5]);
+        for (std::size_t y = from - before; y < to; ++y) {
+            const std::uint8_t* row = pixels + y * n;
+            filterRow(row, y == 0 ? zero.data() : row - n, n, bpp, lines.get(), &filtered[(y - from + before) * (n + 1)]);
+        }
+        const char* const data = reinterpret_cast<const char*>(filtered.get()) + before * (n + 1);
+        Piece& piece = pieces[i];
+        piece.size = (to - from) * (n + 1);
+        piece.check = adler32(std::string_view(data, piece.size));
+        if (!deflate(std::string_view(data, piece.size), std::string_view(data - before * (n + 1), before * (n + 1)), i + 1 == count, piece.bytes))
+            throw std::bad_alloc();
+    });
+    std::uint32_t check = 1;
+    std::size_t total = 0;
+    for (const Piece& piece : pieces)
+        total += piece.bytes.size();
+    out.reserve(out.size() + total + 64);
+    out.append("\x78\x9c", 2);
+    for (const Piece& piece : pieces) {
+        out.append(piece.bytes);
+        check = joinAdler(check, piece.check, piece.size);
+    }
+    put32(out, check);
+}
+
+/// Writes the rows at `pixels` (`bpp` bytes a pixel) as the IDAT chunk. At the levels that the encoder of our own is not for,
+/// the filtered rows, each one byte longer, are made over the pixels themselves, from the last row up: a row's filtered form
+/// lands on rows that are done, and the row above it, which its filter reads, is still whole. So `pixels` must have room for
+/// `height` more bytes, and is not a picture afterwards. Then the whole goes to deflate at once. An indexed picture takes no
+/// filter.
+void writeRows(std::string& out, std::uint8_t* pixels, std::uint32_t width, std::uint32_t height, std::size_t bpp, int level, bool adaptive, unsigned threads)
+{
+    const std::size_t idat = beginChunk(out, "IDAT");
     const std::size_t n = std::size_t(width) * bpp;
-    std::vector<std::uint8_t> zero(n, 0), lines[5];
-    for (auto& l : lines)
-        l.resize(adaptive ? n : 0);
+    if (kHasDeflate && adaptive && level >= 1 && level <= 6 && (n + 1) * height >= kDeflateLeast) {
+        packRows(out, pixels, width, height, bpp, threads);
+        endChunk(out, idat);
+        return;
+    }
+    const std::vector<std::uint8_t> zero(n, 0);
+    std::vector<std::uint8_t> lines(adaptive ? (n + 16) * 5 : 0), filtered(n + 1);
     for (std::uint32_t y = height; y-- > 0;) {
         const std::uint8_t* row = pixels + std::size_t(y) * n;
-        const std::uint8_t* prev = y == 0 ? zero.data() : row - n;
         std::uint8_t* to = pixels + std::size_t(y) * (n + 1);
         if (!adaptive) {
             std::memmove(to + 1, row, n);
             to[0] = 0;
             continue;
         }
-        std::uint8_t *f0 = lines[0].data(), *f1 = lines[1].data(), *f2 = lines[2].data(), *f3 = lines[3].data(), *f4 = lines[4].data();
-        std::uint32_t sum[5] = {};
-        for (std::size_t i = 0; i < bpp; ++i) {
-            const int b = prev[i], v = row[i];
-            f0[i] = f1[i] = std::uint8_t(v);
-            f2[i] = f4[i] = std::uint8_t(v - b);
-            f3[i] = std::uint8_t(v - (b >> 1));
-        }
-        for (std::size_t i = bpp; i < n; ++i) {
-            const int a = row[i - bpp], b = prev[i], c = prev[i - bpp], v = row[i];
-            f0[i] = std::uint8_t(v);
-            f1[i] = std::uint8_t(v - a);
-            f2[i] = std::uint8_t(v - b);
-            f3[i] = std::uint8_t(v - ((a + b) >> 1));
-            f4[i] = std::uint8_t(v - paeth(a, b, c));
-        }
-        for (int f = 0; f < 5; ++f) {
-            const std::uint8_t* line = lines[f].data();
-            std::uint32_t total = 0;
-            for (std::size_t i = 0; i < n; ++i)
-                total += std::uint32_t(std::abs(std::int8_t(line[i])));
-            sum[f] = total;
-        }
-        int best = 0;
-        for (int f = 1; f < 5; ++f)
-            if (sum[f] < sum[best])
-                best = f;
-        std::memcpy(to + 1, lines[best].data(), n);
-        to[0] = std::uint8_t(best);
+        filterRow(row, y == 0 ? zero.data() : row - n, n, bpp, lines.data(), filtered.data());
+        std::memcpy(to, filtered.data(), n + 1);
     }
-    const std::size_t idat = beginChunk(out, "IDAT");
     zip::Options options;
     options.level = level;
     const std::string_view rows(reinterpret_cast<const char*>(pixels), (n + 1) * height);
@@ -350,7 +646,7 @@ void writeRows(std::string& out, std::uint8_t* pixels, std::uint32_t width, std:
     endChunk(out, idat);
 }
 
-void writeHeader(std::string& out, std::uint32_t width, std::uint32_t height, int colorType)
+void writeHeader(std::string& out, std::uint32_t width, std::uint32_t height, int colorType, const std::string& profile)
 {
     out.append("\x89PNG\r\n\x1a\n", 8);
     const std::size_t at = beginChunk(out, "IHDR");
@@ -359,6 +655,13 @@ void writeHeader(std::string& out, std::uint32_t width, std::uint32_t height, in
     const char rest[5] = {8, char(colorType), 0, 0, 0};
     out.append(rest, 5);
     endChunk(out, at);
+    if (profile.empty())
+        return;
+    const std::size_t icc = beginChunk(out, "iCCP");
+    out.append("ICC Profile\0\0", 13);
+    if (zip::deflate(zip::Format::Zlib, profile, out, zip::Options()) != zip::Status::Ok)
+        throw Failure{"ERR_IMAGE_ENCODE_FAILED", "Image: encode failed"};
+    endChunk(out, icc);
 }
 
 // ---- an indexed picture: median cut over the colors the picture has ----
@@ -432,7 +735,7 @@ std::vector<std::array<std::uint8_t, 4>> medianCut(std::vector<Color>& colors, s
     return palette;
 }
 
-void encodeIndexed(Pixels& in, const PngOptions& options, std::string& out)
+void encodeIndexed(Pixels& in, const PngOptions& options, const std::string& profile, std::string& out, unsigned threads)
 {
     const std::size_t count = std::size_t(in.width) * in.height;
     const std::uint8_t* px = in.rgba.get();
@@ -504,7 +807,7 @@ void encodeIndexed(Pixels& in, const PngOptions& options, std::string& out)
             indexes[i] = std::uint8_t(it->second);
         }
     }
-    writeHeader(out, in.width, in.height, 3);
+    writeHeader(out, in.width, in.height, 3, profile);
     std::size_t at = beginChunk(out, "PLTE");
     bool alpha = false;
     for (const auto& p : palette) {
@@ -518,18 +821,19 @@ void encodeIndexed(Pixels& in, const PngOptions& options, std::string& out)
             out.push_back(char(p[3]));
         endChunk(out, at);
     }
-    writeRows(out, indexes.get(), in.width, in.height, 1, options.level, false);
+    writeRows(out, indexes.get(), in.width, in.height, 1, options.level, false, threads);
 }
 
 }  // namespace
 
-void encodePng(Pixels& in, const PngOptions& options, std::string& out)
+void encodePng(Pixels& in, const PngOptions& options, const std::string& profile, std::string& out, unsigned threads)
 {
+    threads = threadsFor(in.width, in.height, threads);
     if (options.palette) {
-        encodeIndexed(in, options, out);
+        encodeIndexed(in, options, profile, out, threads);
     } else {
-        writeHeader(out, in.width, in.height, 6);
-        writeRows(out, in.rgba.get(), in.width, in.height, 4, options.level, true);
+        writeHeader(out, in.width, in.height, 6, profile);
+        writeRows(out, in.rgba.get(), in.width, in.height, 4, options.level, true, threads);
     }
     const std::size_t at = beginChunk(out, "IEND");
     endChunk(out, at);

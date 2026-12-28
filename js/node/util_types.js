@@ -38,7 +38,7 @@ module.exports = {
     isWeakSet: (v) => v instanceof WeakSet,
     isMapIterator: (v) => tag(v) === '[object Map Iterator]',
     isSetIterator: (v) => tag(v) === '[object Set Iterator]',
-    isPromise: (v) => native.promiseState(v) !== undefined,
+    isPromise: (v) => native.isPromise(v),
     isProxy: (v) => native.isProxy(v),
     isNativeError: (v) => v instanceof Error,
     isAsyncFunction: (v) => typeof v === 'function' && (v instanceof AsyncFunction || v instanceof AsyncGeneratorFunction),

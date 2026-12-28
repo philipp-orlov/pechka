@@ -553,7 +553,7 @@ function deriveParams(algorithm) {
     if (name === 'HKDF') return [name, hashOf(algorithm, 'HkdfParams'), bufferMember(algorithm, 'HkdfParams', 'salt'), bufferMember(algorithm, 'HkdfParams', 'info')];
     return [name, hashOf(algorithm, 'Pbkdf2Params'), bufferMember(algorithm, 'Pbkdf2Params', 'salt'), numberMember(algorithm, 'Pbkdf2Params', 'iterations', 'unsigned long')];
 }
-/// length: bits, or null for all that the algorithm gives.
+/// The bytes, or a promise of them. length: bits, or null for all that the algorithm gives.
 function deriveBytes(p, f, length) {
     const name = p[0];
     if (name === 'ECDH' || name === 'X25519') {
@@ -575,9 +575,12 @@ function deriveBytes(p, f, length) {
         out = platform().hkdf(kHashes[p[1]][0], f.data, p[2], p[3], length / 8);
     } else {
         if (!(p[3] > 0)) throw operationError();
-        out = nc.pbkdf2(f.data, p[2], p[3], length / 8, kHashes[p[1]][0]);
+        // (On a thread of the pool; the native on Windows gives the key at once.)
+        const { promise, resolve } = Promise.withResolvers();
+        out = nc.pbkdf2(f.data, p[2], p[3], length / 8, kHashes[p[1]][0], resolve);
+        if (out === undefined) return promise;
     }
-    if (out === null) throw operationError();
+    if (!out) throw operationError();
     return out;
 }
 /// The bits a key of the algorithm takes from a derivation; null for all of them.
@@ -649,7 +652,7 @@ class SubtleCrypto {
         const f = keyOf(baseKey, 2, 'baseKey', 'deriveKey');
         if (f.algorithm.name !== p[0]) throw invalidAccess('Key algorithm mismatch');
         if (!(f.mask & DERIVE_KEY)) throw invalidAccess('baseKey does not have deriveKey usage');
-        return importAny('raw', deriveBytes(p, f, length), derivedKeyType, extractable, keyUsages);
+        return importAny('raw', await deriveBytes(p, f, length), derivedKeyType, extractable, keyUsages);
     }
     async deriveBits(algorithm, baseKey, length) {
         enough(arguments, 2);
@@ -657,7 +660,7 @@ class SubtleCrypto {
         const f = keyOf(baseKey, 2, 'baseKey', 'deriveBits');
         if (f.algorithm.name !== p[0]) throw invalidAccess('Key algorithm mismatch');
         if (!(f.mask & DERIVE_BITS)) throw invalidAccess('baseKey does not have deriveBits usage');
-        const out = deriveBytes(p, f, length === undefined || length === null ? null : Number(length));
+        const out = await deriveBytes(p, f, length === undefined || length === null ? null : Number(length));
         return out.slice().buffer;
     }
     async importKey(format, keyData, algorithm, extractable, keyUsages) {

@@ -14,18 +14,9 @@ const kObjectDepth = 2;  // console.log: an object deeper than this is [Object .
 const kInspectDepth = 8;  // Bun.inspect with no depth given
 
 function quoteString(s) {
-    let out = '"';
-    for (let i = 0; i < s.length; i++) {
-        const c = s[i];
-        const code = s.charCodeAt(i);
-        if (c === '"' || c === '\\') out += '\\' + c;
-        else if (c === '\n') out += '\\n';
-        else if (c === '\t') out += '\\t';
-        else if (c === '\r') out += '\\r';
-        else if (code < 0x20 || code === 0x7f) out += '\\x' + code.toString(16).padStart(2, '0');
-        else out += c;
-    }
-    return out + '"';
+    const quoted = JSON.stringify(s);
+    // (Bun writes the number of a control character in capitals.)
+    return /[\x0b\x0e\x0f\x1a-\x1f]/.test(s) ? quoted.replace(/\\(?:u00(..)|.)/g, (m, n) => (n ? `\\u00${n.toUpperCase()}` : m)) : quoted;
 }
 
 function formatKey(key) {
@@ -144,14 +135,6 @@ class Formatter {
                 this.seen.pop();
             }
         }
-        if (typeof URL === 'function' && v instanceof URL) {
-            // Bun shows a URL's fields, then its two methods.
-            const list = ['href', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'hash',
-                'search', 'searchParams'].map((k) => [k, v[k]]);
-            list.push(['toJSON', v.toJSON], ['toString', v.toString]);
-            this.seen.push(v);
-            try { return this.entries('URL', list, depth, indent); } finally { this.seen.pop(); }
-        }
         if (typeof Blob === 'function' && v instanceof Blob) return blobText(v, indent);
         // A class that Bun shows by the members of its prototype registers how (internal.inspectForms: prototype -> function).
         const form = internal.inspectForms !== undefined ? internal.inspectForms.get(proto) : undefined;
@@ -181,7 +164,7 @@ class Formatter {
             let hex = '';
             const n = Math.min(v.length, 50);
             for (let i = 0; i < n; i++) hex += ' ' + v[i].toString(16).padStart(2, '0');
-            return `<Buffer${hex}${v.length > 50 ? ` ... ${v.length - 50} more bytes` : ''}>`;
+            return `<Buffer${hex || ' '}${v.length > 50 ? ` ... ${v.length - 50} more bytes` : ''}>`;
         }
         const state = native.promiseState(v);
         if (state !== undefined) return `Promise { ${['<pending>', '<resolved>', '<rejected>'][state[0]]} }`;
@@ -212,7 +195,7 @@ class Formatter {
                 return this.entries('Headers', [...v].map(([k, x]) => [quoteString(k), x]), depth, indent);
             }
             if (typeof URLSearchParams === 'function' && v instanceof URLSearchParams) {
-                return this.entries('URLSearchParams', [...v].map(([k, x]) => [quoteString(k), x]), depth, indent);
+                return this.entries('URLSearchParams', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
             }
             return this.object(v, depth, indent);
         } finally {

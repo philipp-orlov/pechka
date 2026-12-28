@@ -55,8 +55,7 @@ function fetchData(url) {
     let body = href.slice(comma + 1);
     const base64 = /;base64$/i.test(meta);
     if (base64) meta = meta.slice(0, -7);
-    const bytes = base64 ? native.text.decodeBase64(decodeURIComponent(body)) : require('web/url').percentDecode
-        ? native.text.encodeUtf8(decodeURIComponent(body)) : native.text.encodeUtf8(body);
+    const bytes = base64 ? native.text.decodeBase64(decodeURIComponent(body)) : native.text.encodeUtf8(decodeURIComponent(body));
     // As Bun: no content-type without a media type; a type without a charset gets charset=utf-8.
     const headers = meta ? { 'content-type': /;\s*charset=/i.test(meta) ? meta : `${meta};charset=utf-8` } : {};
     const r = new Response(bytes, { headers });

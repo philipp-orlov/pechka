@@ -1,0 +1,46 @@
+Int8Array true true true 1,2,3 3
+Uint8Array true true true 1,2,3 3
+Uint8ClampedArray true true true 1,2,3 3
+Int16Array true true true 1,2,3 6
+Uint16Array true true true 1,2,3 6
+Int32Array true true true 1,2,3 12
+Uint32Array true true true 1,2,3 12
+Float16Array true true true 1,2,3 6
+Float32Array true true true 1,2,3 12
+Float64Array true true true 1,2,3 24
+BigInt64Array true true true 1,2,3 24
+BigUint64Array true true true 1,2,3 24
+true true true true 4 1284,1798,2312 2 2
+1379 1284
+16 4 3
+a(.)c giu 0 undefined true true true true
+Uint8Array 1,2 undefined
+DataCloneError
+DataCloneError
+SharedArrayBuffer 7
+true 8 4
+0 0
+bad 0
+1
+undefined
+null
+s
+1n
+1
+{
+  a: 1,
+}
+{
+  a: 1,
+}
+{
+  a: 1,
+}
+{
+  a: 1,
+}
+TypeError
+DataCloneError
+DataCloneError
+DataCloneError
+exit 0

@@ -24,7 +24,7 @@ console.log(t);
 console.log(String(t), Object.keys(t), t.closed);
 // With no child the line discipline echoes what is written.
 console.log('write', t.write('hello\n'), t.write(new Uint8Array([65, 10])), t.write(''));
-console.log(JSON.stringify(await until(() => seen, 'A\r\n')), drains > 0);
+console.log(JSON.stringify(await until(() => seen, 'A\r\n')), await until(() => String(drains > 0), 'true') === 'true');
 for (const bad of [() => t.write(), () => t.write(5), () => t.resize(), () => t.resize(0, 0), () => t.resize(70000, 5), () => t.resize('a', 'b'), () => t.resize(10, 0)]) {
     try { bad(); } catch (e) { console.log(e.constructor.name, e.message); }
 }
@@ -61,6 +61,7 @@ const r = Bun.spawn(['sh', '-c', 'stty size; read x; echo got:$x; exit 3'], {
     stdout: 'pipe',
 });
 console.log(r.stdin, r.stdout, r.stderr, r.terminal.constructor.name, r.terminal.closed);
+await until(() => out, '20 90\r\n');
 r.terminal.write('abc\n');
 console.log('code', await r.exited);
 console.log('ended', await done, JSON.stringify(out));

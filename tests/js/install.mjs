@@ -1,6 +1,6 @@
 // The package manager against a registry of its own (Bun.serve): resolution and layout (a conflict nests), bun.lock,
 // a bin link, the cache, a frozen lockfile, an integrity failure, add and remove.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -36,6 +36,7 @@ function tgz(files) {
     return Bun.gzipSync(tar);
 }
 
+const largeText = Array.from({ length: 200000 }, (_, i) => `line ${i * 7919 % 100003}\n`).join('');
 const packages = {
     'lib-a': { '1.0.0': { deps: { 'lib-b': '^1.0.0' } }, '1.1.0': { deps: { 'lib-b': '^1.0.0' } }, '2.0.0': {} },
     'lib-b': { '1.0.0': {}, '1.2.0': {}, '2.0.0': {} },
@@ -45,6 +46,12 @@ const packages = {
     'deep-broken': { '1.0.0': { deps: { 'lib-a': '^1.0.0', middle: '^1.0.0' } } },
     'middle': { '1.0.0': { deps: { 'lib-b': '^9.0.0' } }, '1.5.0': { deps: { broken: '^1.0.0' } } },
     'odd': { '1.0.0': { deps: { 'lib-b': '^1.0.0' }, bin: { 'a "tool"': 'cli.js' } } },
+    // A file larger than what is unpacked at a time, and one with nothing in it.
+    'large': { '1.0.0': { files: [['large.txt', largeText], ['empty.txt', '']] } },
+    // The right hash of a file that is not whole, or whose checksum is another's.
+    'cut': { '1.0.0': { files: [['large.txt', largeText]], damage: (b) => b.subarray(0, b.length >> 1) } },
+    'cut-end': { '1.0.0': { damage: (b) => b.subarray(0, b.length - 4) } },
+    'bad-sum': { '1.0.0': { damage: (b) => b.with(b.length - 8, b[b.length - 8] ^ 1) } },
     // More packages than one batch of tarballs (32).
     'many': { '1.0.0': { deps: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`leaf-${i}`, '^1.0.0'])) } },
 };
@@ -56,7 +63,8 @@ function packument(name) {
     for (const [v, spec] of Object.entries(packages[name])) {
         const files = [['package.json', JSON.stringify({ name, version: v, dependencies: spec.deps, bin: spec.bin })], ['index.js', `module.exports = '${name}@${v}';`]];
         if (spec.bin) files.push(['cli.js', `#!/usr/bin/env node\nconsole.log('tool ran');\n`]);
-        const bytes = tgz(files);
+        if (spec.files) files.push(...spec.files);
+        const bytes = (spec.damage || ((b) => b))(tgz(files));
         tarballs.set(`${name}-${v}.tgz`, bytes);
         const integrity = 'sha512-' + createHash('sha512').update(spec.badIntegrity ? 'other' : bytes).digest('base64');
         versions[v] = { name, version: v, dependencies: spec.deps, bin: spec.bin, dist: { tarball: `http://127.0.0.1:${port}/${name}/-/${name}-${v}.tgz`, integrity } };
@@ -241,6 +249,18 @@ for (const middle of ['1.0.0', '1.5.0']) {
     const p = Bun.spawn([process.execPath, 'install'], { cwd: app, env, stdout: 'ignore', stderr: 'pipe' });
     const text = await p.stderr.text();
     console.log('fails', await p.exited, /No version matching "[^"]*"|Integrity check failed/.exec(text)?.[0], existsSync(join(app, 'node_modules')));
+}
+
+// Tarballs are unpacked a part at a time.
+for (const name of ['large', 'cut', 'cut-end', 'bad-sum']) {
+    const app = join(dir, 'unpack-' + name);
+    mkdirSync(app);
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', dependencies: { [name]: '1.0.0' } }, null, 2));
+    const p = Bun.spawn([process.execPath, 'install'], { cwd: app, env, stdout: 'ignore', stderr: 'pipe' });
+    const text = await p.stderr.text();
+    const file = (n) => existsSync(join(app, 'node_modules', name, n)) && readFileSync(join(app, 'node_modules', name, n), 'utf8');
+    console.log(name, await p.exited, /error: .*/.exec(text)?.[0], file('large.txt') === largeText, file('empty.txt') === '',
+        readdirSync(cache).filter((f) => f.startsWith(name)).length);
 }
 
 server.stop(true);

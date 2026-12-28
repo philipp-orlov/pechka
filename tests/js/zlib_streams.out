@@ -1,0 +1,37 @@
+gzip none  0 d41d8cd9
+gzip empty 0 1f8b0800000000000003 0 d41d8cd9
+gzip sync 0 0000ffff 0 d41d8cd9
+gzip syncs 0 0000ffff 0 0000ffff 0 0000ffff 3 0000ffff 3 0000ffff 3 90015098
+gzip text 0 1f8b0800000000000003 5 0000ffff 5 0000ffff 10 0000ffff 10 0000ffff 15 0000ffff 15 99fb3108
+gzip no 0 1f8b0800000000000003 0 1f8b0800000000000003 0 1f8b0800000000000003 6 299614d7
+gzip big  1978964 2a7a6630
+gzip bytes  32 a9d23b18
+deflate none  0 d41d8cd9
+deflate empty 0 789c 0 d41d8cd9
+deflate sync 0 789c000000ffff 0 d41d8cd9
+deflate syncs 0 789c000000ffff 0 789c000000ffff 0 789c000000ffff 3 0000ffff 3 0000ffff 3 90015098
+deflate text 0 789c 5 0000ffff 5 0000ffff 10 0000ffff 10 0000ffff 15 0000ffff 15 99fb3108
+deflate no 0 789c 0 789c 0 789c 6 299614d7
+deflate big  1978964 2a7a6630
+deflate bytes  32 a9d23b18
+raw none  0 d41d8cd9
+raw empty 0  0 d41d8cd9
+raw sync 0 000000ffff 0 d41d8cd9
+raw syncs 0 000000ffff 0 000000ffff 0 000000ffff 3 0000ffff 3 0000ffff 3 90015098
+raw text 0  5 ca48cdc9c907000000ffff 5 ca48cdc9c907000000ffff 10 0000ffff 10 0000ffff 15 0000ffff 15 99fb3108
+raw no 0  0  0  6 299614d7
+raw big  1978964 2a7a6630
+raw bytes  32 a9d23b18
+gzip 0 0 d41d8cd9
+deflate 0 0 d41d8cd9
+deflate-raw 0 0 d41d8cd9
+gzip 1 0 d41d8cd9
+deflate 1 0 d41d8cd9
+deflate-raw 1 0 d41d8cd9
+gzip 1 494491 eef5f58a
+deflate 1 494491 eef5f58a
+deflate-raw 1 494491 eef5f58a
+gzip 2 988977 673ec9ed
+deflate 2 988977 673ec9ed
+deflate-raw 2 988977 673ec9ed
+exit 0

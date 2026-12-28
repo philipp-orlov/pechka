@@ -2216,7 +2216,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
             return Value::null();
         gError.clear();
         if (len > 255 * md->size)
-            return fail("ERR_OSSL_EVP_OUTPUT_WOULD_OVERFLOW");
+            return Value(false);
         Hmac extract(*md, salt.data, salt.size);
         extract.update(key.data, key.size);
         const Octets prk = extract.finish();

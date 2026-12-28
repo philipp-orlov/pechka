@@ -1,0 +1,32 @@
+fs.stat: stat
+stream data: stream
+stream close: stream
+pbkdf2: pbkdf2
+scrypt: scrypt
+generateKeyPair: pair
+dns.lookup: lookup
+execFile: execFile
+exit: spawn
+Bun.spawn: onExit
+connection: listen
+connect: connect
+server data: listen
+client data: connect
+client close: connect
+request: http listen
+response: request
+response data: request
+fetch: serve
+open: serve
+onopen: WebSocket
+message: serve
+onmessage: WebSocket
+close: serve
+onclose: WebSocket
+port: channel
+worker online: worker
+worker exit: worker
+bind: socket
+datagram: socket
+undefined
+exit 0

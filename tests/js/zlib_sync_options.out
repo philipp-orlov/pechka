@@ -1,0 +1,28 @@
+dictionary 51 "some text with words, and some text with more words"
+raw 51 "some text with words, and some text with more words"
+no dictionary Error Z_NEED_DICT Missing dictionary
+wrong one Error Z_NEED_DICT Bad dictionary
+raw none Error Z_DATA_ERROR invalid distance too far back
+true 78bb511507c5
+cut Z_NO_FLUSH 19 "some text with word"
+whole Z_NO_FLUSH 51 "some text with words, and some text with more words"
+empty Z_NO_FLUSH 0 ""
+cut Z_PARTIAL_FLUSH 19 "some text with word"
+whole Z_PARTIAL_FLUSH 51 "some text with words, and some text with more words"
+empty Z_PARTIAL_FLUSH 0 ""
+cut Z_SYNC_FLUSH 19 "some text with word"
+whole Z_SYNC_FLUSH 51 "some text with words, and some text with more words"
+empty Z_SYNC_FLUSH 0 ""
+cut Z_FULL_FLUSH 19 "some text with word"
+whole Z_FULL_FLUSH 51 "some text with words, and some text with more words"
+empty Z_FULL_FLUSH 0 ""
+cut Z_FINISH Error Z_BUF_ERROR unexpected end of file
+whole Z_FINISH 51 "some text with words, and some text with more words"
+empty Z_FINISH Error Z_BUF_ERROR unexpected end of file
+bad Error Z_DATA_ERROR incorrect header check
+br cut 0 ""
+br 51 "some text with words, and some text with more words"
+sync gzip 5 "\u0000\u0000\u0000ÿÿ"
+sync raw 51 "some text with words, and some text with more words"
+max RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 5 bytes
+exit 0

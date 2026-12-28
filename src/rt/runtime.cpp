@@ -199,6 +199,16 @@ void Runtime::install()
             return script::Value::undefined();
         return sourceFunction(ctx_, i);
     }, 1));
+    // keepHostGlobals(): the embedded sources read the globals as they are now, whatever the program makes of them;
+    // setHostGlobal(name, value): and this one as `value` (one that is made on first use).
+    native.set("keepHostGlobals", ctx_.function("keepHostGlobals", [this](script::CallInfo&) -> script::Value {
+        ctx_.keepHostGlobals();
+        return script::Value::undefined();
+    }, 0));
+    native.set("setHostGlobal", ctx_.function("setHostGlobal", [this](script::CallInfo& ci) -> script::Value {
+        ctx_.setHostGlobal(ci.arg(0).toString(), ci.arg(1));
+        return script::Value::undefined();
+    }, 2));
 
     const std::size_t boot = sourceIndex("internal/bootstrap.js");
     if (boot == embed::kSourceCount)
@@ -278,6 +288,22 @@ script::Value Runtime::callback(const script::Value& fn, const script::Value* ar
     return result;
 }
 
+script::Value Runtime::kept(const script::Value& fn)
+{
+    if (!fn.isFunction())
+        return fn;
+    const script::Value context = ctx_.asyncContext();
+    if (context.isUndefined())
+        return fn;
+    return ctx_.function("", [this, fn, context](script::CallInfo& ci) -> script::Value {
+        const InContext in(ctx_, context);
+        std::vector<script::Value> args;
+        for (int i = 0, n = int(ci.size()); i < n; ++i)
+            args.push_back(ci.arg(i));
+        return fn.call(args);
+    }, 0);
+}
+
 void Runtime::afterCallback()
 {
     // A callback that a native call made at once, inside a job (a socket write that completed in the call): the jobs it
@@ -339,6 +365,12 @@ void Runtime::reportPending()
 
 void Runtime::runBlocking(std::function<void()> work, std::function<void()> done)
 {
+    if (const script::Value context = ctx_.asyncContext(); !context.isUndefined()) {
+        done = [this, context, done = std::move(done)] {
+            const InContext in(ctx_, context);
+            done();
+        };
+    }
     ref();
     struct Op
     {

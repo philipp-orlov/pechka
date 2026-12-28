@@ -43,28 +43,34 @@ function stringWidth(s, options) {
 }
 
 let lastV7 = 0, seqV7 = 0;
-function randomUUIDv7(encoding, timestamp) {
-    const ms = timestamp === undefined ? Date.now() : Number(timestamp instanceof Date ? timestamp.getTime() : timestamp);
+function randomUUIDv7(encoding = 'hex', timestamp) {
+    if (!['hex', 'buffer', 'base64', 'base64url'].includes(encoding)) {
+        const e = new TypeError('Encoding must be one of base64, base64url, hex, or buffer');
+        e.code = 'ERR_UNKNOWN_ENCODING';
+        throw e;
+    }
+    let ms;
+    if (timestamp === undefined) ms = Date.now();
+    else {
+        const { codes } = require('internal/errors');
+        ms = timestamp instanceof Date ? timestamp.getTime() : timestamp;
+        if (typeof ms !== 'number') {
+            const e = new TypeError('timestamp must be a number or Date');
+            e.code = 'ERR_INVALID_ARG_TYPE';
+            throw e;
+        }
+        if (!Number.isInteger(ms)) throw codes.ERR_INVALID_ARG_TYPE('timestamp', 'integer', ms);
+        if (ms < 0 || ms > 281474976710655) throw codes.ERR_OUT_OF_RANGE('timestamp', '>= 0 and <= 281474976710655', ms);
+    }
     if (ms === lastV7) seqV7 = (seqV7 + 1) & 0xfff;
     else { lastV7 = ms; seqV7 = Math.floor(Math.random() * 0x1000); }
-    const b = new Uint8Array(16);
-    let t = ms;
-    for (let i = 5; i >= 0; i--) { b[i] = t % 256; t = Math.floor(t / 256); }
-    b[6] = 0x70 | (seqV7 >> 8);
-    b[7] = seqV7 & 0xff;
-    for (let i = 8; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
-    b[8] = (b[8] & 0x3f) | 0x80;
-    if (encoding === 'buffer') return Buffer.from(b);
-    if (encoding === 'base64' || encoding === 'base64url') return Buffer.from(b).toString(encoding);
-    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    const id = native.crypto.randomUUID(ms, seqV7);
+    if (encoding === 'hex') return id;
+    const bytes = Buffer.from(id.replaceAll('-', ''), 'hex');
+    return encoding === 'buffer' ? bytes : bytes.toString(encoding);
 }
 
-function peek(p) {
-    const s = native.promiseState(p);
-    if (s === undefined || s[0] === 0) return p;
-    return s[1];
-}
+const peek = (p) => native.peek(p);
 peek.status = (p) => {
     const s = native.promiseState(p);
     if (s === undefined) return 'fulfilled';
@@ -88,7 +94,7 @@ function oneShot(format, compress, data, options) {
         if (typeof level !== 'number' || !(level === -1 || (level >= 0 && level <= 9))) return undefined;
         return native.zip.deflate(format, bytes, level);
     }
-    const r = native.zip.inflate(format, bytes);
+    const r = native.zip.inflate(format, bytes, undefined, null, true);
     return Array.isArray(r) ? undefined : r;
 }
 /// Bun.zstdCompressSync and zstdDecompressSync: a Buffer; Bun's error on bad data.
@@ -119,7 +125,7 @@ const Bun = {
     get argv() { return process.argv; },
     get main() { return process.argv[1]; },
     get cwd() { return process.cwd(); },
-    isMainThread: true,
+    isMainThread: !native.worker.isWorker,
     nanoseconds: () => Math.floor(native.now() * 1e6),
     sleep,
     sleepSync(ms) {

@@ -26,3 +26,7 @@ try { Buffer.concat([Buffer.from('a'), 'b']); } catch (err) { console.log(err.co
 const kept = []; for (let i = 0; i < 2000; i++) { const k = i & 1 ? Buffer.allocUnsafe(1 + (i & 63)) : Buffer.from('n' + i); if (i & 1) k.fill(i & 255); kept.push(k); }
 let ok = 0; for (let i = 0; i < 2000; i++) ok += i & 1 ? (kept[i][0] === (i & 255) && kept[i][kept[i].length - 1] === (i & 255)) : kept[i].toString() === 'n' + i;
 console.log(ok);
+// A size with a fraction is rounded down, also with a fill; the places of a fill are whole numbers in the buffer.
+console.log(Buffer.alloc(3.7, 65), Buffer.alloc(4.5, 'ab'), Buffer.alloc(0.5, 1));
+for (const places of [[1, 3], [undefined, 2], ['hex'], [1.5], [0, 2.5], ['1'], [NaN], [-1], [0, 5], [null]])
+    try { console.log(Buffer.alloc(4).fill(places[0] === 'hex' ? 'ff' : 7, ...places)); } catch (err) { console.log(err.name, err.code, err.message); }

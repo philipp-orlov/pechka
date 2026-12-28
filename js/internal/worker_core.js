@@ -38,7 +38,7 @@ function startWorker(target, options, handlers) {
     const spec = { argv: (options.argv || []).map(String) };
     if (options.eval) {
         require('internal/code_strings').refuse();
-        spec.eval = String(target);
+        spec.eval = String(target) || ' ';  // (an empty source is none for the native)
     }
     else if (String(target).startsWith('blob:')) {
         const blob = require('web/blob_urls').lookup(String(target));

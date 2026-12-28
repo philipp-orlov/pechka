@@ -44,6 +44,7 @@ function levelOf(k, opts) {
 
 function input(buffer) {
     if (typeof buffer === 'string') return Buffer.from(buffer);
+    if (buffer instanceof Uint8Array) return buffer;
     if (buffer instanceof ArrayBuffer) return new Uint8Array(buffer);
     if (ArrayBuffer.isView(buffer)) return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('buffer', 'string or an instance of Buffer, TypedArray, DataView, or ArrayBuffer', buffer);
@@ -58,7 +59,45 @@ function paramsOf(k, opts) {
     }
     return flat;
 }
-function zlibError(r, k, max) {
+/// A zstd stream's handle when the options ask for more than a level; undefined: they do not. The errors are Node's.
+function zstdHandle(k, opts) {
+    const size = opts.pledgedSrcSize;
+    if (k.deflate && size !== undefined) {
+        const wrong = typeof size !== 'number' ? 'a number' : !Number.isSafeInteger(size) ? 'a safe integer' : size < 0 ? 'non-negative' : '';
+        if (wrong) throw codeError(typeof size !== 'number' ? TypeError : RangeError, typeof size !== 'number' ? 'ERR_INVALID_ARG_TYPE' : 'ERR_OUT_OF_RANGE', `pledgedSrcSize must be ${wrong}`);
+    }
+    const flat = [];
+    for (const key of Object.keys(opts.params || {})) {
+        const n = Number(key), v = opts.params[key];
+        if (!Number.isInteger(n) || n < 0 || n > (k.deflate ? 402 : 100)) throw codeError(RangeError, 'ERR_ZSTD_INVALID_PARAM', `${key} is not a valid zstd parameter`);
+        if (typeof v !== 'number' && typeof v !== 'boolean') throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('options.params[key]', 'number', v);
+        flat.push(n, Number(v));
+    }
+    let handle;
+    if (!k.deflate) {  // (The one parameter: a limit of the window's size. libzip has its own.)
+        for (let i = 0; i < flat.length; i += 2) if (flat[i] !== 100 || (flat[i + 1] !== 0 && !(flat[i + 1] >= 10 && flat[i + 1] <= 31))) handle = null;
+    } else if (size !== undefined || flat.length > 2 || (flat.length && flat[0] !== kZstdLevel)) handle = nz.zstdStream(flat, size) || null;
+    if (handle === null) throw codeError(Error, 'ERR_ZLIB_INITIALIZATION_FAILED', 'Setting parameter failed');
+    return handle;
+}
+function codeError(Type, code, message) {
+    const e = new Type(message);
+    e.code = code;
+    return e;
+}
+function zlibError(r, k, max, dictionary) {
+    if (r[1] === 'missing dictionary') {
+        const e = codeError(Error, 'Z_NEED_DICT', dictionary === undefined ? 'Missing dictionary' : 'Bad dictionary');
+        e.errno = 2;
+        return e;
+    }
+    const number = k && k.format === 4 && r[0] === -1 ? nz.zstdError(r[1]) : 0;
+    if (number) {
+        const e = new Error(r[1]);
+        e.errno = number;
+        e.code = Object.keys(constants).find((name) => name.startsWith('ZSTD_error_') && constants[name] === number);
+        return e;
+    }
     if (k && k.format === 5 && r[0] === -1 && r[1] !== 'unexpected end of file') {
         // As node: the decoder's error name in the code, its number in errno.
         const e = new Error('Decompression failed');
@@ -74,13 +113,33 @@ function zlibError(r, k, max) {
 }
 function toBuffer(u8) { return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); }
 
+function flushOfBrotli(kind) { return [0, 2, 4, 2][kind]; }
+function streamOf(k, opts) {
+    return nz.stream(k.deflate, k.format, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, opts.maxOutputLength,
+        opts.dictionary === undefined ? null : input(opts.dictionary), paramsOf(k, opts));
+}
 function syncFor(kind) {
     const k = kinds[kind];
     return function (buffer, opts = {}) {
-        const data = input(buffer);
-        if (k.deflate) {
-            return toBuffer(nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts)));
+        const data = input(buffer), brotli = k.format === 5;
+        // (What a stream does and one call does not: a dictionary, or an end that is not one.)
+        if (k.format !== 4 && (opts.dictionary !== undefined || (opts.finishFlush !== undefined && opts.finishFlush !== (brotli ? 2 : 4)))) {
+            const end = opts.finishFlush === undefined ? 4 : brotli ? flushOfBrotli(opts.finishFlush) : opts.finishFlush;
+            const r = nz.streamWrite(streamOf(k, opts), data, end);
+            if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength, opts.dictionary);
+            return toBuffer(r);
         }
+        if (k.deflate) {
+            const handle = k.format === 4 ? zstdHandle(k, opts) : undefined;
+            // (All at once zstd takes the size that is there.)
+            if (k.format === 4 && opts.pledgedSrcSize !== undefined && opts.pledgedSrcSize !== data.length) throw zlibError([-1, 'Src size is incorrect'], k);
+            const r = handle ? nz.streamWrite(handle, data, 4)
+                : nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts));
+            if (Array.isArray(r)) throw zlibError(r, k);
+            if (r.length > opts.maxOutputLength) throw zlibError([-2], k, opts.maxOutputLength);
+            return toBuffer(r);
+        }
+        if (k.format === 4 && opts.params) zstdHandle(k, opts);
         const r = nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts));
         if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength);
         return toBuffer(r);
@@ -102,27 +161,30 @@ class ZlibBase extends Transform {
         const k = kinds[kind];
         this._kind = kind;
         this._k = k;
-        this._handle = nz.stream(k.deflate, k.format, levelOf(k, opts), opts.windowBits, opts.memLevel,
-            opts.strategy, opts.maxOutputLength, opts.dictionary === undefined ? null : input(opts.dictionary), paramsOf(k, opts));
+        this._handle = (k.format === 4 && zstdHandle(k, opts)) || streamOf(k, opts);
         // Brotli's flush kinds are BROTLI_OPERATION_*: process 0, flush 1, finish 2.
         this._brotli = k.format === 5;
         this._maxOutput = opts.maxOutputLength;
+        this._dictionary = opts.dictionary;
         this._finishFlush = opts.finishFlush === undefined ? 4 : this._flushOf(opts.finishFlush);
-        this.bytesWritten = 0;
+        this.bytesWritten = this._given = 0;
+        this._isInflate = !k.deflate && k.format < 4;
         this._closed = false;
     }
-    _flushOf(kind) { return this._brotli ? [0, 2, 4, 2][kind] : kind; }
+    _flushOf(kind) { return this._brotli ? flushOfBrotli(kind) : kind; }
     _run(chunk, flush) {
         const r = nz.streamWrite(this._handle, chunk, flush);
-        if (Array.isArray(r)) throw zlibError(r, this._k, this._maxOutput);
+        if (Array.isArray(r)) throw zlibError(r, this._k, this._maxOutput, this._dictionary);
         return r;
     }
     _transform(chunk, encoding, cb) {
         let out;
         try {
             const data = input(chunk);
-            this.bytesWritten += data.length;
+            this.bytesWritten = this._given += data.length;
             out = this._run(data, 0);
+            // (What follows the end is not read.)
+            if (this._isInflate) this.bytesWritten = this._given - nz.streamTrailing(this._handle);
         } catch (e) { cb(e); return; }
         if (out.length) this.push(toBuffer(out));
         cb();

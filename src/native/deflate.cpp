@@ -21,11 +21,17 @@ namespace {
 
 constexpr unsigned kWindow = 32768, kLeastMatch = 4, kMaxMatch = 258;
 constexpr unsigned kMostRowBits = 13;
-constexpr std::size_t kLanes = 4;           // the parts that are searched in turn
-constexpr std::size_t kOneLane = 4096;      // data below this is one part
-constexpr std::size_t kTail = kLeastMatch;  // no match begins in the last bytes of a part
-constexpr std::uint32_t kLong = 16;         // a match that is compared by its length alone
-constexpr std::uint32_t kPatience = 128;    // no longer match is looked for after one as long
+constexpr std::size_t kAtOnce = 512;       // the places that are hashed at once
+constexpr std::size_t kRound = 65536;       // the places of a search: the data, and what a match can reach before it
+constexpr std::size_t kGroup = 16384;       // the most data of one group, whose sequences are in the same block
+constexpr std::size_t kParts = 4;           // the parts of a group, which are searched in turn
+constexpr std::size_t kMostParts = kRound / kGroup * kParts;
+constexpr std::size_t kMostGroups = 8;      // whose sequences are kept to make blocks of them
+constexpr std::size_t kBatch = kMostGroups * kGroup;
+constexpr std::size_t kLooks = 4;         // a search looks at as many places
+constexpr std::size_t kTail = 7;          // no search begins in the last bytes of a part
+constexpr std::size_t kBefore = 16;       // bytes before the data that can be read
+constexpr std::uint32_t kLong = 32;       // a match that is compared by its length alone
 constexpr unsigned kLitLenSymbols = 286, kDistSymbols = 30, kEnd = 256;
 
 inline std::uint64_t load64(const std::uint8_t* p) noexcept
@@ -66,8 +72,7 @@ inline unsigned distSlot(unsigned away) noexcept
     const unsigned top = 31 - unsigned(std::countl_zero(away));
     return 2 * top + ((away >> (top - 1)) & 1);
 }
-inline unsigned distExtra(unsigned slot) noexcept { return slot < 4 ? 0 : slot / 2 - 1; }
-inline unsigned distBase(unsigned slot) noexcept { return slot < 4 ? slot : (2 + (slot & 1)) << (slot / 2 - 1); }
+constexpr unsigned distExtra(unsigned slot) noexcept { return std::max(slot / 2, 1u) - 1; }
 
 /// The symbols that come at all, in order.
 struct Symbols
@@ -209,6 +214,21 @@ constexpr auto kFixed = [] {
     return t;
 }();
 
+/// Bits that are put together before their place is known.
+struct Joined
+{
+    std::uint64_t bits = 0;
+    unsigned count = 0;
+
+    void add(std::uint64_t more, unsigned n) noexcept
+    {
+        bits |= more << count;
+        count += n;
+    }
+    /// One of `codesOf`.
+    void code(std::uint32_t c) noexcept { add(c >> 8, c & 0xFF); }
+};
+
 struct Bits
 {
     std::uint8_t* out;
@@ -241,11 +261,19 @@ struct Bits
     }
 };
 
+/// A match as a search finds it: its place, its length, and its distance less one.
+struct Match
+{
+    std::uint32_t at;
+    std::uint16_t length, away;
+};
+
 /// Literals, then a match.
 struct Sequence
 {
-    std::uint32_t run;           ///< the literals before the match
-    std::uint16_t length, away;  ///< the match, `away` its distance less one; length 0: only literals (the end of a block)
+    std::uint16_t run;           ///< the literals before the match
+    std::uint16_t length, away;  ///< length 0: only literals (the end of a group)
+    std::uint8_t lengthSlot, distSlot;
 };
 
 /// How often each symbol comes.
@@ -253,8 +281,33 @@ struct Counts
 {
     std::uint32_t lit[288] = {}, dist[32] = {};
 
+    /// How many bits the symbols take, each as many as `bits` says.
+    std::uint32_t of(const std::uint8_t* bits) const noexcept
+    {
+        uint32x4_t sum = vdupq_n_u32(0);
+        const auto add = [&](const std::uint32_t* n, uint8x16_t b) __attribute__((always_inline)) {
+            const uint16x8_t low = vmovl_u8(vget_low_u8(b)), high = vmovl_high_u8(b);
+            sum = vmlaq_u32(sum, vld1q_u32(n), vmovl_u16(vget_low_u16(low)));
+            sum = vmlaq_u32(sum, vld1q_u32(n + 4), vmovl_high_u16(low));
+            sum = vmlaq_u32(sum, vld1q_u32(n + 8), vmovl_u16(vget_low_u16(high)));
+            sum = vmlaq_u32(sum, vld1q_u32(n + 12), vmovl_high_u16(high));
+        };
+        for (unsigned i = 0; i < 288; i += 16)
+            add(lit + i, vld1q_u8(bits + i));
+        for (unsigned i = 0; i < 32; i += 16)
+            add(dist + i, vld1q_u8(bits + 288 + i));
+        return vaddvq_u32(sum);
+    }
     /// About how many bits the symbols take with a code of their own.
     float bits() const noexcept { return of(lit, 288) + of(dist, 32); }
+    /// About how many bits the literals take, and how many there are.
+    std::pair<float, float> literals() const noexcept
+    {
+        uint32x4_t n = vdupq_n_u32(0);
+        for (unsigned i = 0; i < 256; i += 4)
+            n = vaddq_u32(n, vld1q_u32(lit + i));
+        return {of(lit, 256), float(vaddvq_u32(n))};
+    }
     void add(const Counts& c) noexcept
     {
         for (unsigned i = 0; i < 288; ++i)
@@ -291,34 +344,49 @@ constexpr float kBlockBits = 600;
 /// The fewest bits that a block's own codes take before the first symbol.
 constexpr std::uint64_t kLeastCodes = 160;
 
-/// One of the parts that are searched in turn.
-struct Lane
+/// One of the parts that are searched.
+struct Part
 {
-    std::uint32_t at, written;  ///< `written`: what the sequences cover
-    Sequence* next;
-    std::uint64_t held;  ///< a match that waits for a longer one after it: its place, its length and its distance less one
-    std::uint32_t begin, stop, end;  ///< no search from `stop` on
-    Sequence* first;
+    std::uint32_t at, stop, end;  ///< no search from `stop` on
+    std::uint32_t done;           ///< what the matches cover
+    Match* next;
+    Match* first;
+};
+
+/// Data whose sequences are in the same block.
+struct Group
+{
+    Counts counts;
+    std::size_t size;
+    const Sequence* sequences;
+    const std::uint8_t* literals;
 };
 
 /// What one call works with.
 struct Deflater
 {
-    /// The last two places of each hash, the last one low: of four bytes, and of sixteen.
-    alignas(64) std::uint32_t rows[2][std::size_t(1) << kMostRowBits];
-    alignas(64) std::uint64_t before[kDeflateMost + 16];  ///< for each place, what its two rows had
-    alignas(64) std::uint16_t hashes[kDeflateMost + 64], longs[kDeflateMost + 48];
-    Sequence found[kLanes][kDeflateMost / kLeastMatch / kLanes + 2];
-    Sequence sequences[kDeflateMost / kLeastMatch + 1];
-    Lane lane[kLanes];
-    Counts counts[kLanes];
-    std::uint8_t data[kDeflateMost + kMaxMatch + 64];  ///< a copy, for what reads past its end
-    std::uint8_t out[kDeflateMost + 64];               ///< (a stream is a few bytes longer than its data at most)
+    alignas(64) std::uint32_t rows[2][std::size_t(1) << kMostRowBits];  ///< the last place of each hash: of four bytes, and of ten
+    alignas(64) std::uint32_t before[kRound + 16];                      ///< for each place, what its two rows had
+    Match found[kRound / kLeastMatch + kMostParts];
+    Sequence sequences[kBatch / kLeastMatch + kMostGroups];
+    std::uint8_t literals[kBatch + 64];
+    Group groups[kMostGroups];
+    std::uint8_t copy[kBefore + kRound + kMaxMatch + 64];  ///< the data of a round, for what reads past its ends
+    std::uint8_t out[kBatch + 256];                        ///< (a block is a few bytes longer than its data at most)
+    unsigned rowBits;
+    Sequence* to;
+    std::uint8_t* lits;
+    unsigned groupCount;
+    std::uint32_t worth;  ///< what a match of the next round must save
 
-    std::size_t run(const std::uint8_t* data, std::size_t size) noexcept;
+    void enter(std::size_t from, std::size_t size) noexcept;
+    void slide(std::size_t by) noexcept;
+    void round(std::size_t from, std::size_t size, bool last) noexcept;
+    void blocks(Bits& bits, const std::uint8_t* data, bool last) noexcept;
+    void run(std::string_view given, std::string_view window, bool last, std::string& made);
 };
 
-/// The hashes of the four bytes (`out`) and of the sixteen (`longs`) at each of the first `n` places, `n` rounded up to 16.
+/// The hashes of the four bytes (`out`) and of the ten (`longs`) at each of the first `n` places, `n` rounded up to 16.
 void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, std::size_t n, unsigned bits) noexcept
 {
     static constexpr std::uint8_t kLow[16] = {0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6};
@@ -332,9 +400,8 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
         vst1q_u16(out + i, vuzp2q_u16(vreinterpretq_u16_u32(x), vreinterpretq_u16_u32(y)));
     }
     const auto longer = [&](std::size_t i) {
-        uint16x8_t h = vmlaq_n_u16(vld1q_u16(out + i), vld1q_u16(out + i + 4), 0x9E37);
-        h = vmlaq_n_u16(h, vld1q_u16(out + i + 8), 0x79B1);
-        return vshlq_u16(vmlaq_n_u16(h, vld1q_u16(out + i + 12), 0xC2B3), down);
+        const uint16x8_t h = vmlaq_n_u16(vld1q_u16(out + i), vld1q_u16(out + i + 4), 0x9E37);
+        return vshlq_u16(vmlaq_n_u16(h, vld1q_u16(out + i + 6), 0xC2B3), down);
     };
     for (std::size_t i = 0; i < n; i += 16) {
         const uint16x8_t x = longer(i), y = longer(i + 8);
@@ -346,184 +413,232 @@ void hashAll(const std::uint8_t* p, std::uint16_t* out, std::uint16_t* longs, st
     }
 }
 
-/// What a match saves, in bits about: four for each byte, less those that its distance less one (`away`) takes above its
-/// highest one. One that saves less than `kWorth` is none.
-constexpr std::uint32_t kWorth = 20;
-constexpr std::uint32_t worth(std::uint32_t length, std::uint32_t away) noexcept
-{
-    return std::min(length, kLong) * 4 + unsigned(std::countl_zero(std::uint16_t(away)));
-}
+/// What a match saves, in bits about: four for each byte, less those that its distance less one takes above its highest one.
+/// One that saves less is none, and one must save more where the literals take fewer bits than text's (the rows of a picture):
+/// `kWorthLess` for each bit below `kLiteral`.
+constexpr std::uint32_t kWorth = 20, kMostWorth = 48;
+constexpr float kLiteral = 4.5f, kWorthLess = 16;
 
-/// The best match at `at` (the low half) and at `at + 1`, each what it is worth, its length (16: that or more) and the complement
-/// of its distance less one, in 8, 8 and 16 bits: of two as good the nearer one is the greater number. `places`: the candidates
-/// of both.
-inline std::uint64_t search(const std::uint8_t* data, std::size_t at, const std::uint16_t* places) noexcept
+/// The best match that begins at one of `kLooks` places from `at` on, of the two candidates that each of them has in `places`:
+/// what it is worth, how many places follow the one where it begins and its length (32: that or more), and the complement of its
+/// distance less one, in 8, 2, 6 and 16 bits. Of two as good the earlier and then the nearer one is the greater number.
+[[gnu::always_inline]] inline std::uint32_t search(const std::uint8_t* data, std::size_t at, const std::uint16_t* places) noexcept
 {
     static constexpr std::uint8_t kIndex[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-    static constexpr std::uint16_t kLess[8] = {1, 1, 1, 1, 0, 0, 0, 0};
-    const uint8x16_t index = vld1q_u8(kIndex), here = vld1q_u8(data + at), there = vld1q_u8(data + at + 1);
-    // Where a candidate differs its index, else 255: the least of them is its length.
-    const auto differs = [&](unsigned k, uint8x16_t bytes) { return vorrq_u8(vceqq_u8(vld1q_u8(data + places[k]), bytes), index); };
-    const uint8x16_t a = vpminq_u8(vpminq_u8(differs(0, here), differs(1, here)), vpminq_u8(differs(2, here), differs(3, here)));
-    const uint8x16_t b = vpminq_u8(vpminq_u8(differs(4, there), differs(5, there)), vpminq_u8(differs(6, there), differs(7, there)));
-    const uint8x16_t both = vminq_u8(vpminq_u8(a, b), vdupq_n_u8(kLong));
-    const uint16x8_t length = vmovl_u8(vget_low_u8(vpminq_u8(both, both)));
+    static constexpr std::uint16_t kPlace[8] = {0, 0, 1, 1, 2, 2, 3, 3}, kFollow[8] = {3 << 6, 3 << 6, 2 << 6, 2 << 6, 1 << 6, 1 << 6, 0, 0};
+    const uint8x16_t index = vld1q_u8(kIndex);
+    // How many of the sixteen bytes from `far` on are the same, for each candidate: where one differs its index, else 255.
+    const auto lengths = [&](unsigned far) __attribute__((always_inline)) {
+        const auto differs = [&](unsigned k) __attribute__((always_inline)) {
+            return vorrq_u8(vceqq_u8(vld1q_u8(data + places[k] + far), vld1q_u8(data + at + k / 2 + far)), index);
+        };
+        const uint8x16_t a = vpminq_u8(vpminq_u8(differs(0), differs(1)), vpminq_u8(differs(2), differs(3)));
+        const uint8x16_t b = vpminq_u8(vpminq_u8(differs(4), differs(5)), vpminq_u8(differs(6), differs(7)));
+        const uint8x16_t both = vminq_u8(vpminq_u8(a, b), vdupq_n_u8(16));
+        return vget_low_u8(vpminq_u8(both, both));
+    };
+    const uint8x8_t first = lengths(0), more = lengths(16);
+    const uint16x8_t length = vaddl_u8(first, vand_u8(more, vceq_u8(first, vdup_n_u8(16))));
     // (A place that is none is 0: too far, or as good as any other.)
-    const uint16x8_t away = vsubq_u16(vsubq_u16(vdupq_n_u16(std::uint16_t(at)), vld1q_u16(kLess)), vld1q_u16(places));
-    const uint16x8_t worth = vsliq_n_u16(length, vaddq_u16(vclzq_u16(away), vshlq_n_u16(length, 2)), 8);
+    const uint16x8_t away = vsubq_u16(vaddq_u16(vdupq_n_u16(std::uint16_t(at - 1)), vld1q_u16(kPlace)), vld1q_u16(places));
+    const uint16x8_t worth = vsliq_n_u16(vorrq_u16(length, vld1q_u16(kFollow)), vaddq_u16(vclzq_u16(away), vshlq_n_u16(length, 2)), 8);
     const uint16x8_t near = vcltq_u16(away, vdupq_n_u16(std::uint16_t(std::min<std::size_t>(at, kWindow))));
     const uint16x8_t good = vandq_u16(worth, vandq_u16(near, vcgeq_u16(length, vdupq_n_u16(kLeastMatch))));
     const uint16x8_t below = vmvnq_u16(away);
-    const uint32x4_t best = vpmaxq_u32(vreinterpretq_u32_u16(vzip1q_u16(below, good)), vreinterpretq_u32_u16(vzip2q_u16(below, good)));
-    return vgetq_lane_u64(vreinterpretq_u64_u32(vpmaxq_u32(best, best)), 0);
+    return vmaxvq_u32(vmaxq_u32(vreinterpretq_u32_u16(vzip1q_u16(below, good)), vreinterpretq_u32_u16(vzip2q_u16(below, good))));
 }
 
-/// Of the eight candidates of `at` and `at + 1` the longest match above `length`, 15 or more, whose place and distance it puts.
-inline void longest(const std::uint8_t* data, std::size_t at, const std::uint16_t* places, std::uint32_t& length, std::uint32_t& distance, std::size_t& from) noexcept
+/// `a` or `b`, with no branch: which one it is nobody can foresee.
+[[gnu::always_inline]] inline std::uint32_t pick(bool which, std::uint32_t a, std::uint32_t b) noexcept
 {
-    for (unsigned k = 0; k < 8; ++k) {
-        const std::size_t here = at + k / 4;
-        const std::uint32_t away = std::uint32_t(here) - places[k];
+    __asm__("tst %w[which], #1\n\tcsel %w[a], %w[a], %w[b], ne" : [a] "+r"(a) : [which] "r"(which), [b] "r"(b) : "cc");
+    return a;
+}
+
+/// Of the candidates of the places from `at` on the longest match above `m.length`, 32 or more.
+[[gnu::noinline]] Match longest(const std::uint8_t* data, std::uint32_t at, const std::uint16_t* places, Match m) noexcept
+{
+    m.length = std::uint16_t(matchLength(data + m.at, data + m.at - m.away - 1, kMaxMatch));
+    for (unsigned k = 0; k < 2 * kLooks; ++k) {
+        const std::uint32_t here = at + k / 2, away = here - places[k] - 1;
         // (What does not go on where the longest one so far ends is shorter.)
-        if (load64(data + places[k] + length - 7) != load64(data + here + length - 7) || away - 1 >= kWindow)
+        if (away >= kWindow || load64(data + places[k] + m.length - 7) != load64(data + here + m.length - 7))
             continue;
-        const auto n = std::uint32_t(matchLength(data + here, data + places[k], kMaxMatch));
-        if (n > length) {
-            length = n;
-            distance = away;
-            from = here;
-        }
+        if (const std::size_t n = matchLength(data + here, data + places[k], kMaxMatch); n > m.length)
+            m = {here, std::uint16_t(n), std::uint16_t(away)};
     }
+    return m;
 }
 
-/// Looks for a match at the place of a lane and at the one after it, and takes the better one. It waits for the next look, which
-/// may find a better one: a short one once, one of 16 bytes or more until it has `kPatience`. Without a match the lane goes on by
-/// two literals.
-[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint64_t* before, Lane& lane) noexcept
+/// Looks for a match at the next places of a part. It goes on after the match, or without one after the places.
+[[gnu::always_inline]] inline void step(const std::uint8_t* data, const std::uint32_t* before, std::uint32_t worth, Part& part) noexcept
 {
-    const std::size_t at = lane.at;
-    const auto* const places = reinterpret_cast<const std::uint16_t*>(before + at);
-    const std::uint64_t both = search(data, at, places);
-    const std::uint32_t first = std::uint32_t(both), second = std::uint32_t(both >> 32);
-    const std::uint32_t late = second >> 24 > first >> 24, best = late ? second : first;
-    std::uint32_t length = best >> 16 & 0xFF, distance = std::uint16_t(~best) + 1u;
-    std::size_t from = at + late;
-    const std::uint64_t held = lane.held;
-    const auto heldLength = std::uint32_t(held >> 32 & 0xFFFF);
-    const bool isLong = length >= kLong;
-    if (isLong) {
-        length = std::max(heldLength, kLong - 1);
-        longest(data, at, places, length, distance, from);
-    }
-    length = std::min(length, lane.end - std::uint32_t(from));
-    // (With no branch on what was found, and few words written: one store goes in a cycle.)
-    const bool better = isLong ? length > heldLength : best >> 24 > std::max(worth(heldLength, std::uint32_t(held >> 48)), kWorth - 1);
-    const std::uint64_t found = from | std::uint64_t(length) << 32 | std::uint64_t(distance - 1) << 48, chosen = better ? found : held;
-    const bool wait = better && (isLong ? length < kPatience : !held), out = chosen && !wait;
-    const std::uint64_t sequence = chosen - lane.written;
-    std::memcpy(lane.next, &sequence, 8);
-    lane.next += out;
-    const std::uint32_t end = std::uint32_t(chosen) + std::uint32_t(chosen >> 32 & 0xFFFF);
-    lane.at = out ? end : wait ? std::uint32_t(from) + 1 : std::uint32_t(at) + 2;
-    lane.written = out ? end : lane.written;
-    lane.held = wait ? found : 0;
+    const auto* const places = reinterpret_cast<const std::uint16_t*>(before + part.at);
+    const std::uint32_t best = search(data, part.at, places);
+    const bool some = best >> 24 >= worth;
+    // (Where nothing is found for long, it looks at fewer places.)
+    const std::uint32_t on = part.at + std::uint32_t(kLooks) + (part.at - part.done >> 5);
+    Match m = {part.at + 3 - (best >> 22 & 3), std::uint16_t(best >> 16 & 63), std::uint16_t(~best)};
+    if (m.length == kLong) [[unlikely]]
+        m = longest(data, part.at, places, m);
+    m.length = std::uint16_t(std::min<std::uint32_t>(m.length, part.end - m.at));
+    std::memcpy(part.next, &m, sizeof m);
+    // (A short one that begins at the last of the places waits for a look at those after it.)
+    const bool wait = some & (m.at - part.at == kLooks - 1) & (m.length < 16);
+    part.next += some & !wait;
+    part.done = pick(some & !wait, m.at + m.length, part.done);
+    part.at = pick(some, pick(wait, m.at, m.at + m.length), on);
 }
 
-/// Counts the symbols of a lane. (A match may begin earlier than it was found: its first bytes had other places in the table.)
-void countSymbols(const std::uint8_t* data, const Lane& lane, Counts& counts) noexcept
+/// Makes the sequences of a group from what was found in its parts, and puts its literals after each other.
+void gather(const std::uint8_t* data, std::uint32_t done, std::uint32_t end, const Part* part, const Part* partEnd, Group& g, Sequence*& toRef, std::uint8_t*& litsRef) noexcept
 {
-    const std::uint8_t* p = data + lane.begin;
-    for (Sequence* s = lane.first; s != lane.next; ++s) {
-        const std::uint8_t* e = p + s->run;
-        const std::ptrdiff_t distance = s->away + std::ptrdiff_t(1);
-        while (s->run && e - data > distance && e[-1] == e[-1 - distance] && s->length < kMaxMatch) {
-            --e;
-            --s->run;
-            ++s->length;
+    Counts& counts = g.counts;
+    std::memset(&counts, 0, sizeof counts);
+    g.sequences = toRef;
+    g.literals = litsRef;
+    Sequence* to = toRef;
+    std::uint8_t* lits = litsRef;
+    g.size = end - done;
+    const auto literals = [&](std::uint32_t run) __attribute__((always_inline)) {
+        std::memcpy(lits, data + done, 16);
+        if (run > 16) [[unlikely]]
+            std::memcpy(lits + 16, data + done + 16, run - 16);
+        lits += run;
+    };
+    for (; part != partEnd; ++part) {
+        for (const Match* m = part->first; m != part->next; ++m) {
+            std::uint32_t at = m->at, length = m->length;
+            const std::uint32_t away = m->away;
+            // A match that goes on in the next part.
+            if (m == part->first && at == done && to != g.sequences && to[-1].away == away && to[-1].length + length <= kMaxMatch) {
+                --to;
+                --counts.lit[257 + to->lengthSlot];
+                --counts.dist[to->distSlot];
+                at -= to->length;
+                length += to->length;
+                done = at - to->run;
+                lits -= to->run;
+            }
+            // (It may begin earlier than it was found: its first bytes had other places in the table.)
+            const std::uint64_t differ = load64(data + at - 8) ^ load64(data + at - 9 - away);
+            const std::uint32_t earlier = std::min({std::uint32_t(differ ? std::countl_zero(differ) / 8 : 8), at - done, kMaxMatch - length, at - away - 1});
+            at -= earlier;
+            length += earlier;
+            const std::uint32_t run = at - done;
+            literals(run);
+            const std::uint8_t lengthSlot = kLengthSlot[length], far = std::uint8_t(distSlot(away));
+            ++counts.lit[257 + lengthSlot];
+            ++counts.dist[far];
+            *to++ = {std::uint16_t(run), std::uint16_t(length), std::uint16_t(away), lengthSlot, far};
+            done = at + length;
         }
-        for (; p != e; ++p)
-            ++counts.lit[*p];
-        ++counts.lit[257 + kLengthSlot[s->length]];
-        ++counts.dist[distSlot(s->away)];
-        p += s->length;
     }
-    for (const std::uint8_t* const e = data + lane.end; p != e; ++p)
+    literals(end - done);
+    *to++ = {std::uint16_t(end - done), 0, 0, 0, 0};
+    for (const std::uint8_t* p = g.literals; p != lits; ++p)
         ++counts.lit[*p];
+    toRef = to;
+    litsRef = lits;
 }
 
-void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequence* s, Counts& counts, bool last) noexcept
+/// For each symbol, those of the distances after the others: the bits of its fixed code, and its extra bits.
+constexpr auto kSizes = [] {
+    struct
+    {
+        std::uint8_t fixed[320], extra[320];
+    } t{};
+    for (unsigned k = 0; k < 288; ++k) {
+        t.fixed[k] = std::uint8_t(fixedLength(k));
+        t.extra[k] = k > kEnd && k < kLitLenSymbols ? kLengthExtra[k - kEnd - 1] : 0;
+    }
+    for (unsigned k = 0; k < 32; ++k) {
+        t.fixed[288 + k] = 5;
+        t.extra[288 + k] = std::uint8_t(distExtra(k));
+    }
+    return t;
+}();
+
+/// Of 64 bytes, a bit for each that is not the same as the next one.
+std::uint64_t differ(const std::uint8_t* p) noexcept
+{
+    static constexpr std::uint8_t kBits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8x16_t bit = vld1q_u8(kBits);
+    const auto of = [&](unsigned k) { return vbicq_u8(bit, vceqq_u8(vld1q_u8(p + k), vld1q_u8(p + k + 1))); };
+    const uint8x16_t some = vpaddq_u8(vpaddq_u8(of(0), of(16)), vpaddq_u8(of(32), of(48)));
+    return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(some, some)), 0);
+}
+
+/// Writes a block: `size` bytes from `data` on, as the sequences from `s` to `sEnd` and the literals `p` make them.
+void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequence* s, const Sequence* sEnd, const std::uint8_t* p, Counts& counts, bool last) noexcept
 {
     static constexpr std::uint8_t kOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-    std::uint8_t length[288 + kDistSymbols] = {}, distLength[kDistSymbols] = {};
+    std::uint8_t length[320] = {}, *const distLength = length + 288;
     counts.lit[kEnd] = 1;
     Symbols litUsed(counts.lit, 288), distUsed(counts.dist, 32);
-    std::uint64_t extra = 0, fixed = 3, dynamic = 3;
-    for (const unsigned k : litUsed) {
-        fixed += std::uint64_t(counts.lit[k]) * fixedLength(k);
-        extra += std::uint64_t(counts.lit[k]) * (k > kEnd ? kLengthExtra[k - kEnd - 1] : 0);
-    }
-    for (const unsigned k : distUsed) {
-        fixed += std::uint64_t(counts.dist[k]) * 5;
-        extra += std::uint64_t(counts.dist[k]) * distExtra(k);
-    }
-    std::uint16_t runs[kLitLenSymbols + kDistSymbols];
-    std::uint8_t runLength[19] = {};
+    const std::uint64_t fixed = 3 + counts.of(kSizes.fixed), extra = counts.of(kSizes.extra);
+    std::uint64_t dynamic = ~std::uint64_t(0);
+    std::uint8_t runs[320], runMore[320];
+    std::uint8_t runLength[32] = {};
     std::uint32_t run[19];
-    unsigned lits = kLitLenSymbols, dists = kDistSymbols, runCount = 0, orders = 19;
+    unsigned lits = 257, dists = 1, runCount = 0, orders = 19;
     // (Less than the codes alone take: not tried.)
-    if (fixed <= kLeastCodes) {
-        dynamic = ~std::uint64_t(0);
-    } else {
+    if (fixed > kLeastCodes) {
         codeLengths(counts.lit, litUsed, 15, length);
         codeLengths(counts.dist, distUsed, 15, distLength);
-        while (lits > 257 && !length[lits - 1])
-            --lits;
-        while (dists > 1 && !distLength[dists - 1])
-            --dists;
+        lits = litUsed.names[litUsed.count - 1] + 1u;
+        dists = distUsed.count ? distUsed.names[distUsed.count - 1] + 1u : 1;
         // The lengths of both codes as runs: symbol, and its extra bits.
-        std::memcpy(length + lits, distLength, dists);
+        std::uint8_t both[320 + 16];
+        std::memcpy(both, length, 288);
+        std::memcpy(both + lits, distLength, 32);
         std::uint32_t runFreq[32] = {};
         const auto put = [&](unsigned symbol, unsigned more) {
-            runs[runCount++] = std::uint16_t(symbol | more << 8);
+            runs[runCount] = std::uint8_t(symbol);
+            runMore[runCount++] = std::uint8_t(more);
             ++runFreq[symbol];
         };
-        for (unsigned i = 0; i < lits + dists;) {
-            const unsigned v = length[i];
-            unsigned r = 1;
-            while (i + r < lits + dists && length[i + r] == v)
-                ++r;
-            i += r;
-            while (v == 0 && r >= 11) {
-                const unsigned k = std::min(r, 138u);
-                put(18, k - 11);
-                r -= k;
-            }
-            if (v == 0 && r >= 3) {
-                put(17, r - 3);
-                r = 0;
-            } else if (v && r >= 4) {
-                put(v, 0);
-                for (--r; r >= 3;) {
-                    const unsigned k = std::min(r, 6u);
-                    put(16, k - 3);
-                    r -= k;
+        const unsigned all = lits + dists;
+        unsigned begin = 0;
+        for (unsigned at = 0; at < all; at += 64) {
+            // A bit for each length that is not the same as the next one.
+            std::uint64_t ends = differ(both + at);
+            if (all - at <= 64)
+                ends = (ends & ((std::uint64_t(2) << (all - at - 1)) - 1)) | std::uint64_t(1) << (all - at - 1);
+            for (; ends; ends &= ends - 1) {
+                const unsigned end = at + unsigned(std::countr_zero(ends)) + 1, v = both[begin];
+                unsigned r = end - begin;
+                begin = end;
+                if (r >= 3) {
+                    while (v == 0 && r >= 11) {
+                        const unsigned k = std::min(r, 138u);
+                        put(18, k - 11);
+                        r -= k;
+                    }
+                    if (v == 0 && r >= 3) {
+                        put(17, r - 3);
+                        r = 0;
+                    } else if (v && r >= 4) {
+                        put(v, 0);
+                        for (--r; r >= 3;) {
+                            const unsigned k = std::min(r, 6u);
+                            put(16, k - 3);
+                            r -= k;
+                        }
+                    }
                 }
+                for (; r; --r)
+                    put(v, 0);
             }
-            for (; r; --r)
-                put(v, 0);
         }
         Symbols runUsed(runFreq, 32);
         codeLengths(runFreq, runUsed, 7, runLength);
         codesOf(runLength, runUsed, run);
         while (orders > 4 && !runLength[kOrder[orders - 1]])
             --orders;
-        dynamic += 14 + 3 * orders;
+        dynamic = 3 + 14 + 3 * orders + counts.of(length) + runFreq[16] * 2 + runFreq[17] * 3 + runFreq[18] * 7;
         for (const unsigned k : runUsed)
-            dynamic += std::uint64_t(runFreq[k]) * (runLength[k] + (k == 16 ? 2 : k == 17 ? 3 : k == 18 ? 7 : 0));
-        for (const unsigned k : litUsed)
-            dynamic += std::uint64_t(counts.lit[k]) * length[k];
-        for (const unsigned k : distUsed)
-            dynamic += std::uint64_t(counts.dist[k]) * distLength[k];
+            dynamic += std::uint64_t(runFreq[k]) * runLength[k];
     }
     // (In blocks of less than 64 KB: the data may be as many bytes, one more than a block has room for.)
     if (size * 8 + 80 <= std::min(dynamic, fixed) + extra) {
@@ -556,10 +671,11 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
         }
         bits.flush();
         for (unsigned i = 0; i < runCount; ++i) {
-            const unsigned k = runs[i] & 0xFF;
-            bits.code(run[k]);
-            bits.add(runs[i] >> 8, k == 16 ? 2 : k == 17 ? 3 : k == 18 ? 7 : 0);
-            bits.flush();
+            static constexpr std::uint8_t kMore[19] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7};
+            bits.code(run[runs[i]]);
+            bits.add(runMore[i], kMore[runs[i]]);
+            if (i % 4 == 3)
+                bits.flush();
         }
         codesOf(length, litUsed, litCode);
         codesOf(distLength, distUsed, distCode);
@@ -568,7 +684,7 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
     }
 
     Bits b = bits;
-    for (const std::uint8_t* p = data;; ++s) {
+    for (; s != sEnd; ++s) {
         const Sequence q = *s;
         const std::uint8_t* const stop = p + q.run;
         b.flush();
@@ -581,134 +697,208 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
         }
         // (The last ones, up to three, with no branch on how many: one that is not there has no bits.)
         const auto left = unsigned(stop - p);
-        const std::uint32_t x = left > 0 ? lit[p[0]] : 0, y = left > 1 ? lit[p[1]] : 0, z = left > 2 ? lit[p[2]] : 0;
-        b.code(x);
-        b.code(y);
-        b.code(z);
+        Joined run;
+        run.code(pick(left > 0, lit[p[0]], 0));
+        run.code(pick(left > 1, lit[p[1]], 0));
+        run.code(pick(left > 2, lit[p[2]], 0));
+        b.add(run.bits, run.count);
         b.flush();
-        if (!q.length)
-            break;
-        p = stop + q.length;
-        const unsigned slot = kLengthSlot[q.length], far = distSlot(q.away);
-        b.code(lit[257 + slot]);
-        b.add(q.length - kLengthBase[slot], kLengthExtra[slot]);
-        b.code(dist[far]);
-        b.add(q.away - distBase(far), distExtra(far));
+        p = stop;
+        if (!q.length) [[unlikely]]
+            continue;
+        Joined match;
+        match.code(lit[257 + q.lengthSlot]);
+        match.add(q.length - kLengthBase[q.lengthSlot], kLengthExtra[q.lengthSlot]);
+        match.code(dist[q.distSlot]);
+        match.add(q.away & ~(~0u << distExtra(q.distSlot)), distExtra(q.distSlot));
+        b.add(match.bits, match.count);
     }
+    b.flush();
     b.code(lit[kEnd]);
     b.flush();
     bits = b;
 }
 
-std::size_t Deflater::run(const std::uint8_t* given, std::size_t size) noexcept
+/// Puts the places of `size` bytes from `from` on into the rows.
+void Deflater::enter(std::size_t from, std::size_t size) noexcept
 {
-    std::memcpy(data, given, size);
-    std::memset(data + size, 0, sizeof(this->data) - kDeflateMost);
-    const unsigned rowBits = std::min(kMostRowBits, unsigned(std::bit_width(size)));
-    std::memset(rows[0], 0, sizeof(std::uint32_t) << rowBits);
-    std::memset(rows[1], 0, sizeof(std::uint32_t) << rowBits);
-    hashAll(data, hashes, longs, size, rowBits);
-    std::memset(hashes + size, 0, 6);
-    std::memset(longs + size, 0, 6);  // (the places are taken by fours)
-    // Four at a time: a store takes a cycle whatever its size, so the fewer the better. That is also why only every other
-    // place goes into the table of sixteen bytes.
-    for (std::uint64_t i = 0; i < size; i += 4) {
-        std::uint64_t h, l;
-        std::memcpy(&h, hashes + i, 8);
-        std::memcpy(&l, longs + i, 8);
-        const auto last = [&](unsigned k) {
-            std::uint32_t& row = rows[0][h >> 16 * k & 0xFFFF];
-            const std::uint32_t was = row;
-            row = std::uint32_t(was << 16 | (i + k));
-            return was;
-        };
-        const std::uint64_t a = last(0), b = last(1), c = last(2), d = last(3);
-        std::uint32_t& one = rows[1][l & 0xFFFF];
-        const std::uint64_t e = one, f = rows[1][l >> 16 & 0xFFFF];
-        one = std::uint32_t(e << 16 | i);
-        std::uint32_t& two = rows[1][l >> 32 & 0xFFFF];
-        const std::uint64_t g = two, m = rows[1][l >> 48];
-        two = std::uint32_t(g << 16 | (i + 2));
-        const uint64x2_t x{a | e << 32, b | f << 32}, y{c | g << 32, d | m << 32};
-        vst1q_u64(before + i, x);
-        vst1q_u64(before + i + 2, y);
+    alignas(64) std::uint16_t hashes[kAtOnce + 64], longs[kAtOnce + 16];
+    for (const std::size_t end = from + size; from < end; from += kAtOnce) {
+        const std::size_t n = std::min(end - from, kAtOnce);
+        hashAll(copy + kBefore + from, hashes, longs, n, rowBits);
+        std::memset(hashes + n, 0, 6);
+        std::memset(longs + n, 0, 6);  // (the places are taken by fours)
+        // Few stores, and none of two bytes, which takes longer. That is also why only every other place goes into the table of ten.
+        for (std::size_t i = 0; i < n; i += 4) {
+            const std::uint64_t h = load64(reinterpret_cast<const std::uint8_t*>(hashes + i)), l = load64(reinterpret_cast<const std::uint8_t*>(longs + i));
+            const auto last = [&](unsigned k) { return std::uint64_t(std::exchange(rows[0][h >> 16 * k & 0xFFFF], std::uint32_t(from + i + k))); };
+            const auto lastLong = [&](unsigned k) { return std::uint64_t(std::exchange(rows[1][l >> 16 * k & 0xFFFF], std::uint32_t(from + i + k))); };
+            const std::uint64_t a = last(0), b = last(1), c = last(2), d = last(3), e = lastLong(0), g = lastLong(2);
+            const std::uint64_t two[2] = {a | e << 16 | b << 32 | std::uint64_t(rows[1][l >> 16 & 0xFFFF]) << 48,
+                                          c | g << 16 | d << 32 | std::uint64_t(rows[1][l >> 48]) << 48};
+            std::memcpy(before + from + i, two, 16);
+        }
     }
+}
 
-    const std::size_t lanes = size < kOneLane ? 1 : kLanes, part = size / lanes;
-    for (std::size_t k = 0; k < lanes; ++k) {
-        const auto begin = std::uint32_t(part * k), end = std::uint32_t(k + 1 == lanes ? size : begin + part);
-        lane[k] = {begin, begin, found[k], 0, begin, end - std::uint32_t(kTail), end, found[k]};
-        counts[k] = {};
+/// The last places of a round, as many as a match can reach, become the first ones of the next round: they move down by so many.
+void Deflater::slide(std::size_t by) noexcept
+{
+    std::memmove(copy + kBefore, copy + kBefore + by, kWindow);
+    const uint32x4_t less = vdupq_n_u32(std::uint32_t(by));
+    for (auto& table : rows)
+        for (std::size_t i = 0; i < std::size_t(1) << rowBits; i += 4)
+            vst1q_u32(table + i, vqsubq_u32(vld1q_u32(table + i), less));
+}
+
+/// Makes the sequences of `size` bytes from `from` on, which are in the rows. `last`: there is no other round.
+void Deflater::round(std::size_t from, std::size_t size, bool last) noexcept
+{
+    const std::uint8_t* const data = copy + kBefore;
+    const std::uint32_t least = worth;
+    const std::size_t count = (size + kGroup - 1) / kGroup;
+    const std::size_t each = size < 128 ? 1 : kParts, parts = count * each, room = std::size(found) / parts;
+    const auto partAt = [&](std::size_t k) { return std::uint32_t(from + (k == parts ? size : size / parts * k)); };
+    Part part[kMostParts];
+    for (std::size_t k = 0; k < parts; ++k)
+        part[k] = {partAt(k), std::max(partAt(k + 1), std::uint32_t(kTail)) - std::uint32_t(kTail), partAt(k + 1), partAt(k), found + k * room, found + k * room};
+    // (The processor searches in one part while it waits for another. One that is done gives its place to the next one.)
+    if (parts > 1) {
+        unsigned which[4] = {0, 1, 2, 3}, next = 4;
+        Part a = part[0], b = part[1], c = part[2], d = part[3];
+        const auto goesOn = [&](Part& p, unsigned& k) __attribute__((always_inline)) {
+            step(data, before, least, p);
+            if (p.at < p.stop) [[likely]]
+                return true;
+            part[k] = p;
+            if (next == parts)
+                return false;
+            k = next++;
+            p = part[k];
+            return true;
+        };
+        while (goesOn(a, which[0]) && goesOn(b, which[1]) && goesOn(c, which[2]) && goesOn(d, which[3])) {
+        }
+        part[which[0]] = a;
+        part[which[1]] = b;
+        part[which[2]] = c;
+        part[which[3]] = d;
     }
-    // (The processor searches for one while it waits for another.)
-    if (lanes == kLanes)
-        while (lane[0].at < lane[0].stop && lane[1].at < lane[1].stop && lane[2].at < lane[2].stop && lane[3].at < lane[3].stop)
-            for (Lane& l : lane)
-                step(data, before, l);
     for (bool more = true; more;) {
         more = false;
-        for (std::size_t k = 0; k < lanes; ++k)
-            if (lane[k].at < lane[k].stop) {
-                step(data, before, lane[k]);
+        for (std::size_t k = 0; k < parts; ++k)
+            if (part[k].at < part[k].stop) {
+                step(data, before, least, part[k]);
                 more = true;
             }
     }
-    for (std::size_t k = 0; k < lanes; ++k) {
-        if (const std::uint64_t held = lane[k].held) {
-            const std::uint64_t sequence = held - lane[k].written;
-            std::memcpy(lane[k].next++, &sequence, 8);
-            lane[k].written = std::uint32_t(held) + std::uint32_t(held >> 32 & 0xFFFF);
-        }
-        countSymbols(data, lane[k], counts[k]);
+    for (std::size_t k = 0; k < parts; k += each)
+        gather(data, partAt(k), partAt(k + each), part + k, part + k + each, groups[groupCount++], to, lits);
+    if (last)
+        return;
+    float bits = 0, literals = 0;
+    for (std::size_t k = groupCount - count; k < groupCount; ++k) {
+        const auto [b, n] = groups[k].counts.literals();
+        bits += b;
+        literals += n;
     }
+    if (literals >= 64)
+        worth = std::uint32_t(std::clamp(kWorth + kWorthLess * (kLiteral - bits / literals), float(kWorth), float(kMostWorth)));
+}
 
-    // The blocks: a lane goes into that of the one before it when a code for both takes no more than two would.
-    Bits bits{out};
-    for (std::size_t k = 0; k < lanes;) {
-        const std::size_t first = k;
-        Counts& all = counts[first];
-        float cost = lanes == 1 ? 0 : all.bits();
-        Sequence* to = sequences;
-        std::uint32_t run = 0;  // the literals that no sequence has yet
-        do {
-            for (const Sequence* s = lane[k].first; s != lane[k].next; ++s) {
-                *to = *s;
-                to++->run += std::exchange(run, 0);
-            }
-            run += std::uint32_t(lane[k].end - lane[k].written);
-            if (++k == lanes)
+/// Writes the groups: one goes into the block of the one before it when a code for both takes no more than two would.
+void Deflater::blocks(Bits& bits, const std::uint8_t* data, bool last) noexcept
+{
+    for (std::size_t k = 0; k < groupCount;) {
+        Group& first = groups[k];
+        float cost = groupCount == 1 ? 0 : first.counts.bits();
+        while (++k != groupCount) {
+            Counts both = first.counts;
+            both.add(groups[k].counts);
+            const float together = both.bits();
+            if (together > cost + groups[k].counts.bits() + kBlockBits)
                 break;
-            Counts both = all;
-            both.add(counts[k]);
-            const float together = both.bits(), apart = cost + counts[k].bits() + kBlockBits;
-            if (together > apart)
-                break;
-            all = both;
+            first.counts = both;
+            first.size += groups[k].size;
             cost = together;
-        } while (true);
-        *to = {run, 0, 0};
-        block(bits, data + lane[first].begin, lane[k - 1].end - lane[first].begin, sequences, all, k == lanes);
+        }
+        const bool end = k == groupCount;
+        block(bits, data, first.size, first.sequences, end ? to : groups[k].sequences, first.literals, first.counts, end && last);
+        data += first.size;
     }
-    bits.align();
-    return std::size_t(bits.out - out);
+    to = sequences;
+    lits = literals;
+    groupCount = 0;
+}
+
+void Deflater::run(std::string_view given, std::string_view window, bool last, std::string& made)
+{
+    const auto* data = reinterpret_cast<const std::uint8_t*>(given.data());
+    std::size_t used = std::min<std::size_t>(window.size(), kWindow);
+    rowBits = std::min(kMostRowBits, unsigned(std::bit_width(given.size() + used)));
+    std::memset(rows[0], 0, sizeof(std::uint32_t) << rowBits);
+    std::memset(rows[1], 0, sizeof(std::uint32_t) << rowBits);
+    to = sequences;
+    lits = literals;
+    groupCount = 0;
+    worth = kWorth;
+    std::uint8_t* const room = copy + kBefore;
+    if (used)
+        std::memcpy(room, window.data() + window.size() - used, used);
+    Bits bits{out};
+    const std::uint8_t* from = data;  // what is not written yet
+    std::size_t entered = 0;
+    for (const std::uint8_t* const end = data + given.size();;) {
+        const std::size_t n = std::min<std::size_t>(end - data, (kRound - used) / kGroup * kGroup);
+        std::memcpy(room + used, data, n);
+        std::memset(room + used + n, 0, kMaxMatch + 64);
+        enter(entered, used + n - entered);
+        data += n;
+        const bool whole = data == end;
+        round(used, n, whole);
+        if (whole || groupCount + kWindow / kGroup > kMostGroups) {
+            blocks(bits, from, whole && last);
+            from = data;
+            if (whole && !last) {
+                // (An empty block with no code: the next part begins at a byte.)
+                bits.add(0, 3);
+                bits.align();
+                std::memcpy(bits.out, "\0\0\xff\xff", 4);
+                bits.out += 4;
+            } else if (whole) {
+                bits.align();
+            }
+            made.append(reinterpret_cast<const char*>(out), bits.out - out);
+            bits.out = out;
+        }
+        if (whole)
+            return;
+        slide(used + n - kWindow);
+        entered = used = kWindow;
+    }
 }
 
 }  // namespace
 
-std::string_view deflateSmall(const std::uint8_t* data, std::size_t size) noexcept
+bool deflate(std::string_view data, std::string_view window, bool last, std::string& out)
 {
     thread_local std::unique_ptr<Deflater> kept;
     if (!kept)
         kept.reset(new (std::nothrow) Deflater);
-    return kept ? std::string_view(reinterpret_cast<const char*>(kept->out), kept->run(data, size)) : std::string_view();
+    if (!kept)
+        return false;
+    kept->run(data, window, last, out);
+    return true;
 }
 
-std::uint32_t adler32(const std::uint8_t* data, std::size_t size) noexcept
+std::uint32_t adler32(std::string_view given, std::uint32_t initial) noexcept
 {
+    const auto* data = reinterpret_cast<const std::uint8_t*>(given.data());
+    std::size_t size = given.size();
     static constexpr std::uint8_t kWeights[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
     constexpr std::uint32_t kPrime = 65521;
     const uint8x16_t weights = vld1q_u8(kWeights);
-    std::uint32_t a = 1, b = 0;
+    std::uint32_t a = initial & 0xFFFF, b = initial >> 16;
     while (size) {
         const std::size_t part = std::min<std::size_t>(size, 5552);  // (no sum overflows in as many)
         const std::uint8_t *const end = data + part, *const whole = data + part / 16 * 16;
@@ -732,8 +922,8 @@ std::uint32_t adler32(const std::uint8_t* data, std::size_t size) noexcept
 
 namespace pechka {
 
-std::string_view deflateSmall(const std::uint8_t*, std::size_t) noexcept { return {}; }
-std::uint32_t adler32(const std::uint8_t*, std::size_t) noexcept { return 0; }
+bool deflate(std::string_view, std::string_view, bool, std::string&) { return false; }
+std::uint32_t adler32(std::string_view, std::uint32_t) noexcept { return 0; }
 
 }  // namespace pechka
 

@@ -44,7 +44,7 @@ TypeError ERR_INVALID_ARG_TYPE terminal is closed
 flags 0 0 0 0
 null null null Terminal false
 code 3
-ended [ 1, null, true ] "abc\r\n20 90\r\ngot:abc\r\n"
+ended [ 1, null, true ] "20 90\r\nabc\r\ngot:abc\r\n"
 code 7 "ready\r\n20 90\r\nwinch\r\n^Cint\r\n"
 TypeError ERR_INVALID_ARG_TYPE terminal option is only supported for Bun.spawn, not Bun.spawnSync
 true undefined true

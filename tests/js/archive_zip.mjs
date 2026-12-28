@@ -73,7 +73,7 @@ const files = { mimetype: 'application/epub+zip', 'a/b.txt': 'text '.repeat(200)
 await t('deflate', async () => '\n  ' + dump(await new A(files, { format: 'zip' }).bytes()));
 await t('store', async () => '\n  ' + dump(await new A(files, { format: 'zip', compress: 'store' }).bytes()));
 await t('zstd', async () => '\n  ' + dump(await new A(files, { format: 'zip', compress: 'zstd', level: 19 }).bytes()));
-await t('levels', async () => { const text = { a: Array.from({ length: 5000 }, (_, i) => i * i).join() }; const [low, high] = await Promise.all([1, 12].map((level) => new A(text, { format: 'zip', level }).bytes())); return low.length > high.length; });
+await t('levels', async () => { const text = { a: Array.from({ length: 9000 }, (_, i) => ["the archive", "holds", "files", "of text", "and more", "words"][i * i % 17 % 6] + (i % 7 ? " " : i % 90)).join("") }; const [low, high] = await Promise.all([1, 12].map((level) => new A(text, { format: 'zip', level }).bytes())); return low.length > high.length; });
 for (const compress of ['deflate', 'store', 'zstd']) await t('read back ' + compress, async () => { const a = new A(files, { format: 'zip', compress }); const f = await new A(await a.blob()).files(); return await list(a) + ' ' + (await f.get('a/b.txt').text() === files['a/b.txt']) + ' ' + random.equals(Buffer.from(await f.get('random.bin').bytes())); });
 await t('paths', async () => list(new A({ '/abs': '1', '../up': '1', './x/./y/../z': '1', 'w\\v': '1', './': '' }, { format: 'zip' })));
 for (const bad of [{ a: '', './a': '' }, { a: '', 'a/b': '' }, { 'a/b': '', a: '' }, { 'a/': '', a: '' }, { 'a/': 'x' }, { '..': 'x' }, { 'nul\0': 'x' }]) await t('bad paths ' + JSON.stringify(bad), () => new A(bad, { format: 'zip' }));
