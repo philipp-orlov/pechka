@@ -815,3 +815,7 @@ core, pechka takes 0.64 of the time in the first iteration and 1.15 in later one
     2.4 ms); `build` of six libraries (12.1 ms, pechka 14.6 ms), and the memory of a large bundle (154 MB, pechka 177 MB);
     `Bun.redis` (pipelined 0.31 us, pechka 0.38 us).
 18. Not measured against Bun 1.5 yet: `Bun.Image`.
+19. The namespace object of a module (`import * as ns`, `await import(...)`) is not closed. Its names come in the order in
+    which the module defines them; in Bun they are sorted (`console.log` sorts them here too).
+    `Object.getOwnPropertyDescriptor` gives a getter; in Bun it gives a writable value. A new property, `delete`,
+    `Object.defineProperty`, `Object.setPrototypeOf` and `Object.freeze` succeed; in Bun they fail.

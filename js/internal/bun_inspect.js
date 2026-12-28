@@ -265,6 +265,7 @@ class Formatter {
         const list = [];
         const symbols = Object.getOwnPropertySymbols(v);
         let keys = Object.keys(v);
+        if (isModule) keys.sort();
         if (symbols.length !== 0) {
             // A plain object's own Symbol.toStringTag is its name, and is not listed.
             const tag = proto === Object.prototype ? v[Symbol.toStringTag] : undefined;
