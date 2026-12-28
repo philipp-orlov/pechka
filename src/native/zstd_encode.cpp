@@ -397,19 +397,24 @@ Byte* writePlain(Byte* out, const Byte* p, std::size_t n, unsigned type) noexcep
     return out + size + (type == 1 ? 1 : n);
 }
 
+/// Whether all bytes come about equally often: of many 64 times 64 show it. (False for few.)
+bool isEven(const Byte* p, std::size_t n) noexcept
+{
+    if (n < kBlock / 2)
+        return false;
+    U32 some[256] = {};
+    for (std::size_t piece = 0; piece < 64; ++piece)
+        for (std::size_t i = 0; i < 64; ++i)
+            ++some[p[n / 64 * piece + i]];
+    return *std::max_element(some, some + 256) <= 36;
+}
+
 Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n, U32& cost) noexcept
 {
     if (n < 16)
         return writePlain(out, p, n, 0);
-    if (n >= kBlock / 2) {
-        // Of so many literals 64 times 64 show whether all bytes come equally often.
-        std::uint16_t some[256] = {};
-        for (std::size_t piece = 0; piece < 64; ++piece)
-            for (std::size_t i = 0; i < 64; ++i)
-                ++some[p[n / 64 * piece + i]];
-        if (*std::max_element(some, some + 256) <= 36)
-            return writePlain(out, p, n, 0);
-    }
+    if (isEven(p, n))
+        return writePlain(out, p, n, 0);
     // (Not of 16 bits: a counter that was just written comes back later then.)
     U32 h[2][256];
     std::memset(h, 0, sizeof h);
@@ -529,7 +534,7 @@ private:
     Byte copy_[kFront + kCopied + kBack];
 };
 
-/// The sequences and literals of the data from `begin` to `end`.
+/// The sequences of the data from `begin` to `end`, and the literals before the last one's match.
 void Encoder::find(U32 begin, U32 end) noexcept
 {
     Found found{run_, length_, distance_, literal_};
@@ -537,8 +542,7 @@ void Encoder::find(U32 begin, U32 end) noexcept
     for (U32 at = begin; at < end; at += kChunk)
         matches_.find(at, std::min(at + kChunk, end), end, found);
     count_ = std::size_t(found.run - run_);
-    std::memcpy(found.literal, matches_.data + matches_.done, end - matches_.done);
-    literalEnd_ = found.literal + (end - matches_.done);
+    literalEnd_ = found.literal;
 }
 
 /// The table for the codes of a kind, and what the block says of it: that it is the usual one (0), of one symbol (1) or its own (2).
@@ -708,13 +712,19 @@ void Encoder::block(U32 begin, U32 end, bool last, std::string& out)
     const U32 size = end - begin;
     const Last before = last_;
     find(begin, end);
-    const std::size_t made = std::size_t(writeSequences(writeLiterals(made_, literal_, std::size_t(literalEnd_ - literal_), matches_.literalCost)) - made_);
+    const Byte* const data = matches_.data + begin;
+    std::size_t made = size;
+    if (count_ || !isEven(data, size)) {
+        std::memcpy(literalEnd_, matches_.data + matches_.done, end - matches_.done);
+        literalEnd_ += end - matches_.done;
+        made = std::size_t(writeSequences(writeLiterals(made_, literal_, std::size_t(literalEnd_ - literal_), matches_.literalCost)) - made_);
+    }
     const bool plain = made >= size;
     const U32 head = U32(last) | (plain ? 0u : 2u) << 1 | (plain ? size : U32(made)) << 3;
     out.append(reinterpret_cast<const char*>(&head), 3);
     if (plain) {
         last_ = before;
-        out.append(reinterpret_cast<const char*>(matches_.data + begin), size);
+        out.append(reinterpret_cast<const char*>(data), size);
     } else {
         out.append(reinterpret_cast<const char*>(made_), made);
     }
