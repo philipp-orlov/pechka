@@ -55,6 +55,10 @@ const seen = (n) => { const v = view(); let bad = 0; for (let i = 0; i < n; i++)
 console.log(seen(100), seen(100000));
 const grown = (n) => { let v = view(), bad = 0; for (let i = 0; i < n; i++) { if (i % 20000 === 19999) { const before = v.length; grow(1); if (v.length !== 0 || v[4] !== undefined) bad++; v = view(); if (v.length !== before + 16384) bad++; } store(16, i); if (v[4] !== i) bad++; } return bad; };
 console.log(grown(100000), e.memory.buffer.byteLength);
+const last = e.memory.buffer.byteLength - 4;
+for (let i = 0; i < 1000; i++) store(last, i);
+console.log(view()[last / 4]);
+try { store(last + 4, 1); } catch (x) { console.log(x.constructor.name); }
 
 const asks = (n) => { let s = 0; for (let i = 0; i < n; i++) s = (s + ask(i)) | 0; return s; };
 console.log(asks(10), asks(50000));
