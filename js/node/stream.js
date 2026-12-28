@@ -162,7 +162,7 @@ internal.lazyStream = Symbol('lazyStream');
 
 function Readable(options) {
     if (options === internal.lazyStream) { EE.call(this); return; }
-    if (!(this instanceof Readable)) return new Readable(options);
+    if (new.target === undefined && !(this instanceof Readable)) return new Readable(options);
     const isDuplex = this instanceof Duplex;
     this._readableState = new ReadableState(options, this, isDuplex);
     if (options) {
@@ -1005,7 +1005,7 @@ class WritableState {
         this.corked = 0;
         this.sync = true;
         this.bufferProcessing = false;
-        this.onwrite = onwrite.bind(undefined, stream);
+        this.onwrite = onwriteOf(stream);
         this.writecb = null;
         this.writelen = 0;
         this.afterWriteTickInfo = null;
@@ -1026,11 +1026,12 @@ class WritableState {
     }
 }
 const kOnFinished = Symbol('kOnFinished');
+const onwriteOf = (stream) => (er) => onwrite(stream, er);
 
 function Writable(options) {
     if (options === internal.lazyStream) { EE.call(this); return; }
     const isDuplex = this instanceof Duplex;
-    if (!isDuplex && !(this instanceof Writable)) return new Writable(options);
+    if (new.target === undefined && !isDuplex && !(this instanceof Writable)) return new Writable(options);
     this._writableState = new WritableState(options, this, isDuplex);
     if (options) {
         if (typeof options.write === 'function') this._write = options.write;
@@ -1380,7 +1381,7 @@ Object.defineProperties(Writable.prototype, writableProps);
 
 // ---- Duplex ----
 function Duplex(options) {
-    if (!(this instanceof Duplex)) return new Duplex(options);
+    if (new.target === undefined && !(this instanceof Duplex)) return new Duplex(options);
     Readable.call(this, options);
     this._writableState = new WritableState(options, this, true);
     if (options) {
@@ -1436,7 +1437,7 @@ Duplex.from = function from(body) {
 // ---- Transform and PassThrough ----
 const kCallback = Symbol('kCallback');
 function Transform(options) {
-    if (!(this instanceof Transform)) return new Transform(options);
+    if (new.target === undefined && !(this instanceof Transform)) return new Transform(options);
     const readableHighWaterMark = options ? getHighWaterMark(options, 'readableHighWaterMark', options.readableObjectMode || options.objectMode) : null;
     if (readableHighWaterMark === 0) {
         options = Object.assign({}, options, { highWaterMark: null, readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark || 0 });
@@ -1494,7 +1495,7 @@ Transform.prototype._read = function () {
 };
 
 function PassThrough(options) {
-    if (!(this instanceof PassThrough)) return new PassThrough(options);
+    if (new.target === undefined && !(this instanceof PassThrough)) return new PassThrough(options);
     Transform.call(this, options);
 }
 Object.setPrototypeOf(PassThrough.prototype, Transform.prototype);

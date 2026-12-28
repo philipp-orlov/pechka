@@ -51,6 +51,9 @@
 #include "hash/digests.hpp"
 #include "hash/md5.hpp"
 #else
+#include "pkey_own.hpp"
+#include "text_codec.hpp"
+
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/dh.h>
@@ -95,9 +98,10 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 
 struct Key
 {
-    EVP_PKEY* pkey = nullptr;
+    std::shared_ptr<keys::Material> m;  // one for both keys of a pair
     bool priv = false;
-    ~Key() { EVP_PKEY_free(pkey); }
+    /// OpenSSL's object, or null when OpenSSL refuses the key's numbers.
+    EVP_PKEY* pkey() const { return m->evp(); }
 };
 struct Cert
 {
@@ -111,14 +115,36 @@ const void* certKey() { return &kCertKey; }
 void freeKey(void* p) { delete static_cast<Key*>(p); }
 void freeCert(void* p) { delete static_cast<Cert*>(p); }
 
+Value keyValue(script::Context& ctx, std::shared_ptr<keys::Material> m, bool priv)
+{
+    return m ? ctx.native(keyKey(), new Key{std::move(m), priv}, freeKey) : Value::null();
+}
 Value keyValue(script::Context& ctx, EVP_PKEY* pkey, bool priv)
 {
     if (!pkey)
         return Value::null();
-    auto* k = new Key();
-    k->pkey = pkey;
-    k->priv = priv;
-    return ctx.native(keyKey(), k, freeKey);
+    auto m = std::make_shared<keys::Material>();
+    m->pkey = pkey;
+    return keyValue(ctx, std::move(m), priv);
+}
+/// A key of these numbers; null when they are no key.
+std::shared_ptr<keys::Material> materialOf(keys::Numbers&& numbers)
+{
+    auto m = std::make_shared<keys::Material>();
+    m->numbers = std::move(numbers);
+    if (m->numbers.type == EVP_PKEY_EC && !m->settleCurve())
+        return nullptr;
+    if (m->numbers.type != EVP_PKEY_RSA || m->numbers.v[2].empty())
+        return m;
+    // OpenSSL prepares a private RSA key at its first use, for a third of what a signature takes. A program that signs with
+    // the text of its key gets the key that it had before, while that one lives.
+    static thread_local std::weak_ptr<keys::Material> last[4];
+    static thread_local unsigned next = 0;
+    for (const auto& weak : last)
+        if (auto old = weak.lock(); old && std::equal(old->numbers.v, old->numbers.v + 8, m->numbers.v))
+            return old;
+    last[next++ % 4] = m;
+    return m;
 }
 Key* keyOf(CallInfo& ci, int index)
 {
@@ -200,9 +226,9 @@ int passphraseCallback(char* buf, int size, int, void* u)
     return n;
 }
 
-const char* typeName(const EVP_PKEY* pkey)
+const char* typeName(int type)
 {
-    switch (EVP_PKEY_get_base_id(pkey)) {
+    switch (type) {
     case EVP_PKEY_RSA: return "rsa";
     case EVP_PKEY_RSA_PSS: return "rsa-pss";
     case EVP_PKEY_EC: return "ec";
@@ -239,9 +265,15 @@ struct GenerateJob
     int bits = 0, qbits = 0;
     std::vector<unsigned char> exponent;
     EVP_PKEY* pkey = nullptr;
+    std::shared_ptr<keys::Material> made;  // or `pkey`
 
+    Value value(script::Context& ctx) { return made ? keyValue(ctx, std::move(made), true) : keyValue(ctx, pkey, true); }
     void run()
     {
+        if (const keys::Curve* const known = type == "ec" ? keys::curveOf(OBJ_sn2nid(curve.c_str())) : nullptr) {
+            made = keys::generate(*known);
+            return;
+        }
         const char* name = type == "rsa" ? "RSA" : type == "rsa-pss" ? "RSA-PSS" : type == "ec" ? "EC" : type == "ed25519" ? "ED25519"
                          : type == "x25519" ? "X25519" : type == "ed448" ? "ED448" : type == "x448" ? "X448" : type == "dsa" ? "DSA"
                          : type == "dh" ? "DH" : nullptr;
@@ -331,16 +363,98 @@ bool p1363ToDer(const unsigned char* raw, std::size_t len, std::size_t size, std
     return n > 0;
 }
 /// The bytes of one number of a key's signature: the order of the curve, or q of DSA.
-std::size_t signaturePart(EVP_PKEY* pkey)
+std::size_t signaturePart(const Key* k)
 {
-    if (EVP_PKEY_get_base_id(pkey) == EVP_PKEY_DSA) {
+    if (k->m->type() == EVP_PKEY_DSA) {
         BIGNUM* q = nullptr;
-        EVP_PKEY_get_bn_param(pkey, OSSL_PKEY_PARAM_FFC_Q, &q);
+        EVP_PKEY_get_bn_param(k->pkey(), OSSL_PKEY_PARAM_FFC_Q, &q);
         const std::size_t n = q ? std::size_t(BN_num_bytes(q)) : 0;
         BN_free(q);
         return n;
     }
-    return std::size_t(EVP_PKEY_get_bits(pkey) + 7) / 8;
+    return std::size_t(k->m->bits() + 7) / 8;
+}
+
+/// A key of `kCurves` or of RSA from its numbers, as `fromParams` gets them: null when they are no key, undefined when OpenSSL
+/// has to make it.
+Value keyOfParams(script::Context& ctx, const std::string& type, const Value& o)
+{
+    keys::Numbers numbers;
+    const auto put = [&](int i, const char* name) {
+        const Bytes b(o.get(name));
+        const unsigned char *from = b.data, *const end = b.data + b.size;
+        while (from != end && !*from)
+            ++from;
+        numbers.v[i].assign(reinterpret_cast<const char*>(from), std::size_t(end - from));
+        return from != end;
+    };
+    if (type == "rsa") {
+        numbers.type = EVP_PKEY_RSA;
+        const bool priv = put(2, "d");
+        if (!put(0, "n") || !put(1, "e") || (priv && !(put(3, "p") && put(4, "q") && put(5, "dp") && put(6, "dq") && put(7, "qi"))))
+            return Value::undefined();
+        return keyValue(ctx, materialOf(std::move(numbers)), priv);
+    }
+    numbers.curve = type == "ec" ? keys::curveOf(OBJ_sn2nid(o.get("curve").toString().c_str())) : nullptr;
+    if (!numbers.curve)
+        return Value::undefined();
+    numbers.type = EVP_PKEY_EC;
+    const std::size_t size = std::size_t(numbers.curve->size);
+    const EC_GROUP* const group = numbers.curve->group();
+    const Bytes pub(o.get("pub"));
+    const bool priv = put(1, "d");
+    EC_POINT* own = nullptr;
+    if (priv) {
+        // A private number out of the curve's range, or one that does not give the public point, is refused.
+        BIGNUM* const d = BN_bin2bn(reinterpret_cast<const unsigned char*>(numbers.v[1].data()), int(numbers.v[1].size()), nullptr);
+        own = EC_POINT_new(group);
+        const bool ok = numbers.v[1].size() <= size && BN_cmp(d, EC_GROUP_get0_order(group)) < 0 && EC_POINT_mul(group, own, d, nullptr, nullptr, nullptr) == 1;
+        BN_clear_free(d);
+        if (!ok) {
+            EC_POINT_free(own);
+            return Value::null();
+        }
+        numbers.v[1].insert(0, size - numbers.v[1].size(), '\0');
+    }
+    if (!pub.given && own) {
+        numbers.v[0].resize(1 + size * 2);
+        EC_POINT_point2oct(group, own, POINT_CONVERSION_UNCOMPRESSED, reinterpret_cast<unsigned char*>(numbers.v[0].data()), numbers.v[0].size(), nullptr);
+    } else if (pub.size == 1 + size * 2 && pub.data[0] == 4) {
+        numbers.v[0].assign(reinterpret_cast<const char*>(pub.data), pub.size);
+    } else {
+        EC_POINT_free(own);
+        return Value::undefined();
+    }
+    auto m = materialOf(std::move(numbers));
+    const bool same = m && (!own || EC_POINT_cmp(group, own, EC_KEY_get0_public_key(m->ec), nullptr) == 0);
+    EC_POINT_free(own);
+    return same ? keyValue(ctx, std::move(m), priv) : Value::null();
+}
+/// What a key of `kCurves` signs: the digest of the data. No size: another key, or a digest that OpenSSL has to find or refuse.
+struct CurveDigest
+{
+    unsigned char bytes[EVP_MAX_MD_SIZE];
+    unsigned size = 0;
+    CurveDigest(const Key* k, const Value& name, const Bytes& data)
+    {
+        const EVP_MD* const md = k->m->ec && name.isString() ? EVP_get_digestbyname(name.toString().c_str()) : nullptr;
+        if (md && EVP_Digest(data.data, data.size, bytes, &size, md, nullptr) != 1)
+            size = 0;
+    }
+};
+/// A key's DER as PEM.
+Value pemValue(script::Context& ctx, int form, const std::string& der)
+{
+    static constexpr const char* labels[] = {"", "", "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "PUBLIC KEY", "RSA PUBLIC KEY"};
+    std::string text((der.size() + 2) / 3 * 4, '\0'), out = std::string("-----BEGIN ") + labels[form] + "-----\n";
+    encodeBase64Into(der, false, reinterpret_cast<std::uint8_t*>(text.data()));
+    for (std::size_t at = 0; at < text.size(); at += 64)
+        out.append(text, at, 64) += '\n';
+    out.append("-----END ").append(labels[form]) += "-----\n";
+    Value v = ctx.str(out);
+    OPENSSL_cleanse(text.data(), text.size());
+    OPENSSL_cleanse(out.data(), out.size());
+    return v;
 }
 
 /// The sign or verify context of a key with the padding of RSA set.
@@ -353,9 +467,9 @@ bool signInit(EVP_MD_CTX* m, Key* k, const Value& digest, int padding, const Val
             return false;
     }
     EVP_PKEY_CTX* pc = nullptr;
-    if ((verify ? EVP_DigestVerifyInit(m, &pc, md, nullptr, k->pkey) : EVP_DigestSignInit(m, &pc, md, nullptr, k->pkey)) != 1)
+    if ((verify ? EVP_DigestVerifyInit(m, &pc, md, nullptr, k->pkey()) : EVP_DigestSignInit(m, &pc, md, nullptr, k->pkey())) != 1)
         return false;
-    const int base = EVP_PKEY_get_base_id(k->pkey);
+    const int base = k->m->type();
     if (base != EVP_PKEY_RSA && base != EVP_PKEY_RSA_PSS)
         return true;
     if (padding && EVP_PKEY_CTX_set_rsa_padding(pc, padding) != 1)
@@ -437,6 +551,24 @@ void installPkeyNatives(Runtime& rt, Value& native)
         const int kind = ci.arg(1).toInt();
         Passphrase pw{&pass};
         ERR_clear_error();
+        const bool priv = kind == 0 || kind == 2 || kind == 3 || kind == 4;
+        {
+            keys::Numbers numbers;
+            std::string der;
+            keys::Text in(reinterpret_cast<const char*>(data.data), data.size), label;
+            int form = kind;
+            if (kind <= 1) {
+                form = !keys::unpem(in, label, der) ? 0 : label == "PRIVATE KEY" ? keys::Pkcs8 : label == "RSA PRIVATE KEY" ? keys::Pkcs1Private
+                     : label == "EC PRIVATE KEY" ? keys::Sec1 : label == "PUBLIC KEY" ? keys::Spki : label == "RSA PUBLIC KEY" ? keys::Pkcs1Public : 0;
+                in = der;
+            }
+            const bool ok = form && priv == (form <= keys::Sec1) && keys::read(in, form, numbers);
+            OPENSSL_cleanse(der.data(), der.size());
+            if (ok)
+                if (auto m = materialOf(std::move(numbers)))
+                    return keyValue(ctx, std::move(m), priv);
+            ERR_clear_error();
+        }
         EVP_PKEY* pkey = nullptr;
         const unsigned char* p = data.data;
         if (kind == 0) {
@@ -485,7 +617,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
         }
         if (!pkey && pw.missing)
             return Value(false);
-        return keyValue(ctx, pkey, kind == 0 || kind == 2 || kind == 3 || kind == 4);
+        return keyValue(ctx, pkey, priv);
     }, 3);
 
     def(ctx, n, "export", [&ctx](CallInfo& ci) -> Value {
@@ -501,31 +633,41 @@ void installPkeyNatives(Runtime& rt, Value& native)
         }
         if (kind >= 4 && !k->priv)
             return Value::null();
+        if (const keys::Numbers* const numbers = enc ? nullptr : k->m->known()) {
+            const int form = kind <= 1 ? keys::Spki : kind <= 3 ? keys::Pkcs1Public : kind <= 5 ? keys::Pkcs8
+                           : numbers->type == EVP_PKEY_RSA ? keys::Pkcs1Private : numbers->type == EVP_PKEY_EC ? keys::Sec1 : 0;
+            if (form && (form != keys::Pkcs1Public || numbers->type == EVP_PKEY_RSA)) {
+                std::string der = keys::write(*numbers, form);
+                Value out = kind & 1 ? pemValue(ctx, form, der) : bytesValue(ctx, reinterpret_cast<const unsigned char*>(der.data()), der.size());
+                OPENSSL_cleanse(der.data(), der.size());
+                return out;
+            }
+        }
         char* pw = const_cast<char*>(reinterpret_cast<const char*>(pass.data));
         BIO* bio = BIO_new(BIO_s_mem());
         int ok = 0;
         if (kind == 0) {
-            ok = i2d_PUBKEY_bio(bio, k->pkey);
+            ok = i2d_PUBKEY_bio(bio, k->pkey());
         } else if (kind == 1) {
-            ok = PEM_write_bio_PUBKEY(bio, k->pkey);
+            ok = PEM_write_bio_PUBKEY(bio, k->pkey());
         } else if (kind == 2 || kind == 3) {
             unsigned char* der = nullptr;
-            const int len = i2d_PublicKey(k->pkey, &der);
+            const int len = i2d_PublicKey(k->pkey(), &der);
             if (len > 0)
                 ok = kind == 2 ? BIO_write(bio, der, len) == len : PEM_write_bio(bio, "RSA PUBLIC KEY", "", der, len) > 0;
             OPENSSL_free(der);
         } else if (kind == 4) {
-            ok = i2d_PKCS8PrivateKey_bio(bio, k->pkey, enc, pw, int(pass.size), nullptr, nullptr);
+            ok = i2d_PKCS8PrivateKey_bio(bio, k->pkey(), enc, pw, int(pass.size), nullptr, nullptr);
         } else if (kind == 5) {
-            ok = PEM_write_bio_PKCS8PrivateKey(bio, k->pkey, enc, pw, int(pass.size), nullptr, nullptr);
+            ok = PEM_write_bio_PKCS8PrivateKey(bio, k->pkey(), enc, pw, int(pass.size), nullptr, nullptr);
         } else if (kind == 6) {
             unsigned char* der = nullptr;
-            const int len = i2d_PrivateKey(k->pkey, &der);
+            const int len = i2d_PrivateKey(k->pkey(), &der);
             if (len > 0)
                 ok = BIO_write(bio, der, len) == len;
             OPENSSL_free(der);
         } else if (kind == 7) {
-            ok = PEM_write_bio_PrivateKey_traditional(bio, k->pkey, enc, reinterpret_cast<const unsigned char*>(pw), int(pass.size), nullptr, nullptr);
+            ok = PEM_write_bio_PrivateKey_traditional(bio, k->pkey(), enc, reinterpret_cast<const unsigned char*>(pw), int(pass.size), nullptr, nullptr);
         }
         if (ok != 1) {
             BIO_free(bio);
@@ -537,12 +679,15 @@ void installPkeyNatives(Runtime& rt, Value& native)
     def(ctx, n, "info", [&ctx](CallInfo& ci) -> Value {
         Key* k = keyOf(ci, 0);
         Value o = ctx.object();
-        o.set("type", ctx.str(typeName(k->pkey)));
+        o.set("type", ctx.str(typeName(k->m->type())));
         o.set("priv", Value(k->priv));
-        o.set("bits", Value(std::int32_t(EVP_PKEY_get_bits(k->pkey))));
+        o.set("bits", Value(std::int32_t(k->m->bits())));
         char curve[80];
         std::size_t len = 0;
-        if (EVP_PKEY_get_utf8_string_param(k->pkey, OSSL_PKEY_PARAM_GROUP_NAME, curve, sizeof curve, &len) == 1)
+        if (k->m->numbers.type) {
+            if (k->m->numbers.curve)
+                o.set("curve", ctx.str(OBJ_nid2sn(k->m->numbers.curve->nid)));
+        } else if (EVP_PKEY_get_utf8_string_param(k->pkey(), OSSL_PKEY_PARAM_GROUP_NAME, curve, sizeof curve, &len) == 1)
             o.set("curve", ctx.str(std::string_view(curve, len)));
         return o;
     }, 1);
@@ -550,10 +695,32 @@ void installPkeyNatives(Runtime& rt, Value& native)
     def(ctx, n, "params", [&ctx](CallInfo& ci) -> Value {
         Key* k = keyOf(ci, 0);
         Value o = ctx.object();
-        const int base = EVP_PKEY_get_base_id(k->pkey);
+        const int base = k->m->type();
+        if (const keys::Numbers* const numbers = k->m->known()) {
+            const auto put = [&](const char* name, const std::string& v, std::size_t from = 0) {
+                if (!v.empty())
+                    o.set(name, bytesValue(ctx, reinterpret_cast<const unsigned char*>(v.data()) + from, v.size() - from));
+            };
+            if (base == EVP_PKEY_RSA) {
+                static constexpr const char* names[] = {"n", "e", "d", "p", "q", "dp", "dq", "qi"};
+                for (int i = 0; i < (k->priv ? 8 : 2); ++i)
+                    put(names[i], numbers->v[i]);
+            } else if (base == EVP_PKEY_EC) {
+                const std::size_t size = std::size_t(numbers->curve->size);
+                put("x", numbers->v[0].substr(0, 1 + size), 1);
+                put("y", numbers->v[0], 1 + size);
+                if (k->priv)
+                    put("d", numbers->v[1]);
+            } else {
+                put("pub", numbers->v[0]);
+                if (k->priv)
+                    put("priv", numbers->v[1]);
+            }
+            return o;
+        }
         const auto number = [&](const char* name, const char* param, int pad = 0) {
             BIGNUM* bn = nullptr;
-            if (EVP_PKEY_get_bn_param(k->pkey, param, &bn) == 1)
+            if (EVP_PKEY_get_bn_param(k->pkey(), param, &bn) == 1)
                 o.set(name, bnValue(ctx, bn, pad));
             BN_clear_free(bn);
         };
@@ -570,7 +737,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
             }
         } else if (base == EVP_PKEY_EC) {
             // Each number as long as the curve's field, as JWK and the raw point have them.
-            const int size = (EVP_PKEY_get_bits(k->pkey) + 7) / 8;
+            const int size = (k->m->bits() + 7) / 8;
             number("x", OSSL_PKEY_PARAM_EC_PUB_X, size);
             number("y", OSSL_PKEY_PARAM_EC_PUB_Y, size);
             if (k->priv)
@@ -585,10 +752,10 @@ void installPkeyNatives(Runtime& rt, Value& native)
         } else {
             unsigned char raw[64];
             std::size_t len = sizeof raw;
-            if (EVP_PKEY_get_raw_public_key(k->pkey, raw, &len) == 1)
+            if (EVP_PKEY_get_raw_public_key(k->pkey(), raw, &len) == 1)
                 o.set("pub", bytesValue(ctx, raw, len));
             len = sizeof raw;
-            if (k->priv && EVP_PKEY_get_raw_private_key(k->pkey, raw, &len) == 1)
+            if (k->priv && EVP_PKEY_get_raw_private_key(k->pkey(), raw, &len) == 1)
                 o.set("priv", bytesValue(ctx, raw, len));
             OPENSSL_cleanse(raw, sizeof raw);
         }
@@ -607,6 +774,8 @@ void installPkeyNatives(Runtime& rt, Value& native)
                                               : EVP_PKEY_new_raw_private_key(id, nullptr, raw.data, raw.size);
             return keyValue(ctx, pkey, !priv.isNullish());
         }
+        if (Value own = keyOfParams(ctx, type, o); !own.isUndefined())
+            return own;
         OSSL_PARAM_BLD* bld = OSSL_PARAM_BLD_new();
         std::vector<BIGNUM*> numbers;
         const auto number = [&](const char* name, const char* param) {
@@ -674,15 +843,9 @@ void installPkeyNatives(Runtime& rt, Value& native)
     }, 2);
 
     def(ctx, n, "publicOf", [&ctx](CallInfo& ci) -> Value {
+        // (The same pair, as in Node: a handle that is not `priv` gives nothing away of its private part.)
         Key* k = keyOf(ci, 0);
-        unsigned char* der = nullptr;
-        const int len = i2d_PUBKEY(k->pkey, &der);
-        if (len <= 0)
-            return Value::null();
-        const unsigned char* p = der;
-        EVP_PKEY* pkey = d2i_PUBKEY(nullptr, &p, len);
-        OPENSSL_free(der);
-        return keyValue(ctx, pkey, false);
+        return k->priv ? keyValue(ctx, k->m, false) : ci.arg(0);
     }, 1);
 
     def(ctx, n, "generate", [&rt](CallInfo& ci) -> Value {
@@ -701,9 +864,9 @@ void installPkeyNatives(Runtime& rt, Value& native)
         const Value cb = ci.arg(3);
         if (!cb.isFunction()) {
             job->run();
-            return keyValue(rt.context(), job->pkey, true);
+            return job->value(rt.context());
         }
-        rt.runBlocking([job] { job->run(); }, [&rt, job, cb] { cb.call({keyValue(rt.context(), job->pkey, true)}); });
+        rt.runBlocking([job] { job->run(); }, [&rt, job, cb] { cb.call({job->value(rt.context())}); });
         return Value::undefined();
     }, 4);
 
@@ -711,6 +874,21 @@ void installPkeyNatives(Runtime& rt, Value& native)
         Key* k = keyOf(ci, 0);
         const Bytes data(ci.arg(2));
         ERR_clear_error();
+        if (CurveDigest digest(k, ci.arg(1), data); digest.size && k->priv) {
+            ECDSA_SIG* const sig = ECDSA_do_sign(digest.bytes, int(digest.size), k->m->ec);
+            if (!sig)
+                return Value::null();
+            unsigned char out[160], *end = out;
+            int len = 2 * k->m->numbers.curve->size;
+            if (ci.arg(5).toBool()) {
+                BN_bn2binpad(ECDSA_SIG_get0_r(sig), out, len / 2);
+                BN_bn2binpad(ECDSA_SIG_get0_s(sig), out + len / 2, len / 2);
+            } else {
+                len = i2d_ECDSA_SIG(sig, &end);
+            }
+            ECDSA_SIG_free(sig);
+            return bytesValue(ctx, out, std::size_t(len));
+        }
         EVP_MD_CTX* m = EVP_MD_CTX_new();
         std::vector<unsigned char> out;
         std::size_t len = 0;
@@ -722,7 +900,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
         EVP_MD_CTX_free(m);
         if (ok && ci.arg(5).toBool()) {
             std::vector<unsigned char> raw;
-            ok = derToP1363(out.data(), len, signaturePart(k->pkey), raw);
+            ok = derToP1363(out.data(), len, signaturePart(k), raw);
             out.swap(raw);
             len = out.size();
         }
@@ -737,11 +915,13 @@ void installPkeyNatives(Runtime& rt, Value& native)
         const unsigned char* s = sig.data;
         std::size_t len = sig.size;
         if (ci.arg(6).toBool()) {
-            if (!p1363ToDer(sig.data, sig.size, signaturePart(k->pkey), der))
+            if (!p1363ToDer(sig.data, sig.size, signaturePart(k), der))
                 return Value(false);
             s = der.data();
             len = der.size();
         }
+        if (CurveDigest digest(k, ci.arg(1), data); digest.size)
+            return Value(ECDSA_verify(0, digest.bytes, int(digest.size), s, int(len), k->m->ec) == 1);
         EVP_MD_CTX* m = EVP_MD_CTX_new();
         const bool init = signInit(m, k, ci.arg(1), ci.arg(4).toInt(), ci.arg(5), true);
         const bool ok = init && EVP_DigestVerify(m, s, len, data.data, data.size) == 1;
@@ -754,10 +934,17 @@ void installPkeyNatives(Runtime& rt, Value& native)
         Key* k = keyOf(ci, 0);
         Key* peer = keyOf(ci, 1);
         ERR_clear_error();
-        EVP_PKEY_CTX* pc = EVP_PKEY_CTX_new_from_pkey(nullptr, k->pkey, nullptr);
+        if (k->priv && k->m->ec && peer->m->ec && k->m->numbers.curve == peer->m->numbers.curve) {
+            unsigned char out[66];
+            const int len = ECDH_compute_key(out, sizeof out, EC_KEY_get0_public_key(peer->m->ec), k->m->ec, nullptr);
+            Value v = len > 0 ? bytesValue(ctx, out, std::size_t(len)) : Value::null();
+            OPENSSL_cleanse(out, sizeof out);
+            return v;
+        }
+        EVP_PKEY_CTX* pc = EVP_PKEY_CTX_new_from_pkey(nullptr, k->pkey(), nullptr);
         std::vector<unsigned char> out;
         std::size_t len = 0;
-        bool ok = pc && EVP_PKEY_derive_init(pc) == 1 && EVP_PKEY_derive_set_peer(pc, peer->pkey) == 1 && EVP_PKEY_derive(pc, nullptr, &len) == 1;
+        bool ok = pc && k->priv && EVP_PKEY_derive_init(pc) == 1 && EVP_PKEY_derive_set_peer(pc, peer->pkey()) == 1 && EVP_PKEY_derive(pc, nullptr, &len) == 1;
         if (ok) {
             out.resize(len);
             ok = EVP_PKEY_derive(pc, out.data(), &len) == 1;
@@ -773,7 +960,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
         ERR_clear_error();
         if ((op == 1 || op == 2) && !k->priv)
             return Value::null();
-        EVP_PKEY_CTX* pc = EVP_PKEY_CTX_new_from_pkey(nullptr, k->pkey, nullptr);
+        EVP_PKEY_CTX* pc = EVP_PKEY_CTX_new_from_pkey(nullptr, k->pkey(), nullptr);
         bool ok = pc && (op == 0 ? EVP_PKEY_encrypt_init(pc) : op == 1 ? EVP_PKEY_decrypt_init(pc) : op == 2 ? EVP_PKEY_sign_init(pc) : EVP_PKEY_verify_recover_init(pc)) == 1
                   && EVP_PKEY_CTX_set_rsa_padding(pc, padding) == 1;
         if (ok && padding == RSA_PKCS1_OAEP_PADDING) {
@@ -892,7 +1079,9 @@ void installPkeyNatives(Runtime& rt, Value& native)
     def(ctx, n, "ecConvert", [&ctx](CallInfo& ci) -> Value {
         const Bytes in(ci.arg(1));
         const int form = ci.arg(2).toInt();
-        EC_GROUP* group = EC_GROUP_new_by_curve_name(OBJ_sn2nid(ci.arg(0).toString().c_str()));
+        const int nid = OBJ_sn2nid(ci.arg(0).toString().c_str());
+        const keys::Curve* const known = keys::curveOf(nid);
+        const EC_GROUP* const group = known ? known->group() : EC_GROUP_new_by_curve_name(nid);
         if (!group)
             return Value::null();
         EC_POINT* point = EC_POINT_new(group);
@@ -903,7 +1092,8 @@ void installPkeyNatives(Runtime& rt, Value& native)
             EC_POINT_point2oct(group, point, point_conversion_form_t(form), out.bytes().data, len, nullptr);
         }
         EC_POINT_free(point);
-        EC_GROUP_free(group);
+        if (!known)
+            EC_GROUP_free(const_cast<EC_GROUP*>(group));
         return out;
     }, 3);
 
@@ -1044,7 +1234,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
         auto* c = static_cast<Cert*>(ci.arg(0).nativeHandle(certKey()));
         Key* k = keyOf(ci, 1);
         ERR_clear_error();
-        return Value(c && X509_verify(c->x, k->pkey) == 1);
+        return Value(c && X509_verify(c->x, k->pkey()) == 1);
     }, 2);
     def(ctx, n, "x509CheckIssued", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cert*>(ci.arg(0).nativeHandle(certKey()));
@@ -1055,7 +1245,7 @@ void installPkeyNatives(Runtime& rt, Value& native)
         auto* c = static_cast<Cert*>(ci.arg(0).nativeHandle(certKey()));
         Key* k = keyOf(ci, 1);
         ERR_clear_error();
-        return Value(c && X509_check_private_key(c->x, k->pkey) == 1);
+        return Value(c && X509_check_private_key(c->x, k->pkey()) == 1);
     }, 2);
 
     def(ctx, n, "spkac", [&ctx](CallInfo& ci) -> Value {

@@ -1,0 +1,52 @@
+enqueue: detached true 0
+Uint8Array(2) [ 2, 3 ] 1 4 Uint8Array
+buffer: detached true 0
+byob: detached true
+Uint8Array(1) [ 7 ] false 4
+waiting: detached true
+false Uint8Array(4) [ 1, 2, 3, 4 ]
+Invalid state: chunk ArrayBuffer is zero-length or detached
+false Uint8Array(2) [ 1, 2 ] Uint8Array(2) [ 1, 2 ]
+Invalid state: ReadableStream is locked
+true
+true true
+abc
+wait
+undefined undefined
+[
+  {
+    value: 1,
+    done: false,
+  }, {
+    value: 2,
+    done: false,
+  }, {
+    value: undefined,
+    done: true,
+  }, {
+    value: undefined,
+    done: true,
+  }
+] false
+{
+  value: 5,
+  done: true,
+} {
+  value: undefined,
+  done: true,
+} false {
+  value: 6,
+  done: true,
+}
+no q
+{
+  value: undefined,
+  done: true,
+}
+{
+  value: undefined,
+  done: true,
+}
+false
+true none none
+exit 0

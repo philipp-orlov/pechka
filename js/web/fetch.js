@@ -26,7 +26,14 @@ function fetchWith(session, count, input, init) {
 }
 
 function start(input, init, session) {
-    const request = new Request(input, init);
+    if (init === undefined && session === undefined && typeof input === 'string' && input.startsWith('data:')) return Promise.resolve(fetchData(new URL(input)));
+    let request;
+    try {
+        request = new Request(input, init);
+    } catch (e) {
+        if (e.code === 'ERR_INVALID_URL') e.message = 'fetch() URL is invalid';
+        throw e;
+    }
     if (session !== undefined) request._extra = { ...request._extra, session };
     const signal = request._signal;  // null: none was given
     if (signal !== null && signal.aborted) throw signal.reason;

@@ -1,0 +1,78 @@
+pull 1: threw TypeError undefined The underlying source's 'pull' property must be a function
+pull null: threw TypeError undefined The underlying source's 'pull' property must be a function
+start 1: threw TypeError undefined The underlying source's 'start' property must be a function
+cancel 1: threw TypeError undefined The underlying source's 'cancel' property must be a function
+src 1: threw TypeError undefined ReadableStream constructor takes an object as first argument
+src null: threw TypeError undefined ReadableStream constructor takes an object as first argument
+type: threw TypeError undefined 'x' is not a valid underlying source 'type'; expected "bytes", "direct", or undefined
+bytes pull 1: threw TypeError undefined The underlying source's 'pull' property must be a function
+sink 1: threw TypeError undefined WritableStream constructor takes an object as first argument
+sink null: threw TypeError undefined WritableStream constructor takes an object as first argument
+write 1: threw TypeError undefined The underlying sink's 'write' property must be a function
+wtype: threw RangeError undefined The underlying sink's 'type' property is reserved and must not be present
+tr 1: threw TypeError undefined The transformer's 'transform' property must be a function
+tr null: threw TypeError undefined TransformStream constructor takes an object as first argument
+tr start: threw TypeError undefined The transformer's 'start' property must be a function
+cancel locked: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+getReader locked: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+mode: threw TypeError ERR_INVALID_ARG_VALUE The property 'options.mode' is invalid. Received 'x'
+byob: threw TypeError undefined A BYOB reader requires a ReadableStream with an underlying byte source
+getReader 1: threw TypeError ERR_INVALID_ARG_TYPE The "options" argument must be of type object. Received type number (1)
+getReader null: ReadableStreamDefaultReader
+pipeTo 1: threw TypeError undefined ReadableStream.prototype.pipeTo requires a WritableStream destination
+pipeTo locked: threw TypeError ERR_INVALID_STATE Invalid state: The ReadableStream is locked
+pipeTo locked2: threw TypeError ERR_INVALID_STATE Invalid state: The WritableStream is locked
+pipeTo signal: threw TypeError undefined The pipe options' 'signal' property must be an AbortSignal
+pipeThrough {}: threw TypeError undefined The transform's 'readable' property must be a ReadableStream
+pipeThrough locked: threw TypeError ERR_INVALID_STATE Invalid state: The ReadableStream is locked
+pipeThrough locked2: threw TypeError ERR_INVALID_STATE Invalid state: The WritableStream is locked
+tee locked: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+values locked: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+new Reader: threw TypeError undefined ReadableStreamDefaultReader constructor requires a ReadableStream as its first argument
+new Reader locked: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is locked
+new BYOB: threw TypeError undefined A BYOB reader requires a ReadableStream with an underlying byte source
+new ctl: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+new wctl: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+new tctl: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+new bctl: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+new breq: threw TypeError ERR_ILLEGAL_CONSTRUCTOR Illegal constructor
+read released: threw TypeError ERR_INVALID_STATE Invalid state: The reader is not attached to a stream
+closed released: threw TypeError ERR_INVALID_STATE Invalid state: Reader released
+cancel released: threw TypeError ERR_INVALID_STATE Invalid state: The reader is not attached to a stream
+read pending released: threw TypeError ERR_INVALID_STATE Invalid state: Releasing reader
+closed closed: threw TypeError ERR_INVALID_STATE Invalid state: Controller is already closed
+enq closed: threw TypeError ERR_INVALID_STATE Invalid state: Controller is already closed
+enq size: threw RangeError undefined The queuing strategy's chunk size must be a non-negative, finite number
+enq size nan: threw RangeError undefined The queuing strategy's chunk size must be a non-negative, finite number
+bytes enq: threw TypeError ERR_INVALID_ARG_TYPE The "buffer" argument must be an instance of Buffer, TypedArray, or DataView. Received type number (1)
+bytes enq0: threw TypeError ERR_INVALID_STATE Invalid state: chunk ArrayBuffer is zero-length or detached
+bytes closed: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is already closed
+bytes enq closed: threw TypeError ERR_INVALID_STATE Invalid state: ReadableStream is already closed
+bytes size: threw RangeError undefined The queuing strategy of a readable byte stream cannot have a size function
+auto: threw TypeError undefined autoAllocateChunkSize must be greater than 0
+byob read: threw TypeError undefined ReadableStreamBYOBReader.prototype.read requires an ArrayBufferView
+byob read0: threw TypeError ERR_INVALID_STATE Invalid state: The view passed to read() must have a non-zero byteLength
+w abort locked: threw ReferenceError undefined WS is not defined
+w close locked: threw ReferenceError undefined WS is not defined
+w close closed: threw ReferenceError undefined WS is not defined
+w close closing: threw ReferenceError undefined WS is not defined
+w getWriter locked: threw ReferenceError undefined WS is not defined
+new Writer: threw TypeError undefined WritableStreamDefaultWriter constructor requires a WritableStream as its first argument
+write released: threw ReferenceError undefined WS is not defined
+size released: threw ReferenceError undefined WS is not defined
+closed released: threw ReferenceError undefined WS is not defined
+close released: threw ReferenceError undefined WS is not defined
+abort released: threw ReferenceError undefined WS is not defined
+write closed: threw ReferenceError undefined WS is not defined
+write closing: threw ReferenceError undefined WS is not defined
+wclose closing: threw ReferenceError undefined WS is not defined
+write size: threw ReferenceError undefined WS is not defined
+tr term: threw TypeError undefined Cannot enqueue a chunk into a TransformStream whose readable side is closed or has already requested close
+tr term w: threw TypeError undefined The TransformStream has been terminated
+from 1: threw TypeError ERR_ARG_NOT_ITERABLE 1 must be iterable
+from {}: threw TypeError ERR_ARG_NOT_ITERABLE {} must be iterable
+from str: a,b
+cqs: threw TypeError undefined Not enough arguments
+cqs {}: threw TypeError undefined QueuingStrategyInit requires a 'highWaterMark' member
+cqs size: true
+exit 0

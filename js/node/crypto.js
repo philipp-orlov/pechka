@@ -253,7 +253,18 @@ function randomUUID(options) {
     return nc.randomUUID();
 }
 function randomUUIDv7(encoding, timestamp) { return Bun.randomUUIDv7(encoding, timestamp); }
-const sixBytes = new Uint8Array(6);
+// Six random bytes as a whole number, from some that were made at once. They are gone from there when they are used.
+const sixes = new Uint8Array(252);
+let sixAt = sixes.length;
+function random48() {
+    const b = sixes;
+    if (sixAt === b.length) { nc.random(b); sixAt = 0; }
+    const at = sixAt;
+    sixAt = at + 6;
+    const x = b[at] * 2 ** 40 + b[at + 1] * 2 ** 32 + b[at + 2] * 2 ** 24 + b[at + 3] * 2 ** 16 + b[at + 4] * 2 ** 8 + b[at + 5];
+    b.fill(0, at, at + 6);
+    return x;
+}
 function randomInt(min, max, callback) {
     if (max === undefined || typeof max === 'function') { callback = max; max = min; min = 0; }
     if (!Number.isSafeInteger(min)) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', `The "min" argument must be a safe integer. Received ${require('internal/errors').describe(min)}`);
@@ -263,17 +274,13 @@ function randomInt(min, max, callback) {
     if (!(range <= 2 ** 48 - 1)) throw codes.ERR_OUT_OF_RANGE('max - min', `<= ${2 ** 48 - 1}`, range);
     const limit = 2 ** 48 - (2 ** 48 % range);
     let x;
-    do {
-        const b = sixBytes;
-        nc.random(b);
-        x = b[0] * 2 ** 40 + b[1] * 2 ** 32 + b[2] * 2 ** 24 + b[3] * 2 ** 16 + b[4] * 2 ** 8 + b[5];
-    } while (x >= limit);
+    do x = random48(); while (x >= limit);
     const r = min + (x % range);
     if (typeof callback === 'function') { process.nextTick(callback, undefined, r); return undefined; }
     return r;
 }
 function getRandomValues(view) {
-    if (!ArrayBuffer.isView(view) || view instanceof Float32Array || view instanceof Float64Array || view instanceof DataView) {
+    if (!(view instanceof Uint8Array) && (!ArrayBuffer.isView(view) || view instanceof Float32Array || view instanceof Float64Array || view instanceof DataView)) {
         const { DOMException } = require('web/events');
         throw new DOMException('The data argument must be an integer-type TypedArray', 'TypeMismatchError');
     }
@@ -379,7 +386,7 @@ function cipherInit(self, algorithm, key, iv, decrypt, options) {
     LazyTransform.call(self, options);
 }
 function cipherUpdate(data, inputEncoding, outputEncoding) {
-    if (this._done) throw makeError(Error, 'ERR_CRYPTO_INVALID_STATE', 'Invalid state for operation update');
+    if (this._done) throw new Error('Trying to add data in unsupported state');
     const plain = typeof data === 'string' && (inputEncoding === undefined || inputEncoding === 'utf8' || inputEncoding === 'utf-8');
     return textOrBuffer(nc.cipherUpdate(this._handle, plain ? data : toBytes(data, inputEncoding), formOf(outputEncoding), Buffer.prototype), outputEncoding);
 }
@@ -391,10 +398,9 @@ function cipherFinal(outputEncoding) {
         if (this._decrypt && !this._aead) throw makeError(Error, 'ERR_OSSL_BAD_DECRYPT', 'error:1C800064:Provider routines::bad decrypt');
         throw makeError(Error, 'ERR_CRYPTO_INVALID_STATE', this._decrypt ? 'Unsupported state or unable to authenticate data' : 'error:cipher final failed');
     }
-    if (!this._aead) {
-        spareCipher = this._handle;
-        this._handle = undefined;
-    } else if (!this._decrypt) this._tag = nc.cipherGetTag(this._handle, this._authTagLength || 16);
+    if (this._aead && !this._decrypt) this._tag = nc.cipherGetTag(this._handle, this._authTagLength || 16);
+    spareCipher = this._handle;
+    this._handle = undefined;
     return textOrBuffer(out, outputEncoding);
 }
 function cipherTransform(chunk, encoding, callback) {
@@ -406,10 +412,12 @@ function cipherFlush(callback) {
     callback();
 }
 function setAutoPadding(autoPadding) {
+    if (this._done) throw makeError(Error, 'ERR_CRYPTO_INVALID_STATE', 'Invalid state for operation setAutoPadding');
     nc.cipherSetPadding(this._handle, autoPadding !== false);
     return this;
 }
 function setAAD(buffer, options) {
+    if (this._done) throw makeError(Error, 'ERR_CRYPTO_INVALID_STATE', 'Invalid state for operation setAAD');
     nc.cipherSetAAD(this._handle, toBytes(buffer));
     return this;
 }
@@ -467,6 +475,8 @@ function getCipherInfo(nameOrNid, options) {
 }
 
 function timingSafeEqual(buf1, buf2) {
+    const same = native.few.same(buf1, buf2);
+    if (same !== undefined) return same;
     const a = buf1 instanceof Uint8Array ? buf1 : buf1 instanceof ArrayBuffer ? new Uint8Array(buf1) : ArrayBuffer.isView(buf1) ? new Uint8Array(buf1.buffer, buf1.byteOffset, buf1.byteLength) : undefined;
     if (!a) throw makeError(TypeError, 'ERR_INVALID_ARG_TYPE', 'The "buf1" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.');
     const b = buf2 instanceof Uint8Array ? buf2 : buf2 instanceof ArrayBuffer ? new Uint8Array(buf2) : ArrayBuffer.isView(buf2) ? new Uint8Array(buf2.buffer, buf2.byteOffset, buf2.byteLength) : undefined;

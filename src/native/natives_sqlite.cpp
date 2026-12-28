@@ -391,7 +391,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
     };
     // A raw pointer: the map keeps the statement alive for the call (no reference count touched per row or call).
     auto stmtOf = [st](CallInfo& ci) -> Stmt* {
-        const std::vector<Value>& args = ci.args();
+        const script::CallInfo::Args args = ci.args();
         const double id = args.empty() ? -1 : args[0].toDouble();
         if (id >= 0 && id < double(st->stmtById.size()))
             if (Stmt* s = st->stmtById[std::size_t(id)])
@@ -646,7 +646,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
         return guarded(ci, [&]() -> Value {
             if (bindArgs) {
                 // stepArgs: up to four values, each an argument of the call (no array is made for them).
-                const std::vector<Value>& args = ci.args();
+                const script::CallInfo::Args args = ci.args();
                 const std::size_t given = args.size() > 2 ? args.size() - 2 : 0;
                 if (given < s->parameters)
                     s->st.clear();
@@ -756,7 +756,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
     // stepArgs(stmt, mode + 8 * safeIntegers, ...values): as step, the parameters by position as the arguments that
     // follow (the call gives as many as the statement gets).
     def(ctx, n, "stepArgs", [stmtOf, run](CallInfo& ci) -> Value {
-        const std::vector<Value>& args = ci.args();
+        const script::CallInfo::Args args = ci.args();
         const int bits = args.size() > 1 ? args[1].toInt() : 0;
         return run(ci, stmtOf(ci), bits & 7, (bits & 8) != 0, true);
     }, 6);

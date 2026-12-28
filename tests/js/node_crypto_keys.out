@@ -40,7 +40,7 @@ private ec {
   namedCurve: "prime256v1",
 } true true true true true
 kty,x,y,crv,d P-256 true true
-ed25519 {} true crv,d,x,kty Ed25519 true true
+ed25519 {} true kty,crv,x,d Ed25519 true true
 x25519 X25519
 private from public pem ERR Error ERR_OSSL 
 private from garbage ERR Error ERR_OSSL 
@@ -109,7 +109,7 @@ generate ec none ERR TypeError ERR_INVALID_ARG_TYPE "The \"options.namedCurve\" 
 generate rsa no options ERR TypeError ERR_INVALID_ARG_TYPE "The \"options\" argument must be of type object. Received undefined"
 generate rsa no length ERR TypeError ERR_INVALID_ARG_TYPE "The \"options.modulusLength\" property must be of type number. Received undefined"
 generate unknown ERR TypeError ERR_INVALID_ARG_VALUE "The argument 'type' must be a supported key type. Received 'foo'"
-generate jwk => crv,d,x,kty
+generate jwk => kty,crv,x,d
 generateKeyPair null public private
 generateKeyPair null -----BEGIN PUBLIC KEY----- -----BEGIN PRIVATE KEY-----
 thrown ERR_CRYPTO_INVALID_CURVE Invalid EC curve name

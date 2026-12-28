@@ -26,6 +26,7 @@
 #include "pechka/rt/runtime.hpp"
 #include "legacy_text.hpp"
 #include "text_codec.hpp"
+#include "text_width.hpp"
 #include "url.hpp"
 
 namespace pechka {
@@ -2148,6 +2149,111 @@ std::size_t pathRoom(const CallInfo& ci)
     return n;
 }
 
+/// The text of bytes that should be UTF-8.
+Value utf8Text(script::Context& ctx, std::string_view in)
+{
+    if (isAscii(in))
+        return asciiString(ctx, in);
+    if (Value text; validUtf8Value(ctx, in, text))
+        return text;
+    std::string out, pending;
+    sanitizeUtf8(in, out, false, false, &pending);
+    return validUtf8String(ctx, out);
+}
+
+/// One entry of a multipart/form-data body: views of it.
+struct FormPart
+{
+    std::string_view name, file, type, body;
+    bool isFile = false;
+};
+
+std::string_view trimmed(std::string_view s, std::string_view what)
+{
+    const std::size_t from = s.find_first_not_of(what);
+    return from == std::string_view::npos ? std::string_view() : s.substr(from, s.find_last_not_of(what) - from + 1);
+}
+
+bool sameName(std::string_view s, std::string_view lower)
+{
+    return s.size() == lower.size() && std::equal(s.begin(), s.end(), lower.begin(), [](char a, char b) { return (a >= 'A' && a <= 'Z' ? char(a + 32) : a) == b; });
+}
+
+/// The parameters of a Content-Disposition line: `form-data; name="a"; filename="b"`.
+void dispositionOf(std::string_view value, FormPart& part)
+{
+    constexpr std::string_view kKind = "form-data;";
+    value = trimmed(value, " ");
+    if (value.substr(0, kKind.size()) == kKind)
+        value = trimmed(value.substr(kKind.size()), " ");
+    for (std::size_t eq; (eq = value.find('=')) != std::string_view::npos;) {
+        const std::string_view key = trimmed(value.substr(0, eq), " ;");
+        value.remove_prefix(eq + 1);
+        if (!value.empty() && value.front() == '"')
+            value.remove_prefix(1);
+        // Up to the next quote; \" is no end.
+        std::size_t end = 0;
+        while (end < value.size() && value[end] != '"')
+            end += value[end] == '\\' && end + 1 < value.size() && value[end + 1] == '"' ? 2 : 1;
+        end = std::min(end, value.size());
+        const std::string_view text = value.substr(0, end);
+        value.remove_prefix(std::min(end + 1, value.size()));
+        if (sameName(key, "name")) {
+            part.name = text;
+        } else if (sameName(key, "filename")) {
+            part.file = text;
+            part.isFile = true;
+        }
+        if (!part.name.empty() && part.isFile)
+            return;
+        const std::size_t next = value.find(';');
+        if (next == std::string_view::npos)
+            return;
+        value.remove_prefix(next + 1);
+    }
+}
+
+/// Takes a multipart/form-data body apart, as Bun does it. Null, or what is wrong with it.
+const char* parseMultipart(std::string_view in, const std::string& boundary, std::vector<FormPart>& out)
+{
+    const std::string separator = "--" + boundary + "\r\n";
+    const std::size_t last = in.rfind("--" + boundary + "--");
+    if (last == std::string_view::npos)
+        return "missing final boundary";
+    in = in.substr(0, last);
+    std::size_t at = in.find(separator);
+    while (at != std::string_view::npos) {
+        at += separator.size();
+        const std::size_t next = in.find(separator, at);
+        std::string_view part = in.substr(at, next == std::string_view::npos ? next : next - at);
+        at = next;
+        const std::size_t end = part.find("\r\n\r\n");
+        if (end == std::string_view::npos)
+            return "is missing header end";
+        std::string_view head = part.substr(0, end);
+        FormPart entry;
+        entry.body = part.substr(end + 4);
+        if (entry.body.size() >= 2 && entry.body.substr(entry.body.size() - 2) == "\r\n")
+            entry.body.remove_suffix(2);
+        do {
+            const std::size_t lineEnd = std::min(head.find("\r\n"), head.size());
+            const std::string_view line = head.substr(0, lineEnd);
+            head.remove_prefix(std::min(lineEnd + 2, head.size()));
+            const std::size_t colon = line.find(':');
+            if (colon == std::string_view::npos)
+                return "is missing header colon separator";
+            const std::string_view key = line.substr(0, colon), value = line.substr(colon + 1);
+            if (sameName(key, "content-disposition"))
+                dispositionOf(value, entry);
+            else if (entry.type.empty() && sameName(key, "content-type"))
+                entry.type = trimmed(value, "; \t");
+        } while (!head.empty());
+        if (!entry.name.empty())
+            out.push_back(entry);
+    }
+    return nullptr;
+}
+
 /// `text` of an application/x-www-form-urlencoded string: "+" is a space, and %XX a byte of UTF-8.
 Value formPart(script::Context& ctx, std::u16string_view text)
 {
@@ -2571,6 +2677,28 @@ void installTextNatives(Runtime& rt, Value& native)
         }
         return asciiString(ctx, out);
     }, 1);
+    // parseMultipart(view, boundary) -> [name, value or start, end, file name or null, type, name, ...], or what is wrong
+    def(ctx, text, "parseMultipart", [&ctx](CallInfo& ci) -> Value {
+        std::vector<FormPart> parts;
+        const std::string_view in = viewOf(ci, 0);
+        if (const char* fault = parseMultipart(in, ci.arg(1).toString(), parts))
+            return ctx.str(fault);
+        std::vector<Value> out;
+        out.reserve(parts.size() * 5);
+        for (const FormPart& part : parts) {
+            out.push_back(utf8Text(ctx, part.name));
+            if (part.isFile) {
+                out.push_back(Value(double(part.body.data() - in.data())));
+                out.push_back(Value(double(part.body.data() - in.data() + part.body.size())));
+                out.push_back(utf8Text(ctx, part.file));
+                out.push_back(utf8Text(ctx, part.type));
+            } else {
+                out.push_back(utf8Text(ctx, part.body));
+                out.insert(out.end(), 3, Value::null());
+            }
+        }
+        return ctx.array(out.data(), out.size());
+    }, 2);
     // decodeUtf8(view, start, end, fatal, stream) -> string, or [string, pendingBytes] with stream; null when fatal
     // and the bytes are not UTF-8.
     def(ctx, text, "decodeUtf8", [&ctx](CallInfo& ci) -> Value {
@@ -2694,6 +2822,37 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 4);
     // btoa(string): null when a character is above 255. atob(string): null when the text is not base64 (the HTML rule:
     // white space left out, padding optional).
+    // width(text, wide, countEscapes) -> the columns the text takes in a terminal (text_width.hpp); undefined before setWidths.
+    // setWidths(list of arrays of numbers, the first and the last code point of each range)
+    def(ctx, text, "width", [](CallInfo& ci) -> Value {
+        if (!textWidthReady())
+            return Value::undefined();
+        const TextArg s(ci.arg(0));
+        const bool wide = ci.arg(1).toBool(), escapes = ci.arg(2).toBool();
+        return Value(std::int32_t(s.bytes.data() ? textWidth(s.bytes, wide, escapes) : textWidth(s.units, wide, escapes)));
+    }, 3);
+    def(ctx, text, "setWidths", [](CallInfo& ci) -> Value {
+        std::vector<Value> lists(16);
+        lists.resize(ci.arg(0).elements(lists.data(), 16));
+        std::vector<CodeRanges> all(lists.size());
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const Value::Bytes b = lists[i].bytes();
+            all[i].resize(b.size / 4);
+            std::memcpy(all[i].data(), b.data, all[i].size() * 4);
+        }
+        setTextWidths(all);
+        return Value();
+    }, 1);
+    // stripEscapes(text) -> the text without its escape sequences
+    def(ctx, text, "stripEscapes", [&ctx](CallInfo& ci) -> Value {
+        const TextArg s(ci.arg(0));
+        if (s.bytes.data()) {
+            std::string out;
+            return !stripEscapes(s.bytes, out) ? ci.arg(0) : ctx.strFill8(out.size(), [&](std::uint8_t* to) { std::memcpy(to, out.data(), out.size()); });
+        }
+        std::u16string out;
+        return !stripEscapes(s.units, out) ? ci.arg(0) : ctx.strFill(out.size(), [&](char16_t* to) { std::memcpy(to, out.data(), out.size() * 2); });
+    }, 1);
     def(ctx, text, "btoa", [&ctx](CallInfo& ci) -> Value {
         const Value s = ci.arg(0);
         std::string narrow;
@@ -2701,11 +2860,14 @@ void installTextNatives(Runtime& rt, Value& native)
         if (!in.data()) {
             const std::u16string_view units = s.units();
             narrow.resize(units.size());
+            char16_t all = 0;
+            char* const to = narrow.data();
             for (std::size_t i = 0; i < units.size(); ++i) {
-                if (units[i] > 255)
-                    return Value::null();
-                narrow[i] = char(units[i]);
+                all = char16_t(all | units[i]);
+                to[i] = char(units[i]);
             }
+            if (all > 255)
+                return Value::null();
             in = narrow;
         }
         return ctx.strFill8(base::base64Size(in.size()), [&](std::uint8_t* out) { encodeBase64Into(in, false, out); });
@@ -2713,6 +2875,26 @@ void installTextNatives(Runtime& rt, Value& native)
     def(ctx, text, "atob", [&ctx](CallInfo& ci) -> Value {
         const TextArg in(ci.arg(0));
         const std::size_t n = in.size();
+        // Digits only, with the padding that belongs to them: decoded as they are.
+        const auto clean = [&ctx](auto text) -> Value {
+            if (text.size() % 4 == 0)
+                for (int k = 0; k < 2 && !text.empty() && text.back() == '='; ++k)
+                    text.remove_suffix(1);
+            const std::size_t digits = text.size(), size = digits / 4 * 3 + (digits % 4 ? digits % 4 - 1 : 0);
+            std::uint8_t other = digits % 4 == 1;
+            for (const auto c : text)
+                other = std::uint8_t(other | (c == '-') | (c == '_'));  // (which the decoder takes too)
+            if (other)
+                return Value::undefined();
+            unsigned char small[1024 + 3];
+            const std::unique_ptr<unsigned char[]> large(size > 1024 ? new unsigned char[size + 3] : nullptr);
+            unsigned char* const bytes = large ? large.get() : small;
+            if (decodeBase64Text(text, bytes) != size)
+                return Value::undefined();
+            return ctx.strFill8(size, [&](std::uint8_t* out) { std::memcpy(out, bytes, size); });
+        };
+        if (Value out = in.bytes.data() ? clean(in.bytes) : clean(in.units); !out.isUndefined())
+            return out;
         char few[256];  // (most texts are short)
         std::string many;
         if (n > sizeof few)

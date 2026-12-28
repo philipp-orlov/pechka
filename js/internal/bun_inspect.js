@@ -145,7 +145,8 @@ class Formatter {
         }
         const custom = v[kCustom];
         const builtIn = (typeof Headers === 'function' && v instanceof Headers) ||
-            (typeof URLSearchParams === 'function' && v instanceof URLSearchParams);
+            (typeof URLSearchParams === 'function' && v instanceof URLSearchParams) ||
+            (typeof Response === 'function' && v instanceof Response) || (typeof Request === 'function' && v instanceof Request);
         if (typeof custom === 'function' && !(v instanceof Error) && !builtIn) {
             const r = custom.call(v, this.maxDepth - depth, { depth: this.maxDepth - depth }, require('internal/inspect').inspect);
             if (r !== v) return typeof r === 'string' ? r : this.value(r, depth, indent, false);
@@ -192,8 +193,16 @@ class Formatter {
                 return this.entries(name, [...v].map((x) => [null, x]), depth, indent);
             }
             if (typeof Headers === 'function' && v instanceof Headers) {
-                return this.entries('Headers', [...v].map(([k, x]) => [quoteString(k), x]), depth, indent);
+                return this.entries('Headers', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
             }
+            if (typeof FormData === 'function' && v instanceof FormData) {
+                if (v.length === 0) return '{}';
+                return this.entries('FormData', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
+            }
+            if (typeof Response === 'function' && v instanceof Response) {
+                return this.exchange('Response', v, ['ok', 'url', 'status', 'statusText', 'headers', 'redirected', 'bodyUsed'], ',', depth, indent);
+            }
+            if (typeof Request === 'function' && v instanceof Request) return this.exchange('Request', v, ['method', 'url', 'headers'], '', depth, indent);
             if (typeof URLSearchParams === 'function' && v instanceof URLSearchParams) {
                 return this.entries('URLSearchParams', Object.entries(v.toJSON()).map(([k, x]) => [quoteString(k), x]), depth, indent);
             }
@@ -217,6 +226,25 @@ class Formatter {
         }
         this.level--;
         return out + ' '.repeat(indent) + '}';
+    }
+
+    /// A Response or a Request: its members, then its body, `comma` between them.
+    exchange(name, v, keys, comma, depth, indent) {
+        const pad = ' '.repeat(indent + 2), state = v._bodyState, body = v.bodyUsed || !state ? null : state._text !== null ? state._text : state._src;
+        let size = 0, shown = '';
+        if (body !== null) {
+            if (state.stream !== null || !(typeof body === 'string' || body instanceof Uint8Array || body instanceof Blob)) shown = this.value(v.body, depth + 1, indent + 2, false);
+            else if ((size = typeof body === 'string' ? Buffer.byteLength(body) : body instanceof Blob ? body.size : body.length) !== 0) {
+                const type = body instanceof Blob ? body.type : state.type;
+                shown = `Blob (${sizeText(size)})` + (type ? ` {\n${pad}  type: ${JSON.stringify(type)}\n${pad}}` : '');
+            }
+        }
+        let out = `${name} (${size === 0 ? '0 KB' : sizeText(size)}) {`;
+        this.level++;
+        keys.forEach((key, i) => { out += `${i === 0 ? '' : ','}\n${pad}${key}: ${this.value(v[key], depth + 1, indent + 2, false)}`; });
+        this.level--;
+        if (shown !== '') out += `${comma}\n${pad}${shown}`;
+        return `${out}\n${' '.repeat(indent)}}`;
     }
 
     object(v, depth, indent) {

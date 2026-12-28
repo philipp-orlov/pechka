@@ -37,17 +37,19 @@ function inRanges(t, cp) {
     return false;
 }
 
+/// The tables decode on the first non-ASCII text, so ASCII-only programs do not pay for them.
+function loadWidths() {
+    kZero = decodeRanges(kZeroSrc);
+    kWide = decodeRanges(kWideSrc);
+    kAmbiguous = decodeRanges(kAmbiguousSrc);
+    kModBase = decodeRanges(kModBaseSrc);
+}
+
 function cpWidth(cp, wide) {
     if (cp < 0x7f) return cp >= 0x20 ? 1 : 0;
     // The keycap mark is two columns wide only as a cluster; Bun.stringWidth reports that for the mark alone too.
     if (cp === 0x20e3) return 0;
-    if (kZero === undefined) {
-        // The tables decode on the first non-ASCII text, so ASCII-only programs do not pay for them.
-        kZero = decodeRanges(kZeroSrc);
-        kWide = decodeRanges(kWideSrc);
-        kAmbiguous = decodeRanges(kAmbiguousSrc);
-        kModBase = decodeRanges(kModBaseSrc);
-    }
+    if (kZero === undefined) loadWidths();
     if (inRanges(kZero, cp)) return 0;
     if (inRanges(kWide, cp)) return 2;
     return wide && inRanges(kAmbiguous, cp) ? 2 : 1;
@@ -61,20 +63,20 @@ const G_OTHER = 0, G_CR = 1, G_LF = 2, G_CONTROL = 3, G_EXTEND = 4, G_ZWJ = 5, G
 const kTables = {
     extend: 'lc.33,7n.6,7b.18,1,1.1,1.1,1,20.a,1c.k,g,2t.6,2.5,2.1,1.3,z,u.q,2j.a,1m.8,9,o.3,1.8,1.2,1.4,17.2,1n.8,16.n,1.v,1j,1,4.7,4,3.6,a.1,t,1m,1,2.3,8,9,a.1,q,2.1,1l,4.1,4.1,2.2,3,u.1,3,b.1,1l,4.4,1.1,4,k.1,m.5,1,1m,1.1,1.3,8,7.2,a.1,u,1n,1,c,9,14,3,1j,1.2,5.2,1.3,7.1,b.1,t,1m,2.1,1,3.2,1.3,7.1,b.1,s.1,1l.1,1,2.3,8,9,a.1,t,20,4,2.2,1,8,29,2.6,c.7,2q,2.8,b.6,21.1,r,1,1,1j.d,1.4,1.1,5.a,1.z,9,2u.3,1.5,1.1,2.1,p.1,4.2,g.3,d,2.1,6,f,jj.2,qa.3,s.2,t.1,u.1,1s.1,1.6,8,2.a,9,19.2,1,39.1,y,3a.2,4.1,9,6.2,63.1,2,1m,1.6,1,1,2.7,6.9,2,1c.u,1d.3,1c.9,4.2,12.8,c.1,w.3,2.5,1k,1.1,3,1.4,1k.7,2.1,48.2,1.c,1.6,4,6,3.1,5i.1r,ek,5f.w,2da.2,3x,2o.v,fe.5,2x.1,n9w.3,1.9,w.1,28.1,7k,3,4,p.1,5,47.1,q.h,d,12.7,p.a,1,18.2,1c,2.3,2.1,2,10,1v.5,2.1,2.1,c,8,1b,1f,1.2,2.1,5.1,1,16.1,8,6m,2,4,fn4,kh.f,g.f,a6.1,gt,6a,45.4,1ae.2,1.1,5.3,14.2,4,4l.1,fx.3,1t.4,8t.1,27.3,1y.a,1d.3,3f,1i.e,15,2.1,a.2,1d.3,2.1,7,1p.2,10.4,1.7,1q,c.1,1g.8,1,8.3,2,2n.2,2.3,6,2,4d,3.7,l.1,1l.1,1,1,c,9,e.6,3.4,1v,2.5,1,2,1.2,4.2,1,e.1,2d.7,2.2,1,n,29,2.5,1,2,1.1,1.1,6j,2.3,6.1,1.1,r.1,2d.7,2,1.1,2y,1,2.7,2t,1,2.3,1.4,77.8,1.1,6t,a.3,4,40.3,2.1,4,w.9,14.5,2.3,8,9.5,2.2,1a.c,1.1,ba.6,1.5,1,2a.l,2.6,1.1,1.1,3e.5,3,1.1,1.6,1,20.1,3,1,9n.1,b.1,1g.4,5.2,n,44l,6.e,8ug.b,3.2,1xc.4,1n.6,t4,1r.3,29,b.1,f57.1,3mp.19,2.m,f2.4,3.5,8.7,2.6,u.3,44.2,1iz.1i,4.1d,8,e,m.4,1.e,11s.6,1.g,2.6,1.1,1.4,2s,4g.6,af,1p.3,e4.3,72.1,kg.6,31.6,gzbp.2n,3k.6n',
     spacing: '1s3,1j,2.2,8.3,1.1,1e.1,1n.1,6.1,2.1,1i,1m.2,1u,1m.2,8,1.1,1h.1,1o,6.1,2.1,36,1.1,3.2,1.2,1g.2,1p.3,1p.1,1m,2,1.1,1a,e.1,1n.1,5.2,1.2,1h.1,24.1,6.6,j.1,1r,3j,3u.1,1r,4x,9.1,p.1,18,1f5,7.7,1.1,9m.3,2.2,4.1,1.5,68.1,1m,1,l.5,41,1l.3,1s,u,4.1,1r,2.2,1,1h.7,8.1,4r,l,rhn.1,2,2g.1,1e.f,3y,1c,1c.1,4.1,2.1,33.1,2.1,o,4d,2.1,5,6l.1,1.1,1.1,1,jrn,1,3j,19.2,4.1,37,o.1,1n,1c.2,9,e,2l.2,3.1,4s.2,v.1,1n,1.3,2.1,2.1,l.1,2d.1,f,1.1,2v.2,8.1,3,2z.1,6,1.1,1,2,6m.1,6.3,2,35.2,8.1,1,31,1.1,32,7,79.2,9,6w.4,1.1,7,1,3y.2,8.3,4,2c,t.1,1q,bb,e,2y,7,2,5x.4,4.1,1,9q.1,c,1c.1,8.1,d0q.2,2sk.1i',
-    pict: '4p,4,68d,c,60,m,2i.5,f.1,a7.1,c,2n,1y,p.a,4.2,5j,6f.1,a,9,1m.3,1.5,1.b,1.35,a.39,2.a,1,1,6,3,6,a.1,f,2,4,1,4.2,1,b.4,19.2,9,e,e,ac.1,cv.2,j.1,1f,4,yi,c,gp,1,2fza.73,d.2,v,1o.5,c.1,e,2.9,i.1k,r.e,a,k,2.8,1.3,9.c1,5.8t,8.7d,1c.3j,38.b,2d.16,c.3,1k.7,a.5,14.7,u.29,c.1a,1.9,1.c8,74.sd',
+    pict: '4p,4,68d,c,60,m,2i.5,f.1,a7.1,c,2n,1y,p.a,4.2,5j,6f.1,a,9,1m.3,1.5,1.b,1.r,8.25,a.39,2.a,1,1,6,3,6,a.1,f,2,4,1,4.2,1,b.4,19.2,9,e,e,ac.1,cv.2,j.1,1f,4,yi,c,gp,1,2fza.73,d.2,v,1o.5,c.1,e,2.9,i.1k,r.e,a,k,2.8,1.3,9.m,6.b8,5.8t,8.7d,1c.3j,38.b,2d.16,c.3,1k.7,a.5,14.7,u.29,c.1a,1.9,1.c8,74.sd',
+    prepend: '16o.5,5z,1d,ao.1,28,vf,1f8u,f,6s.1,el,12l,1,6w,21.5,jg,cb',
+    linker: '1u5,3j,73,3j,73,73',
+    consonant: '1sl.10,u.7,o.7,l.j,1.6,1,3.3,y.1,1,g.1,4j.j,1.6,1.1,1.4,1r,r.j,1.6,1.1,1.4,y.1,1,h,4j.j,1.f,u.2,56.11',
     // Narrow emoji that U+FE0F makes two columns wide.
     textEmoji: '4p,4,68d,c,60,m,2i.5,f.1,al,4m,t.2,1.1,5.2,5j,6f.1,a,9,1m.1,3.4,9,2,6,4,2,1.1,2,3,3.1,8.2,5,1,s.1,2,1.1,1,i,2,j,1.3,1,1.1,3,6,8.1,m,6,1,1,l,6.1,2,2.2,8,5.1,2.1,1,2,1,1,6,3,h.1,f,2,r.1,1o,b6.1,cv.2,2hrc.1,c.1,2u.p,81,2.8,9,1y,o.1,1.2,2.1,17.3,5.b,j,1,1,1z,1,57,23.1,10.1,2.6,d,2.3,2,k,2,8.1,9,5.2,c.2,8.2,2,1,4,6,3,6,5s,1.2,g.5,3,6,2',
 };
-const kPrependRe = /[\u{600}-\u{605}\u{6dd}\u{70f}\u{890}\u{891}\u{8e2}\u{d4e}\u{110bd}\u{110cd}\u{111c2}\u{111c3}\u{113d1}\u{1193f}\u{11941}\u{11a3a}\u{11a84}-\u{11a89}\u{11d46}\u{11f02}]/u;
-const kLinkerRe = /[\u{94d}\u{9cd}\u{acd}\u{b4d}\u{c4d}\u{d4d}]/u;
-const kConsonantRe = /[\u{915}-\u{939}\u{958}-\u{95f}\u{978}-\u{97f}\u{995}-\u{9a8}\u{9aa}-\u{9b0}\u{9b2}\u{9b6}-\u{9b9}\u{9dc}\u{9dd}\u{9df}\u{9f0}\u{9f1}\u{a95}-\u{aa8}\u{aaa}-\u{ab0}\u{ab2}\u{ab3}\u{ab5}-\u{ab9}\u{af9}\u{b15}-\u{b28}\u{b2a}-\u{b30}\u{b32}\u{b33}\u{b35}-\u{b39}\u{b5c}\u{b5d}\u{b5f}\u{b71}\u{c15}-\u{c28}\u{c2a}-\u{c39}\u{c58}-\u{c5a}\u{d15}-\u{d3a}]/u;
 const graphemeClasses = new Map();
 
-function inTable(name, cp) {
-    let t = kTables[name];
-    if (typeof t === 'string') t = kTables[name] = decodeRanges(t);
-    return inRanges(t, cp);
+function tableOf(name) {
+    const t = kTables[name];
+    return typeof t === 'string' ? (kTables[name] = decodeRanges(t)) : t;
 }
+const inTable = (name, cp) => inRanges(tableOf(name), cp);
 
 function graphemeClassSlow(cp) {
     if (cp === 0x200d) return G_ZWJ;
@@ -85,13 +87,12 @@ function graphemeClassSlow(cp) {
     if (cp >= 0x11a8 && cp <= 0x11ff || cp >= 0xd7cb && cp <= 0xd7fb) return G_T;
     if (cp >= 0xac00 && cp <= 0xd7a3) return (cp - 0xac00) % 28 === 0 ? G_LV : G_LVT;
     if (cp >= 0xd800 && cp <= 0xdfff) return G_CONTROL;
-    const s = String.fromCodePoint(cp);
-    if (kPrependRe.test(s)) return G_PREPEND;
-    if (kLinkerRe.test(s)) return G_LINKER;
+    if (inTable('prepend', cp)) return G_PREPEND;
+    if (inTable('linker', cp)) return G_LINKER;
     if (inTable('extend', cp)) return G_EXTEND;
     if (inTable('spacing', cp)) return G_SPACING;
     if (inTable('pict', cp)) return G_PICT;
-    if (kConsonantRe.test(s)) return G_CONSONANT;
+    if (inTable('consonant', cp)) return G_CONSONANT;
     return G_OTHER;
 }
 
@@ -119,10 +120,10 @@ class Cluster {
         this.open = false;
     }
     /// True when cls starts a new cluster after the code points added so far.
-    breaks(cls) {
+    breaks(cls, cp) {
         const p = this.prev;
         if (p === G_CR && cls === G_LF) return false;
-        if (cls <= G_CONTROL && cls >= G_CR) return true;
+        if (cls <= G_CONTROL && cls >= G_CR) return p !== G_PREPEND || cp < 0x20;
         if (p >= G_L && p <= G_LVT && cls >= G_L && cls <= G_LVT) {
             if (p === G_L) return cls === G_T;
             if (p === G_LV || p === G_V) return cls !== G_V && cls !== G_T;
@@ -193,12 +194,12 @@ const kAsciiRe = /^[\x20-\x7e]*$/;
 const T_CONTROL = 0, T_SGR = 1, T_LINK = 2;
 const ESC = '\x1b';
 
-/// The end of a control string that starts at j: after BEL (when bel), ESC \ or ST. -1 when it has no end.
+/// The end of a control string that starts at j: after BEL (when bel), ESC \ or ST, or before another ESC. -1 when it has none.
 function stringEnd(s, j, n, bel) {
     for (; j < n; j++) {
         const c = s.charCodeAt(j);
         if (c === 0x9c || bel && c === 7) return j + 1;
-        if (c === 0x1b && s.charCodeAt(j + 1) === 0x5c) return j + 2;
+        if (c === 0x1b) return s.charCodeAt(j + 1) === 0x5c ? j + 2 : j;
     }
     return -1;
 }
@@ -265,8 +266,8 @@ function parseAnsi(s, i, n) {
         else if (d === 0x1b) return { type: T_CONTROL, end: i + 1, code: ESC };
         else {
             // ESC and a final byte, or ESC, one intermediate byte and any character.
-            if (d >= 0x20 && d <= 0x2f) return i + 2 < n ? { type: T_CONTROL, end: i + 3, code: s.slice(i, i + 3) } : null;
-            return d >= 0x30 && d <= 0x7e ? { type: T_CONTROL, end: i + 2, code: s.slice(i, i + 2) } : null;
+            if (d >= 0x20 && d <= 0x2f) return { type: T_CONTROL, end: Math.min(i + 3, n), code: s.slice(i, i + 3) };
+            return d >= 0x30 && d <= 0x7e || d === 0x9c ? { type: T_CONTROL, end: i + 2, code: s.slice(i, i + 2) } : null;
         }
     } else if (c === 0x9c) return { type: T_CONTROL, end: j, code: '\x9c' };
     if (csi) {
@@ -280,6 +281,7 @@ function parseAnsi(s, i, n) {
             }
             // Bun reads on to the final byte over any character; only ESC starts over.
             if (d === 0x1b) return { type: T_CONTROL, end: k, code: s.slice(i, k) };
+            if (d === 0x9c) return { type: T_CONTROL, end: k + 1, code: s.slice(i, k + 1) };
             if (d < 0x30 || d > 0x3b) sgr = false;
         }
         return { type: T_CONTROL, end: n, code: s.slice(i) };
@@ -311,47 +313,14 @@ function codePoint(s, i, n) {
     return c;
 }
 
-const isLetter = (c) => (c >= 0x20 && c < 0x7f) || (c >= 0xc0 && c < 0x300);
-/// Columns the text takes in a terminal; escape sequences take none.
+/// Columns the text takes in a terminal; escape sequences take none. (The native has the rules of `Cluster` too.)
 function textWidth(s, wide, countEscapes) {
     if (kAsciiRe.test(s)) return s.length;
-    const n = s.length, cluster = new Cluster(wide);
-    let width = 0;
-    for (let i = 0; i < n;) {
-        const c = s.charCodeAt(i);
-        // A letter that nothing joins, from ASCII or Latin (`next` is a letter or an escape sequence too): one column.
-        if (isLetter(c) && !wide && (i + 1 === n || s.charCodeAt(i + 1) < 0x300) && (!cluster.open || cluster.breaks(G_OTHER))) {
-            if (cluster.open) width += cluster.width();
-            cluster.open = false;
-            width++;
-            i++;
-            continue;
-        }
-        if (!countEscapes && (c === 0x1b || c >= 0x80 && c <= 0x9f)) {
-            // (A sequence for colors: only its end is wanted.)
-            if (c === 0x1b && s.charCodeAt(i + 1) === 0x5b) {
-                let k = i + 2;
-                while (k < n && s.charCodeAt(k) >= 0x30 && s.charCodeAt(k) <= 0x3b) k++;
-                if (s.charCodeAt(k) === 0x6d) {
-                    i = k + 1;
-                    continue;
-                }
-            }
-            const t = parseAnsi(s, i, n);
-            if (t !== null) {
-                i = t.end;
-                continue;
-            }
-        }
-        const cp = codePoint(s, i, n), cls = graphemeClass(cp);
-        if (cluster.open && !cluster.breaks(cls)) cluster.add(cp, cls);
-        else {
-            if (cluster.open) width += cluster.width();
-            cluster.start(cp, cls);
-        }
-        i += cp > 0xffff ? 2 : 1;
-    }
-    return cluster.open ? width + cluster.width() : width;
+    const width = native.text.width(s, wide, countEscapes);
+    if (width !== undefined) return width;
+    loadWidths();
+    native.text.setWidths([kZero, kWide, kAmbiguous, kModBase, ...['textEmoji', 'consonant', 'pict', 'spacing', 'extend', 'linker', 'prepend'].map(tableOf)]);
+    return native.text.width(s, wide, countEscapes);
 }
 
 function closes(styles, end) {
@@ -417,7 +386,7 @@ function sliceCore(s, first, start, stop, end, prefix, suffix, wide) {
             }
         }
         const cp = codePoint(s, i, n), cls = graphemeClass(cp);
-        if (cluster.open && !cluster.breaks(cls)) {
+        if (cluster.open && !cluster.breaks(cls, cp)) {
             // A sequence inside a cluster stays with the cluster.
             if (pending.length !== 0) {
                 for (let k = 0; k < pending.length; k++) sl.token(pending[k], false);
@@ -594,15 +563,16 @@ function trimStart(s) {
 
 /// Removes the spaces after the last visible character of a row; escape sequences stay.
 function trimRowEnd(row, wide) {
-    const words = row.split(' ');
+    const words = splitWords(row);
     let last = words.length;
     while (last > 0 && textWidth(words[last - 1], wide) === 0) last--;
     return last === words.length ? row : words.slice(0, last).join(' ') + words.slice(last).join('');
 }
 
+const kStringStart = /[\]PX^_]/;
 /// The words of a line. A space inside an escape sequence does not end a word.
 function splitWords(line) {
-    if (!line.includes('\x1b')) return line.split(' ');
+    if (!/[\x1b\x80-\x9f]/.test(line)) return line.split(' ');
     const words = [], n = line.length;
     let from = 0;
     for (let i = 0; i < n; i++) {
@@ -610,9 +580,10 @@ function splitWords(line) {
         if (c === 0x20) {
             words.push(line.slice(from, i));
             from = i + 1;
-        } else if (c === 0x1b) {
+        } else if (c === 0x1b || c >= 0x80 && c <= 0x9f) {
             const t = parseAnsi(line, i, n);
             if (t !== null) i = t.end - 1;
+            else if (c !== 0x1b || kStringStart.test(line[i + 1])) break;  // a control string with no end: the rest is one word
         }
     }
     words.push(line.slice(from));
@@ -693,6 +664,37 @@ function wrapLine(line, columns, hard, wordWrap, trim, wide) {
     return out + pre.slice(from);
 }
 
+/// `wrapAnsi` of printable ASCII with the usual options: each row is a part of the text. Undefined for any other text, and
+/// where `hard` cuts a word.
+function wrapPlain(s, columns, hard) {
+    const n = s.length;
+    let out = '', start = -1, end = 0, word = -1;  // of the row that is not in `out` yet, and of the word that `i` is in
+    for (let i = 0; i <= n; i++) {
+        const c = i < n ? s.charCodeAt(i) : 10;
+        if (c > 32 && c < 127) {
+            if (word < 0) word = i;
+            continue;
+        }
+        if (c !== 32 && c !== 10) return undefined;
+        if (word >= 0) {
+            if (hard && i - word > columns) return undefined;
+            if (start < 0) start = word;
+            else if (i - start > columns) {
+                out += s.slice(start, end) + '\n';
+                start = word;
+            }
+            end = i;
+            word = -1;
+        }
+        if (c === 10) {
+            if (start >= 0) out += s.slice(start, end);
+            if (i < n) out += '\n';
+            start = -1;
+        }
+    }
+    return out;
+}
+
 function wrapAnsi(input, columns, options) {
     const s = toText(input);
     columns = Math.trunc(Number(columns));
@@ -700,6 +702,10 @@ function wrapAnsi(input, columns, options) {
     const o = options !== null && typeof options === 'object' ? options : {};
     const hard = Boolean(o.hard), wordWrap = o.wordWrap !== false, trim = o.trim !== false;
     const wide = o.ambiguousIsNarrow !== undefined && !o.ambiguousIsNarrow;
+    if (trim && wordWrap) {
+        const plain = wrapPlain(s, columns, hard);
+        if (plain !== undefined) return plain;
+    }
     return s.replace(/\r\n?/g, '\n').split('\n').map((line) => wrapLine(line, columns, hard, wordWrap, trim, wide)).join('\n');
 }
 

@@ -1,0 +1,152 @@
+mp one: P FD[["a","v"]]
+mp noend: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+mp two: P FD[["a","v"],["b","w"]]
+mp file: P FD[["a","File(f.txt,text/plain,3)"]]
+mp filenot: P FD[["a","File(f.txt,text/plain;charset=utf-8,3)"]]
+mp esc: P FD[["a%22b%0D%0A","File(f%22.txt,text/plain;charset=utf-8,3)"]]
+mp esc2: P FD[["a\\\"b","abc"]]
+mp nameless: P FD[]
+mp nodisp: P FD[]
+mp unq: P FD[["a","abc"]]
+mp empty: P FD[]
+mp nothing: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+mp junk: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+mp pre: P FD[["a","v"]]
+mp inner: P FD[["a","v--X w"]]
+mp innr2: P FD[["a","v\r\n--Xy"]]
+mp order: P FD[["a","File(q.h,text/html,1)"]]
+mp low: P FD[["a","v"]]
+mp emptyname: P FD[]
+mp emptyval: P FD[["a",""]]
+mp nohdrs: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error is missing header end
+mp star: P FD[["a","v"]]
+mp trunc: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+mp trunc2: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+mp spaces: P FD[]
+mp cts: P FD[["a","File(x,text/plain; charset=utf-8,3)"]]
+mp many: P FD[["a","1"],["a","2"]]
+mp att: P FD[]
+mp ctonly: P FD[["a","abc"]]
+mp ext: P FD[["a","File(p.png,image/png,3)"]]
+mp extj: P FD[["a","File(p.json,application/json;charset=utf-8,3)"]]
+mp lf only: P FD[]
+type multipart/form-data; boundary="X": P FD[["a","v"]]
+type multipart/form-data;boundary=X: P FD[["a","v"]]
+type multipart/form-data; charset=x; boundary=X: P FD[["a","v"]]
+type multipart/form-data; boundary=X; charset=x: P FD[["a","v"]]
+type MULTIPART/FORM-DATA; BOUNDARY=X: P FD[["a","v"]]
+type multipart/form-data: threw TypeError ERR_FORMDATA_PARSE_ERROR Can't decode form data from body because of incorrect MIME type/boundary
+type multipart/form-data; boundary=: threw TypeError ERR_FORMDATA_PARSE_ERROR Can't decode form data from body because of incorrect MIME type/boundary
+type multipart/mixed; boundary=X: threw TypeError ERR_FORMDATA_PARSE_ERROR Can't decode form data from body because of incorrect MIME type/boundary
+type text/plain: threw TypeError ERR_FORMDATA_PARSE_ERROR Can't decode form data from body because of incorrect MIME type/boundary
+type null: threw TypeError ERR_FORMDATA_PARSE_ERROR Can't decode form data from body because of incorrect MIME type/boundary
+type application/x-www-form-urlencoded: P FD[["--X\r\nContent-Disposition: form-data; name","\"a\"\r\n\r\nv\r\n--X--\r\n"]]
+type application/x-www-form-urlencoded;charset=UTF-8: P FD[["--X\r\nContent-Disposition: form-data; name","\"a\"\r\n\r\nv\r\n--X--\r\n"]]
+type Application/X-www-form-urlencoded: P FD[["--X\r\nContent-Disposition: form-data; name","\"a\"\r\n\r\nv\r\n--X--\r\n"]]
+type  multipart/form-data; boundary=X: P FD[["a","v"]]
+url a=1&b=2&a=3: P FD[["a","1"],["b","2"],["a","3"]]
+url : P FD[]
+url %zz=1: P FD[["%zz","1"]]
+url a: P FD[["a",""]]
+url =: P FD[["",""]]
+url a+b=c%20d: P FD[["a b","c d"]]
+url ﻿a=1: P FD[["a","1"]]
+url &&: P FD[]
+empty fd: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+req fd: P FD[["a","v"]]
+blob fd: threw TypeError ERR_FORMDATA_PARSE_ERROR FormData parse error missing final boundary
+blob fd2: P FD[["a","1"]]
+enc: P "--BB\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n2\r\n3\r\n4\r\n--BB\r\nContent-Disposition: form-data; name=\"q%22%0D%0Az\"\r\n\r\nv\r\n--BB\r\nContent-Disposition: form-data; name=\"f\"; filename=\"y.bin\"\r\nContent-Type: application/octet-stream\r\n\r\nxyz\r\n--BB\r\nContent-Disposition: form-data; name=\"g\"; filename=\"n%22a%0Am.txt\"\r\nContent-Type: text/plain;charset=utf-8\r\n\r\nxyz\r\n--BB\r\nContent-Disposition: form-data; name=\"h\"; filename=\"p.png\"\r\nContent-Type: application/octet-stream\r\n\r\nq\r\n--BB\r\nContent-Disposition: form-data; name=\"é\"\r\n\r\n€�\r\n--BB--\r\n"
+multipart/form-data; boundary=:
+enc empty: P "--BB--\r\n"
+round: P FD[["a","1\r\n2\r\n3\r\n4"],["q%22%0D%0Az","v"],["f","File(y.bin,application/octet-stream,3)"],["g","File(n%22a%0Am.txt,text/plain;charset=utf-8,3)"],["h","File(p.png,image/png,1)"],["é","€�"]]
+fd get:  ["1\n2\r3\r\n4",null,1,true,false]
+fd app0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+fd app1: threw TypeError ERR_MISSING_ARGS Not enough arguments
+fd appn:  FD[["1","2"],["u","undefined"],["o","[object Object]"],["n","null"]]
+fd appfn: threw TypeError undefined Expected argument to be a Blob.
+fd setf:  FD[["a","4"],["b","2"],["c","5"]]
+fd get0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+fd has0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+fd del0: threw TypeError ERR_MISSING_ARGS Not enough arguments
+fd ctor:  FD[]
+fd ctoru:  FD[]
+fd tojson:  {"a":["1","2"],"b":"x"}
+fd len:  0
+fd from:  FD[["a","1"],["b","2"]]
+fd nameo:  FD[["x","File(other,a/b,1)"]]
+fd each:  ["a","string",true,false,"q\"\r\nz","string",true,false,"f","object",true,false,"g","object",true,false,"h","object",true,false,"é","string",true,false]
+fd live:  ["a","b","c1","c2","c3","c4"]
+fd it:  ["[object FormData Iterator]","function","[object FormData Iterator]"]
+type p.png undefined: image/png
+type p.png application/octet-stream: image/png
+type p.png text/plain: text/plain
+type p.png TEXT/HTML: text/html
+type p.png application/json: application/json
+type p.png : image/png
+type p.png  : image/png
+type p.png text/html; charset=x: text/html; charset=x
+type p.png zz: zz
+type p.png application/octet-stream;a=b: image/png
+type p.png APPLICATION/OCTET-STREAM: image/png
+type x undefined: 
+type x application/octet-stream: application/octet-stream
+type x text/plain: text/plain
+type x TEXT/HTML: text/html
+type x application/json: application/json
+type x : 
+type x  : 
+type x text/html; charset=x: text/html; charset=x
+type x zz: zz
+type x application/octet-stream;a=b: application/octet-stream;a=b
+type x APPLICATION/OCTET-STREAM: application/octet-stream
+type q.txt undefined: text/plain;charset=utf-8
+type q.txt application/octet-stream: text/plain;charset=utf-8
+type q.txt text/plain: text/plain
+type q.txt TEXT/HTML: text/html
+type q.txt application/json: application/json
+type q.txt : text/plain;charset=utf-8
+type q.txt  : text/plain;charset=utf-8
+type q.txt text/html; charset=x: text/html; charset=x
+type q.txt zz: zz
+type q.txt application/octet-stream;a=b: text/plain;charset=utf-8
+type q.txt APPLICATION/OCTET-STREAM: text/plain;charset=utf-8
+type a.zzz undefined: 
+type a.zzz application/octet-stream: application/octet-stream
+type a.zzz text/plain: text/plain
+type a.zzz TEXT/HTML: text/html
+type a.zzz application/json: application/json
+type a.zzz : 
+type a.zzz  : 
+type a.zzz text/html; charset=x: text/html; charset=x
+type a.zzz zz: zz
+type a.zzz application/octet-stream;a=b: application/octet-stream;a=b
+type a.zzz APPLICATION/OCTET-STREAM: application/octet-stream
+type .png text/plain: text/plain
+type .png TEXT/HTML: text/html
+type .png application/json: application/json
+type .png text/html; charset=x: text/html; charset=x
+type .png zz: zz
+type a.PNG undefined: image/png
+type a.PNG application/octet-stream: image/png
+type a.PNG text/plain: text/plain
+type a.PNG TEXT/HTML: text/html
+type a.PNG application/json: application/json
+type a.PNG : image/png
+type a.PNG  : image/png
+type a.PNG text/html; charset=x: text/html; charset=x
+type a.PNG zz: zz
+type a.PNG application/octet-stream;a=b: image/png
+type a.PNG APPLICATION/OCTET-STREAM: image/png
+type dir/p.png undefined: image/png
+type dir/p.png application/octet-stream: image/png
+type dir/p.png text/plain: text/plain
+type dir/p.png TEXT/HTML: text/html
+type dir/p.png application/json: application/json
+type dir/p.png : image/png
+type dir/p.png  : image/png
+type dir/p.png text/html; charset=x: text/html; charset=x
+type dir/p.png zz: zz
+type dir/p.png application/octet-stream;a=b: image/png
+type dir/p.png APPLICATION/OCTET-STREAM: image/png
+exit 0
