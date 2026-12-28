@@ -204,6 +204,8 @@ add_library(pechka_rt STATIC
     src/native/deflate.cpp
     src/native/inflate.cpp
     src/native/zip_streams.cpp
+    src/native/brotli_decode.cpp
+    src/native/brotli_encode.cpp
     src/native/zstd_decode.cpp
     src/native/zstd_encode.cpp
     src/native/packages.cpp

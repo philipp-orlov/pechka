@@ -1,0 +1,26 @@
+1164 texts there and back
+0
+1 true true true
+5 true true true
+9 true true true
+2 true
+5 true
+9 true
+11 true
+true
+true
+true
+true
+true
+true
+true
+true
+ERR__ERROR_FORMAT_WINDOW_BITS
+Error Z_BUF_ERROR,43
+300 0
+RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 2999 bytes
+3000
+RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 1 bytes
+true
+Error Z_BUF_ERROR
+exit 0

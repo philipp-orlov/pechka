@@ -53,6 +53,8 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 #include <thread>
 #include <vector>
 
+#include "brotli_decode.hpp"
+#include "brotli_encode.hpp"
 #include "deflate.hpp"
 #include "inflate.hpp"
 #include "on_threads.hpp"
@@ -304,6 +306,10 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
             return zip::Status::Ok;
 #endif
     }
+    // (Brotli's parameter 1 is the quality.)
+    if (format == zip::Format::Brotli && o.dictionary.empty() && (o.params.empty() || (o.params.size() == 1 && o.params[0].first == 1 && o.params[0].second <= 11)) &&
+        brotlied(reinterpret_cast<const std::uint8_t*>(data.data()), data.size(), o.params.empty() ? 11 : int(o.params[0].second), out))
+        return zip::Status::Ok;
     if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || o.windowBits != 15 || o.memLevel != 8 || o.strategy || !o.params.empty())
         return zip::deflate(format, data, out, o);
     std::uint32_t check = 0;
@@ -343,8 +349,8 @@ std::size_t gzipHead(std::string_view data)
     return n >= 10 && n + 8 < data.size() ? n : 0;
 }
 
-/// The data of a gzip file that has one member, of a zstd frame that says its size, or of a small zlib or raw stream, by the decoders of our own. Undefined:
-/// `zip::inflate` is to do it, and has the messages.
+/// The data of a gzip file that has one member, of a zstd frame that says its size, of a brotli stream, or of a small zlib or raw
+/// stream, by the decoders of our own. Undefined: `zip::inflate` is to do it, and has the messages.
 Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, const zip::Options& o, const Value& prototype)
 {
     const std::size_t maxOutput = o.maxOutput;
@@ -385,6 +391,21 @@ Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view d
         if (!unzstdWhole(p, data.size(), few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data), size))
             return Value::undefined();
         return few ? made(size) : out;
+    }
+    if (format == zip::Format::Brotli) {
+        Unbrotlied r;
+        if (!o.params.empty() || !unbrotli(p, data.size(), maxOutput, r))
+            return Value::undefined();
+        // (Much of it is not copied.)
+        if (r.size >= kRoom) {
+            const Value buffer = ctx.newArrayBuffer(r.bytes.get(), r.size, [](void* p, void*) { std::free(p); });
+            (void)r.bytes.release();
+            return ctx.newUint8Array(buffer, 0, r.size);
+        }
+        Value out = ctx.newUint8ArrayUncleared(r.size, prototype);
+        if (r.size)
+            std::memcpy(out.bytes().data, r.bytes.get(), r.size);
+        return out;
     }
     const bool zlib = format == zip::Format::Zlib;
     if ((!zlib && format != zip::Format::Raw) || data.size() > kRoom / 4 || data.size() < (zlib ? 7u : 1u))

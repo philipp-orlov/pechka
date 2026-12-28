@@ -778,7 +778,7 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
     if constexpr (constexpr U32 kNear = 256 * 1024, kStep = 128; Window > kNear) {
         // (Of what is further away the first table gets a few places: a long repeat is found by them.)
         const unsigned right = 64 - bits_ - (32 - kPlaceBits);
-        const U64 many = 0x9E3779B185EBCA87u << (64 - 8 * effort_.many);
+        const U64 many = 0x9E3779B185EBCA87u << (64 - 8 * std::min(effort_.many, 8u));
         U32* const table = own(tables_.get());
         for (; at + kNear < begin; at += kStep) {
             const U32 h = U32(load<U64>(this->data + at) * many >> right);
