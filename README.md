@@ -496,6 +496,30 @@ executable, a command line tool, and a WebSocket chat.
 
 Linux (arm64 and x64), Windows x64 and macOS arm64.
 
+### Whose code the cryptography is
+
+WARNING: No one has audited pechka's own cryptography. If you need audited code, do not use the algorithms in the first list.
+
+pechka's own code on Linux and macOS:
+
+- Ed25519 and X25519: keys, signatures, checks and shared secrets (`src/native/curve25519.cpp`).
+- P-384: keys, ECDSA and ECDH (`src/native/p384.cpp`).
+- PBKDF2, HKDF and scrypt, over OpenSSL's SHA and MD5 blocks (`src/native/kdf.cpp`), and HMAC over its digests.
+- MD5 (libcore's libhash).
+- The reader and the writer of the usual DER, PEM and JWK forms of keys (`src/native/pkey_own.hpp`).
+
+OpenSSL does the rest: ciphers, SHA, RSA, DSA, the other curves, Ed448, X448, random numbers, certificates and TLS.
+"Windows" below says what is pechka's own there.
+
+- The operations with private numbers of Ed25519, X25519 and P-384 are written for constant time: no branch and no
+  address in memory depends on the number. On arm64, each operation took one count of instructions and one of branches for
+  4,000 private numbers (2026-12-28). No tool has checked the addresses, and x64 was not checked.
+- The check of a signature has only public data, and its time varies.
+- scrypt reads memory at addresses that depend on the password: its definition (RFC 7914) asks for that.
+- The secret number of a P-384 signature comes from OpenSSL's `RAND_priv_bytes` alone.
+- The tests have vectors of RFC 8032, RFC 7748, RFC 6979 and NIST (SigVer and ECC CDH). `tests/js/keys_refused.mjs` has
+  keys, points and signatures that must be refused, and gives the same output in Bun 1.5.
+
 ## 🪟 Windows
 
 pechka runs on Windows x64 since 2026-12-01. It is the same program: the JIT writes the same code as on Linux x64, and

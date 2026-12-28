@@ -335,6 +335,8 @@ void digitsOf(signed char (&to)[256], const Byte* number, unsigned width) noexce
         at += width;
     }
 }
+/// Whether eight times the point is nothing: then four times it has an x of zero.
+bool isSmall(const Point& p) noexcept { return isZero(twice(twice(p).halfPoint()).halfPoint().x); }
 /// a * A + b * the base.
 Point twoTimes(const Byte* a, const Point& A, const Byte* b) noexcept
 {
@@ -504,8 +506,9 @@ bool verify(const Byte* signature, const Byte* data, std::size_t n, const Byte* 
         return false;
     Byte hash[32], r[32];
     digest(hash, signature, pub, data, n);
-    write(r, twoTimes(hash, minus, signature + 32));
-    return std::memcmp(r, signature, 32) == 0;
+    const Point point = twoTimes(hash, minus, signature + 32);
+    write(r, point);
+    return std::memcmp(r, signature, 32) == 0 && !isSmall(minus) && !isSmall(point);
 }
 
 bool derive(Byte* out, const Byte* priv, const Byte* pub) noexcept

@@ -119,8 +119,34 @@ Value keyValue(script::Context& ctx, std::shared_ptr<keys::Material> m, bool pri
 {
     return m ? ctx.native(keyKey(), new Key{std::move(m), priv}, freeKey) : Value::null();
 }
+/// False for a key of a curve that OpenSSL reads and Bun does not: one with no point (it is at infinity), with a point in the hybrid
+/// form, or with a private number that is zero, or the order or more.
+bool isFair(EVP_PKEY* pkey)
+{
+    if (EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC)
+        return true;
+    BIGNUM *own = nullptr, *order = nullptr;
+    const bool wrong = EVP_PKEY_get_bn_param(pkey, OSSL_PKEY_PARAM_PRIV_KEY, &own) == 1 && EVP_PKEY_get_bn_param(pkey, OSSL_PKEY_PARAM_EC_ORDER, &order) == 1
+                       && (BN_is_zero(own) || BN_cmp(own, order) >= 0);
+    BN_clear_free(own);
+    BN_free(order);
+    unsigned char point[256];
+    char form[16] = "";
+    std::size_t size = 0;
+    const bool usual = EVP_PKEY_get_octet_string_param(pkey, OSSL_PKEY_PARAM_PUB_KEY, point, sizeof point, &size) == 1 && size > 1
+                       && !(EVP_PKEY_get_utf8_string_param(pkey, OSSL_PKEY_PARAM_EC_POINT_CONVERSION_FORMAT, form, sizeof form, nullptr) == 1
+                            && std::strcmp(form, OSSL_PKEY_EC_POINT_CONVERSION_FORMAT_HYBRID) == 0);
+    ERR_clear_error();
+    if (wrong || !usual)
+        ERR_raise(ERR_LIB_EC, wrong ? EC_R_INVALID_PRIVATE_KEY : EC_R_INVALID_ENCODING);
+    return !wrong && usual;
+}
 Value keyValue(script::Context& ctx, EVP_PKEY* pkey, bool priv)
 {
+    if (pkey && !isFair(pkey)) {
+        EVP_PKEY_free(pkey);
+        pkey = nullptr;
+    }
     if (!pkey)
         return Value::null();
     auto m = std::make_shared<keys::Material>();
@@ -381,6 +407,8 @@ std::size_t signaturePart(const Key* k)
     return std::size_t(k->m->bits() + 7) / 8;
 }
 
+/// Whether the bytes of a point are in one of the two forms that Bun reads: not in the hybrid one, nor the point at infinity.
+bool isUsual(const Bytes& point) { return point.size && point.data[0] >= 2 && point.data[0] <= 4; }
 /// A key of `kCurves` or of RSA from its numbers, as `fromParams` gets them: null when they are no key, undefined when OpenSSL
 /// has to make it.
 Value keyOfParams(script::Context& ctx, const std::string& type, const Value& o)
@@ -397,17 +425,21 @@ Value keyOfParams(script::Context& ctx, const std::string& type, const Value& o)
     if (type == "rsa") {
         numbers.type = EVP_PKEY_RSA;
         const bool priv = put(2, "d");
+        if (!priv && Bytes(o.get("d")).given)
+            return Value::null();  // (zero is no private number)
         if (!put(0, "n") || !put(1, "e") || (priv && !(put(3, "p") && put(4, "q") && put(5, "dp") && put(6, "dq") && put(7, "qi"))))
             return Value::undefined();
         return keyValue(ctx, materialOf(std::move(numbers)), priv);
     }
+    const Bytes pub(o.get("pub"));
+    if (type == "ec" && ((pub.given && !isUsual(pub)) || (Bytes(o.get("d")).given && !put(1, "d"))))
+        return Value::null();
     numbers.curve = type == "ec" ? keys::curveOf(OBJ_sn2nid(o.get("curve").toString().c_str())) : nullptr;
     if (!numbers.curve)
         return Value::undefined();
     numbers.type = EVP_PKEY_EC;
     const std::size_t size = std::size_t(numbers.curve->size);
     const EC_GROUP* const group = numbers.curve->group();
-    const Bytes pub(o.get("pub"));
     const bool priv = put(1, "d");
     EC_POINT* own = nullptr;
     if (priv) {
@@ -1201,7 +1233,8 @@ void installPkeyNatives(Runtime& rt, Value& native)
             return Value::null();
         EC_POINT* point = EC_POINT_new(group);
         Value out = Value::null();
-        if (EC_POINT_oct2point(group, point, in.data, in.size, nullptr) == 1) {
+        // (The point at infinity is how the JavaScript side asks whether there is such a curve.)
+        if ((in.size == 1 || isUsual(in)) && EC_POINT_oct2point(group, point, in.data, in.size, nullptr) == 1) {
             const std::size_t len = EC_POINT_point2oct(group, point, point_conversion_form_t(form), nullptr, 0, nullptr);
             out = ctx.newUint8Array(len);
             EC_POINT_point2oct(group, point, point_conversion_form_t(form), out.bytes().data, len, nullptr);

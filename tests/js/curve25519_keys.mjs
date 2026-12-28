@@ -22,11 +22,15 @@ for (const [seed, pub, message, signature] of [
   console.log(rawOf(key) === pub, signed.toString('hex') === signature, crypto.verify(null, hex(message), edPublic(pub), signed));
 }
 
-const alice = xPrivate('77076d0a7318a57d3c16c17251b26645' + 'df4c2f92ebc0992ac177fba51db92c2a');
+const alice = xPrivate('77076d0a7318a57d3c16c17251b26645' + 'df4c2f87ebc0992ab177fba51db92c2a');
 const bob = xPrivate('5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb');
 console.log(rawOf(alice), rawOf(bob));
 console.log(crypto.diffieHellman({ privateKey: alice, publicKey: crypto.createPublicKey(bob) }).toString('hex'));
 console.log(crypto.diffieHellman({ privateKey: bob, publicKey: crypto.createPublicKey(alice) }).toString('hex'));
+// RFC 7748, 5.2: the high bit of the second point does not count.
+for (const [k, u] of [['a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4', 'e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c'],
+  ['4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d', 'e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493']])
+  console.log(crypto.diffieHellman({ privateKey: xPrivate(k), publicKey: xPublic(u) }).toString('hex'));
 // One thousand times: the number and the point of a turn come from the one before.
 let k = '09' + '00'.repeat(31), u = k;
 for (let i = 0; i < 1000; i++) [k, u] = [crypto.diffieHellman({ privateKey: xPrivate(k), publicKey: xPublic(u) }).toString('hex'), k];

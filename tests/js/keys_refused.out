@@ -1,0 +1,227 @@
+ed25519, small order: 0
+ed25519, s 0000 false
+ed25519, s 0100 false
+ed25519, s edd3 false
+ed25519, s ffff false
+x25519 00 0 refused
+x25519 00 128 refused
+x25519 01 0 refused
+x25519 01 128 refused
+x25519 ecff 0 refused
+x25519 ecff 128 refused
+x25519 edff 0 refused
+x25519 edff 128 refused
+x25519 eeff 0 refused
+x25519 eeff 128 refused
+x25519 e0eb 0 refused
+x25519 e0eb 128 refused
+x25519 5f9c 0 refused
+x25519 5f9c 128 refused
+P-256 good public
+P-256 good, ECDH 32
+P-256 good, JWK public
+P-256 good, raw public
+P-256 compressed public
+P-256 compressed, ECDH 32
+P-256 compressed, raw public
+P-256 infinity refused
+P-256 infinity, ECDH refused
+P-256 infinity, raw DataError
+P-256 hybrid refused
+P-256 hybrid, ECDH refused
+P-256 hybrid, raw DataError
+P-256 off the curve refused
+P-256 off the curve, ECDH refused
+P-256 off the curve, JWK refused
+P-256 off the curve, raw DataError
+P-256 zeros refused
+P-256 zeros, ECDH refused
+P-256 zeros, JWK refused
+P-256 zeros, raw DataError
+P-256 x = p refused
+P-256 x = p, ECDH refused
+P-256 x = p, JWK refused
+P-256 x = p, raw DataError
+P-256 y = p refused
+P-256 y = p, ECDH refused
+P-256 y = p, JWK refused
+P-256 y = p, raw DataError
+P-256 short refused
+P-256 short, ECDH refused
+P-256 short, raw DataError
+P-256 private good private
+P-256 private good, JWK private
+P-256 private good, ECDH taken
+P-256 private good, pkcs8 private
+P-256 private zero refused
+P-256 private zero, JWK refused
+P-256 private zero, ECDH refused
+P-256 private zero, pkcs8 DataError
+P-256 private order refused
+P-256 private order, JWK refused
+P-256 private order, ECDH refused
+P-256 private order, pkcs8 DataError
+P-256 private most refused
+P-256 private most, JWK refused
+P-256 private most, ECDH refused
+P-256 private most, pkcs8 DataError
+P-256 good true
+P-256 r 0 false
+P-256 s 0 false
+P-256 0 0 false
+P-256 r n false
+P-256 s n false
+P-256 n n false
+P-256 1 1 false
+P-256 s r false
+P-256 p1363, short false
+P-256 DER, good true
+P-256 DER, zero before r false
+P-256 DER, zero before s false
+P-256 DER, more after it false
+P-256 DER, more in it false
+P-256 DER, cut false
+P-256 DER, no r false
+P-256 DER, empty false
+P-256 DER, zero, zero false
+P-256 DER, negative false
+P-256 DER, length of no size false
+P-384 good public
+P-384 good, ECDH 48
+P-384 good, JWK public
+P-384 good, raw public
+P-384 compressed public
+P-384 compressed, ECDH 48
+P-384 compressed, raw public
+P-384 infinity refused
+P-384 infinity, ECDH refused
+P-384 infinity, raw DataError
+P-384 hybrid refused
+P-384 hybrid, ECDH refused
+P-384 hybrid, raw DataError
+P-384 off the curve refused
+P-384 off the curve, ECDH refused
+P-384 off the curve, JWK refused
+P-384 off the curve, raw DataError
+P-384 zeros refused
+P-384 zeros, ECDH refused
+P-384 zeros, JWK refused
+P-384 zeros, raw DataError
+P-384 x = p refused
+P-384 x = p, ECDH refused
+P-384 x = p, JWK refused
+P-384 x = p, raw DataError
+P-384 y = p refused
+P-384 y = p, ECDH refused
+P-384 y = p, JWK refused
+P-384 y = p, raw DataError
+P-384 short refused
+P-384 short, ECDH refused
+P-384 short, raw DataError
+P-384 private good private
+P-384 private good, JWK private
+P-384 private good, ECDH taken
+P-384 private good, pkcs8 private
+P-384 private zero refused
+P-384 private zero, JWK refused
+P-384 private zero, ECDH refused
+P-384 private zero, pkcs8 DataError
+P-384 private order refused
+P-384 private order, JWK refused
+P-384 private order, ECDH refused
+P-384 private order, pkcs8 DataError
+P-384 private most refused
+P-384 private most, JWK refused
+P-384 private most, ECDH refused
+P-384 private most, pkcs8 DataError
+P-384 good true
+P-384 r 0 false
+P-384 s 0 false
+P-384 0 0 false
+P-384 r n false
+P-384 s n false
+P-384 n n false
+P-384 1 1 false
+P-384 s r false
+P-384 p1363, short false
+P-384 DER, good true
+P-384 DER, zero before r false
+P-384 DER, zero before s false
+P-384 DER, more after it false
+P-384 DER, more in it false
+P-384 DER, cut false
+P-384 DER, no r false
+P-384 DER, empty false
+P-384 DER, zero, zero false
+P-384 DER, negative false
+P-384 DER, length of no size false
+P-521 good public
+P-521 good, ECDH 66
+P-521 good, JWK public
+P-521 good, raw public
+P-521 compressed public
+P-521 compressed, ECDH 66
+P-521 compressed, raw public
+P-521 infinity refused
+P-521 infinity, ECDH refused
+P-521 infinity, raw DataError
+P-521 hybrid refused
+P-521 hybrid, ECDH refused
+P-521 hybrid, raw DataError
+P-521 off the curve refused
+P-521 off the curve, ECDH refused
+P-521 off the curve, JWK refused
+P-521 off the curve, raw DataError
+P-521 zeros refused
+P-521 zeros, ECDH refused
+P-521 zeros, JWK refused
+P-521 zeros, raw DataError
+P-521 x = p refused
+P-521 x = p, ECDH refused
+P-521 x = p, JWK refused
+P-521 x = p, raw DataError
+P-521 y = p refused
+P-521 y = p, ECDH refused
+P-521 y = p, JWK refused
+P-521 y = p, raw DataError
+P-521 short refused
+P-521 short, ECDH refused
+P-521 short, raw DataError
+P-521 private good private
+P-521 private good, JWK private
+P-521 private good, ECDH taken
+P-521 private good, pkcs8 private
+P-521 private zero refused
+P-521 private zero, JWK refused
+P-521 private zero, ECDH refused
+P-521 private zero, pkcs8 DataError
+P-521 private order refused
+P-521 private order, JWK refused
+P-521 private order, ECDH refused
+P-521 private order, pkcs8 DataError
+P-521 private most refused
+P-521 private most, JWK refused
+P-521 private most, ECDH refused
+P-521 private most, pkcs8 DataError
+P-521 good true
+P-521 r 0 false
+P-521 s 0 false
+P-521 0 0 false
+P-521 r n false
+P-521 s n false
+P-521 n n false
+P-521 1 1 false
+P-521 s r false
+P-521 p1363, short false
+P-521 DER, good true
+P-521 DER, zero before r false
+P-521 DER, zero before s false
+P-521 DER, more after it false
+P-521 DER, more in it false
+P-521 DER, cut false
+P-521 DER, no r false
+P-521 DER, empty false
+P-521 DER, zero, zero false
+P-521 DER, negative false
+P-521 DER, length of no size false
+exit 0
