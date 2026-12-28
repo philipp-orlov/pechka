@@ -26,6 +26,7 @@
 #include "pechka/rt/runtime.hpp"
 #include "legacy_text.hpp"
 #include "text_codec.hpp"
+#include "url.hpp"
 
 namespace pechka {
 
@@ -2059,6 +2060,175 @@ struct TextArg
     std::size_t size() const noexcept { return bytes.data() ? bytes.size() : units.size(); }
 };
 
+/// Text that a native puts together: on the stack as long as it is short.
+class UnitText
+{
+public:
+    explicit UnitText(std::size_t most)
+    {
+        if (most > std::size(near_)) {
+            far_.reset(new char16_t[most]);
+            data = far_.get();
+        }
+    }
+    void add(std::u16string_view s) noexcept
+    {
+        std::copy(s.begin(), s.end(), data + size);
+        size += s.size();
+    }
+    std::u16string_view view(std::size_t from = 0) const noexcept { return {data + from, size - from}; }
+
+    char16_t* data = near_;
+    std::size_t size = 0;
+
+private:
+    char16_t near_[512];
+    std::unique_ptr<char16_t[]> far_;
+};
+
+/// `s` as a string: `was` when that has the same characters.
+Value unitString(script::Context& ctx, std::u16string_view s, const Value& was = Value())
+{
+    if (const std::u16string_view old = was.units(); old.size() == s.size() && !std::memcmp(old.data(), s.data(), 2 * s.size()) && was.isString())
+        return was;
+    return ctx.strFill(s.size(), [&](char16_t* out) { std::copy(s.begin(), s.end(), out); });
+}
+
+/// A POSIX path without empty segments, "." and "..", in its place; a relative one keeps each ".." that nothing is left of to
+/// go up from.
+void makeNormal(UnitText& path) noexcept
+{
+    char16_t* const p = path.data;
+    const std::size_t size = path.size, root = size && p[0] == u'/';
+    std::size_t to = root, fixed = root;  // (what is before `fixed` no ".." takes away)
+    for (std::size_t from = root; from < size;) {
+        std::size_t end = from;
+        while (end < size && p[end] != u'/')
+            ++end;
+        const std::size_t n = end - from;
+        const bool up = n == 2 && p[from] == u'.' && p[from + 1] == u'.';
+        if (up && to > fixed) {
+            while (to > fixed && p[to - 1] != u'/')
+                --to;
+            if (to > fixed)
+                --to;
+        } else if (n && !(n == 1 && p[from] == u'.') && !(up && root)) {
+            if (to > root)
+                p[to++] = u'/';
+            if (to != from)
+                std::copy(p + from, p + end, p + to);
+            to += n;
+            if (up)
+                fixed = to;
+        }
+        from = end + 1;
+    }
+    path.size = to;
+}
+
+/// The strings `args` from `from` on, with a "/" after each that is not empty. False: one is no string.
+bool joinPaths(const CallInfo& ci, std::size_t from, UnitText& out)
+{
+    for (std::size_t i = from; i < ci.size(); ++i) {
+        if (!ci.arg(i).isString())
+            return false;
+        if (const std::u16string_view s = ci.arg(i).units(); !s.empty()) {
+            out.add(s);
+            out.data[out.size++] = u'/';
+        }
+    }
+    return true;
+}
+
+std::size_t pathRoom(const CallInfo& ci)
+{
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < ci.size(); ++i)
+        n += ci.arg(i).stringLength() + 1;
+    return n;
+}
+
+/// `text` of an application/x-www-form-urlencoded string: "+" is a space, and %XX a byte of UTF-8.
+Value formPart(script::Context& ctx, std::u16string_view text)
+{
+    const auto isPlain = [](char16_t c) { return c != u'%' && (c & 0xF800) != 0xD800; };
+    if (std::all_of(text.begin(), text.end(), isPlain))
+        return ctx.strFill(text.size(), [&](char16_t* out) {
+            for (std::size_t i = 0; i < text.size(); ++i)
+                out[i] = text[i] == u'+' ? u' ' : text[i];
+        });
+    std::string bytes;
+    bytes.reserve(text.size() + 16);
+    eachUnitCodePoint(text, [&](std::uint32_t cp) {
+        if (cp < 0x80) {
+            bytes += cp == '+' ? ' ' : char(cp);
+        } else if (cp < 0x800) {
+            bytes += {char(0xC0 | (cp >> 6)), char(0x80 | (cp & 0x3F))};
+        } else if (cp < 0x10000) {
+            bytes += {char(0xE0 | (cp >> 12)), char(0x80 | ((cp >> 6) & 0x3F)), char(0x80 | (cp & 0x3F))};
+        } else {
+            bytes += {char(0xF0 | (cp >> 18)), char(0x80 | ((cp >> 12) & 0x3F)), char(0x80 | ((cp >> 6) & 0x3F)), char(0x80 | (cp & 0x3F))};
+        }
+    });
+    std::size_t to = 0;
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (bytes[i] == '%' && i + 2 < bytes.size()) {
+            const int hi = hexDigit(static_cast<unsigned char>(bytes[i + 1])), lo = hexDigit(static_cast<unsigned char>(bytes[i + 2]));
+            if (hi >= 0 && lo >= 0) {
+                bytes[to++] = char(hi << 4 | lo);
+                i += 2;
+                continue;
+            }
+        }
+        bytes[to++] = bytes[i];
+    }
+    return utf8String(ctx, std::string_view(bytes.data(), to));
+}
+
+/// `text` as application/x-www-form-urlencoded has it, at the end of `out`.
+void addFormText(std::u16string_view text, std::string& out)
+{
+    static constexpr auto kStays = [] {
+        std::array<bool, 128> t{};
+        for (const char c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._"))
+            t[std::size_t(c)] = true;
+        return t;
+    }();
+    char near[1152];  // (a unit gives at most three bytes, and a byte three characters)
+    std::unique_ptr<char[]> far;
+    if (text.size() > sizeof near / 9)
+        far.reset(new char[text.size() * 9]);
+    char* const start = far ? far.get() : near;
+    char* o = start;
+    const auto addByte = [&](std::uint32_t b) {
+        *o++ = '%';
+        *o++ = "0123456789ABCDEF"[b >> 4];
+        *o++ = "0123456789ABCDEF"[b & 15];
+    };
+    eachUnitCodePoint(text, [&](std::uint32_t cp) {
+        if (cp < 0x80) {
+            if (kStays[cp] || cp == ' ')
+                *o++ = cp == ' ' ? '+' : char(cp);
+            else
+                addByte(cp);
+            return;
+        }
+        if (cp < 0x800) {
+            addByte(0xC0 | (cp >> 6));
+        } else {
+            if (cp < 0x10000) {
+                addByte(0xE0 | (cp >> 12));
+            } else {
+                addByte(0xF0 | (cp >> 18));
+                addByte(0x80 | ((cp >> 12) & 0x3F));
+            }
+            addByte(0x80 | ((cp >> 6) & 0x3F));
+        }
+        addByte(0x80 | (cp & 0x3F));
+    });
+    out.append(start, std::size_t(o - start));
+}
+
 }  // namespace
 
 script::Value utf8String(script::Context& ctx, std::string_view bytes)
@@ -2272,6 +2442,134 @@ void installTextNatives(Runtime& rt, Value& native)
             return s;
         const std::size_t size = escapeHtmlInto<char16_t, char16_t>(in, nullptr);
         return ctx.strFill(size, [&](char16_t* out) { escapeHtmlInto(in, out); });
+    }, 1);
+    // parseUrl(text, base, toAscii, places) -> the text of the URL, its places in the Uint32Array `places`; null: it is none.
+    // toAscii(domain) is asked for a domain that is not all ASCII, and answers null for one that has no such form.
+    // setUrl(href, part, value, toAscii, places) -> that with one part (`url::Part`) set
+    struct AsciiDomains final : url::Domains
+    {
+        const Value& ask;
+        explicit AsciiDomains(const Value& f) : ask(f) {}
+        bool toAscii(std::u16string_view domain, std::u16string& out) override
+        {
+            const Value made = ask.call({ask.context()->strFill(domain.size(), [&](char16_t* to) { std::copy(domain.begin(), domain.end(), to); })});
+            out = made.units();
+            return made.isString();
+        }
+    };
+    const auto placesOf = [](const Value& v) -> url::Places& { return *reinterpret_cast<url::Places*>(v.bytes().data); };
+    def(ctx, text, "parseUrl", [&ctx, placesOf](CallInfo& ci) -> Value {
+        AsciiDomains domains(ci.arg(2));
+        const std::u16string_view in = ci.arg(0).units();
+        const std::string_view href = url::parse(in, ci.arg(1).isString() ? ci.arg(1).units() : std::u16string_view(), domains, placesOf(ci.arg(3)));
+        if (!href.data())
+            return Value::null();
+        if (href.size() == in.size()) {
+            unsigned differs = 0;
+            for (std::size_t i = 0; i < in.size(); ++i)
+                differs |= unsigned(static_cast<unsigned char>(href[i])) ^ in[i];
+            if (!differs)
+                return ci.arg(0);
+        }
+        return asciiString(ctx, href);
+    }, 4);
+    def(ctx, text, "setUrl", [&ctx, placesOf](CallInfo& ci) -> Value {
+        AsciiDomains domains(ci.arg(3));
+        return asciiString(ctx, url::set(ci.arg(0).units(), url::Part(ci.arg(1).toInt()), ci.arg(2).units(), domains, placesOf(ci.arg(4))));
+    }, 5);
+    // The functions of path.posix, on any strings; undefined when one is no string.
+    // joinPaths(...paths), and normalPath(path): normal, with a "/" at the end when it had one
+    def(ctx, text, "joinPaths", [&ctx](CallInfo& ci) -> Value {
+        UnitText path(pathRoom(ci));
+        if (!joinPaths(ci, 0, path))
+            return Value::undefined();
+        path.size -= path.size != 0;
+        const bool open = path.size && path.data[path.size - 1] == u'/';
+        makeNormal(path);
+        if (!path.size)
+            return ctx.str(open ? "./" : ".");
+        if (open && path.view() != u"/")
+            path.data[path.size++] = u'/';
+        return unitString(ctx, path.view(), ci.arg(0));
+    }, 1);
+    // resolvePaths(...paths): the absolute one that the last absolute path and those after it give; undefined also when none is
+    def(ctx, text, "resolvePaths", [&ctx](CallInfo& ci) -> Value {
+        std::size_t first = ci.size();
+        for (bool found = false; !found;) {
+            if (!first || !ci.arg(first - 1).isString())
+                return Value::undefined();
+            const std::u16string_view s = ci.arg(--first).units();
+            found = !s.empty() && s[0] == u'/';
+        }
+        UnitText path(pathRoom(ci));
+        joinPaths(ci, first, path);
+        makeNormal(path);
+        return unitString(ctx, path.view(), ci.arg(first));
+    }, 1);
+    // relativePath(from, to): undefined also when one is not absolute
+    def(ctx, text, "relativePath", [&ctx](CallInfo& ci) -> Value {
+        UnitText from(ci.arg(0).stringLength()), to(ci.arg(1).stringLength());
+        from.add(ci.arg(0).units());
+        to.add(ci.arg(1).units());
+        if (!from.size || from.data[0] != u'/' || !to.size || to.data[0] != u'/')
+            return Value::undefined();
+        makeNormal(from);
+        makeNormal(to);
+        const std::u16string_view a = from.view(1), b = to.view(1);
+        if (a == b)
+            return ctx.str("");
+        // The segments both begin with; then up from what is left of `a`, and down into what is left of `b`.
+        std::size_t same = 0, i = 0;
+        while (i < a.size() && i < b.size() && a[i] == b[i])
+            if (a[i++] == u'/')
+                same = i;
+        if ((i == a.size() || a[i] == u'/') && (i == b.size() || b[i] == u'/') && i)
+            same = i;
+        std::u16string out;
+        for (std::size_t at = same + (same && same < a.size() && a[same] == u'/'); at < a.size(); ++at) {
+            out += out.empty() ? u".." : u"/..";
+            at = std::min(a.find(u'/', at), a.size());
+        }
+        if (std::u16string_view down = b.substr(same); !down.empty()) {
+            if (down[0] == u'/')
+                down.remove_prefix(1);
+            if (!out.empty())
+                out += u'/';
+            out += down;
+        }
+        return unitString(ctx, out);
+    }, 2);
+    // formPairs(text) -> [name, value, name, value, ...]; formText(that) -> text
+    def(ctx, text, "formPairs", [&ctx](CallInfo& ci) -> Value {
+        std::u16string_view in = ci.arg(0).units();
+        std::vector<Value> out;
+        out.reserve(8);
+        while (!in.empty()) {
+            const std::size_t end = std::min(in.find(u'&'), in.size());
+            const std::u16string_view part = in.substr(0, end);
+            in.remove_prefix(std::min(end + 1, in.size()));
+            if (part.empty())
+                continue;
+            const std::size_t eq = std::min(part.find(u'='), part.size());
+            out.push_back(formPart(ctx, part.substr(0, eq)));
+            out.push_back(formPart(ctx, part.substr(std::min(eq + 1, part.size()))));
+        }
+        return ctx.array(out.data(), out.size());
+    }, 1);
+    def(ctx, text, "formText", [&ctx](CallInfo& ci) -> Value {
+        std::string out;
+        Value some[16];
+        for (std::uint32_t from = 0;; from += 16) {
+            const std::uint32_t length = ci.arg(0).elements(some, 16, from);
+            for (std::uint32_t i = from; i < std::min(length, from + 16); ++i) {
+                if (i)
+                    out += i & 1 ? '=' : '&';
+                addFormText(some[i - from].units(), out);
+            }
+            if (length <= from + 16)
+                break;
+        }
+        return asciiString(ctx, out);
     }, 1);
     // decodeUtf8(view, start, end, fatal, stream) -> string, or [string, pendingBytes] with stream; null when fatal
     // and the bytes are not UTF-8.
@@ -2529,6 +2827,33 @@ void installTextNatives(Runtime& rt, Value& native)
             std::memset(to + pos, 0, size - pos);
         return out;
     }, 4);
+    // swapBytes(view, size): the bytes of each `size` (2, 4 or 8) turned round
+    def(ctx, text, "swapBytes", [](CallInfo& ci) -> Value {
+        const Value::Bytes b = ci.arg(0).bytes();
+        const auto turn = [&]<class T>(T) {
+            for (std::size_t i = 0; i + sizeof(T) <= b.size; i += sizeof(T)) {
+                T v;
+                std::memcpy(&v, b.data + i, sizeof v);
+                std::uint8_t* const p = reinterpret_cast<std::uint8_t*>(&v);
+                std::reverse(p, p + sizeof v);
+                std::memcpy(b.data + i, &v, sizeof v);
+            }
+        };
+        switch (ci.arg(1).toInt()) {
+        case 2: turn(std::uint16_t()); break;
+        case 4: turn(std::uint32_t()); break;
+        case 8: turn(std::uint64_t()); break;
+        }
+        return Value::undefined();
+    }, 2);
+    // copyBytes(target, at, source, from, count): places that the caller has looked at
+    def(ctx, text, "copyBytes", [](CallInfo& ci) -> Value {
+        const Value::Bytes to = ci.arg(0).bytes(), from = ci.arg(2).bytes();
+        const std::size_t at = std::size_t(ci.arg(1).toDouble()), start = std::size_t(ci.arg(3).toDouble()), n = std::size_t(ci.arg(4).toDouble());
+        if (n && at <= to.size && n <= to.size - at && start <= from.size && n <= from.size - start)
+            std::memmove(to.data + at, from.data + start, n);
+        return Value::undefined();
+    }, 5);
     // indexOfBytes(view, needle, from, last) -> the first place at or after `from` where `needle` (a byte, or a view
     // that is not empty) is in `view`, or with `last` the last place at or before `from`; -1 when there is none.
     def(ctx, text, "indexOfBytes", [](CallInfo& ci) -> Value {
