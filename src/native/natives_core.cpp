@@ -567,6 +567,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     // The engine's async context (AsyncLocalStorage, js/internal/async_context.js): promise jobs carry it themselves.
     native.set("sameData", ctx.sameDataFunction());
     native.set("few", ctx.bytesFunctions());
+    native.set("kinds", ctx.kindFunctions());
     native.set("asyncContext", ctx.asyncContextFunction());
     // watchPromise(promise, onFulfilled, onRejected): `then` that leaves a rejection as unhandled as it was.
     def(ctx, native, "watchPromise", [&ctx](CallInfo& ci) -> Value {
@@ -1238,7 +1239,6 @@ void installCoreNatives(Runtime& rt, Value& native)
         const Value& p = ci.arg(0);
         return p.isPromise() && p.promiseState(&result) != Value::PromiseState::Pending ? result : p;
     }, 1);
-    def(ctx, native, "isPromise", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isPromise()); }, 1);
     def(ctx, native, "isProxy", [](CallInfo& ci) -> Value { return Value(ci.arg(0).isProxy()); }, 1);
     // cloneData(object): a deep copy of plain data (script::Context::cloneDataFunction), or undefined for what is not.
     native.set("cloneData", ctx.cloneDataFunction());

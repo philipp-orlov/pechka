@@ -91,10 +91,11 @@ function dataOf(data, method, position) {
 function bufferOf(u8) {
     return u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8.buffer : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
 }
-function concat(a, b) {
-    const out = new Uint8Array(a.length + b.length);
+function concat(a, b, c) {
+    const out = new Uint8Array(a.length + b.length + (c === undefined ? 0 : c.length));
     out.set(a);
     out.set(b, a.length);
+    if (c !== undefined) out.set(c, a.length + b.length);
     return out;
 }
 function usageMask(usages) {
@@ -248,10 +249,10 @@ function crypt(p, f, data, decrypt) {
             const out = nc.cipherUpdate(c, data.subarray(0, data.length - tag));
             const last = nc.cipherFinal(c);
             if (last === null) throw operationError();
-            return concat(out, last);
+            return last.length ? concat(out, last) : out;
         }
         const out = nc.cipherUpdate(c, data);
-        return concat(concat(out, nc.cipherFinal(c)), nc.cipherGetTag(c, tag));
+        return concat(out, nc.cipherFinal(c), nc.cipherGetTag(c, tag));
     }
     if (name === 'AES-KW') return aesKw(f.data, data, decrypt);
     // RSA-OAEP

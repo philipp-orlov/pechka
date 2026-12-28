@@ -1,0 +1,598 @@
+my => MyError: msg
+    at a (b:1:1)
+    at c (d:2:2)
+foo => Foo [Error]: msg
+    at a (b:1:1)
+    at c (d:2:2)
+v => V: msg
+    at a (b:1:1)
+    at c (d:2:2)
+v2 => V: msg
+    at a (b:1:1)
+    at c (d:2:2)
+te => TE [TypeError]: msg
+    at a (b:1:1)
+    at c (d:2:2)
+named => Named: msg
+    at a (b:1:1)
+    at c (d:2:2)
+namedErr => Error [NamedError]: msg
+    at a (b:1:1)
+    at c (d:2:2)
+typed name => TypeError: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  name: 'Zed'
+}
+empty name => : msg
+    at a (b:1:1)
+    at c (d:2:2)
+null name => Error: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  name: null
+}
+num name => 5: msg
+    at a (b:1:1)
+    at c (d:2:2)
+undef name => Error: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  name: undefined
+}
+msg changed => Error: msg
+    at a (b:1:1)
+    at c (d:2:2)
+msg num => Error: msg
+    at a (b:1:1)
+    at c (d:2:2)
+code => Error: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  code: 'X'
+}
+code in stack => Error [X]: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  code: 'X'
+}
+multi => Error: line1
+line2
+    at a (b:1:1)
+    at c (d:2:2)
+nostack num => [5]
+stack obj => [[object Object]]
+stack "" => [Error: msg]
+stack null => [Error: msg]
+cause => Error: o
+    at z (y:1:1)
+    at a (b:1:1)
+    at c (d:2:2) {
+  [cause]: Error: inner
+      at a (b:1:1)
+      at c (d:2:2)
+}
+cause prim => Error: o
+    at a (b:1:1)
+    at c (d:2:2) {
+  [cause]: 'why'
+}
+cause undef => Error: o
+    at a (b:1:1)
+    at c (d:2:2) {
+  [cause]: undefined
+}
+cause enum => Error: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  cause: 1
+}
+agg => AggregateError: ag
+    at a (b:1:1)
+    at c (d:2:2) {
+  [errors]: [
+    Error: a
+        at a (b:1:1)
+        at c (d:2:2),
+    1
+  ]
+}
+agg empty => AggregateError: ag
+    at a (b:1:1)
+    at c (d:2:2) {
+  [errors]: []
+}
+nested => {
+  a: Error: msg
+      at a (b:1:1)
+      at c (d:2:2),
+  b: [
+    Error: m2
+        at a (b:1:1)
+        at c (d:2:2)
+  ]
+}
+nested nostack => { a: [Error: msg], b: [ [MyError: msg] ] }
+depth => { a: { b: { c: [Object] } } }
+depth err props => { a: { b: { c: [Error] } } }
+colors err => "Error: msg\n    at a (/x/node_modules/\u001b[4mfoo\u001b[24m/b.js:1:1)\n\u001b[90m    at c (node:fs:2:2)\u001b[39m\n    at d (/tmp/x.js:3:3)"
+getters => {
+  a: [Getter] { b: 1 },
+  c: [Getter: 5],
+  d: [Setter],
+  e: [Getter: <Inspection threw (no)>],
+  f: [Getter/Setter: null]
+}
+getters get => { a: [Getter: 1], f: [Getter/Setter] }
+getters set => { a: [Getter], f: [Getter/Setter: null] }
+sorted => { a: 2, b: Set(2) { 1, 3 }, c: 1 }
+sorted fn => { c: 1, b: 3, a: 2 }
+sorted arr => [ 3, 1, 2, y: 2, z: 1 ]
+compact true => { a: 1,
+  b: { c: [ 1, 2, { d: Map(1) { { x: 1 } => [ 1 ] } } ], e: 'str' },
+  f: [Function: foo],
+  g: { [Function: bar] k: 1 },
+  h: [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 ] }
+compact false => {
+  a: 1,
+  b: {
+    c: [
+      1,
+      2,
+      {
+        d: Map(1) {
+          {
+            x: 1
+          } => [
+            1
+          ]
+        }
+      }
+    ],
+    e: 'str'
+  },
+  f: [Function: foo],
+  g: [Function: bar] {
+    k: 1
+  },
+  h: [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ]
+}
+compact 0 => {
+  a: 1,
+  b: {
+    c: [
+      1,
+      2,
+      {
+        d: Map(1) {
+          {
+            x: 1
+          } => [
+            1
+          ]
+        }
+      }
+    ],
+    e: 'str'
+  },
+  f: [Function: foo],
+  g: [Function: bar] {
+    k: 1
+  },
+  h: [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ]
+}
+compact 1 => {
+  a: 1,
+  b: {
+    c: [
+      1,
+      2,
+      {
+        d: Map(1) {
+          { x: 1 } => [ 1 ]
+        }
+      }
+    ],
+    e: 'str'
+  },
+  f: [Function: foo],
+  g: [Function: bar] { k: 1 },
+  h: [
+     0,  1,  2,  3,
+     4,  5,  6,  7,
+     8,  9, 10, 11,
+    12, 13, 14, 15,
+    16, 17, 18, 19
+  ]
+}
+compact 2 => {
+  a: 1,
+  b: {
+    c: [
+      1,
+      2,
+      {
+        d: Map(1) { { x: 1 } => [ 1 ] }
+      }
+    ],
+    e: 'str'
+  },
+  f: [Function: foo],
+  g: [Function: bar] { k: 1 },
+  h: [
+     0,  1,  2,  3,  4,  5,  6,
+     7,  8,  9, 10, 11, 12, 13,
+    14, 15, 16, 17, 18, 19
+  ]
+}
+compact 5 => {
+  a: 1,
+  b: { c: [ 1, 2, { d: Map(1) { { x: 1 } => [ 1 ] } } ], e: 'str' },
+  f: [Function: foo],
+  g: [Function: bar] { k: 1 },
+  h: [
+     0,  1,  2,  3,  4,  5,  6,
+     7,  8,  9, 10, 11, 12, 13,
+    14, 15, 16, 17, 18, 19
+  ]
+}
+break 10 => {
+  abc: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  def: [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  ghi: {
+    j: 'line1\n' +
+      'line2\n' +
+      'line3'
+  }
+}
+break 40 => {
+  abc: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  def: [
+     1,  2, 3, 4,  5,
+     6,  7, 8, 9, 10,
+    11, 12
+  ],
+  ghi: { j: 'line1\nline2\nline3' }
+}
+break 120 => {
+  abc: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  def: [
+     1,  2, 3, 4,  5,
+     6,  7, 8, 9, 10,
+    11, 12
+  ],
+  ghi: { j: 'line1\nline2\nline3' }
+}
+break Infinity => {
+  abc: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  def: [
+     1,  2, 3, 4,  5,
+     6,  7, 8, 9, 10,
+    11, 12
+  ],
+  ghi: { j: 'line1\nline2\nline3' }
+}
+long nl => {
+  a: 'line one is here\n' +
+    'line two is there and it is a long one\n' +
+    'threexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+}
+long nl top => 'line one is here\n' +
+  'line two is there and it is a long one\n' +
+  'threexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+maxStr => 'xxxxx'... 15 more characters
+maxStr1 => 'xxxxx'... 1 more character
+maxStr0 => ''... 3 more characters
+maxArr => {
+  a: [ 1, 2, ... 2 more items ],
+  s: Set(3) { 1, 2, ... 1 more item },
+  m: Map(3) { 1 => 2, 3 => 4, ... 1 more item },
+  u: Uint8Array(5) [ 0, 0, ... 3 more items ],
+  b: <Buffer 61 62 63 64 65 66>,
+  i: [Set Iterator] { 1, 2, ... 1 more item },
+  me: [Map Entries] { [ 1, 2 ], [ 3, 4 ], ... 1 more item },
+  ab: ArrayBuffer {
+    [Uint8Contents]: <00 00 ... 3 more bytes>,
+    [byteLength]: 5
+  }
+}
+maxArr0 => [ ... 2 more items ]
+maxArr null => 323
+maxArr inf => 323
+101 => [
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0,
+  ... 1 more item
+]
+102 => [
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab', 'ab',
+  ... 2 more items
+]
+sep => [ 1_234_567, -1_234.567_8, 1e+21, 123_456_789n, 0.123_456_7, NaN ]
+depth0 => {
+  a: {},
+  b: [],
+  c: [Array],
+  d: Map(0) {},
+  e: [Set],
+  f: [Foo],
+  g: 1970-01-01T00:00:00.000Z,
+  h: /a/,
+  i: [Object: null prototype] {},
+  j: Bar {},
+  k: [Object: null prototype],
+  l: [Uint8Array],
+  m: [Function: m],
+  n: [Function],
+  o: [Promise],
+  p: [Number: 1],
+  q: [Date],
+  r: /x/
+}
+depth-1 => [Object]
+depth null => {
+  a: {
+    b: { c: { d: { e: 1 } } }
+  }
+}
+depth inf => {
+  a: {
+    b: { c: { d: { e: 1 } } }
+  }
+}
+proxy => { a: 1 }
+showProxy => Proxy [ { a: 1 }, { get: [Function: get] } ]
+showProxy1 => Proxy [ { a: [Object] }, { x: 1 } ]
+revoked => <Revoked Proxy><Revoked Proxy>
+proxy nested => { p: [ 1, 2 ], q: [Function: z], r: { k: 1 } }
+proxy depth => { a: { b: { c: Proxy [Array] } } }
+custom => {
+  a: [
+    1,
+    'function',
+    'stylize,showHidden,depth,colors,customInspect,showProxy,maxArrayLength,maxStringLength,breakLength,compact,sorted,getters,numericSeparator',
+    true,
+    false
+  ]
+}
+custom str => {
+  a: x
+  y
+}
+custom num => { a: 5 }
+custom self => {
+  a: {
+    b: 1,
+    Symbol(nodejs.util.inspect.custom): [Function: [nodejs.util.inspect.custom]]
+  }
+}
+custom proto => [ C!, {} ]
+custom off => {
+  a: {
+    Symbol(nodejs.util.inspect.custom): [Function: [nodejs.util.inspect.custom]]
+  }
+}
+custom nested => { a: { b: { q: { w: { e: 1 } } } } }
+ctor => { x: 1 }
+ctor2 => {}
+ctor3 => {}
+ctor4 => Object <[Object: null prototype] {}> {}
+ctor5 => {}
+ctor6 => {}
+ctor7 => A {}
+proto prop => { ['__proto__']: 1, a: 2 }
+ctor own => { constructor: 1, a: 2 }
+ctor own fn => { constructor: [Function: Q], a: 2 }
+keys => {
+  '1': 4,
+  '$a': 1,
+  _b: 2,
+  '1a': 3,
+  'é': 5,
+  'a b': 6,
+  '': 7,
+  "a'b": 8,
+  '\n': 9
+}
+syms => {
+  Symbol(): 1,
+  Symbol(): 2,
+  Symbol(a b): 3,
+  Symbol(x\ny): 4,
+  Symbol(Symbol.iterator): 5
+}
+symhid => { [Symbol(h)]: 1 }
+arr extra => [ 1, <1 empty item>, 3, a: 1, '-1': 2 ]
+sparse => [ <5 empty items>, 1, <94 empty items>, 2 ]
+sparse2 => [ <5 empty items> ]
+arr sub => X(3) [ <3 empty items> ]
+nums => [
+     -0,      1,   2,     3,     4,      5,   6, -10.5,     8,
+      9,     10,  11,    12,    13,    -21,  15,    16,    17,
+     18,     19,  20, -31.5,    22,     23,  24,    25,    26,
+     27,    -42,  29,    30,    31,     32,  33,    34, -52.5,
+     36,     37,  38,    39,    40,     41, -63,    43,    44,
+     45,     46,  47,    48, -73.5,     50,  51,    52,    53,
+     54,     55, -84,    57,    58,     59,  60,    61,    62,
+  -94.5,     64,  65,    66,    67,     68,  69,  -105,    71,
+     72,     73,  74,    75,    76, -115.5,  78,    79,    80,
+     81,     82,  83,  -126,    85,     86,  87,    88,    89,
+     90, -136.5,  92,    93,    94,     95,  96,    97,  -147,
+     99,
+  ... 20 more items
+]
+mixed => [
+  1,    'a',    2,
+  'bb', 3,      'ccc',
+  4,    'dddd', 5
+]
+longstr arr => [
+  '',
+  'xxxx',
+  'xxxxxxxx',
+  'xxxxxxxxxxxx',
+  'xxxxxxxxxxxxxxxx',
+  'xxxxxxxxxxxxxxxxxxxx',
+  'xxxxxxxxxxxxxxxxxxxxxxxx',
+  'xxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+]
+wide => [
+  '中文', '日本',
+  '한국', 'a',
+  'b',    'c',
+  'd'
+]
+emoji => [
+  '😀', '😀', '😀',
+  '😀', '😀', '😀',
+  '😀', '😀'
+]
+circ map => <ref *1> Map(1) { 'm' => [Circular *1] }
+circ arr => <ref *1> [ 1, [Circular *1] ]
+circ err => <ref *1> Error: msg
+    at a (b:1:1)
+    at c (d:2:2) {
+  self: [Circular *1]
+}
+circ fn => <ref *1> [Function: f] { f: [Circular *1] }
+circ compact => <ref *1> { f: [Circular *1] }
+mapnest => Map(1) { { a: 1 } => Map(1) { 'x' => { y: [Object] } } }
+fn props => [Function (anonymous)] { a: { b: { c: 1 } } }
+fn sub => [Function: q] P
+fn tag => [Function: q] { Symbol(Symbol.toStringTag): 'T' }
+cls static => [class A] { x: 1 }
+cls null => [class A extends [null prototype]]
+cls tag => [class A [bar]]
+cls ext null => [class A]
+cls comment => [class A]
+native fn => [
+  [Function: max],
+  [Function: parseInt],
+  [Function: Array],
+  [Function: Map]
+]
+bool => { a: 1 }
+args => { a: [36m[Object][39m }
+opts bad => { a: 1 }
+tags => [
+  { Symbol(Symbol.toStringTag): 'X' },
+  Object [X] {},
+  Y [Z] {},
+  [Object: null prototype] [N] {}
+]
+gen => [
+  Object [Generator] {},
+  Object [AsyncGenerator] {},
+  Object [Generator] {}
+]
+neg0 => -0[ 0 ]
+nul => nullundefined''Symbol(x)
+strq => "a'b" `a'b"c` 'a\'b"c`d' '\x1B[31m\x7F\x80 ' '\\' '😀\ud83d'
+url => URL {
+  href: 'http://a/b?c#d',
+  origin: 'http://a',
+  protocol: 'http:',
+  username: '',
+  password: '',
+  host: 'a',
+  hostname: 'a',
+  port: '',
+  pathname: '/b',
+  search: '?c',
+  searchParams: URLSearchParams { 'c' => '' },
+  hash: '#d'
+}
+ta => [
+  BigInt64Array(2) [ 0n, 0n ],
+  Float64Array(2) [ 1.5, NaN ],
+  Uint8ClampedArray(1) [ 0 ]
+]
+detached => ArrayBuffer { (detached), [byteLength]: 0 }
+hidden dv => DataView {
+  [byteLength]: 3,
+  [byteOffset]: 1,
+  [buffer]: ArrayBuffer { [Uint8Contents]: <00 00 00 00>, [byteLength]: 4 }
+}
+hidden map => Map(1) { 1 => 2 }
+hidden cls => <ref *1> [class A] {
+  [length]: 0,
+  [name]: 'A',
+  [prototype]: {
+    [constructor]: [Circular *1],
+    [m]: [Function: m] { [length]: 0, [name]: 'm' }
+  },
+  s: 1
+}
+hidden obj => B { [g]: [Getter] }
+exit 0

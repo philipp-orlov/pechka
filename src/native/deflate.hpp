@@ -1,9 +1,8 @@
 // Copyright (c) 2026 Philipp Orlov
 // SPDX-License-Identifier: Apache-2.0
 
-// A deflate encoder: half the time of libdeflate's level 6 and less, for 2 to 5% more bytes about. It looks at four places at
-// once with no branch on what it finds, and works on four parts of the data in turn, so that the processor has the next part's
-// search to do while it waits for one's.
+// A deflate encoder. It goes over some KB of the data in passes, each of which does one step of the search for many places with no
+// branch on what it finds (see matches.hpp), and chooses among all matches at once.
 #pragma once
 
 #include <cstddef>
@@ -22,8 +21,9 @@ inline constexpr bool kHasDeflate = false;
 #endif
 
 /// Appends `data`, a byte or more, to `out` as a raw deflate stream. A match can reach into the `window`, what was before it. When
-/// it is not the `last` part of a stream, it ends with a whole byte and the next part can follow. False: there is no memory.
-bool deflate(std::string_view data, std::string_view window, bool last, std::string& out);
+/// it is not the `last` part of a stream, it ends with a whole byte and the next part can follow. `level`: from 1 to 9, or -1 for the
+/// usual one. False: there is no memory.
+bool deflate(std::string_view data, std::string_view window, bool last, std::string& out, int level);
 /// The checksum at the end of a zlib stream; `initial`: that of what was before.
 std::uint32_t adler32(std::string_view data, std::uint32_t initial = 1) noexcept;
 

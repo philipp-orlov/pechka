@@ -18,7 +18,8 @@ function readText(file) {
     return typeof r === 'string' ? r : null;
 }
 function stateKey(pkgText, lockText, production) {
-    return `${native.hash(0, pkgText, 0, 0)}:${native.hash(0, lockText, 0, 0)}:${production ? 'p' : 'a'}`;
+    const { hash } = native.hashes();
+    return `${hash(pkgText)}:${hash(lockText)}:${production ? 'p' : 'a'}`;
 }
 /// The text to keep in the state file after an install of `total` packages, or null when one of the files is gone.
 function stateText(root, production, total) {

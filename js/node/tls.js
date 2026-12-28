@@ -197,7 +197,7 @@ class TLSSocket extends net.Socket {
 
 /// Node's SecureContext: here the settings it was made with.
 class SecureContext {
-    constructor(options) {
+    constructor(options = {}) {
         this.context = {};
         this.servername = options.servername;
         Object.defineProperty(this, kSettings, { value: tlsOptions.nodeSettings(options) });
@@ -333,6 +333,8 @@ function checkServerIdentity(hostname, cert) {
     e.cert = cert;
     return e;
 }
+
+for (const C of [TLSSocket, TLSServer, SecureContext]) native.kinds.callable(C);  // `C.call(this)` and `C()`, as in Node
 
 const exports_ = module.exports = {
     TLSSocket,

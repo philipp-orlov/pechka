@@ -1510,7 +1510,9 @@ function makeRequire(m) {
                 e.code = 'ERR_REQUIRE_ASYNC_MODULE';
                 throw e;
             }
-            return dep.ns;
+            // An export named 'module.exports' is what `require` gives, as in Node.
+            const whole = dep.state === kEvaluated ? dep.ns['module.exports'] : undefined;
+            return dep.exports = whole === undefined ? dep.ns : whole;
         }
         if (dep.state !== kEvaluated && dep.state !== kEvaluating) evaluate(dep);
         return dep.exports;

@@ -1,0 +1,21 @@
+checked 34848 wrong 0
+false true false false
+false true false false
+false true false false
+1 1.2 1.23 3
+TypeError
+TypeError
+RangeError
+TypeError
+TypeError
+RangeError
+7/3/2024, 9:46:40 AM | 9:46:40 AM | Wed Jul 03 2024 09:46:40 GMT+0000 (Coordinated Universal Time) | UTC
+7/3/2024, 5:46:40 AM | 5:46:40 AM | Wed Jul 03 2024 05:46:40 GMT-0400 (Eastern Daylight Time) | America/New_York
+7/3/2024, 3:16:40 PM | 3:16:40 PM | Wed Jul 03 2024 15:16:40 GMT+0530 (India Standard Time) | Asia/Kolkata
+7/3/2024, 9:46:40 AM | 9:46:40 AM | Wed Jul 03 2024 09:46:40 GMT+0000 (Coordinated Universal Time) | UTC
+Sun Mar 10 2024 01:59:59 GMT-0500 (Eastern Standard Time) 1:59:59 AM
+Sun Mar 10 2024 03:00:00 GMT-0400 (Eastern Daylight Time) 3:00:00 AM
+Sun Nov 03 2024 01:59:59 GMT-0400 (Eastern Daylight Time) 1:59:59 AM
+Sun Nov 03 2024 01:00:00 GMT-0500 (Eastern Standard Time) 1:00:00 AM
+a,ä,z a,z,ä 0 1
+exit 0

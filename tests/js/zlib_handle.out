@@ -1,0 +1,32 @@
+64 64 0 Uint32Array(2) [ 0, 0 ] true true function false
+true true true null null true 1920
+undefined 0
+undefined 0
+undefined 180
+true 0
+Error Z_DATA_ERROR incorrect header check
+64 64 0 Uint32Array(2) [ 0, 0 ] true true function false
+true true true null null true 1920
+undefined 0
+undefined 0
+undefined 180
+true 0
+Error Z_DATA_ERROR incorrect header check
+64 64 0 Uint32Array(2) [ 0, 0 ] true true function false
+true true true null null true 1920
+undefined 0
+undefined 0
+undefined 180
+true 0
+Error Z_DATA_ERROR invalid block type
+64 64 0 Uint32Array(2) [ 0, 0 ] true true function false
+true true true null null true 1920
+undefined 0
+undefined 0
+undefined 180
+true 0
+Error ERR__ERROR_FORMAT_PADDING_2 Decompression failed
+closed null true
+error Z_DATA_ERROR incorrect header check
+called [] 1920
+exit 0

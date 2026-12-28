@@ -2,81 +2,118 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Bun.hash on libcore's libhash.
-//   hash(kind, data, seedLow, seedHigh) -> number (32-bit kinds) or bigint (64-bit kinds)
-//   kind: 0 wyhash, 1 xxHash32, 2 xxHash64, 3 xxHash3, 4 murmur32v3, 5 murmur32v2, 6 murmur64v2, 7 cityHash32,
-//         8 cityHash64, 9 rapidhash
+//   hashes(other) -> { hash(data, seed), wyhash, ... }: a number for those of 32 bits, a bigint for those of 64.
+//     `other(data)`: the text or the bytes for data that is neither.
+#include <algorithm>
+#include <cmath>
 #include <string>
 
+#include "deflate.hpp"
 #include "hash/hash.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "text_codec.hpp"
+#include "zip/zip.hpp"
 
 namespace pechka {
 
-void installHashNatives(Runtime& rt, script::Value& native)
+namespace {
+
+using script::Value;
+
+struct Kind
 {
-    using script::CallInfo;
-    using script::Value;
+    const char* name;
+    bool wide;  // it gives 64 bits
+    std::uint64_t (*hash)(const char* data, std::size_t size, std::uint64_t seed);
+};
+
+std::uint64_t adler(const char* data, std::size_t size, std::uint64_t)
+{
+    if constexpr (kHasDeflate)
+        return adler32({data, size});
+    std::uint32_t a = 1, b = 0;
+    for (std::size_t i = 0; i < size;) {
+        // 5552: the most bytes before the sums could pass 2^32 (zlib's NMAX).
+        for (const std::size_t end = std::min<std::size_t>(size, i + 5552); i < end; ++i)
+            b += a += static_cast<unsigned char>(data[i]);
+        a %= 65521, b %= 65521;
+    }
+    return b << 16 | a;
+}
+
+// As Bun: crc32 goes on from a seed (the crc of what came before); adler32 and cityHash32 take none. (A seed of 32 bits is the
+// low half.)
+constexpr Kind kKinds[] = {
+    {"hash", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::wyhash(p, n, seed); }},
+    {"wyhash", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::wyhash(p, n, seed); }},
+    {"adler32", false, adler},
+    {"crc32", false, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return zip::crc32({p, n}, std::uint32_t(seed)); }},
+    {"cityHash32", false, [](const char* p, std::size_t n, std::uint64_t) -> std::uint64_t { return hash::cityHash32(p, n); }},
+    {"cityHash64", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::cityHash64WithSeed(p, n, seed); }},
+    {"xxHash32", false, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::xxhash32(p, n, std::uint32_t(seed)); }},
+    {"xxHash64", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::xxhash64(p, n, seed); }},
+    {"xxHash3", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::xxh3_64(p, n, std::uint32_t(seed)); }},
+    {"murmur32v2", false, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::murmur2_32(p, n, std::uint32_t(seed)); }},
+    {"murmur32v3", false, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::murmur3_32(p, n, std::uint32_t(seed)); }},
+    {"murmur64v2", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::murmur64a(p, n, seed); }},
+    {"rapidhash", true, [](const char* p, std::size_t n, std::uint64_t seed) -> std::uint64_t { return hash::rapidhash(p, n, seed); }},
+};
+
+/// A seed as Bun reads it: a BigInt's low 64 bits; a number cut toward zero, a negative one wrapped, 2^64 and above the largest,
+/// NaN and below -2^63 zero; anything else 0.
+std::uint64_t seedOf(const Value& v)
+{
+    if (v.isNumber()) {
+        const double d = std::trunc(v.toDouble());
+        return d >= 18446744073709551616.0 ? ~std::uint64_t(0) : d >= 0 ? std::uint64_t(d) : d >= -9223372036854775808.0 ? std::uint64_t(std::int64_t(d)) : 0;
+    }
+    if (!v.isBigInt())
+        return 0;
+    std::uint64_t low = 0;
+    const std::string digits = v.toString();
+    for (const char c : digits)
+        if (c != '-')
+            low = low * 10 + std::uint64_t(c - '0');
+    return digits[0] == '-' ? 0 - low : low;
+}
+
+/// The hash of text, as UTF-8 (a lone surrogate as U+FFFD), or of bytes.
+std::uint64_t hashOf(const Kind& kind, const Value& data, std::uint64_t seed)
+{
+    if (!data.isString()) {
+        const Value::Bytes b = data.bytes();
+        return kind.hash(reinterpret_cast<const char*>(b.data), b.size, seed);
+    }
+    if (const std::string_view text = data.latin1(); text.data() && isAscii(text))
+        return kind.hash(text.data(), text.size(), seed);
+    char room[768];
+    if (const std::size_t length = data.stringLength(); length * 3 <= sizeof room) {
+        const std::size_t size = std::size_t(data.putUtf8(room) - room);
+        if (size != length)
+            wellFormUtf8InPlace(room, size);
+        return kind.hash(room, size, seed);
+    }
+    const std::string text = wellFormedUtf8(data);
+    return kind.hash(text.data(), text.size(), seed);
+}
+
+}  // namespace
+
+void installHashNatives(Runtime& rt, Value& native)
+{
     script::Context& ctx = rt.context();
-    native.set("hash", ctx.function("hash", [&ctx](CallInfo& ci) -> Value {
-        std::string scratch;
-        const void* p;
-        std::size_t n;
-        char small[192];
-        const Value data = ci.arg(1);
-        if (data.isString()) {
-            // ASCII text (most keys) is narrowed: on the stack when short. The loop is one the compiler makes vector
-            // code of.
-            const std::u16string_view units = data.units();
-            char* narrow = small;
-            if (units.size() > sizeof small) {
-                scratch.resize(units.size());
-                narrow = scratch.data();
-            }
-            unsigned any = 0;
-            for (std::size_t i = 0; i < units.size(); ++i) {
-                narrow[i] = char(units[i]);
-                any |= units[i];
-            }
-            if (any < 0x80) {
-                p = narrow;
-                n = units.size();
-            } else {
-                scratch = data.toString();
-                // A lone surrogate (three bytes from 0xED 0xA0 in the engine's UTF-8) is hashed as U+FFFD, as Bun does.
-                for (std::size_t i = 0; i + 2 < scratch.size(); ++i)
-                    if (static_cast<unsigned char>(scratch[i]) == 0xED && static_cast<unsigned char>(scratch[i + 1]) >= 0xA0) {
-                        scratch[i] = char(0xEF);
-                        scratch[i + 1] = char(0xBF);
-                        scratch[i + 2] = char(0xBD);
-                        i += 2;
-                    }
-                p = scratch.data();
-                n = scratch.size();
-            }
-        } else {
-            const Value::Bytes b = data.bytes();
-            p = b.data;
-            n = b.size;
-        }
-        const std::uint64_t seed = std::uint64_t(std::uint32_t(ci.arg(2).toDouble())) |
-                                   (std::uint64_t(std::uint32_t(ci.arg(3).toDouble())) << 32);
-        const std::uint32_t seed32 = std::uint32_t(seed);
-        std::uint64_t v = 0;
-        switch (ci.arg(0).toInt()) {
-            case 0: v = hash::wyhash(p, n, seed); break;
-            case 1: return Value(double(hash::xxhash32(p, n, seed32)));
-            case 2: v = hash::xxhash64(p, n, seed); break;
-            case 3: v = hash::xxh3_64(p, n, seed); break;
-            case 4: return Value(double(hash::murmur3_32(p, n, seed32)));
-            case 5: return Value(double(hash::murmur2_32(p, n, seed32)));
-            case 6: v = hash::murmur64a(p, n, seed); break;
-            case 7: return Value(double(hash::cityHash32(p, n)));
-            case 8: v = hash::cityHash64WithSeed(p, n, seed); break;
-            case 9: v = hash::rapidhash(p, n, seed); break;
-            default: ci.fail(script::ErrorCode::TypeError, "unknown hash");
-        }
-        return ctx.bigUint64(v);
-    }, 4));
+    native.set("hashes", ctx.function("hashes", [&ctx](script::CallInfo& outer) -> Value {
+        Value made = ctx.object();
+        const Value other = outer.arg(0);
+        for (const Kind& kind : kKinds)
+            made.set(kind.name, ctx.function(kind.name, [&ctx, &kind, other](script::CallInfo& ci) -> Value {
+                const Value data = ci.arg(0);
+                const std::uint64_t seed = seedOf(ci.arg(1));
+                const std::uint64_t v = hashOf(kind, data.isString() || data.isTypedArray() || data.isArrayBuffer() || data.isDataView() ? data : other.call({data}), seed);
+                return kind.wide ? ctx.bigUint64(v) : Value(double(v));
+            }, 1));
+        return made;
+    }, 1));
 }
 
 }  // namespace pechka

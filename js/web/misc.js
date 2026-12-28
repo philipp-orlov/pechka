@@ -12,6 +12,16 @@ const notPlain = new Set([Math, JSON, Reflect, Atomics, globalThis]);
 const errorKinds = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 const typedKinds = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float16Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
 
+const getters = (proto, names) => Object.fromEntries(names.map((k) => [k, Object.getOwnPropertyDescriptor(proto, k).get]));
+const bufferGetters = getters(ArrayBuffer.prototype, ['detached', 'resizable', 'byteLength', 'maxByteLength']);
+const typedProto = Object.getPrototypeOf(Uint8Array.prototype);
+const typedGetters = { ...getters(typedProto, ['buffer', 'byteOffset', 'length']), kind: Object.getOwnPropertyDescriptor(typedProto, Symbol.toStringTag).get };
+const dataViewGetters = getters(DataView.prototype, ['buffer', 'byteOffset', 'byteLength']);
+dataViewGetters.length = dataViewGetters.byteLength;
+const { kind } = native.kinds;  // a function of the engine, see Context::kindFunctions
+/// Whether an object of kind 0 has the name of a built-in kind only because it was made of that kind's prototype.
+function madeOfPrototype(v, name) { return /^\[object (Map|Set|WeakMap|WeakSet|Promise|ArrayBuffer|SharedArrayBuffer|DataView|BigInt|Symbol)\]$/.test(name) || v[Symbol.toStringTag] === undefined; }
+
 const kNone = [], cloneData = native.cloneData;
 function structuredClone(value, options) {
     if (options === undefined && value !== undefined) {
@@ -21,6 +31,10 @@ function structuredClone(value, options) {
         if (copy !== undefined) return copy;
     } else if (arguments.length === 0) throw new TypeError('structuredClone requires 1 argument');
     return cloneWhole(value, options);
+}
+function put(to, k, v) {
+    if (k === '__proto__') Object.defineProperty(to, k, { value: v, writable: true, enumerable: true, configurable: true });
+    else to[k] = v;
 }
 function cloneWhole(value, options) {
     const transfer = options && options.transfer ? Array.from(options.transfer) : kNone;
@@ -63,51 +77,56 @@ function cloneWhole(value, options) {
             // A plain object, the usual case: none of the classes below.
             out = {};
             memory.set(v, out);
-            for (const k of Object.keys(v)) out[k] = clone(v[k]);
+            for (const k of Object.keys(v)) put(out, k, clone(v[k]));
             return out;
         }
-        if (v instanceof Date) out = new Date(v.getTime());
-        else if (v instanceof RegExp) out = new RegExp(v.source, v.flags);
-        else if (v instanceof ArrayBuffer) {
-            if (v.detached) throw dataCloneError();
-            if (v.resizable) {
-                out = new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength });
+        // By what it is, whatever its prototype and its own methods are.
+        const what = kind(v);
+        if (what === 9) out = new Date(Date.prototype.getTime.call(v));
+        else if (what === 10) out = new RegExp(v);
+        else if (what === 16) {
+            const { detached, resizable, byteLength, maxByteLength } = bufferGetters;
+            if (detached.call(v)) throw dataCloneError();
+            if (resizable.call(v)) {
+                out = new ArrayBuffer(byteLength.call(v), { maxByteLength: maxByteLength.call(v) });
                 new Uint8Array(out).set(new Uint8Array(v));
-            } else out = v.slice(0);
-        } else if (v instanceof SharedArrayBuffer) {
+            } else out = ArrayBuffer.prototype.slice.call(v, 0);
+        } else if (what === 23) {
             // Not copied: another buffer on the same memory.
             out = native.worker.shared(native.worker.share(v));
-        } else if (ArrayBuffer.isView(v)) {
-            const buf = clone(v.buffer);
+        } else if (what === 17 || what === 18) {
+            const { buffer, byteOffset, length } = what === 18 ? dataViewGetters : typedGetters;
+            const buf = clone(buffer.call(v));
             // (The kind of the view, not its class: a Buffer comes out a Uint8Array.)
-            out = v instanceof DataView ? new DataView(buf, v.byteOffset, v.byteLength) : new typedKinds[v[Symbol.toStringTag]](buf, v.byteOffset, v.length);
-        } else if (v instanceof Map) {
+            out = new (what === 18 ? DataView : typedKinds[typedGetters.kind.call(v)])(buf, byteOffset.call(v), length.call(v));
+        } else if (what === 11) {
             out = new Map();
             memory.set(v, out);
-            for (const [k, x] of v) out.set(clone(k), clone(x));
+            for (const [k, x] of Map.prototype.entries.call(v)) out.set(clone(k), clone(x));
             return out;
-        } else if (v instanceof Set) {
+        } else if (what === 12) {
             out = new Set();
             memory.set(v, out);
-            for (const x of v) out.add(clone(x));
+            for (const x of Set.prototype.values.call(v)) out.add(clone(x));
             return out;
-        } else if (v instanceof Error) {
+        } else if (what === 3) {
             const { DOMException } = require('web/events');
             if (v instanceof DOMException) out = new DOMException(v.message, v.name);
             else {
                 out = new (errorKinds[v.name] || Error)(v.message);
                 out.stack = v.stack;
             }
-        } else if (v instanceof Boolean || v instanceof Number || v instanceof String || (typeof BigInt === 'function' && v instanceof BigInt)) {
-            out = Object(v.valueOf());
+        } else if (what === 4 || what === 5 || what === 6 || what === 8) {
+            out = Object((what === 4 ? Boolean : what === 5 ? Number : what === 6 ? String : BigInt).prototype.valueOf.call(v));
         } else if (typeof Blob === 'function' && v instanceof Blob) {
             out = typeof File === 'function' && v instanceof File ? new File([v], v.name, { type: v.type, lastModified: v.lastModified }) : v.slice(0, v.size, v.type);
         } else {
             // An object of a class of the program is copied as a plain object; one of any other built-in kind is not.
-            if (notPlain.has(v) || Object.prototype.toString.call(v) !== '[object Object]') throw dataCloneError();
+            const name = Object.prototype.toString.call(v);
+            if (what !== 0 || notPlain.has(v) || (name !== '[object Object]' && !madeOfPrototype(v, name))) throw dataCloneError();
             out = {};
             memory.set(v, out);
-            for (const k of Object.keys(v)) out[k] = clone(v[k]);
+            for (const k of Object.keys(v)) put(out, k, clone(v[k]));
             return out;
         }
         memory.set(v, out);

@@ -59,4 +59,6 @@ function incompleteUtf8(buf) {
     return 0;
 }
 
+native.kinds.callable(StringDecoder);  // `StringDecoder.call(this)` and `StringDecoder()`, as in Node
+
 module.exports = { StringDecoder };

@@ -1,0 +1,6 @@
+function parsed a 1 true
+true
+[ "a", "module.exports" ]
+true
+[ "default", "module.exports", "other" ] true 2
+exit 0

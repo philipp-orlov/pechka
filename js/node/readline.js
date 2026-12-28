@@ -224,6 +224,8 @@ class Readline {
     rollback() { this._todo = []; return this; }
 }
 
+native.kinds.callable(Interface);  // `Interface.call(this)` and `Interface()`, as in Node
+
 module.exports = {
     Interface, createInterface, cursorTo, moveCursor, clearLine, clearScreenDown, emitKeypressEvents,
     get promises() { return require('node/readline_promises'); },

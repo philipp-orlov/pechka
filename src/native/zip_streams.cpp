@@ -12,9 +12,9 @@ namespace pechka {
 void appendHead(zip::Format format, int level, char system, std::string& out)
 {
     if (format == zip::Format::Gzip)
-        out.append("\x1f\x8b\x08\0\0\0\0\0", 8).append({level == 1 ? '\x04' : '\0', system});
+        out.append("\x1f\x8b\x08\0\0\0\0\0", 8).append({level == 1 ? '\x04' : level == 9 ? '\x02' : '\0', system});
     else if (format == zip::Format::Zlib)
-        out.append(level == -1 || level == 6 ? "\x78\x9c" : level == 1 ? "\x78\x01" : "\x78\x5e");
+        out.append(level == -1 || level == 6 ? "\x78\x9c" : level == 1 ? "\x78\x01" : level < 6 ? "\x78\x5e" : "\x78\xda");
 }
 
 void appendTail(zip::Format format, std::uint32_t check, std::size_t size, std::string& out)
@@ -48,7 +48,7 @@ bool DeflateStream::write(std::string_view data, zip::Flush flush, std::string& 
         return true;
     }
     if (!data.empty()) {
-        if (!deflate(data, window_, last, out))
+        if (!deflate(data, window_, last, out, level_))
             return false;
         if (data.size() < kWindow)
             window_.erase(0, window_.size() - std::min(window_.size(), kWindow - data.size())).append(data);

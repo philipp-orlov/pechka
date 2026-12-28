@@ -1,0 +1,42 @@
+zlib Inflate true true 1
+zlib Deflate true true 1
+zlib Gzip true true 1
+zlib Gunzip true true 1
+zlib InflateRaw true true 1
+zlib DeflateRaw true true 1
+zlib Unzip true true 1
+zlib BrotliCompress true true 1
+zlib BrotliDecompress true true 1
+http Agent true true 1
+http Server true true 1
+http IncomingMessage true true 1
+http OutgoingMessage true true 1
+https Agent true true 1
+https Server true true 1
+net Server true true 1
+net Socket true true 1
+stream Readable true true 1
+stream Writable true true 1
+stream Duplex true true 1
+stream Transform true true 1
+stream PassThrough true true 1
+stream Stream true true 1
+tls Server true true 1
+tls SecureContext true true 1
+tls TLSSocket true true 1
+string_decoder StringDecoder true true 1
+events EventEmitter true true 1
+fs Stats true true 1
+Inflate true true
+Agent true true
+Socket true true
+StringDecoder true true
+€
+true
+true
+true
+true
+inflated 5000
+200 hello from /a 1
+closed
+exit 0

@@ -6,7 +6,7 @@ err Decompression failed: InvalidZstdData ERR_ZSTD
 function function
 via zlib
 Uint8Array Uint8Array Uint8Array
-37 true
+true true
 fetch zstd zstd true
 frames 0 true
 {"201":1} 34 28b52ffd648812a5

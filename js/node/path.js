@@ -89,6 +89,8 @@ const posix = {
     },
     normalize(path) {
         assertPath(path);
+        // Nothing in it to change (a name that begins with a dot is looked at by the native).
+        if (path.length !== 0 && path.charCodeAt(0) !== 46 && path.indexOf('/.') === -1 && path.indexOf('//') === -1) return path;
         return native.text.joinPaths(path);
     },
     isAbsolute(path) {

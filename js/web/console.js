@@ -173,4 +173,6 @@ function renderTable(data, properties) {
 const console = new Console(null, null);
 console.Console = Console;
 
+native.kinds.callable(Console);  // `Console(out)`, as in Node
+
 module.exports = { console, Console };

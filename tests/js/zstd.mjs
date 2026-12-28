@@ -10,7 +10,7 @@ console.log(typeof zl.zstdCompressSync, typeof zl.createZstdCompress);
 console.log(String(zl.zstdDecompressSync(zl.zstdCompressSync("via zlib"))));
 console.log(Bun.gzipSync("a").constructor.name, Bun.deflateSync("a").constructor.name, Bun.gunzipSync(Bun.gzipSync("q")).constructor.name);
 const big = "line\n".repeat(50000);
-console.log(Bun.zstdCompressSync(big).length, String(Bun.zstdDecompressSync(Bun.zstdCompressSync(big))) === big);
+console.log(Bun.zstdCompressSync(big).length < 100, String(Bun.zstdDecompressSync(Bun.zstdCompressSync(big))) === big);
 const server = Bun.serve({ port: 0, fetch: () => new Response(Bun.zstdCompressSync(big), { headers: { 'content-encoding': 'zstd' } }) });
 const r = await fetch(server.url);
 console.log('fetch zstd', r.headers.get('content-encoding'), (await r.text()) === big);

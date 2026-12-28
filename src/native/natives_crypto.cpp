@@ -80,10 +80,32 @@ struct Cipher
 {
     EVP_CIPHER_CTX* ctx = nullptr;
     bool aead = false;
+    bool pads = true;
+    std::size_t held = 0;  // bytes that went in and did not come out yet
     ~Cipher()
     {
         if (ctx)
             EVP_CIPHER_CTX_free(ctx);
+    }
+    /// How many bytes come out when `size` go in, or -1: not known for this mode.
+    std::ptrdiff_t outOf(std::size_t size) const
+    {
+        switch (EVP_CIPHER_CTX_get_mode(ctx)) {
+        case EVP_CIPH_STREAM_CIPHER:
+        case EVP_CIPH_CTR_MODE:
+        case EVP_CIPH_GCM_MODE:
+            return std::ptrdiff_t(size);
+        case EVP_CIPH_CBC_MODE:
+        case EVP_CIPH_ECB_MODE: {
+            if (EVP_CIPHER_get_flags(EVP_CIPHER_CTX_get0_cipher(ctx)) & (EVP_CIPH_FLAG_CTS | EVP_CIPH_FLAG_AEAD_CIPHER))
+                return -1;
+            // (A last whole block waits when it is to be read as the padding.)
+            const std::size_t block = std::size_t(EVP_CIPHER_CTX_get_block_size(ctx)), all = held + size;
+            return std::ptrdiff_t((pads && !EVP_CIPHER_CTX_is_encrypting(ctx) && all ? all - 1 : all) / block * block);
+        }
+        default:
+            return -1;
+        }
     }
 };
 
@@ -569,6 +591,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
         auto* const spare = static_cast<Cipher*>(ci.arg(4).nativeHandle(cipherKey()));
         if (spare && EVP_CIPHER_CTX_get0_cipher(spare->ctx) == cipher && !spare->aead && int(iv.size) == EVP_CIPHER_get_iv_length(cipher)) {
             EVP_CIPHER_CTX_set_padding(spare->ctx, 1);
+            spare->pads = true, spare->held = 0;
             if (EVP_CipherInit_ex(spare->ctx, nullptr, nullptr, key.data, iv.size ? iv.data : nullptr, decrypt ? 0 : 1) == 1)
                 return ci.arg(4);
         }
@@ -596,11 +619,25 @@ void installCryptoNatives(Runtime& rt, Value& native)
         if (!c)
             ci.fail(script::ErrorCode::TypeError, "not a cipher");
         const Bytes data(ci.arg(1));
-        std::string out(data.size + EVP_MAX_BLOCK_LENGTH, '\0');
-        int len = 0;
-        if (EVP_CipherUpdate(c->ctx, reinterpret_cast<unsigned char*>(&out[0]), &len, data.data, int(data.size)) != 1)
-            ci.fail(script::ErrorCode::Exception, "cipher update failed");
-        return digestValue(ctx, reinterpret_cast<const unsigned char*>(out.data()), std::size_t(len), ci.arg(2).isNumber() ? ci.arg(2).toInt() : 0, ci.arg(3));
+        const int form = ci.arg(2).isNumber() ? ci.arg(2).toInt() : 0;
+        const auto update = [&](unsigned char* out) {
+            int len = 0;
+            if (EVP_CipherUpdate(c->ctx, out, &len, data.data, int(data.size)) != 1)
+                ci.fail(script::ErrorCode::Exception, "cipher update failed");
+            c->held += data.size - std::size_t(len);
+            return std::size_t(len);
+        };
+        unsigned char few[1024];
+        if (data.size + EVP_MAX_BLOCK_LENGTH <= sizeof few)
+            return digestValue(ctx, few, update(few), form, ci.arg(3));
+        if (const std::ptrdiff_t made = c->outOf(data.size); made > 0 && form == 0) {
+            Value out = ctx.newUint8ArrayUncleared(std::size_t(made), ci.arg(3));
+            update(out.bytes().data);
+            return out;
+        }
+        const std::unique_ptr<unsigned char[]> out(new unsigned char[data.size + EVP_MAX_BLOCK_LENGTH]);
+        const std::size_t made = update(out.get());
+        return digestValue(ctx, out.get(), made, form, ci.arg(3));
     }, 4);
     def(ctx, n, "cipherFinal", [&ctx](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
@@ -633,7 +670,7 @@ void installCryptoNatives(Runtime& rt, Value& native)
     }, 2);
     def(ctx, n, "cipherSetPadding", [](CallInfo& ci) -> Value {
         auto* c = static_cast<Cipher*>(ci.arg(0).nativeHandle(cipherKey()));
-        return Value(c && EVP_CIPHER_CTX_set_padding(c->ctx, ci.arg(1).toBool() ? 1 : 0) == 1);
+        return Value(c && EVP_CIPHER_CTX_set_padding(c->ctx, (c->pads = ci.arg(1).toBool()) ? 1 : 0) == 1);
     }, 2);
     def(ctx, n, "digestNames", [&ctx](CallInfo&) -> Value {
         // As Node: every name OpenSSL knows, with the aliases, of a digest that it can fetch.
