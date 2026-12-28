@@ -591,6 +591,7 @@ class Module {
         this.ns = null;
         this.info = null;
         this.deps = null;
+        this.passed = null;  // the names it passes on of other ES modules: [name, module, name there]
         this.promise = null;
         this.error = undefined;
         this.isMain = false;
@@ -1338,6 +1339,7 @@ function link(m) {
         } else {
             const name = e.importName;
             Object.defineProperty(m.ns, e.name, { get: () => (dep.ns || namespaceOf(dep))[name], enumerable: true, configurable: true });
+            if (dep.kind === 'esm') (m.passed || (m.passed = [])).push([e.name, dep, name]);
         }
     }
     for (const s of info.stars) {
@@ -1345,8 +1347,19 @@ function link(m) {
         for (const name of exportNames(dep, new Set())) {
             if (name === 'default' || Object.prototype.hasOwnProperty.call(m.ns, name)) continue;
             Object.defineProperty(m.ns, name, { get: () => (dep.ns || namespaceOf(dep))[name], enumerable: true, configurable: true });
+            if (dep.kind === 'esm') (m.passed || (m.passed = [])).push([name, dep, name]);
         }
     }
+}
+
+/// The names that `m` passes on, once the modules they come from have run: each gets the getter of the module that has the
+/// variable, which the engine reads without a call. (Not in a cycle, whose modules have not all run.)
+function passOn(m) {
+    for (const [name, dep, from] of m.passed) {
+        const own = Object.getOwnPropertyDescriptor(dep.ns, from);
+        if (own !== undefined && own.get !== undefined) Object.defineProperty(m.ns, name, { get: own.get, enumerable: true, configurable: true });
+    }
+    m.passed = null;
 }
 
 /// What a module exports, known before it runs for an ES module; a CommonJS module's keys once it ran.
@@ -1453,6 +1466,7 @@ function evaluate(m) {
             if (p) (pending || (pending = [])).push(p);
         }
         const run = () => {
+            if (m.passed !== null && mocking === null) passOn(m);
             const fn = m.info.fn;
             const args = [m.graph ? Object.assign(new ModuleHost(m), m.graph.globals) : new ModuleHost(m)];
             for (const i of m.info.imports) {
