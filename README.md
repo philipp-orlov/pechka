@@ -461,11 +461,11 @@ executable, a command line tool, and a WebSocket chat.
   forms, `Module` (`imports`, `exports`, `customSections`), `Instance`, `Memory`, `Table`, `Global`,
   `Tag`, `Exception`, `CompileError`, `LinkError`, `RuntimeError`. On arm64: vectors (relaxed ones too), structures and
   arrays with a collector, typed references, exceptions, atomics on shared memories, and the string built-ins of
-  JavaScript (2026-12-28); 61,816 of the specification's test commands pass there, and the 9 that fail use features that
-  are not there. On x86-64 and in the interpreter: WebAssembly 2.0 without vectors. On arm64 and x86-64 (Linux, macOS, Windows)
+  JavaScript (2026-12-28); 62,754 of the specification's test commands pass there; of the 9 that fail one uses
+  a 64-bit memory, and the others want a second memory or table refused. On x86-64 and in the interpreter: WebAssembly 2.0 without vectors, with more than one memory. On arm64 and x86-64 (Linux, macOS, Windows)
   each function is compiled to machine code at its first call, with the bodies of small functions built into their callers; other machines run an interpreter (on this arm64 machine the interpreter takes 0.47 s for
   `fib(35)` and the machine code 0.013 s). Instances, tables and globals that refer to each other through JavaScript are
-  freed when nothing else holds them (2026-12-06). Not there: tail calls, 64-bit memories, multiple memories, and the import
+  freed when nothing else holds them (2026-12-06). Not there: tail calls, 64-bit memories, and the import
   of a `.wasm` file as a module. Against Bun: see [Where Bun is ahead](#-where-bun-is-ahead), 12.
 - `Intl` on the system's ICU (2026-12-05; the engine's own since 2026-12-15, and `Temporal` with it): `Collator`, `DateTimeFormat`, `DisplayNames`, `DurationFormat`,
   `ListFormat`, `Locale` (with its week, hour cycle and time zone data), `NumberFormat`, `PluralRules`,
