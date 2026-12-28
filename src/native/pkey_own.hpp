@@ -4,7 +4,7 @@
 // The common keys (RSA, the NIST curves and secp256k1, Ed25519, X25519) in the standard encodings, read and written here:
 // OpenSSL 3 takes 50 to 300 us for a key, most of it to find a decoder. The reader takes only the usual form of each
 // encoding, byte for byte; for any other, and for each error, OpenSSL's reader follows. The curves' operations go to
-// OpenSSL's functions of the curve, with one group for all keys; those of Ed25519 and X25519 are our own (curve25519.hpp).
+// OpenSSL's functions of the curve, with one group for all keys; those of Ed25519, X25519 and P-384 are our own.
 #pragma once
 
 #define OPENSSL_SUPPRESS_DEPRECATED
@@ -18,6 +18,7 @@
 #include <openssl/rand.h>
 
 #include "curve25519.hpp"
+#include "p384.hpp"
 
 #include <algorithm>
 #include <array>
@@ -495,6 +496,16 @@ inline std::shared_ptr<Material> generate(int type)
 inline std::shared_ptr<Material> generate(const Curve& curve)
 {
     auto m = std::make_shared<Material>();
+#if PECHKA_P384
+    if (curve.nid == NID_secp384r1) {
+        m->numbers.type = EVP_PKEY_EC;
+        m->numbers.curve = &curve;
+        m->numbers.v[0].assign(97, '\4');
+        m->numbers.v[1].resize(48);
+        const auto bytes = [](std::string& s) { return reinterpret_cast<std::uint8_t*>(s.data()); };
+        return p384::generate(bytes(m->numbers.v[1]), bytes(m->numbers.v[0]) + 1) && m->settleCurve() ? m : nullptr;
+    }
+#endif
     m->ec = EC_KEY_new();
     if (!m->ec || EC_KEY_set_group(m->ec, curve.group()) != 1 || EC_KEY_generate_key(m->ec) != 1)
         return nullptr;

@@ -197,6 +197,7 @@ add_library(pechka_rt STATIC
     src/native/natives_pkey.cpp
     src/native/kdf.cpp
     src/native/curve25519.cpp
+    src/native/p384.cpp
     src/native/natives_zip.cpp
     src/native/natives_html.cpp
     src/native/markdown.cpp
