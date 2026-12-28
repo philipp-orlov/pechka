@@ -15,7 +15,12 @@
 #include <new>
 #include <system_error>
 #include <thread>
+#include <tuple>
+#include <type_traits>
 #include <vector>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
 #if defined(__ARM_NEON) && defined(__aarch64__)
 #include <arm_neon.h>
 #define PECHKA_IMAGE_NEON
@@ -157,19 +162,19 @@ inline void transpose(int16x8_t* r)
 }
 
 /// `inverseDct` for the coefficients that a picture has, of which each sum fits 32 bits (those of a damaged file wrap). With
-/// `few` only the first four of each row and column can have a value.
+/// `few` only the first four of each row and column can have a value. It multiplies by `q` itself.
 template <bool few>
-void inverseDctNeon(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
+void inverseDctNeon(const std::int16_t* in, const std::uint16_t* q, std::uint8_t* out, std::size_t stride)
 {
     int16x8_t ws[8];
     int16x4_t r[8];
     int32x4_t lo[8], hi[8];
     for (int k = 0; k < (few ? 4 : 8); ++k)
-        r[k] = vld1_s16(in + k * 8);
+        r[k] = vreinterpret_s16_u16(vmul_u16(vreinterpret_u16_s16(vld1_s16(in + k * 8)), vld1_u16(q + k * 8)));
     inversePass<few>(r, lo);
     if constexpr (!few) {
         for (int k = 0; k < 8; ++k)
-            r[k] = vld1_s16(in + k * 8 + 4);
+            r[k] = vreinterpret_s16_u16(vmul_u16(vreinterpret_u16_s16(vld1_s16(in + k * 8 + 4)), vld1_u16(q + k * 8 + 4)));
         inversePass<false>(r, hi);
     }
     for (int k = 0; k < 8; ++k)
@@ -253,7 +258,7 @@ struct Huffman
     bool set = false;
     std::uint8_t values[256];
     std::uint16_t look[512];  // for the next 9 bits: length << 8 | value, 0 for a longer code
-    // Of an AC table, for the next `kWhole` bits when they hold a code and the bits of its value: the value << 16 | the zeros before
+    // Of the first scan of AC coefficients, for the next `kWhole` bits when they hold a code and the bits of its value: the value << 16 | the zeros before
     // it << 8 | the length of both. The end of a block counts as zeros past the last place. 0: there is more to read.
     static constexpr int kWhole = 12;
     std::int32_t whole[1 << kWhole];
@@ -279,6 +284,9 @@ struct Huffman
             code <<= 1;
         }
         maxCode[17] = 0x7fffffff;
+    }
+    void buildWhole()
+    {
         for (int i = 0; i < 1 << kWhole; ++i) {
             const int len = look[i >> (kWhole - 9)] >> 8, rs = look[i >> (kWhole - 9)] & 255, s = rs & 15;
             whole[i] = 0;
@@ -384,14 +392,260 @@ struct Bits
     }
 };
 
+/// The blocks of a baseline scan, many at once: one loop reads the codes of them all, with no branch at the end of a block. A look at a
+/// table takes the next code with the bits of its value, and what is after it as far as the look reaches.
+class BaselineReader
+{
+public:
+    static constexpr int kMostBlocks = 64;  ///< at once: as many as an MCU can have
+    /// The coefficients in the order of a block, not multiplied yet, the first one as a difference. `clear` them when they are used.
+    alignas(16) std::int16_t blocks[kMostBlocks][64] = {};
+    std::uint8_t ends[kMostBlocks];  ///< for each, the place in the order of the file after its last coefficient that is not zero, or a later one
+
+    BaselineReader(const std::uint8_t* from, const std::uint8_t* to) : p(from), end(to) {}
+
+    /// The Huffman tables of each block of an MCU, `count` of them.
+    void use(const Huffman* const (*tables)[2], int count)
+    {
+        const Step* made[kMostBlocks];
+        for (int i = 0; i < count; ++i) {
+            int k = 0;
+            while (tables[k][0] != tables[i][0] || tables[k][1] != tables[i][1])
+                ++k;
+            if (k != i) {
+                made[i] = made[k];
+                continue;
+            }
+            steps.emplace_back(new Step[2 << kLook]);
+            made[i] = steps.back().get();
+            for (unsigned bits = 0; bits < 1u << kLook; ++bits) {
+                steps.back()[bits] = step(bits, *tables[i][0], *tables[i][1], true);
+                steps.back()[bits + (1u << kLook)] = step(bits, *tables[i][1], *tables[i][1], false);
+            }
+        }
+        // (More MCUs are read at once, which have the same ones in turn.)
+        first = made[0];
+        for (int i = 0; i < kMostBlocks; ++i) {
+            codes[i][0] = tables[i % count][0], codes[i][1] = tables[i % count][1];
+            ways[i * 2] = made[i % count] + (1 << kLook), ways[i * 2 + 1] = made[(i + 1) % count];
+        }
+    }
+
+    void read(int count)
+    {
+        pull();
+        // The next bits, `left` of them and maybe more. (That where to read on depends on the bits taken before the last ones, and not
+        // on those, is what makes it fast.)
+        const std::uint8_t* from = data + at / 8 + 7;
+        std::uint64_t word = load(data + at / 8) << at % 8;
+        unsigned left = 56 - unsigned(at % 8);
+        std::int16_t* block = blocks[0];
+        std::uint8_t* last = ends;
+        const Step* const* tables = ways;  // those for the rest of this block and for the next one
+        const Step* table = first;
+        std::size_t place = 0;             // of the last coefficient of the block
+        for (const std::int16_t* const end = blocks[count]; block != end;) {
+            word |= load(from) >> left;
+            from += (63 - left) >> 3;
+            left |= 56;
+            // (Two looks take at most 10 and 15 bits each, or the second one 16 and 15.)
+            for (int k = 0; k < 2; ++k) {
+                const Step s = table[word >> (64 - kLook)];
+                const std::size_t to = place + (s >> 8 & 255);
+                if (to > 62) [[unlikely]] {
+                    // A long code, or a block that is full, which has no code for its end.
+                    const int i = int(last - ends);
+                    const bool isDc = table != ways[i * 2];
+                    const auto [size, value] = codeAt(word, *codes[i][isDc ? 0 : 1]);
+                    const int bits = value & 15;
+                    const int v = bits == 0 ? 0 : int(word << size >> (64 - bits)), signedValue = bits != 0 && v < 1 << (bits - 1) ? v - (1 << bits) + 1 : v;
+                    word <<= size + bits, left -= unsigned(size + bits);
+                    if (isDc) {
+                        block[0] = std::int16_t(signedValue);
+                        table = tables[0];
+                        break;
+                    }
+                    place += unsigned(value >> 4) + 1;
+                    const bool more = (bits != 0 || value == 0xf0) && place <= 63;
+                    if (more)
+                        block[kZigzag[place]] = std::int16_t(signedValue);
+                    if (!more || place == 63) {
+                        *last++ = 64;
+                        place = 0, table = tables[1];
+                        block += 64, tables += 2;
+                    }
+                    break;
+                }
+                block[kZigzag[place + (s >> 16 & 255)]] = std::int16_t(s >> 32);
+                const unsigned mask = unsigned(s >> 48), v = unsigned(word >> (-s & 63)) & mask;
+                word <<= s & 63, left -= unsigned(s & 63);
+                block[kZigzag[to]] = std::int16_t(v - (2 * v < mask ? mask : 0u));
+                *last = std::uint8_t(to);
+                // (Both tables are read before it is known which one is next: the wait for them would be the longest one here.)
+                table = pick(s >> 24 & 1, tables[1], tables[0]);
+                const std::size_t ended = s >> 24 & 1;
+                place = to & (ended - 1);
+                block += ended * 64, last += ended, tables += ended * 2;
+                if (block == end)
+                    break;
+            }
+        }
+        at = std::size_t(from - data) * 8 - left;
+    }
+    void clear(int i) { std::memset(blocks[i], 0, sizeof blocks[i]); }
+
+    /// Goes on after the marker of a restart. If there is none the data goes on as it is.
+    void restart()
+    {
+        const std::uint8_t* const before = p;
+        int m = -1;
+        for (; p + 1 < end && m < 0; ++p)
+            if (p[0] == 0xff && p[1] != 0 && p[1] != 0xff)
+                m = p[1];
+        if (m >= 0 && (m < 0xd0 || m > 0xd7)) {
+            p = before;
+            at = (at + 7) & ~std::size_t(7);
+            return;
+        }
+        p = m < 0 ? end : p + 1;
+        at = size = 0;
+        whole = false;
+    }
+    /// Where the data ends, or a place before the next marker.
+    const std::uint8_t* position() const { return p; }
+
+private:
+    static constexpr int kLook = 10;
+    // What a look finds, from the lowest bits on: how many bits it takes; where the last coefficient is then, `to` places on (too far
+    // for a code that is longer than the look); how many places on the one is whose value is here (0 where none is); whether the block
+    // ends; that value; and the bits of the last one, which are the last of those that are taken.
+    using Step = std::uint64_t;
+    static Step pack(int bits, int to, int at, bool ends, int value, unsigned mask)
+    {
+        return Step(bits) | Step(to) << 8 | Step(at) << 16 | Step(ends) << 24 | Step(std::uint16_t(value)) << 32 | Step(mask) << 48;
+    }
+
+    /// `is ? a : b` with no branch, whatever the compiler thinks of it: `is` is 0 or 1.
+    static const Step* pick(std::uint64_t is, const Step* a, const Step* b)
+    {
+#if defined(__aarch64__) && defined(__GNUC__)
+        __asm__("tst %[is], #1\n\tcsel %[a], %[a], %[b], ne" : [a] "+r"(a) : [is] "r"(is), [b] "r"(b) : "cc");
+        return a;
+#else
+        return is ? a : b;
+#endif
+    }
+
+    const std::uint8_t *p, *end;
+    std::vector<std::unique_ptr<Step[]>> steps;
+    const Step* first = nullptr;                  // of the difference of the first block, and what may come after it
+    const Step* ways[kMostBlocks * 2 + 2] = {};   // for each block: of its other coefficients, and `first` of the next block
+    const Huffman* codes[kMostBlocks][2] = {};
+    // The data without the byte 0 after each 0xff. A block takes 64 codes of 31 bits at most.
+    static constexpr std::size_t kMostTaken = kMostBlocks * 256, kRoom = 4 * kMostTaken;
+    std::size_t size = 0, at = 0;  // in bytes; the next bit
+    bool whole = false;            // up to a marker or the end of the file: after it are zeros, as for libjpeg
+    std::uint8_t data[kRoom + kMostTaken + 16];
+
+    static std::uint64_t load(const std::uint8_t* from)
+    {
+        std::uint64_t v;
+        std::memcpy(&v, from, 8);
+        return std::endian::native == std::endian::little ? __builtin_bswap64(v) : v;
+    }
+
+    /// Reads on, so that `kMostTaken` bytes are there.
+    void pull()
+    {
+        if (whole)
+            at = std::min(at, size * 8);
+        if (whole || at / 8 + kMostTaken <= size)
+            return;
+        std::memmove(data, data + at / 8, size - at / 8);
+        size -= at / 8;
+        at %= 8;
+        while (size + 8 <= kRoom) {
+            std::uint64_t v;
+            if (end - p >= 8 && (std::memcpy(&v, p, 8), (v & (~v - 0x0101010101010101u) & 0x8080808080808080u) == 0)) {  // no byte 0xff
+                std::memcpy(data + size, p, 8);
+                p += 8, size += 8;
+                continue;
+            }
+            if (p == end || (*p == 0xff && (p + 1 == end || p[1] != 0))) {
+                whole = true;
+                std::memset(data + size, 0, kMostTaken + 16);
+                return;
+            }
+            data[size++] = *p;
+            p += *p == 0xff ? 2 : 1;
+        }
+    }
+
+    /// The code at the top of `word`: its length and its value.
+    static std::pair<int, int> codeAt(std::uint64_t word, const Huffman& h)
+    {
+        if (const unsigned l = h.look[word >> 55]; l != 0)
+            return {int(l >> 8), int(l & 255)};
+        for (int len = 10; len <= 16; ++len) {
+            const int code = int(word >> (64 - len));
+            if (code <= h.maxCode[len])
+                return {len, h.values[(code + h.offset[len]) & 255]};
+        }
+        return {16, 0};
+    }
+
+    /// The step for the next bits, which begin with a code of `h`.
+    static Step step(unsigned bits, const Huffman& h, const Huffman& ac, bool isDc)
+    {
+        const std::uint64_t word = std::uint64_t(bits) << (64 - kLook);
+        const auto [length, code] = codeAt(word, h);
+        const int size = code & 15, taken = length + size;
+        if (length > kLook)
+            return pack(0, 255, 0, false, 0, 0);
+        if (!isDc && size == 0 && code != 0xf0)
+            return pack(length, 1, 1, true, 0, 0);
+        const int to = isDc ? 0 : (code >> 4) + 1;
+        const Step alone = pack(taken, to, to, false, 0, (1u << size) - 1);
+        if (taken >= kLook || code == 0xf0)
+            return alone;
+        const int v = size == 0 ? 0 : int(word << length >> (64 - size));
+        const int value = size != 0 && v < 1 << (size - 1) ? v - (1 << size) + 1 : v;
+        const auto [length2, code2] = codeAt(word << taken, ac);
+        const int size2 = code2 & 15;
+        if (taken + length2 > kLook || code2 == 0xf0)
+            return alone;
+        if (size2 == 0)
+            return pack(taken + length2, to + 1, to, true, value, 0);
+        return pack(taken + length2 + size2, to + (code2 >> 4) + 1, to, false, value, (1u << size2) - 1);
+    }
+};
+
+/// Memory of zeros. Much of it in huge pages, as in `Pixels::allocate`.
+template <class T>
+using Zeros = std::unique_ptr<T[], decltype(&std::free)>;
+template <class T>
+Zeros<T> zeros(std::size_t count)
+{
+    void* const made = std::calloc(count, sizeof(T));
+    if (!made)
+        throw std::bad_alloc();
+#if defined(__linux__)
+    constexpr std::uintptr_t kHuge = std::uintptr_t(2) << 20;
+    const std::uintptr_t from = (std::uintptr_t(made) + kHuge - 1) / kHuge * kHuge, to = (std::uintptr_t(made) + count * sizeof(T)) / kHuge * kHuge;
+    if (from < to)
+        ::madvise(reinterpret_cast<void*>(from), to - from, MADV_HUGEPAGE);
+#endif
+    return {static_cast<T*>(made), std::free};
+}
+
 struct Component
 {
     int id = 0, h = 1, v = 1, tq = 0, td = 0, ta = 0;
     int blocksW = 0, blocksH = 0;  // of whole MCUs
     int pred = 0;
-    std::vector<std::int16_t> coefficients;  // a progressive file's
+    Zeros<std::int16_t> coefficients{nullptr, std::free};  // a progressive file's
     std::vector<std::uint64_t> filled;       // for each block of them which have a value, in the order of the file
-    std::unique_ptr<std::uint8_t[], decltype(&std::free)> plane{nullptr, std::free};
+    Zeros<std::uint8_t> plane{nullptr, std::free};
     std::size_t stride = 0;
     std::uint32_t width = 0, height = 0;  // of its samples in the output
     int size = 8;                         // the samples a block gives a side: 8, or less in a smaller picture
@@ -428,13 +682,16 @@ struct Decoder
     int restartInterval = 0;
     bool progressive = false, haveFrame = false;
     int adobe = -1;
+    bool once = true;   // whether the samples are used while the file is read
     int blockSize = 8;  // of the component with the most samples: 8, or 4, 2, 1 for a picture at 1/2, 1/4, 1/8
     int scans = 0;
     std::vector<ProgressiveScan> waiting;  // a progressive file's, which are read when all are known
-    // For who takes the samples while a scan is read that has all of them: called before it, and the rows of MCUs that are done.
-    std::function<void()> began{};
-    std::atomic<int> rows{0};
-    std::function<void()> ended{};  // before a scan that writes the samples once more
+    // A scan that has all samples: they are used while it is read, and the planes have room for `kept` rows of MCUs in turn.
+    int kept = 0;
+    std::function<void()> began{};        // before it
+    std::function<void(int)> follow{};    // when as many rows of MCUs are there, if no other thread uses them
+    std::atomic<int> rows{0}, used{0};    // for that one: how many are there, and how many it needs no more
+    struct Again {};                      // thrown before a scan that writes the samples once more: all of them must be kept
 
     void frame(const std::uint8_t* p, std::size_t len)
     {
@@ -464,8 +721,9 @@ struct Decoder
     }
 
     /// The planes, and the coefficients of a progressive file: after the size passed the caller's limit on pixels.
-    void allocate()
+    void allocate(int rowsOfMcus)
     {
+        kept = std::min(mcusY, rowsOfMcus);
         for (int i = 0; i < count; ++i) {
             Component& c = comps[i];
             // As libjpeg: in a smaller picture a component with fewer samples keeps more of each block while that
@@ -476,67 +734,42 @@ struct Decoder
             c.blocksW = mcusX * c.h;
             c.blocksH = mcusY * c.v;
             c.stride = std::size_t(c.blocksW) * std::size_t(c.size);
-            c.plane.reset(static_cast<std::uint8_t*>(std::calloc(c.stride * std::size_t(c.blocksH) * std::size_t(c.size) + 16, 1)));
-            if (!c.plane)
-                throw std::bad_alloc();
+            c.plane = zeros<std::uint8_t>(c.stride * std::size_t(kept * c.v) * std::size_t(c.size) + 16);
             if (progressive)
-                c.coefficients.assign(std::size_t(c.blocksW) * std::size_t(c.blocksH) * 64, 0), c.filled.assign(std::size_t(c.blocksW) * std::size_t(c.blocksH), 0);
+                c.coefficients = zeros<std::int16_t>(std::size_t(c.blocksW) * std::size_t(c.blocksH) * 64), c.filled.assign(std::size_t(c.blocksW) * std::size_t(c.blocksH), 0);
         }
     }
 
-    /// A block's samples into its plane. `last`: the place in the file's order after which every coefficient is zero.
-    void store(Component& c, int bx, int by, const std::int16_t* block, int last = 63)
+    /// Where the samples of a block go.
+    static std::uint8_t* samples(const Component& c, int bx, int by) { return c.plane.get() + (std::size_t(by) * c.stride + std::size_t(bx)) * std::size_t(c.size); }
+
+    /// Makes them, `at` that place. `block`: the coefficients as the file has them, `last`: the place in its order after which every one is zero.
+    void store(const Component& c, std::uint8_t* at, const std::int16_t* block, int last) const
     {
-        std::uint8_t* at = c.plane.get() + (std::size_t(by) * c.stride + std::size_t(bx)) * std::size_t(c.size);
-        if (c.size == 8 && last == 0)
-            for (int r = 0, v = clamp8(((block[0] + 4) >> 3) + 128); r < 8; ++r)
-                std::memset(at + std::size_t(r) * c.stride, v, 8);
+        const std::uint16_t* const q = qt[c.tq];
+        if (c.size == 8 && last == 0) {
+            const std::uint64_t eight = 0x0101010101010101u * clamp8(((std::int16_t(block[0] * q[0]) + 4) >> 3) + 128);
+            for (std::size_t r = 0; r < 8; ++r)
+                std::memcpy(at + r * c.stride, &eight, 8);
+            return;
+        }
 #if defined(PECHKA_IMAGE_NEON)
-        else if (c.size == 8 && last < 10)
-            inverseDctNeon<true>(block, at, c.stride);
-        else if (c.size == 8)
-            inverseDctNeon<false>(block, at, c.stride);
-#else
-        else if (c.size == 8)
-            inverseDct(block, at, c.stride);
+        if (c.size == 8)
+            return last < 10 ? inverseDctNeon<true>(block, q, at, c.stride) : inverseDctNeon<false>(block, q, at, c.stride);
 #endif
-        else if (c.size == 4)
-            inverseDct4(block, at, c.stride);
+        std::int16_t all[64];
+        for (int k = 0; k < 64; ++k)
+            all[k] = std::int16_t(block[k] * q[k]);
+#if !defined(PECHKA_IMAGE_NEON)
+        if (c.size == 8)
+            return inverseDct(all, at, c.stride);
+#endif
+        if (c.size == 4)
+            inverseDct4(all, at, c.stride);
         else if (c.size == 2)
-            inverseDct2(block, at, c.stride);
+            inverseDct2(all, at, c.stride);
         else
-            *at = clamp8(int(std::clamp<std::int64_t>(descale64(block[0], 3), -1024, 1024)) + 128);
-    }
-
-    void baselineBlock(Bits& bits, Component& c, int bx, int by)
-    {
-        std::int16_t block[64] = {};
-        const std::uint16_t* q = qt[c.tq];
-        // (Unsigned: the sum of a damaged file's differences wraps.)
-        c.pred = int(unsigned(c.pred) + unsigned(bits.extend(bits.decode(dc[c.td]) & 15)));
-        block[0] = std::int16_t(unsigned(c.pred) * q[0]);
-        const Huffman& table = ac[c.ta];
-        int last = 0;
-        for (int k = 1; k < 64; ++k) {
-            bits.fill();
-            int v;
-            if (const std::int32_t whole = table.whole[bits.peek(Huffman::kWhole)]; whole != 0) {
-                bits.skip(whole & 63);
-                k += whole >> 8 & 255;
-                v = whole >> 16;
-            } else {
-                const int rs = bits.decode(table), s = rs & 15;
-                if (s == 0 && rs != 0xf0)
-                    break;
-                k += rs >> 4;
-                v = bits.extend(s);
-            }
-            if (k > 63)
-                break;
-            block[kZigzag[k]] = std::int16_t(v * q[kZigzag[k]]);
-            last = k;
-        }
-        store(c, bx, by, block, last);
+            *at = clamp8(int(std::clamp<std::int64_t>(descale64(all[0], 3), -1024, 1024)) + 128);
     }
 
     static void progressiveDc(Bits& bits, const Huffman* table, Component& c, std::int16_t* block, int ah, int al)
@@ -674,7 +907,7 @@ struct Decoder
             for (int c = 0; c < count; ++c)
                 if (comps[c].id == p[1 + i * 2])
                     in[i] = &comps[c];
-            if (in[i] == nullptr)
+            if (in[i] == nullptr || std::find(in, in + i, in[i]) != in + i)
                 decodeFailed();
             in[i]->td = p[2 + i * 2] >> 4 & 3;
             in[i]->ta = p[2 + i * 2] & 3;
@@ -695,63 +928,84 @@ struct Decoder
                 if (ss != 0 || ah == 0)
                     s.tables.push_back(ss != 0 ? ac[in[i]->ta] : dc[in[i]->td]);
             }
+            if (ss != 0 && ah == 0)
+                s.tables[0].buildWhole();
             // (Its data has no marker but those of a restart, which the caller passes over.)
             return p + len;
         }
-        if (scans == 1 && n == count && n > 1)
+        if (once && scans > 1)
+            throw Again{};
+        if (once && n == count && n > 1)
             began();
-        else if (scans == 2)
-            ended();
-        Bits bits{p + len, d + size};
-        int eobRun = 0, untilRestart = restartInterval;
-        const auto restart = [&] {
-            if (restartInterval == 0 || --untilRestart != 0)
-                return;
-            untilRestart = restartInterval;
-            const std::uint8_t* at = bits.p;
-            const int m = bits.marker();
-            if (m < 0xd0 || m > 0xd7)
-                bits.p = m < 0 ? bits.end : at;  // no restart marker: the data goes on as it is (zeros at another marker)
-            eobRun = 0;
-            for (int c = 0; c < count; ++c)
-                comps[c].pred = 0;
-        };
+        else
+            once = false;
+        // The blocks of an MCU. A scan of one component has no MCUs: its blocks come row by row, without those that only fill the last one.
+        struct Place
+        {
+            Component* c;
+            int across, down;
+            std::uint8_t* at;    // the samples of the one in the next MCU
+            std::size_t step;    // from an MCU to the next one
+        } places[BaselineReader::kMostBlocks];
+        const Huffman* tables[BaselineReader::kMostBlocks][2];
+        const std::unique_ptr<BaselineReader> reader(new BaselineReader(p + len, d + size));
+        int blocks = 0, across = mcusX, down = mcusY;
+        for (int i = 0; i < n; ++i)
+            for (int v = 0; v < (n == 1 ? 1 : in[i]->v); ++v)
+                for (int h = 0; h < (n == 1 ? 1 : in[i]->h); ++h) {
+                    tables[blocks][0] = &dc[in[i]->td], tables[blocks][1] = &ac[in[i]->ta];
+                    places[blocks++] = {in[i], h, v, nullptr, std::size_t((n == 1 ? 1 : in[i]->h) * in[i]->size)};
+                }
+        if (n == 1)
+            std::tie(across, down) = ownBlocks(*in[0]);
+        reader->use(tables, blocks);
+        const int atOnce = BaselineReader::kMostBlocks / blocks;
         for (int c = 0; c < count; ++c)
             comps[c].pred = 0;
-        if (n == 1) {
-            // One component: its blocks row by row, without those that only fill the last MCU.
-            Component& c = *in[0];
-            const auto [bw, bh] = ownBlocks(c);
-            for (int by = 0; by < bh; ++by)
-                for (int bx = 0; bx < bw; ++bx) {
-                    baselineBlock(bits, c, bx, by);
-                    restart();
+        int untilRestart = restartInterval;
+        for (int my = 0; my < down; ++my) {
+            if (kept < mcusY && !follow)
+                for (int free; (free = used.load(std::memory_order_acquire)) <= my - kept;)
+                    used.wait(free, std::memory_order_acquire);
+            for (int b = 0; b < blocks; ++b)
+                places[b].at = samples(*places[b].c, places[b].across, n == 1 ? my : my % kept * places[b].c->v + places[b].down);
+            for (int mx = 0; mx < across;) {
+                const int some = std::min(std::min(atOnce, across - mx), restartInterval == 0 ? atOnce : untilRestart);
+                reader->read(some * blocks);
+                // The blocks by kinds, so that the ways that `store` takes come in rows: those of one value, of few and of more.
+                std::uint8_t order[3][BaselineReader::kMostBlocks];
+                std::uint8_t* to[BaselineReader::kMostBlocks];
+                int counts[3] = {0, 0, 0};
+                for (int k = 0; k < some * blocks;)
+                    for (int b = 0; b < blocks; ++b, ++k) {
+                        Place& place = places[b];
+                        // (Unsigned: the sum of a damaged file's differences wraps.)
+                        std::int16_t& first = reader->blocks[k][0];
+                        place.c->pred = int(unsigned(place.c->pred) + unsigned(first));
+                        first = std::int16_t(place.c->pred);
+                        const int kind = (reader->ends[k] > 1) + (reader->ends[k] > 10);
+                        order[kind][counts[kind]++] = std::uint8_t(k);
+                        to[k] = place.at;
+                        place.at += place.step;
+                    }
+                for (int kind = 0; kind < 3; ++kind)
+                    for (int i = 0; i < counts[kind]; ++i) {
+                        const int k = order[kind][i];
+                        store(*places[k % blocks].c, to[k], reader->blocks[k], reader->ends[k] - 1);
+                        reader->clear(k);
+                    }
+                mx += some;
+                if (restartInterval != 0 && (untilRestart -= some) == 0) {
+                    untilRestart = restartInterval;
+                    reader->restart();
+                    for (int c = 0; c < count; ++c)
+                        comps[c].pred = 0;
                 }
-        } else if (restartInterval == 0) {
-            // (The bits are in a variable of the row's own, so that they stay in registers.)
-            for (int my = 0; my < mcusY; ++my) {
-                Bits row = bits;
-                for (int mx = 0; mx < mcusX; ++mx)
-                    for (int i = 0; i < n; ++i)
-                        for (int v = 0; v < in[i]->v; ++v)
-                            for (int h = 0; h < in[i]->h; ++h)
-                                baselineBlock(row, *in[i], mx * in[i]->h + h, my * in[i]->v + v);
-                bits = row;
-                done(my);
             }
-        } else {
-            for (int my = 0; my < mcusY; ++my)
-                for (int mx = 0; mx < mcusX; ++mx) {
-                    for (int i = 0; i < n; ++i)
-                        for (int v = 0; v < in[i]->v; ++v)
-                            for (int h = 0; h < in[i]->h; ++h)
-                                baselineBlock(bits, *in[i], mx * in[i]->h + h, my * in[i]->v + v);
-                    restart();
-                    if (mx + 1 == mcusX)
-                        done(my);
-                }
+            if (n > 1)
+                done(my);
         }
-        return bits.p;
+        return reader->position();
     }
 
     /// The blocks of a component that the picture has, across and down.
@@ -844,6 +1098,8 @@ struct Decoder
 
     void done(int my)
     {
+        if (follow)
+            return follow(my + 1);
         rows.store(my + 1, std::memory_order_release);
         rows.notify_one();
     }
@@ -852,17 +1108,13 @@ struct Decoder
     {
         for (int i = 0; i < count; ++i) {
             Component& c = comps[i];
-            const std::uint16_t* q = qt[c.tq];
             inParallel(threads, std::size_t(c.blocksH), [&](std::size_t by) {
-                std::int16_t block[64];
                 for (int bx = 0; bx < c.blocksW; ++bx) {
-                    const std::int16_t* from = &c.coefficients[(by * std::size_t(c.blocksW) + std::size_t(bx)) * 64];
-                    for (int k = 0; k < 64; ++k)
-                        block[k] = std::int16_t(from[k] * q[k]);
-                    store(c, bx, int(by), block, 63 - std::countl_zero(c.filled[by * std::size_t(c.blocksW) + std::size_t(bx)] | 1));
+                    const std::size_t k = by * std::size_t(c.blocksW) + std::size_t(bx);
+                    store(c, samples(c, bx, int(by)), &c.coefficients[k * 64], 63 - std::countl_zero(c.filled[k] | 1));
                 }
             });
-            std::vector<std::int16_t>().swap(c.coefficients);
+            c.coefficients.reset();
             std::vector<std::uint64_t>().swap(c.filled);
         }
     }
@@ -935,7 +1187,8 @@ struct Decoder
                 if (!allocated) {
                     if (!haveFrame)
                         decodeFailed();
-                    allocate();
+                    // (With one thread as few rows as the filter of the chroma needs: they stay in the cache.)
+                    allocate(!once || progressive || count == 1 || n == 0 || body[0] != count ? mcusY : threadsFor(width, height, threads) < 2 ? 2 : 16);
                     allocated = true;
                 }
                 sawScan = true;
@@ -961,7 +1214,7 @@ const std::uint8_t* fullRow(const Decoder& j, const Component& c, std::uint32_t 
     const int ch_ = c.h * c.size, cv_ = c.v * c.size, mh = j.hmax * j.blockSize, mv = j.vmax * j.blockSize;
     const int hf = mh / ch_, vf = mv / cv_;
     const std::uint32_t cw = c.width, ch = c.height;
-    const auto rowAt = [&](std::uint32_t r) { return c.plane.get() + std::size_t(std::min(r, ch - 1)) * c.stride; };
+    const auto rowAt = [&](std::uint32_t r) { return c.plane.get() + std::size_t(std::min(r, ch - 1) % unsigned(j.kept * c.v * c.size)) * c.stride; };
     if (ch_ == mh && cv_ == mv)
         return rowAt(y);
     // (libjpeg has no triangle filter at 1/8: the blocks are one sample.)
@@ -1222,73 +1475,78 @@ void colorRows(const Decoder& j, std::uint32_t from, std::uint32_t to, Pixels& o
 void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink, unsigned threads)
 {
     std::unique_ptr<Decoder> owner(new Decoder{data, size});
-    Decoder& j = *owner;
-    j.blockSize = 8 / shrink;
-    bool allocated = false;
+    Decoder* j = owner.get();
+    j->blockSize = 8 / shrink;
     const auto allocate = [&] {
-        for (int i = 0; i < j.count; ++i) {
-            Component& c = j.comps[i];
-            const std::uint64_t across = std::uint64_t(j.hmax) * 8, down = std::uint64_t(j.vmax) * 8;
-            c.width = std::uint32_t((std::uint64_t(j.width) * unsigned(c.h * c.size) + across - 1) / across);
-            c.height = std::uint32_t((std::uint64_t(j.height) * unsigned(c.v * c.size) + down - 1) / down);
+        for (int i = 0; i < j->count; ++i) {
+            Component& c = j->comps[i];
+            const std::uint64_t across = std::uint64_t(j->hmax) * 8, down = std::uint64_t(j->vmax) * 8;
+            c.width = std::uint32_t((std::uint64_t(j->width) * unsigned(c.h * c.size) + across - 1) / across);
+            c.height = std::uint32_t((std::uint64_t(j->height) * unsigned(c.v * c.size) + down - 1) / down);
         }
-        out.allocate((j.width + unsigned(shrink) - 1) / unsigned(shrink), (j.height + unsigned(shrink) - 1) / unsigned(shrink));
-        threads = threadsFor(j.width, j.height, threads);
-        allocated = true;
+        out.allocate((j->width + unsigned(shrink) - 1) / unsigned(shrink), (j->height + unsigned(shrink) - 1) / unsigned(shrink));
+        threads = threadsFor(j->width, j->height, threads);
     };
-    // The colors are made on a thread of their own, behind the one that reads the bits.
+    // The colors are made on a thread of their own, behind the one that reads the bits, or by that one after each row of MCUs.
     std::thread behind;
     bool colored = false;
-    j.began = [&] {
+    // (The last row of an MCU needs the chroma of the next.)
+    const auto rowsOf = [&](int rows) { return rows == j->mcusY ? out.height : rows == 0 ? 0 : std::uint32_t(rows * j->vmax * j->blockSize) - 1; };
+    j->began = [&] {
         allocate();
-        if (threads < 2)
-            return;
-        try {
-            behind = std::thread([&j, &out]() noexcept {
-                const std::uint32_t rowsOfMcu = std::uint32_t(j.vmax * j.blockSize);
-                for (std::uint32_t y = 0; y < out.height;) {
-                    const int rows = j.rows.load(std::memory_order_acquire);
-                    if (rows < 0)
-                        return;
-                    // (The last row of an MCU needs the chroma of the next.)
-                    const std::uint32_t to = rows == j.mcusY ? out.height : rows == 0 ? 0 : std::uint32_t(rows) * rowsOfMcu - 1;
-                    if (to <= y) {
-                        j.rows.wait(rows, std::memory_order_acquire);
-                        continue;
+        colored = true;
+        if (threads >= 2)
+            try {
+                behind = std::thread([&]() noexcept {
+                    for (int done = 0; done < j->mcusY;) {
+                        const int rows = j->rows.load(std::memory_order_acquire);
+                        if (rows < 0)
+                            return;
+                        if (rows == done) {
+                            j->rows.wait(rows, std::memory_order_acquire);
+                            continue;
+                        }
+                        colorRows(*j, rowsOf(done), rowsOf(rows), out);
+                        done = rows;
+                        j->used.store(rows - 1, std::memory_order_release);
+                        j->used.notify_one();
                     }
-                    colorRows(j, y, to, out);
-                    y = to;
-                }
-            });
-            colored = true;
-        } catch (const std::system_error&) {
-            // No more threads: this one does it.
-        }
+                });
+                return;
+            } catch (const std::system_error&) {
+                // No more threads: this one does it.
+            }
+        j->follow = [&](int rows) { colorRows(*j, rowsOf(rows - 1), rowsOf(rows), out); };
     };
-    j.ended = [&] {
-        if (behind.joinable())
+    const auto end = [&] {
+        if (behind.joinable()) {
+            j->rows.store(-1);
+            j->rows.notify_one();
             behind.join();
-        colored = false;
+        }
     };
     try {
-        j.parse(threads);
+        j->parse(threads);
+    } catch (const Decoder::Again&) {
+        end();
+        owner.reset(new Decoder{data, size});
+        j = owner.get();
+        j->blockSize = 8 / shrink;
+        j->once = false;
+        colored = false;
+        j->parse(threads);
     } catch (...) {
-        if (behind.joinable()) {
-            j.rows.store(-1);
-            j.rows.notify_one();
-            behind.join();
-        }
+        end();
         throw;
     }
     if (behind.joinable())
         behind.join();
-    if (!allocated)
-        allocate();
     if (colored)
         return;
+    allocate();
     const std::size_t strips = threads < 2 ? 1 : std::min<std::size_t>(out.height, std::size_t(threads) * 2);
     inParallel(threads, strips, [&](std::size_t i) {
-        colorRows(j, std::uint32_t(out.height * i / strips), std::uint32_t(out.height * (i + 1) / strips), out);
+        colorRows(*j, std::uint32_t(out.height * i / strips), std::uint32_t(out.height * (i + 1) / strips), out);
     });
 }
 
@@ -1383,8 +1641,21 @@ inline void forwardPass(int16x8_t* d)
 void transformBlock(const std::uint8_t* samples, std::size_t stride, const Reciprocals& q, std::int16_t* block)
 {
     int16x8_t d[8];
-    for (int y = 0; y < 8; ++y)
-        d[y] = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(samples + std::size_t(y) * stride), vdup_n_u8(128)));
+    const uint8x8_t first = vld1_dup_u8(samples);
+    uint8x8_t other = vdup_n_u8(0);
+    for (int y = 0; y < 8; ++y) {
+        const uint8x8_t row = vld1_u8(samples + std::size_t(y) * stride);
+        other = vorr_u8(other, veor_u8(row, first));
+        d[y] = vreinterpretq_s16_u16(vsubl_u8(row, vdup_n_u8(128)));
+    }
+    if (vget_lane_u64(vreinterpret_u64_u8(other), 0) == 0) {
+        // Many blocks of a drawing have one value: its difference to 128, times 64, is the sum below.
+        const int sum = (samples[0] - 128) * 64;
+        const int size = int((unsigned(std::abs(sum)) + q.correction[0]) * q.multiplier[0] >> 16 >> q.shift[0]);
+        std::memset(block, 0, 64 * sizeof *block);
+        block[0] = std::int16_t(sum < 0 ? -size : size);
+        return;
+    }
     transpose(d);
     forwardPass<false>(d);
     transpose(d);
@@ -1448,26 +1719,54 @@ void transformBlock(const std::uint8_t* samples, std::size_t stride, const Recip
 }
 #endif
 
-/// The places of the values that are not zero, in the file's order: a bit for each.
-std::uint64_t valuesOf(const std::int16_t* block)
+/// The values of a block in the order of the file, as the codes want them.
+struct Values
 {
+    std::uint64_t places = 0;  // of those that are not zero: a bit for each, the highest one for the first
+    std::uint8_t size[64];     // how many bits each has
+    std::uint16_t bits[64];    // and these
+
 #if defined(PECHKA_IMAGE_NEON)
-    static const std::uint8_t weights[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    uint8x16x4_t zero;
-    uint8x16_t bits[4];
-    for (int i = 0; i < 4; ++i)
-        zero.val[i] = vuzp1q_u8(vreinterpretq_u8_u16(vceqzq_s16(vld1q_s16(block + i * 16))), vreinterpretq_u8_u16(vceqzq_s16(vld1q_s16(block + i * 16 + 8))));
-    for (int i = 0; i < 4; ++i)
-        bits[i] = vandq_u8(vqtbl4q_u8(zero, vld1q_u8(kZigzag + i * 16)), vld1q_u8(weights));
-    const uint8x16_t sum = vpaddq_u8(vpaddq_u8(bits[0], bits[1]), vpaddq_u8(bits[2], bits[3]));
-    return ~vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
-#else
-    std::uint64_t values = 0;
-    for (int k = 0; k < 64; ++k)
-        values |= std::uint64_t(block[kZigzag[k]] != 0) << k;
-    return values;
+    /// Of the AC values. False: one has more than 8 bits.
+    bool readSmall(const std::int16_t* block, std::uint8_t* small)
+    {
+        static const std::uint8_t weights[16] = {128, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1};
+        int8x16x4_t v;
+        uint16x8_t most = vdupq_n_u16(0);
+        for (int i = 0; i < 4; ++i) {
+            int16x8_t lo = vld1q_s16(block + i * 16);
+            const int16x8_t hi = vld1q_s16(block + i * 16 + 8);
+            if (i == 0)
+                lo = vsetq_lane_s16(0, lo, 0);
+            most = vmaxq_u16(most, vmaxq_u16(vreinterpretq_u16_s16(vabsq_s16(lo)), vreinterpretq_u16_s16(vabsq_s16(hi))));
+            v.val[i] = vcombine_s8(vmovn_s16(lo), vmovn_s16(hi));
+        }
+        const unsigned highest = vmaxvq_u16(most);
+        if (highest == 0 || highest > 127)
+            return highest == 0;
+        uint8x16_t set[4];
+        for (int i = 0; i < 4; ++i) {
+            const int8x16_t x = vqtbl4q_s8(v, vld1q_u8(kZigzag + i * 16)), zeros = vclzq_s8(vabsq_s8(x));
+            vst1q_u8(size + i * 16, vreinterpretq_u8_s8(vsubq_s8(vdupq_n_s8(8), zeros)));
+            vst1q_u8(small + i * 16, vandq_u8(vreinterpretq_u8_s8(vaddq_s8(x, vshrq_n_s8(x, 7))), vshlq_u8(vdupq_n_u8(255), vnegq_s8(zeros))));
+            set[i] = vandq_u8(vtstq_s8(x, x), vld1q_u8(weights));
+        }
+        const uint8x16_t sum = vpaddq_u8(vpaddq_u8(set[0], set[1]), vpaddq_u8(set[2], set[3]));
+        places = __builtin_bswap64(vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0));
+        return true;
+    }
 #endif
-}
+    void read(const std::int16_t* block)
+    {
+        places = 0;
+        for (int k = 1; k < 64; ++k) {
+            const int v = block[kZigzag[k]];
+            size[k] = std::uint8_t(std::bit_width(unsigned(std::abs(v))));
+            bits[k] = std::uint16_t(unsigned(v + (v >> 31)) & ((1u << size[k]) - 1));
+            places |= std::uint64_t(v != 0) << (63 - k);
+        }
+    }
+};
 
 /// Bits in a row, as they are before the byte 0 that a file has after each 0xff: the parts of a scan are made apart, and
 /// joined.
@@ -1475,7 +1774,7 @@ struct BitString
 {
     std::unique_ptr<char[]> room;
     std::size_t size = 0, capacity = 0;
-    std::uint64_t acc = 0;  // the last `n` bits, less than 32
+    std::uint64_t acc = 0;  // the last `n` bits, less than 8, and maybe some that are written already above them
     int n = 0;
 
     /// `code` has no bits above its `length`, which is 27 at most.
@@ -1483,13 +1782,13 @@ struct BitString
     {
         acc = acc << length | code;
         n += length;
-        if (n >= 32) {
-            n -= 32;
-            const std::uint32_t four = std::uint32_t(acc >> n);
-            for (int i = 0; i < 4; ++i)
-                room[size + unsigned(i)] = char(four >> (24 - i * 8));
-            size += 4;
-        }
+        // (All of them are written each time, with no branch, and the last ones once more.)
+        std::uint64_t all = acc << (64 - n);
+        if constexpr (std::endian::native == std::endian::little)
+            all = __builtin_bswap64(all);
+        std::memcpy(room.get() + size, &all, 8);
+        size += unsigned(n) >> 3;
+        n &= 7;
     }
     /// Room for one more block: at most 64 values of 27 bits.
     void fit()
@@ -1538,8 +1837,28 @@ void appendScan(std::string& out, const std::vector<BitString>& parts)
     };
     for (const BitString& part : parts) {
         const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(part.room.get());
-        for (std::size_t at = 0; at < part.size; at += 4)
+        std::size_t at = 0;
+        if (n == 0) {
+            // (Whole bytes stay as they are.)
+            for (std::uint64_t v; at + 8 <= part.size; at += 8) {
+                std::memcpy(&v, p + at, 8);
+                if (made + 16 > sizeof some) {
+                    out.append(some, made);
+                    made = 0;
+                }
+                if ((v & (~v - 0x0101010101010101u) & 0x8080808080808080u) == 0) {
+                    std::memcpy(some + made, &v, 8);
+                    made += 8;
+                } else {
+                    for (int i = 0; i < 8; ++i)
+                        byte(p[at + unsigned(i)]);
+                }
+            }
+        }
+        for (; at + 4 <= part.size; at += 4)
             add(std::uint32_t(p[at]) << 24 | std::uint32_t(p[at + 1]) << 16 | std::uint32_t(p[at + 2]) << 8 | p[at + 3], 32);
+        for (; at < part.size; ++at)
+            add(p[at], 8);
         if (part.n != 0)
             add(std::uint32_t(part.acc & ((std::uint64_t(1) << part.n) - 1)), part.n);
     }
@@ -1560,44 +1879,52 @@ void writeMarker(std::string& out, int m, std::size_t length)
 
 struct Codes
 {
-    std::uint16_t code[256];
-    std::uint8_t size[256] = {};
+    std::uint32_t code[256] = {};  // and its length above it, from bit 16 on
 
     Codes(const std::uint8_t* counts, const std::uint8_t* values)
     {
         unsigned c = 0;
         int k = 0;
-        for (int len = 1; len <= 16; ++len, c <<= 1)
-            for (int i = 0; i < counts[len - 1]; ++i, ++k, ++c) {
-                code[values[k]] = std::uint16_t(c);
-                size[values[k]] = std::uint8_t(len);
-            }
+        for (unsigned len = 1; len <= 16; ++len, c <<= 1)
+            for (int i = 0; i < counts[len - 1]; ++i, ++k, ++c)
+                code[values[k]] = c | len << 16;
     }
+    /// The code of `symbol`, and `size` more `bits` after it.
+    void write(BitString& w, unsigned symbol, unsigned bits, unsigned size) const { w.bits((code[symbol] & 0xffff) << size | bits, int((code[symbol] >> 16) + size)); }
 };
 
 /// A difference of DC values, with its code.
 inline void writeDc(BitString& w, const Codes& codes, int diff)
 {
-    const int size = std::bit_width(unsigned(std::abs(diff)));
-    w.bits(unsigned(codes.code[size]) << size | (unsigned(diff < 0 ? diff - 1 : diff) & ((1u << size) - 1)), codes.size[size] + size);
+    const unsigned size = unsigned(std::bit_width(unsigned(std::abs(diff))));
+    codes.write(w, size, unsigned(diff < 0 ? diff - 1 : diff) & ((1u << size) - 1), size);
 }
 
 /// The AC values of a block.
+template <class Bits>
+inline void writeAc(BitString& w, const Codes& codes, const Values& values, const Bits* bits)
+{
+    const std::uint8_t* size = values.size;
+    for (std::uint64_t places = values.places << 1; places != 0;) {
+        unsigned zeros = unsigned(std::countl_zero(places));
+        places = places << zeros << 1;
+        size += zeros + 1, bits += zeros + 1;
+        for (; zeros > 15; zeros -= 16)
+            codes.write(w, 0xf0, 0, 0);
+        codes.write(w, zeros << 4 | *size, *bits, *size);
+    }
+    if ((values.places & 1) == 0)
+        codes.write(w, 0, 0, 0);
+}
 inline void writeAc(BitString& w, const Codes& codes, const std::int16_t* block)
 {
-    std::uint64_t values = valuesOf(block) & ~std::uint64_t(1);
-    const bool ends = (values >> 63) == 0;
-    for (int k = 0; values != 0; values &= values - 1) {
-        const int at = std::countr_zero(values);
-        int run = at - k - 1;
-        k = at;
-        for (; run > 15; run -= 16)
-            w.bits(codes.code[0xf0], codes.size[0xf0]);
-        const int v = block[kZigzag[at]], size = std::bit_width(unsigned(std::abs(v)));
-        w.bits(unsigned(codes.code[run << 4 | size]) << size | (unsigned(v + (v >> 31)) & ((1u << size) - 1)), codes.size[run << 4 | size] + size);
-    }
-    if (ends)
-        w.bits(codes.code[0], codes.size[0]);
+    Values values;
+#if defined(PECHKA_IMAGE_NEON)
+    if (std::uint8_t small[64]; values.readSmall(block, small))
+        return writeAc(w, codes, values, small);
+#endif
+    values.read(block);
+    writeAc(w, codes, values, values.bits);
 }
 
 void writeTable(std::string& out, int id, const std::uint8_t* counts, const std::uint8_t* values, std::size_t total)
@@ -1673,25 +2000,23 @@ void encodeJpeg(const Pixels& in, int quality, bool progressive, const std::stri
 #if defined(PECHKA_IMAGE_NEON)
             for (; x + 16 <= W; x += 16, src += 64) {
                 const uint8x16x4_t from = vld4q_u8(src);
-                const auto sum = [&](std::uint32_t start, std::uint16_t r, std::uint16_t g, std::uint16_t b, bool less, bool half) {
-                    uint8x8_t parts[2];
-                    for (int side = 0; side < 2; ++side) {
-                        const auto part = [side](uint8x16_t v) { return vmovl_u8(side == 0 ? vget_low_u8(v) : vget_high_u8(v)); };
-                        const uint16x8_t R = part(from.val[0]), G = part(from.val[1]), B = part(from.val[2]);
-                        const auto four = [&](uint16x4_t R4, uint16x4_t G4, uint16x4_t B4) {
-                            uint32x4_t s = vdupq_n_u32(start);
-                            s = less && !half ? vmlsl_n_u16(s, R4, r) : vmlal_n_u16(s, R4, r);
-                            s = less ? vmlsl_n_u16(s, G4, g) : vmlal_n_u16(s, G4, g);
-                            s = less && half ? vmlsl_n_u16(s, B4, b) : vmlal_n_u16(s, B4, b);
-                            return vshrn_n_u32(s, 16);
+                // The sums below, with the high and the low bytes of the factors apart: each half fits 16 bits. A factor that is less than
+                // zero is one more than zero for the complement of its color.
+                const uint8x16_t R = from.val[0], G = from.val[1], B = from.val[2], noR = vmvnq_u8(R), noG = vmvnq_u8(G), noB = vmvnq_u8(B);
+                const auto sum = [](std::uint16_t start, uint8x16_t a, uint8x16_t b, uint8x16_t c, std::uint16_t fa, std::uint16_t fb, std::uint16_t fc) {
+                    const auto part = [&](auto low) {
+                        const auto times = [&](uint16x8_t to, uint8x16_t v, unsigned factor) {
+                            const uint8x16_t f = vdupq_n_u8(std::uint8_t(factor));
+                            return low ? vmlal_u8(to, vget_low_u8(v), vget_low_u8(f)) : vmlal_high_u8(to, v, f);
                         };
-                        parts[side] = vmovn_u16(vcombine_u16(four(vget_low_u16(R), vget_low_u16(G), vget_low_u16(B)), four(vget_high_u16(R), vget_high_u16(G), vget_high_u16(B))));
-                    }
-                    return vcombine_u8(parts[0], parts[1]);
+                        const uint16x8_t high = times(times(times(vdupq_n_u16(start), a, fa >> 8), b, fb >> 8), c, fc >> 8);
+                        return vsraq_n_u16(high, times(times(times(vdupq_n_u16(start & 127 ? 255 : 0), a, fa & 255), b, fb & 255), c, fc & 255), 8);
+                    };
+                    return vshrn_high_n_u16(vshrn_n_u16(part(std::true_type()), 8), part(std::false_type()), 8);
                 };
-                vst1q_u8(yRow + x, sum(32768, 19595, 38470, 7471, false, false));
-                vst1q_u8(cbRow + x, sum((128 << 16) + 32767, 11059, 21709, 32768, true, false));
-                vst1q_u8(crRow + x, sum((128 << 16) + 32767, 32768, 27439, 5329, true, true));
+                vst1q_u8(yRow + x, sum(128, R, G, B, 19595, 38470, 7471));
+                vst1q_u8(cbRow + x, sum(255, noR, noG, B, 11059, 21709, 32768));
+                vst1q_u8(crRow + x, sum(255, R, noG, noB, 32768, 27439, 5329));
             }
 #endif
             for (; x < W; ++x, src += 4) {

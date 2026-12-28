@@ -98,7 +98,7 @@ await outcome('this of a getter', () => Object.getOwnPropertyDescriptor(I.protot
 
 // ---- inputs and metadata ----
 for (const name of ['rgba.png', 'rgba_i.png', 'paltrns.png', 'gray2trns.png', 'rgba16.png', 'rgbtrns.png', 'graya.png', 'flat.png',
-    'noise420.jpg', 'noiseprog.jpg', 'q90_422.jpg', 'gray.jpg', 'rst.jpg', 'odd420.jpg', 'o6.jpg', 't.gif']) {
+    'noise420.jpg', 'noiseprog.jpg', 'q90_422.jpg', 'gray.jpg', 'rst.jpg', 'scans.jpg', 'odd420.jpg', 'o6.jpg', 't.gif']) {
     const image = new I(fx(name));
     const before = [image.width, image.height];
     console.log(name, JSON.stringify(await image.metadata()), before.join(), image.width, image.height);
@@ -228,6 +228,12 @@ await pixels('jpeg to 1/4', jpeg().resize(16, 12));
 await pixels('jpeg to 1/8', jpeg().resize(8, 6));
 await pixels('jpeg below 1/2', jpeg().resize(30, 20));
 await pixels('jpeg below 1/8', jpeg().resize(5));
+{
+    // A scan that names a component two times.
+    const twice = fs.readFileSync(fx('rst.jpg'));
+    twice[twice.indexOf('\xff\xda', 0, 'latin1') + 7] = 1;
+    await pixels('a component twice', new I(twice));
+}
 await pixels('progressive jpeg to 1/2', new I(fx('noiseprog.jpg')).resize(32, 24, { filter: 'nearest' }));
 await pixels('4:2:2 jpeg to 1/4', new I(fx('q90_422.jpg')).resize(12, 8));
 await pixels('gray jpeg to 1/8', new I(fx('gray.jpg')).resize(6, 4));

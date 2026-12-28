@@ -70,6 +70,8 @@ gray.jpg {"width":48,"height":32,"format":"jpeg"} -1,-1 48 32
   pixels 48x32 6157909516c2 48 32
 rst.jpg {"width":64,"height":48,"format":"jpeg"} -1,-1 64 48
   pixels 64x48 5f7673d1953d 64 48
+scans.jpg {"width":40,"height":200,"format":"jpeg"} -1,-1 40 200
+  pixels 40x200 0b2e3df0261d 40 200
 odd420.jpg {"width":37,"height":29,"format":"jpeg"} -1,-1 37 29
   pixels 37x29 5ce4c3f0c0d6 37 29
 o6.jpg {"width":32,"height":48,"format":"jpeg"} -1,-1 32 48
@@ -265,6 +267,7 @@ jpeg to 1/4 16x12 b5fdcf7b7ebc 16 12
 jpeg to 1/8 8x6 3edfa640feee 8 6
 jpeg below 1/2 30x20 58e8755f53bf 30 20
 jpeg below 1/8 5x3 14a6f46cb056 5 3
+a component twice rejected ERR_IMAGE_DECODE_FAILED
 progressive jpeg to 1/2 32x24 f344573cf524 32 24
 4:2:2 jpeg to 1/4 12x8 8044c6b0769d 12 8
 gray jpeg to 1/8 6x4 4e0f852f007f 6 4
