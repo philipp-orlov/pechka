@@ -24,6 +24,7 @@
 
 #include "base/encoding.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "legacy_text.hpp"
 #include "text_codec.hpp"
 
 namespace pechka {
@@ -2312,6 +2313,21 @@ void installTextNatives(Runtime& rt, Value& native)
                 out[i] = std::uint8_t(static_cast<unsigned char>(in[i]) & mask);
         });
     }, 4);
+    // legacyEncoding(name) -> its number, or -1; decodeLegacy(bytes, start, end, number, fatal, last, state) -> string, or null at an error of a
+    // fatal decoder. `state`: the bytes of a `LegacyState`.
+    def(ctx, text, "legacyEncoding", [](CallInfo& ci) -> Value { return Value(legacyEncoding(ci.arg(0).toString())); }, 1);
+    def(ctx, text, "decodeLegacy", [&ctx](CallInfo& ci) -> Value {
+        LegacyState state;
+        if (ci.arg(6).bytes().size < sizeof state)
+            return Value::null();
+        std::memcpy(&state, ci.arg(6).bytes().data, sizeof state);
+        std::u16string out;
+        const bool good = decodeLegacy(ci.arg(3).toInt(), viewOf(ci, 0), ci.arg(4).toBool(), ci.arg(5).toBool(), state, out);
+        std::memcpy(ci.arg(6).bytes().data, &state, sizeof state);
+        if (!good)
+            return Value::null();
+        return ctx.strFill(out.size(), [&](char16_t* units) { std::memcpy(units, out.data(), out.size() * 2); });
+    }, 7);
     def(ctx, text, "encodeLatin1", [&ctx](CallInfo& ci) -> Value {
         // The low byte of each UTF-16 unit, from the string's own characters.
         const TextArg in(ci.arg(0));

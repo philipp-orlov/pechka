@@ -18,15 +18,21 @@ class TextEncoder {
     get [Symbol.toStringTag]() { return 'TextEncoder'; }
 }
 
-const labels = new Map();
-for (const l of ['unicode-1-1-utf-8', 'unicode11utf8', 'unicode20utf8', 'utf-8', 'utf8', 'x-unicode20utf8']) labels.set(l, 'utf-8');
-for (const l of ['csunicode', 'iso-10646-ucs-2', 'ucs-2', 'unicode', 'unicodefeff', 'utf-16', 'utf-16le']) labels.set(l, 'utf-16le');
-for (const l of ['ansi_x3.4-1968', 'ascii', 'cp1252', 'cp819', 'csisolatin1', 'ibm819', 'iso-8859-1', 'iso-ir-100', 'iso8859-1',
-    'iso88591', 'iso_8859-1', 'iso_8859-1:1987', 'l1', 'latin1', 'us-ascii', 'windows-1252', 'x-cp1252']) labels.set(l, 'windows-1252');
+/// The encoding of a label, or undefined: the most common ones here, the others in a module of their own.
+function encodingOf(label) {
+    const l = label.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase();
+    return l === 'utf-8' || l === 'utf8' ? 'utf-8' : require('web/encoding_labels').encodingOf(l);
+}
 
 function rangeError(label) {
-    const e = new RangeError(`The "${label}" encoding is not supported`);
+    const e = new RangeError(`Unsupported encoding label "${label}"`);
     e.code = 'ERR_ENCODING_NOT_SUPPORTED';
+    return e;
+}
+
+function invalidData(encoding) {
+    const e = new TypeError('The encoded data was not valid for encoding ' + encoding);
+    e.code = 'ERR_ENCODING_INVALID_ENCODED_DATA';
     return e;
 }
 
@@ -35,18 +41,21 @@ function bytesOf(input) {
     if (input instanceof Uint8Array) return input;
     if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     if (input instanceof ArrayBuffer || Object.prototype.toString.call(input) === '[object SharedArrayBuffer]') return new Uint8Array(input);
-    const e = new TypeError('The "input" argument must be an instance of ArrayBuffer or ArrayBufferView');
+    const e = new TypeError('TextDecoder.decode expects an ArrayBuffer or TypedArray');
     e.code = 'ERR_INVALID_ARG_TYPE';
     throw e;
 }
 
 class TextDecoder {
     constructor(label = 'utf-8', options = {}) {
-        const enc = labels.get(String(label).trim().toLowerCase());
+        const enc = encodingOf(String(label));
         if (!enc) throw rangeError(label);
+        if (options !== null && typeof options !== 'object') throw require('internal/errors').codes.ERR_INVALID_ARG_TYPE('options', 'object', options);
         this._encoding = enc;
         this._fatal = !!(options && options.fatal);
         this._ignoreBOM = !!(options && options.ignoreBOM);
+        this._legacy = enc === 'utf-8' || enc === 'windows-1252' ? -1 : text.legacyEncoding(enc);
+        this._state = this._legacy < 0 ? null : new Uint8Array(8);
         this._pending = null;
         this._bomSeen = false;
     }
@@ -71,9 +80,8 @@ class TextDecoder {
         if (this._encoding === 'utf-8') {
             const r = text.decodeUtf8(bytes, 0, bytes.length, this._fatal, stream);
             if (r === null) {
-                const e = new TypeError('The encoded data was not valid for encoding utf-8');
-                e.code = 'ERR_ENCODING_INVALID_ENCODED_DATA';
-                throw e;
+                if (!stream) this._bomSeen = false;
+                throw invalidData('utf-8');
             }
             if (stream) {
                 out = r[0];
@@ -81,20 +89,19 @@ class TextDecoder {
             } else {
                 out = r;
             }
-        } else if (this._encoding === 'utf-16le') {
-            let n = bytes.length;
-            if (stream && n % 2) {
-                this._pending = bytes.slice(n - 1);
-                n--;
+        } else if (this._legacy >= 0) {
+            out = text.decodeLegacy(bytes, 0, bytes.length, this._legacy, this._fatal, !stream, this._state);
+            if (!stream) this._state.fill(0);
+            if (out === null) {
+                if (!stream) this._bomSeen = false;
+                throw invalidData(this._encoding);
             }
-            out = text.decodeUtf16le(bytes, 0, n, true);
-            if (!stream && bytes.length % 2) out += '�';
         } else {
             out = decodeWindows1252(bytes);
         }
         if (!this._ignoreBOM && !this._bomSeen && out.length) {
             // (Asked of the bytes first: reading a character of a long text that is kept as bytes widens all of it.)
-            if ((this._encoding !== 'utf-8' || bytes[0] === 0xef) && out.charCodeAt(0) === 0xfeff) out = out.slice(1);
+            if ((this._encoding === 'utf-8' ? bytes[0] === 0xef : this._encoding === 'utf-16le' || this._encoding === 'utf-16be') && out.charCodeAt(0) === 0xfeff) out = out.slice(1);
             this._bomSeen = true;
         }
         if (!stream) this._bomSeen = false;

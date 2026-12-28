@@ -1,0 +1,74 @@
+windows-1252 false false 60ab2be1 196608 e5afa9b8 0 true
+windows-1252 false false 60ab2be1 196608 e5afa9b8 0 true
+ibm866 false false 131f4673 196608 8eb23f62 0 true
+iso-8859-2 false false 7f9be008 196608 8399720e 0 true
+iso-8859-3 false false d1a2f551 196608 785a55d2 7 true
+iso-8859-4 false false b577d67a 196608 29956e67 0 true
+iso-8859-5 false false 4458fa5e 196608 17e55cb3 0 true
+iso-8859-6 false false ec2c203f 196608 6da21382 45 true
+iso-8859-7 false false a0bef70a 196608 c3a01562 3 true
+iso-8859-8 false false 2faaa863 196608 45f8d43 36 true
+iso-8859-8-i false false 2faaa863 196608 45f8d43 36 true
+iso-8859-10 false false 89868cc 196608 9af61e8f 0 true
+iso-8859-13 false false 5c6439a4 196608 6ada47e7 0 true
+iso-8859-14 false false 253dd934 196608 12a8fcbe 0 true
+iso-8859-15 false false 231c9963 196608 127c4606 0 true
+iso-8859-16 false false 851621fc 196608 81e3e2c0 0 true
+koi8-r false false 23ff1017 196608 28752a2b 0 true
+koi8-u false false c162f4f1 196608 61d1332e 0 true
+macintosh false false bfb53c76 196608 da641e69 0 true
+windows-874 false false 82c97973 196608 539422b 8 true
+windows-1250 false false 8a0fe903 196608 889fd36d 0 true
+windows-1251 false false 22dd8a7 196608 ca539b72 0 true
+windows-1253 false false 221f65c6 196608 ec25e852 3 true
+windows-1254 false false 497bbd92 196608 529a06d6 0 true
+windows-1255 false false 2034a143 196608 5ba8e54b 10 true
+windows-1256 false false 8367b5df 196608 27434c00 0 true
+windows-1257 false false cbddeca0 196608 aa9d3bfe 2 true
+windows-1258 false false 14153ba4 196608 24fa4d82 0 true
+x-mac-cyrillic false false cfb866f5 196608 8e21df1d 0 true
+gbk false false a5a3416a 172542 cab00e2c 127 true
+gb18030 false false a5a3416a 172542 cab00e2c 127 true
+big5 false false 32dd04c9 174655 f8c5c8a9 128 true
+euc-jp false false 4b6aadf4 184320 57e70ab1 128 true
+iso-2022-jp false false 77ead04f 196608 398ea8f 131 true
+shift_jis false false 319104d9 185640 6d8e5348 64 true
+euc-kr false false 2d2b7904 176874 21a0daf2 128 true
+utf-16be false false ae41a641 98304 f46ec551 256 true
+utf-16le false false 3158fcf4 98304 154cf2a6 256 true
+x-user-defined false false ad29fe43 196608 2121424 0 true
+utf-8 false false 80356349 193472 c97ff3d9 128 true
+c77801aa 47f9ea3e
+utf-16le {} "A"
+utf-16le {} "\ufffdA"
+utf-16le {} "" "A" "B"
+utf-16le {} "" "\ud800\udc00"
+utf-16be {} "A\ufffd"
+gbk {} "" "\u4e02"
+gbk {} "A\ufffd\u20ac"
+iso-2022-jp {} "" "\u3000A"
+utf-8 {} "" "A"
+utf-16le {"fatal":true} "A"
+utf-16le {"fatal":true} TypeError ERR_ENCODING_INVALID_ENCODED_DATA
+utf-16le {"fatal":true} "" "A" "B"
+utf-16le {"fatal":true} "" "\ud800\udc00"
+utf-16be {"fatal":true} TypeError ERR_ENCODING_INVALID_ENCODED_DATA
+gbk {"fatal":true} "" "\u4e02"
+gbk {"fatal":true} TypeError ERR_ENCODING_INVALID_ENCODED_DATA
+iso-2022-jp {"fatal":true} "" "\u3000A"
+utf-8 {"fatal":true} "" "A"
+utf-16le {"ignoreBOM":true} "\ufeffA"
+utf-16le {"ignoreBOM":true} "\ufffdA"
+utf-16le {"ignoreBOM":true} "" "A" "B"
+utf-16le {"ignoreBOM":true} "" "\ud800\udc00"
+utf-16be {"ignoreBOM":true} "\ufeffA\ufffd"
+gbk {"ignoreBOM":true} "" "\u4e02"
+gbk {"ignoreBOM":true} "A\ufffd\u20ac"
+iso-2022-jp {"ignoreBOM":true} "" "\u3000A"
+utf-8 {"ignoreBOM":true} "" "\ufeffA"
+RangeError ERR_ENCODING_NOT_SUPPORTED Unsupported encoding label "x"
+RangeError ERR_ENCODING_NOT_SUPPORTED Unsupported encoding label "utf-7"
+RangeError ERR_ENCODING_NOT_SUPPORTED Unsupported encoding label "replacement"
+RangeError ERR_ENCODING_NOT_SUPPORTED Unsupported encoding label " utf-8"
+RangeError ERR_ENCODING_NOT_SUPPORTED Unsupported encoding label ""
+exit 0

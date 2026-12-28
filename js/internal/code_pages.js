@@ -81,8 +81,9 @@ function decoderOf(label) {
     }
     if (name === 'x-user-defined') return (bytes) => bytes.latin1Slice().replace(/[\x80-\xff]/g, (c) => String.fromCharCode(0xf700 + c.charCodeAt(0)));
     // UTF-8 and windows-1252. An unknown label throws.
-    const { encoding } = new TextDecoder(label);
-    if (encoding === 'utf-16le') throw makeError(RangeError, 'ERR_ENCODING_NOT_SUPPORTED', `The "${label}" encoding is not supported`);
+    let encoding;
+    try { encoding = new TextDecoder(label).encoding; } catch {}
+    if (encoding === undefined || encoding.startsWith('utf-16') || encoding === 'iso-2022-jp') throw makeError(RangeError, 'ERR_ENCODING_NOT_SUPPORTED', `The "${label}" encoding is not supported`);
     if (encoding === 'utf-8') return (bytes) => decodeUtf8(bytes, 0, bytes.length, true, false);
     return (bytes) => new TextDecoder(encoding).decode(bytes);
 }

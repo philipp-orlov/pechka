@@ -195,6 +195,7 @@ add_library(pechka_rt STATIC
     src/native/natives_zip.cpp
     src/native/natives_html.cpp
     src/native/html_rewriter.cpp
+    src/native/legacy_text.cpp
     src/native/deflate.cpp
     src/native/inflate.cpp
     src/native/zip_streams.cpp
