@@ -137,7 +137,8 @@ inline void inversePass(const int16x4_t* r, int32x4_t* w)
         o.of3 = vmlal_n_s16(vmull_n_s16(r[1], F1175), r[3], F3072 - F2562 - F1961 + F1175);
         o.of1 = vmlal_n_s16(vmull_n_s16(r[1], F1501 - F0899 - F0390 + F1175), r[3], F1175);
     } else {
-        t0 = vshlq_n_s32(vaddl_s16(r[0], r[4]), kConstBits), t1 = vshlq_n_s32(vsubl_s16(r[0], r[4]), kConstBits);
+        const uint16x4_t z0 = vreinterpret_u16_s16(r[0]), z4 = vreinterpret_u16_s16(r[4]);
+        t0 = vshll_n_s16(vreinterpret_s16_u16(vadd_u16(z0, z4)), kConstBits), t1 = vshll_n_s16(vreinterpret_s16_u16(vsub_u16(z0, z4)), kConstBits);
         t2 = vmlal_n_s16(vmull_n_s16(r[2], F0541), r[6], F0541 - F1847), t3 = vmlal_n_s16(vmull_n_s16(r[2], F0541 + F0765), r[6], F0541);
         o = oddPart(r[7], r[5], r[3], r[1]);
     }
@@ -251,6 +252,112 @@ void inverseDct2(const std::int16_t* in, std::uint8_t* out, std::size_t stride)
     }
 }
 
+/// `x` times a constant of the DCTs below.
+constexpr int fixed13(double x) { return int(x * (1 << kConstBits) + 0.5); }
+
+/// One direction of libjpeg's inverse DCT of `N` samples, for those sizes that need no other: from the first `N` (at most 8)
+/// coefficients `in`, the first of which has the rounding added. `T`: numbers, or vectors of them.
+template <int N, class T> inline void inverseOf(const T* in, T* out) noexcept
+{
+    const T z0 = in[0];  // (with `kConstBits` bits more already)
+    if constexpr (N == 3) {
+        const T a = in[2] * fixed13(0.707106781), b = z0 + a, odd = in[1] * fixed13(1.224744871);
+        out[0] = b + odd, out[2] = b - odd, out[1] = z0 - a - a;
+    } else if constexpr (N == 5) {
+        const T z1 = (in[2] + in[4]) * fixed13(0.790569415), z2 = (in[2] - in[4]) * fixed13(0.353553391), z3 = z0 + z2;
+        const T e0 = z3 + z1, e1 = z3 - z1;
+        const T z = (in[1] + in[3]) * fixed13(0.831253876), o0 = z + in[1] * fixed13(0.513743148), o1 = z - in[3] * fixed13(2.176250899);
+        out[0] = e0 + o0, out[4] = e0 - o0, out[1] = e1 + o1, out[3] = e1 - o1, out[2] = z0 - z2 * 4;
+    } else if constexpr (N == 6) {
+        const T a = in[4] * fixed13(0.707106781), b = z0 + a, e1 = z0 - a - a, c = in[2] * fixed13(1.224744871), e0 = b + c, e2 = b - c;
+        const T z = (in[1] + in[5]) * fixed13(0.366025404), o0 = z + (in[1] + in[3]) * (1 << kConstBits), o2 = z + (in[5] - in[3]) * (1 << kConstBits);
+        const T o1 = (in[1] - in[3] - in[5]) * (1 << kConstBits);
+        out[0] = e0 + o0, out[5] = e0 - o0, out[1] = e1 + o1, out[4] = e1 - o1, out[2] = e2 + o2, out[3] = e2 - o2;
+    } else if constexpr (N == 7) {
+        const T z1 = in[2], z2 = in[4], z3 = in[6], a = (z2 - z3) * fixed13(0.881747734), b = (z1 - z2) * fixed13(0.314692123);
+        const T e1 = a + b + z0 - z2 * fixed13(1.841218003), both = z1 + z3, c = both * fixed13(1.274162392) + z0;
+        const T e0 = a + c - z3 * fixed13(0.077722536), e2 = b + c - z1 * fixed13(2.470602249), e3 = z0 + (z2 - both) * fixed13(1.414213562);
+        const T o = (in[1] + in[3]) * fixed13(0.935414347), p = (in[1] - in[3]) * fixed13(0.170262339);
+        const T q = (in[3] + in[5]) * -fixed13(1.378756276), r = (in[1] + in[5]) * fixed13(0.613604268);
+        const T o0 = o - p + r, o1 = o + p + q, o2 = q + r + in[5] * fixed13(1.870828693);
+        out[0] = e0 + o0, out[6] = e0 - o0, out[1] = e1 + o1, out[5] = e1 - o1, out[2] = e2 + o2, out[4] = e2 - o2, out[3] = e3;
+    } else if constexpr (N == 10) {
+        const T a = in[4] * fixed13(1.144122806), b = in[4] * fixed13(0.437016024), c = z0 + a, d = z0 - b;
+        const T z = (in[2] + in[6]) * fixed13(0.831253876), f = z + in[2] * fixed13(0.513743148), g = z - in[6] * fixed13(2.176250899);
+        const T e0 = c + f, e4 = c - f, e1 = d + g, e3 = d - g, e2 = z0 - (a - b) * 2;
+        const T sum = in[3] + in[7], less = in[3] - in[7], h = less * fixed13(0.309016994), z5 = in[5] * (1 << kConstBits);
+        const T i = sum * fixed13(0.951056516), k = z5 + h, l = sum * fixed13(0.587785252), m = z5 - h - less * (1 << (kConstBits - 1));
+        const T o0 = in[1] * fixed13(1.396802247) + i + k, o4 = in[1] * fixed13(0.221231742) - i + k, o2 = (in[1] - less) * (1 << kConstBits) - z5;
+        const T o1 = in[1] * fixed13(1.260073511) - l - m, o3 = in[1] * fixed13(0.642039522) - l + m;
+        out[0] = e0 + o0, out[9] = e0 - o0, out[1] = e1 + o1, out[8] = e1 - o1, out[2] = e2 + o2, out[7] = e2 - o2, out[3] = e3 + o3, out[6] = e3 - o3;
+        out[4] = e4 + o4, out[5] = e4 - o4;
+    } else if constexpr (N == 12) {
+        const T a = in[4] * fixed13(1.224744871), b = z0 + a, c = z0 - a, d = in[2] * fixed13(1.366025404), z1 = in[2] * (1 << kConstBits), z2 = in[6] * (1 << kConstBits);
+        const T e1 = z0 + (z1 - z2), e4 = z0 - (z1 - z2), e0 = b + (d + z2), e5 = b - (d + z2), e2 = c + (d - z1 - z2), e3 = c - (d - z1 - z2);
+        const T f = in[3] * fixed13(1.306562965), g = in[3] * -F0541, h = in[1] + in[5], i = (h + in[7]) * fixed13(0.860918669), k = i + h * fixed13(0.261052384);
+        const T l = (in[5] + in[7]) * -fixed13(1.045510580);
+        const T o0 = k + f + in[1] * fixed13(0.280143716), o2 = k + l + g - in[5] * fixed13(1.478575242), o3 = l + i - f + in[7] * fixed13(1.586706681);
+        const T o5 = i + g - in[1] * fixed13(0.676326758) - in[7] * fixed13(1.982889723);
+        const T m = in[1] - in[7], n = in[3] - in[5], z = (m + n) * F0541, o1 = z + m * F0765, o4 = z - n * F1847;
+        out[0] = e0 + o0, out[11] = e0 - o0, out[1] = e1 + o1, out[10] = e1 - o1, out[2] = e2 + o2, out[9] = e2 - o2, out[3] = e3 + o3, out[8] = e3 - o3;
+        out[4] = e4 + o4, out[7] = e4 - o4, out[5] = e5 + o5, out[6] = e5 - o5;
+    } else {
+        static_assert(N == 14);
+        const T a = in[4] * fixed13(1.274162392), b = in[4] * fixed13(0.314692123), c = in[4] * fixed13(0.881747734), d = z0 + a, f = z0 + b, g = z0 - c;
+        const T z = (in[2] + in[6]) * fixed13(1.105676686), h = z + in[2] * fixed13(0.273079590), i = z - in[6] * fixed13(1.719280954);
+        const T k = in[2] * fixed13(0.613604268) - in[6] * fixed13(1.378756276);
+        const T e0 = d + h, e6 = d - h, e1 = f + i, e5 = f - i, e2 = g + k, e4 = g - k, e3 = z0 - (a + b - c) * 2;
+        const T z4 = in[7] * (1 << kConstBits), sum = in[1] + in[5], less = in[1] - in[3];
+        const T l = (in[1] + in[3]) * fixed13(1.334852607), m = sum * fixed13(1.197448846), n = sum * fixed13(0.752406978);
+        const T o0 = l + m + z4 - in[1] * fixed13(1.126980169), p = less * fixed13(0.467085129) - z4, o6 = n - in[1] * fixed13(1.061150426) + p;
+        const T q = (in[3] + in[5]) * -fixed13(0.158341681) - z4, o1 = l + q - in[3] * fixed13(0.424103948), o2 = m + q - in[5] * fixed13(2.373959773);
+        const T r = (in[5] - in[3]) * fixed13(1.405321284), o4 = n + r + z4 - in[5] * fixed13(1.6906431334), o5 = p + r + in[3] * fixed13(0.674957567);
+        const T o3 = (less - in[5]) * (1 << kConstBits) + z4;
+        out[0] = e0 + o0, out[13] = e0 - o0, out[1] = e1 + o1, out[12] = e1 - o1, out[2] = e2 + o2, out[11] = e2 - o2, out[3] = e3 + o3, out[10] = e3 - o3;
+        out[4] = e4 + o4, out[9] = e4 - o4, out[5] = e5 + o5, out[8] = e5 - o5, out[6] = e6 + o6, out[7] = e6 - o6;
+    }
+}
+
+/// A block as `N`x`N` samples: for a picture at 3/8, 5/8, 6/8 or 7/8 of its size, and the parts of it that have half the samples.
+template <int N> void inverseDctOf(const std::int16_t* block, const std::uint16_t* q, std::uint8_t* out, std::size_t stride) noexcept
+{
+    constexpr int kIn = std::min(N, 8);
+    std::int32_t all[64];
+    std::uint32_t most = 0;
+    for (int k = 0; k < 64; ++k) {
+        all[k] = block[k] * std::int32_t(q[k]);
+        most += std::uint32_t(std::min(std::abs(all[k]), 1 << 20));
+    }
+    // Eight columns or rows at once, in 32 bits as long as they are enough: only the coefficients of a damaged file are so large that they are not.
+    const auto in = [&](auto number) {
+        using T = decltype(number);
+        using Eight [[gnu::vector_size(8 * sizeof(T))]] = T;
+        Eight from[8], to[N];
+        for (int r = 0; r < kIn; ++r)
+            for (int c = 0; c < 8; ++c)
+                from[r][c] = all[r * 8 + c];
+        from[0] = from[0] * (1 << kConstBits) + (1 << (kConstBits - kPass1Bits - 1));
+        inverseOf<N>(from, to);
+        for (int part = 0; part < N; part += 8) {
+            const int rows = std::min(N - part, 8);
+            for (int r = 0; r < 8; ++r)
+                for (int c = 0; c < 8; ++c)
+                    from[c][r] = r < rows ? std::int32_t(to[part + r][c] >> (kConstBits - kPass1Bits)) : 0;
+            from[0] = from[0] * (1 << kConstBits) + (1 << (kConstBits + kPass1Bits + 2));
+            Eight made[N];
+            inverseOf<N>(from, made);
+            for (int c = 0; c < N; ++c)
+                for (int r = 0; r < rows; ++r)
+                    // (Of the value ten bits count, as in libjpeg's table of the samples.)
+                    out[std::size_t(part + r) * stride + std::size_t(c)] = clamp8((int(std::int64_t(made[c][r]) >> (kConstBits + kPass1Bits + 3) & 1023) ^ 512) - 512 + 128);
+        }
+    };
+    if (most < 4096)
+        in(std::int32_t());
+    else
+        in(std::int64_t());
+}
+
 struct Huffman
 {
     bool set = false;
@@ -304,7 +411,10 @@ struct Bits
     const std::uint8_t* end;
     std::uint64_t acc = 0;
     int n = 0;
+    int none = 0;  // how many of the bits are none of the file's
 
+    /// The file has ended before the last bit that was taken.
+    bool past() const { return n < none; }
     void fill()
     {
         if (n >= 32)
@@ -334,7 +444,9 @@ struct Bits
                 else if (p + 1 < end && p[1] == 0)
                     p += 2;
                 else
-                    b = 0;  // a marker: it stays for the caller
+                    b = 0, none += 8;  // a marker: it stays for the caller
+            } else {
+                none += 8;
             }
             acc |= std::uint64_t(b) << (56 - n);
             n += 8;
@@ -377,7 +489,7 @@ struct Bits
     /// To the next marker; its code, or -1 at the end of the file.
     int marker()
     {
-        acc = 0, n = 0;
+        acc = 0, n = none = 0;
         while (p + 1 < end) {
             if (p[0] == 0xff && p[1] != 0 && p[1] != 0xff) {
                 p += 2;
@@ -429,9 +541,11 @@ public:
         }
     }
 
-    void read(int count)
+    /// `count` blocks. False: the data has ended before the last one had all of its bits, and `back` goes to where it began.
+    bool read(int count)
     {
         pull();
+        const std::size_t begun = at;
         // The next bits, `left` of them and maybe more.
         const std::uint8_t* from = data + at / 8 + 7;
         std::uint64_t word = load(data + at / 8) << at % 8;
@@ -470,8 +584,9 @@ public:
                     }
                     place += unsigned(value >> 4) + 1;
                     const bool more = (bits != 0 || value == 0xf0) && place <= 63;
-                    if (more)
-                        block[kZigzag[place]] = std::int16_t(signedValue);
+                    // (A run past the end puts its value at the last place, as in libjpeg.)
+                    if (bits != 0)
+                        block[kZigzag[std::min<std::size_t>(place, 63)]] = std::int16_t(signedValue);
                     if (!more || place == 63) {
                         *last++ = 64;
                         place = 0, table = tables[1];
@@ -497,24 +612,28 @@ public:
             }
         }
         at = std::size_t(from - data) * 8 - (left & 63);
+        before = begun;
+        return !whole || at <= size * 8;
     }
+    void back() { at = before; }
 
-    /// Goes on after the marker of a restart. If there is none the data goes on as it is.
-    void restart()
+    /// Goes on after the marker of a restart: true. If there is none the data goes on as it is.
+    bool restart()
     {
-        const std::uint8_t* const before = p;
+        const std::uint8_t* const from = p;
         int m = -1;
         for (; p + 1 < end && m < 0; ++p)
             if (p[0] == 0xff && p[1] != 0 && p[1] != 0xff)
                 m = p[1];
         if (m >= 0 && (m < 0xd0 || m > 0xd7)) {
-            p = before;
+            p = from;
             at = (at + 7) & ~std::size_t(7);
-            return;
+            return false;
         }
         p = m < 0 ? end : p + 1;
         at = size = 0;
         whole = false;
+        return m >= 0;
     }
     /// Where the data ends, or a place before the next marker.
     const std::uint8_t* position() const { return p; }
@@ -549,6 +668,7 @@ private:
     // The data without the byte 0 after each 0xff. A block takes 64 codes of 31 bits at most.
     static constexpr std::size_t kMostTaken = kMostBlocks * 256, kRoom = 4 * kMostTaken;
     std::size_t size = 0, at = 0;  // in bytes; the next bit
+    std::size_t before = 0;        // `at` before the last `read`
     bool whole = false;            // up to a marker or the end of the file: after it are zeros, as for libjpeg
     std::uint8_t data[kRoom + kMostTaken + 16];
 
@@ -627,6 +747,31 @@ private:
     }
 };
 
+// The Huffman tables of the standard: what the encoder writes, and what a file has that brings none.
+const std::uint8_t kDcLumaCounts[16] = {0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+const std::uint8_t kDcChromaCounts[16] = {0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0};
+const std::uint8_t kDcValues[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+const std::uint8_t kAcLumaCounts[16] = {0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d};
+const std::uint8_t kAcLumaValues[162] = {
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1,
+    0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56,
+    0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85,
+    0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa,
+    0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6,
+    0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9,
+    0xfa};
+const std::uint8_t kAcChromaCounts[16] = {0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77};
+const std::uint8_t kAcChromaValues[162] = {
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42,
+    0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19,
+    0x1a, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55,
+    0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83,
+    0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8,
+    0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4,
+    0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9,
+    0xfa};
+
 struct Component
 {
     int id = 0, h = 1, v = 1, tq = 0, td = 0, ta = 0;
@@ -635,9 +780,16 @@ struct Component
     Large<std::int16_t> coefficients;  // a progressive file's
     std::vector<std::uint64_t> filled;       // for each block of them which have a value, in the order of the file
     Large<std::uint8_t> plane;
+    bool there = false;  // a scan has it
     std::size_t stride = 0;
     std::uint32_t width = 0, height = 0;  // of its samples in the output
-    int size = 8;                         // the samples a block gives a side: 8, or less in a smaller picture
+    int size = 8;                         // the samples a block gives a side: 8, or others in a smaller picture
+    int rowsOfMcu = 1;                    // of its blocks: `v` as the file has it
+    // Of the first coefficients of a progressive file's component, after the last of its scans and before it: how many of the lowest bits are not
+    // known; -1: nothing is. (As libjpeg counts them.)
+    static constexpr int kSmoothed = 10;
+    std::array<int, kSmoothed> unknown = nothingKnown(), unknownBefore = nothingKnown();
+    static constexpr std::array<int, kSmoothed> nothingKnown() { std::array<int, kSmoothed> t{}; t.fill(-1); return t; }
 };
 
 /// The numbers of the bits that are set in each byte, from the lowest byte of the value on.
@@ -656,7 +808,7 @@ struct ProgressiveScan
     int count = 0, component[4] = {};
     std::vector<Huffman> tables;  // of each component; none when it only refines the DC coefficients
     int ss = 0, se = 0, ah = 0, al = 0, restartInterval = 0;
-    const std::uint8_t* data = nullptr;
+    const std::uint8_t *data = nullptr, *end = nullptr;
 };
 
 struct Decoder
@@ -672,8 +824,10 @@ struct Decoder
     bool progressive = false, haveFrame = false;
     int adobe = -1;
     bool once = true;   // whether the samples are used while the file is read
-    int blockSize = 8;  // of the component with the most samples: 8, or 4, 2, 1 for a picture at 1/2, 1/4, 1/8
+    int blockSize = 8;  // of the component with the most samples: less than 8 for a picture at so many eighths of its size
     int scans = 0;
+    int lastWhole = 0;  // the last row of MCUs of which the last scan has something
+    std::vector<std::uint8_t> completed;   // the last segment of a file that ends in it, with what is read for the rest
     std::vector<ProgressiveScan> waiting;  // a progressive file's, which are read when all are known
     // A scan that has all samples: they are used while it is read, and the planes have room for `kept` rows of MCUs in turn.
     int kept = 0;
@@ -702,6 +856,8 @@ struct Decoder
             hmax = std::max(hmax, c.h);
             vmax = std::max(vmax, c.v);
         }
+        for (Component& c : comps)
+            c.rowsOfMcu = c.v;
         if (count == 1)
             comps[0].h = comps[0].v = hmax = vmax = 1;
         mcusX = int((width + 8u * unsigned(hmax) - 1) / (8u * unsigned(hmax)));
@@ -748,6 +904,15 @@ struct Decoder
         if (c.size == 8)
             return last < 10 ? inverseDctNeon<true>(block, q, at, c.stride) : inverseDctNeon<false>(block, q, at, c.stride);
 #endif
+        switch (c.size) {
+        case 3: return inverseDctOf<3>(block, q, at, c.stride);
+        case 5: return inverseDctOf<5>(block, q, at, c.stride);
+        case 6: return inverseDctOf<6>(block, q, at, c.stride);
+        case 7: return inverseDctOf<7>(block, q, at, c.stride);
+        case 10: return inverseDctOf<10>(block, q, at, c.stride);
+        case 12: return inverseDctOf<12>(block, q, at, c.stride);
+        case 14: return inverseDctOf<14>(block, q, at, c.stride);
+        }
         std::int16_t all[64];
         for (int k = 0; k < 64; ++k)
             all[k] = std::int16_t(block[k] * q[k]);
@@ -798,8 +963,7 @@ struct Decoder
                     continue;
                 v = bits.extend(s);
             }
-            if (k > 63)
-                return;
+            k = std::min(k, 63);  // (a run past the end, as in libjpeg)
             block[kZigzag[k]] = std::int16_t(v * (1 << al));
             filled = (filled & ~(std::uint64_t(1) << k)) | std::uint64_t(block[kZigzag[k]] != 0) << k;
         }
@@ -825,12 +989,13 @@ struct Decoder
             more = more << n | bits.acc >> 1 >> (63 - n);
             bits.skip(n);
         };
+        int past = 0;
         if (eobRun == 0) {
             const int rs = bits.decode(table);
             if ((rs & 15) == 0 && rs != 0xf0)
                 eobRun = blocksToEnd(bits, rs >> 4);
             else
-                newAc(bits, table, block, filled, ss, se, p1, rs, eobRun, collect);
+                past = newAc(bits, table, block, filled, ss, se, p1, rs, eobRun, collect);
         }
         if (eobRun > 0)
             --eobRun;
@@ -841,11 +1006,17 @@ struct Decoder
             const int sign = coefficient >> 15, one = int(more >> at & 1) & int((coefficient & p1) == 0);
             coefficient = std::int16_t(coefficient + (((p1 ^ sign) - sign) & -one));
         }
+        if (past != 0) {
+            const int k = std::min(se + 1, 63);
+            block[kZigzag[k]] = std::int16_t(past);
+            filled |= std::uint64_t(1) << k;
+        }
     }
 
     /// The new coefficients of a block in such a scan, from the code `rs` on; `collect(n)`: the bits of the first `n` that have a value.
+    /// Returns the value of one whose run goes past the end, which libjpeg puts at the place after it.
     template <class Collect>
-    static void newAc(Bits& bits, const Huffman& table, std::int16_t* block, std::uint64_t& filled, int ss, int se, int p1, int rs, int& eobRun,
+    static int newAc(Bits& bits, const Huffman& table, std::int16_t* block, std::uint64_t& filled, int ss, int se, int p1, int rs, int& eobRun,
                       const Collect& collect)
     {
         // The places with no value, so that a run of them is one step: as many come before each as it is past the first place less
@@ -866,12 +1037,12 @@ struct Decoder
             const int r = rs >> 4, s = rs & 15;
             if (s == 0 && r != 15) {
                 eobRun = blocksToEnd(bits, r);
-                return;
+                return 0;
             }
             const int value = s == 0 ? 0 : bits.get(1) ? p1 : -p1;
             at += r;
             if (at >= count || none[at] > last)
-                return;
+                return value;
             const int place = none[at];
             collect(place - at);
             if (value != 0) {
@@ -879,7 +1050,7 @@ struct Decoder
                 filled |= std::uint64_t(1) << (ss + place);
             }
             if (place == last)
-                return;
+                return 0;
             rs = bits.decode(table);
         }
     }
@@ -903,9 +1074,18 @@ struct Decoder
             in[i]->td = p[2 + i * 2] >> 4 & 3;
             in[i]->ta = p[2 + i * 2] & 3;
         }
-        const int ss = p[1 + n * 2], se = progressive ? p[2 + n * 2] : 63, ah = p[3 + n * 2] >> 4, al = p[3 + n * 2] & 15;
-        if (ss > se || se > 63 || (progressive && ss != 0 && n != 1))
+        const int ss = progressive ? p[1 + n * 2] : 0, se = progressive ? p[2 + n * 2] : 63, ah = p[3 + n * 2] >> 4, al = p[3 + n * 2] & 15;
+        if (progressive && ((ss == 0 ? se != 0 : ss > se || se > 63 || n != 1) || (ah != 0 && al != ah - 1) || al > 13))
             decodeFailed();
+        // (Frames of Motion JPEG leave the usual tables out.)
+        const auto usual = [](Huffman& table, const std::uint8_t* counts, const auto& values) {
+            if (!table.set)
+                table.build(counts, values, int(sizeof values));
+        };
+        if (!progressive) {
+            usual(dc[0], kDcLumaCounts, kDcValues), usual(ac[0], kAcLumaCounts, kAcLumaValues);
+            usual(dc[1], kDcChromaCounts, kDcValues), usual(ac[1], kAcChromaCounts, kAcChromaValues);
+        }
         for (int i = 0; i < n; ++i) {
             const bool needsDc = !progressive || (ss == 0 && ah == 0), needsAc = !progressive || ss != 0;
             if ((needsDc && !dc[in[i]->td].set) || (needsAc && !ac[in[i]->ta].set))
@@ -913,7 +1093,7 @@ struct Decoder
         }
         if (progressive) {
             ProgressiveScan& s = waiting.emplace_back();
-            s.count = n, s.ss = ss, s.se = se, s.ah = ah, s.al = al, s.restartInterval = restartInterval, s.data = p + len;
+            s.count = n, s.ss = ss, s.se = se, s.ah = ah, s.al = al, s.restartInterval = restartInterval, s.data = p + len, s.end = d + size;
             for (int i = 0; i < n; ++i) {
                 s.component[i] = int(in[i] - comps);
                 if (ss != 0 || ah == 0)
@@ -921,6 +1101,13 @@ struct Decoder
             }
             if (ss != 0 && ah == 0)
                 s.tables[0].buildWhole();
+            for (int i = 0; i < n; ++i) {
+                Component& c = *in[i];
+                for (int k = std::min(ss, 1); k < Component::kSmoothed; ++k)
+                    c.unknownBefore[std::size_t(k)] = scans > 1 ? c.unknown[std::size_t(k)] : 0;
+                for (int k = ss; k <= std::min(se, Component::kSmoothed - 1); ++k)
+                    c.unknown[std::size_t(k)] = al;
+            }
             // (Its data has no marker but those of a restart, which the caller passes over.)
             return p + len;
         }
@@ -957,6 +1144,9 @@ struct Decoder
         for (int c = 0; c < count; ++c)
             comps[c].pred = 0;
         int untilRestart = restartInterval;
+        // After the end of the data the MCU that it cuts gets zeros, and those after it have no values at all, up to a restart: they are gray, as libjpeg
+        // leaves them. So near the end they are read one by one.
+        bool careful = false, ended = false;
         for (int my = 0; my < down; ++my) {
             if (kept < mcusY && !follow)
                 for (int free; (free = used.load(std::memory_order_acquire)) <= my - kept;)
@@ -964,10 +1154,21 @@ struct Decoder
             for (int b = 0; b < blocks; ++b)
                 places[b].at = samples(*places[b].c, places[b].across, n == 1 ? my : my % kept * places[b].c->v + places[b].down);
             for (int mx = 0; mx < across;) {
-                const int some = std::min(std::min(atOnce, across - mx), restartInterval == 0 ? atOnce : untilRestart);
-                reader->read(some * blocks);
+                const int some = careful ? 1 : std::min(std::min(atOnce, across - mx), restartInterval == 0 ? atOnce : untilRestart);
                 const int total = some * blocks;
-                for (int b = 0, own; b < blocks; b += own) {
+                const bool none = ended;
+                if (ended) {
+                    std::memset(reader->ends, 1, std::size_t(total));
+                } else if (!reader->read(total)) {
+                    if (some > 1) {
+                        reader->back();
+                        std::memset(reader->blocks, 0, std::size_t(total) * sizeof *reader->blocks);
+                        careful = true;
+                        continue;
+                    }
+                    ended = careful = true;
+                }
+                for (int b = 0, own; !none && b < blocks; b += own) {
                     // The DC values of a component. (Unsigned: the sum of a damaged file's differences wraps.)
                     Component& c = *places[b].c;
                     own = n == 1 ? 1 : c.h * c.v;
@@ -1004,7 +1205,8 @@ struct Decoder
                 mx += some;
                 if (restartInterval != 0 && (untilRestart -= some) == 0) {
                     untilRestart = restartInterval;
-                    reader->restart();
+                    if (reader->restart())
+                        ended = careful = false;
                     for (int c = 0; c < count; ++c)
                         comps[c].pred = 0;
                 }
@@ -1012,6 +1214,8 @@ struct Decoder
             if (n > 1)
                 done(my);
         }
+        for (int i = 0; i < n; ++i)
+            in[i]->there = true;
         return reader->position();
     }
 
@@ -1028,15 +1232,21 @@ struct Decoder
     {
         inParallel(threads, std::size_t(count) + 1, [&](std::size_t group) {
             for (const ProgressiveScan& s : waiting)
-                if (s.ss == 0 ? group == std::size_t(count) : group == std::size_t(s.component[0]))
-                    progressiveScan(s);
+                if (s.ss == 0 ? group == std::size_t(count) : group == std::size_t(s.component[0])) {
+                    const int whole = progressiveScan(s);
+                    if (&s == &waiting.back())
+                        lastWhole = whole;
+                }
         });
     }
 
-    void progressiveScan(const ProgressiveScan& s)
+    /// Returns the last row of MCUs of which the data has something.
+    int progressiveScan(const ProgressiveScan& s)
     {
-        Bits bits{s.data, d + size};
+        Bits bits{s.data, s.end};
         int eobRun = 0, untilRestart = s.restartInterval;
+        bool ended = false;  // the data: what comes after is left as it is, up to a restart
+        int whole = 0;       // the last row of MCUs of which something came before that
         const auto restart = [&] {
             if (s.restartInterval == 0 || --untilRestart != 0)
                 return;
@@ -1045,6 +1255,8 @@ struct Decoder
             const int m = bits.marker();
             if (m < 0xd0 || m > 0xd7)
                 bits.p = m < 0 ? bits.end : at;  // (as in `scan`)
+            else
+                ended = false;
             eobRun = 0;
             for (int i = 0; s.ss == 0 && i < s.count; ++i)
                 comps[s.component[i]].pred = 0;
@@ -1061,22 +1273,29 @@ struct Decoder
                 const auto [bw, bh] = ownBlocks(comps[s.component[0]]);
                 for (int by = 0; by < bh; ++by)
                     for (int bx = 0; bx < bw; ++bx) {
-                        dcOf(0, bx, by);
+                        if (!ended) {
+                            whole = by / comps[s.component[0]].rowsOfMcu;
+                            dcOf(0, bx, by);
+                            ended = bits.past();
+                        }
                         restart();
                     }
-                return;
+                return whole;
             }
             for (int my = 0; my < mcusY; ++my)
                 for (int mx = 0; mx < mcusX; ++mx) {
-                    for (int i = 0; i < s.count; ++i) {
+                    if (!ended)
+                        whole = my;
+                    for (int i = 0; !ended && i < s.count; ++i) {
                         const Component& c = comps[s.component[i]];
                         for (int v = 0; v < c.v; ++v)
                             for (int h = 0; h < c.h; ++h)
                                 dcOf(i, mx * c.h + h, my * c.v + v);
                     }
+                    ended = ended || bits.past();
                     restart();
                 }
-            return;
+            return whole;
         }
         Component& c = comps[s.component[0]];
         const Huffman& table = s.tables[0];
@@ -1088,19 +1307,24 @@ struct Decoder
                 Bits row = bits;
                 int run = eobRun;
                 const int from = bx, to = s.restartInterval == 0 ? bw : std::min(bw, bx + untilRestart);
-                for (; bx < to; ++bx) {
+                if (!ended)
+                    whole = by / c.rowsOfMcu;
+                for (; bx < to && !ended; ++bx) {
                     if (s.ah != 0)
                         refineAc(row, table, blockAt(c, bx, by), filled[bx], s.ss, s.se, s.al, run);
                     else if (run > 0)
                         --run;
                     else
                         firstAc(row, table, blockAt(c, bx, by), filled[bx], s.ss, s.se, s.al, run);
+                    ended = row.past();
                 }
+                bx = to;
                 bits = row, eobRun = run;
                 untilRestart -= to - from - 1;
                 restart();
             }
         }
+        return whole;
     }
 
     void done(int my)
@@ -1111,14 +1335,95 @@ struct Decoder
         rows.notify_one();
     }
 
+    /// Whether the first coefficients of a progressive file are not all known, which is so when its last scans are missing: those that are
+    /// zero are then guessed from the blocks around, as libjpeg does.
+    bool needsSmoothing() const
+    {
+        bool some = false;
+        for (int i = 0; i < count; ++i) {
+            const Component& c = comps[i];
+            if (c.unknown[0] < 0)
+                return false;
+            for (std::size_t k = 0; k < Component::kSmoothed; ++k) {
+                if (qt[c.tq][kZigzag[k]] == 0)
+                    return false;
+                some = some || (k > 0 && c.unknown[k] != 0);
+            }
+        }
+        return some;
+    }
+
+    /// The coefficients of a block with such guesses, in `made`: sums of the DC values of 5x5 blocks around it, by the kernels of libjpeg-turbo.
+    void smooth(const Component& c, int bx, int by, std::int16_t* made) const
+    {
+        // By `kZigzag`, in 256ths: with no AC coefficient known at all, and when some are.
+        static constexpr std::int8_t kNone[Component::kSmoothed][25] = {
+            {-2, -6, -8, -6, -2, -6, 6, 42, 6, -6, -8, 42, 0, 42, -8, -6, 6, 42, 6, -6, -2, -6, -8, -6, -2},  // (and 152 of its own)
+            {-1, -1, 0, 1, 1, -3, 13, 0, -13, 3, -3, 38, 0, -38, 3, -3, 13, 0, -13, 3, -1, -1, 0, 1, 1},
+            {-1, -3, -3, -3, -1, -1, 13, 38, 13, -1, 0, 0, 0, 0, 0, 1, -13, -38, -13, 1, 1, 3, 3, 3, 1},
+            {0, 0, 1, 0, 0, 0, 2, 7, 2, 0, 0, -5, -14, -5, 0, 0, 2, 7, 2, 0, 0, 0, 1, 0, 0},
+            {-1, 0, 0, 0, 1, 0, 9, 0, -9, 0, 0, 0, 0, 0, 0, 0, -9, 0, 9, 0, 1, 0, 0, 0, -1},
+            {0, 0, 0, 0, 0, 0, 2, -5, 2, 0, 1, 7, -14, 7, 1, 0, 2, -5, 2, 0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 2, 0, -2, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0, 1, -3, 1, 0, 0, 0, 0, 0, 0, 0, -1, 3, -1, 0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, -3, 0, 3, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, -1, -2, -1, 0, 0, 0, 0, 0, 0}};
+        static constexpr std::int8_t kSome[6][25] = {
+            {},
+            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -7, 50, 0, -50, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+            {0, 0, -7, 0, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, 0, 0, 0, 0, 7, 0, 0},
+            {0, 0, -1, 0, 0, 0, 0, 13, 0, 0, 0, 0, -24, 0, 0, 0, 0, 13, 0, 0, 0, 0, -1, 0, 0},
+            {0, -1, 0, 1, 0, -1, 10, 0, -10, 1, 0, 0, 0, 0, 0, 1, -10, 0, 10, -1, 0, 1, 0, -1, 0},
+            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 13, -24, 13, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+        const auto [bw, bh] = ownBlocks(c);
+        const auto blockAt = [&](int x, int y) { return &c.coefficients[(std::size_t(y) * std::size_t(c.blocksW) + std::size_t(x)) * 64]; };
+        const int mcuRow = by / c.rowsOfMcu, lastRow = (bh - 1) / c.rowsOfMcu;
+        // (Those that only fill the last row of MCUs are used by the one before it.)
+        const int lowest = mcuRow == lastRow ? bh - 1 : (lastRow + 1) * c.rowsOfMcu - 1;
+        // (libjpeg does not look two rows up from the only row of blocks in the second row of MCUs.)
+        const int highest = by == c.rowsOfMcu && by == bh - 1 ? by - 1 : 0;
+        std::int64_t around[25];
+        for (int k = 0; k < 25; ++k) {
+            const int y = std::clamp(by + k / 5 - 2, highest, lowest);
+            around[k] = y < c.blocksH ? blockAt(std::clamp(bx + k % 5 - 2, 0, bw - 1), y)[0] : 0;
+        }
+        std::memcpy(made, blockAt(bx, by), 64 * sizeof *made);
+        const auto& unknown = mcuRow > lastWhole ? (scans > 1 ? c.unknownBefore : Component::nothingKnown()) : c.unknown;
+        const bool noneKnown = std::all_of(unknown.begin() + 1, unknown.end(), [](int bits) { return bits == -1; });
+        const std::uint16_t* const q = qt[c.tq];
+        for (std::size_t k = noneKnown ? 0 : 1; k < (noneKnown ? 10 : 6); ++k) {
+            const std::size_t at = kZigzag[k];
+            if (k > 0 && (unknown[k] == 0 || made[at] != 0))
+                continue;
+            std::int64_t sum = k == 0 ? 152 * around[12] : 0;
+            for (std::size_t i = 0; i < 25; ++i)
+                sum += around[i] * (noneKnown ? kNone : kSome)[k][i];
+            sum *= q[0];
+            std::int64_t guess = (std::int64_t(q[at]) * 128 + std::abs(sum)) / (std::int64_t(q[at]) * 256);
+            // (No more than the bits that are not known can say.)
+            if (k > 0 && unknown[k] > 0)
+                guess = std::min(guess, (std::int64_t(1) << unknown[k]) - 1);
+            made[at] = std::int16_t(sum < 0 ? -guess : guess);
+        }
+    }
+
     void finishProgressive(unsigned threads)
     {
+        const bool smoothed = needsSmoothing();
         for (int i = 0; i < count; ++i) {
             Component& c = comps[i];
-            inParallel(threads, std::size_t(c.blocksH), [&](std::size_t by) {
+            const auto [ownWidth, ownHeight] = ownBlocks(c);
+            inParallel(threads, std::size_t(c.blocksH), [&, ownWidth = ownWidth, ownHeight = ownHeight](std::size_t by) {
                 for (int bx = 0; bx < c.blocksW; ++bx) {
                     const std::size_t k = by * std::size_t(c.blocksW) + std::size_t(bx);
-                    store(c, samples(c, bx, int(by)), &c.coefficients[k * 64], 63 - std::countl_zero(c.filled[k] | 1));
+                    const int last = 63 - std::countl_zero(c.filled[k] | 1);
+                    if (smoothed && bx < ownWidth && int(by) < ownHeight) {
+                        alignas(16) std::int16_t guessed[64];
+                        smooth(c, bx, int(by), guessed);
+                        store(c, samples(c, bx, int(by)), guessed, std::max(last, Component::kSmoothed - 1));
+                    } else {
+                        store(c, samples(c, bx, int(by)), &c.coefficients[k * 64], last);
+                    }
                 }
             });
             c.coefficients.reset();
@@ -1148,14 +1453,18 @@ struct Decoder
                 break;
             if (m == 0x01 || (m >= 0xd0 && m <= 0xd8))
                 continue;
-            if (p + 2 > end)
-                break;
-            const std::size_t len = std::size_t(p[0] << 8 | p[1]);
-            if (len < 2 || len > std::size_t(end - p)) {
-                if (sawScan)
+            if (std::size_t(end - p) < 2 || std::size_t(end - p) < std::size_t(p[0] << 8 | p[1])) {
+                // The file ends in this segment: libjpeg reads the marker of the end, again and again, as if it were the rest of it.
+                if (!completed.empty())
                     break;
-                decodeFailed();
+                completed.assign(p, end);
+                for (int i = 0; i < 1 << 15; ++i)
+                    completed.push_back(0xff), completed.push_back(0xd9);
+                d = p = completed.data(), size = completed.size(), end = d + size;
             }
+            const std::size_t len = std::size_t(p[0] << 8 | p[1]);
+            if (len < 2)
+                decodeFailed();
             const std::uint8_t* body = p + 2;
             const std::size_t n = len - 2;
             if (m == 0xc0 || m == 0xc1 || m == 0xc2) {
@@ -1209,6 +1518,10 @@ struct Decoder
         if (progressive) {
             readWaiting(threadsFor(width, height, threads));
             finishProgressive(threadsFor(width, height, threads));
+        } else {
+            for (Component& c : comps)
+                if (!c.there && c.plane)
+                    std::memset(c.plane.get(), 128, c.stride * std::size_t(kept * c.v) * std::size_t(c.size));
         }
     }
 };
@@ -1571,11 +1884,11 @@ namespace {
 
 /// `decodeJpeg`. With `use` a file that is read from its first row to its last one, on this thread, has memory for some rows only: `use` is called
 /// with how many are made, after each row of MCUs, and it returns false. Otherwise all pixels are there.
-bool decode(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink, unsigned threads, const std::function<void(std::uint32_t)>& use)
+bool decode(const std::uint8_t* data, std::size_t size, Pixels& out, int eighths, unsigned threads, const std::function<void(std::uint32_t)>& use)
 {
     std::unique_ptr<Decoder> owner(new Decoder{data, size});
     Decoder* j = owner.get();
-    j->blockSize = 8 / shrink;
+    j->blockSize = eighths;
     bool few = false;
     const auto allocate = [&](bool isBegin) {
         for (int i = 0; i < j->count; ++i) {
@@ -1585,7 +1898,7 @@ bool decode(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink,
             c.height = std::uint32_t((std::uint64_t(j->height) * unsigned(c.v * c.size) + down - 1) / down);
         }
         threads = threadsFor(j->width, j->height, threads);
-        const std::uint32_t w = (j->width + unsigned(shrink) - 1) / unsigned(shrink), h = (j->height + unsigned(shrink) - 1) / unsigned(shrink);
+        const std::uint32_t w = (j->width * unsigned(eighths) + 7) / 8, h = (j->height * unsigned(eighths) + 7) / 8;
         few = isBegin && use && threads < 2;
         // (`use` leaves less than 16 rows.)
         out.allocate(w, h, few ? std::min(h, std::uint32_t(j->vmax * j->blockSize) + 16) : h);
@@ -1638,7 +1951,7 @@ bool decode(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink,
         end();
         owner.reset(new Decoder{data, size});
         j = owner.get();
-        j->blockSize = 8 / shrink;
+        j->blockSize = eighths;
         j->once = false;
         colored = false;
         j->parse(threads);
@@ -1660,7 +1973,7 @@ bool decode(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink,
 
 }  // namespace
 
-void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink, unsigned threads) { decode(data, size, out, shrink, threads, {}); }
+void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int eighths, unsigned threads) { decode(data, size, out, eighths, threads, {}); }
 
 // ---- the encoder ----
 
@@ -1672,29 +1985,6 @@ const std::uint8_t kLumaQuant[64] = {16, 11, 10, 16, 24,  40,  51,  61,  12, 12,
 const std::uint8_t kChromaQuant[64] = {17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99,
                                        99, 99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
                                        99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99};
-const std::uint8_t kDcLumaCounts[16] = {0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
-const std::uint8_t kDcChromaCounts[16] = {0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0};
-const std::uint8_t kDcValues[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-const std::uint8_t kAcLumaCounts[16] = {0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d};
-const std::uint8_t kAcLumaValues[162] = {
-    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1,
-    0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26,
-    0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56,
-    0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85,
-    0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa,
-    0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6,
-    0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9,
-    0xfa};
-const std::uint8_t kAcChromaCounts[16] = {0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77};
-const std::uint8_t kAcChromaValues[162] = {
-    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42,
-    0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19,
-    0x1a, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55,
-    0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83,
-    0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8,
-    0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4,
-    0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9,
-    0xfa};
 
 #if defined(PECHKA_IMAGE_NEON)
 /// The encoder's blocks have the even coefficients of a row first, as its sums make them. For each place in the order of the file
@@ -2367,7 +2657,7 @@ void recodeJpeg(const std::uint8_t* data, std::size_t size, int quality, bool pr
     std::optional<Encoder> e;
     std::optional<Encoder::Strip> strip;
     std::uint32_t done = 0;  // rows of MCUs
-    const bool all = decode(data, size, pixels, 1, threads, [&](std::uint32_t rows) {
+    const bool all = decode(data, size, pixels, 8, threads, [&](std::uint32_t rows) {
         if (!e)
             strip.emplace(e.emplace(pixels, quality, progressive));
         for (; done < e->mcusY && std::min(pixels.height, (done + 1) * 16) <= rows; ++done)

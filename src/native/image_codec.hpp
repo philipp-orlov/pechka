@@ -34,7 +34,8 @@ struct Failure
 [[noreturn]] void decodeFailed();
 
 /// The memory of a picture's large parts. The next picture gets what the last one gave back: for new memory the system maps and clears pages, which
-/// can take longer than the picture's work on them. No more than `kMostKept` bytes wait, and the system can take them when it needs memory.
+/// can take longer than the picture's work on them. No more than `kMostKept` bytes wait, until `forgetKeptMemory`, and the system can take them when
+/// it needs memory.
 struct GiveBack
 {
     std::size_t size = 0;
@@ -42,6 +43,8 @@ struct GiveBack
 };
 template <class T>
 using Large = std::unique_ptr<T[], GiveBack>;
+std::size_t keptMemoryUses() noexcept;  // of those that wait: another number when some of them were used since; 0: none waits
+void forgetKeptMemory() noexcept;
 void* largeMemory(std::size_t& size, bool zeros);  // `size`: the bytes that it has, at least those asked for
 /// `count` of T with no value yet, or 0. Throws std::bad_alloc.
 template <class T>
@@ -80,9 +83,9 @@ Info probe(const std::uint8_t* data, std::size_t size);
 void decodePng(const std::uint8_t* data, std::size_t size, Pixels& out);
 void decodeGif(const std::uint8_t* data, std::size_t size, Pixels& out);
 void decodeBmp(const std::uint8_t* data, std::size_t size, Pixels& out);
-/// `shrink` is 1, 2, 4 or 8: the decoder gives the picture at 1/shrink of its size (rounded up), as libjpeg does with
-/// its reduced inverse DCTs: a thumbnail never takes the memory of the whole picture.
-void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int shrink, unsigned threads);
+/// The picture at `eighths` eighths of its size, 1 to 8 (rounded up), as libjpeg makes it with inverse DCTs of fewer samples: a
+/// thumbnail never takes the memory of the whole picture.
+void decodeJpeg(const std::uint8_t* data, std::size_t size, Pixels& out, int eighths, unsigned threads);
 
 /// The color profile (ICC) of the file, for the encoders: empty when it has none, or one that is not of RGB, as the pixels are here.
 std::string profileOf(const std::uint8_t* data, std::size_t size, Format format);
