@@ -23,4 +23,5 @@ RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 2999 bytes
 RangeError ERR_BUFFER_TOO_LARGE Cannot create a Buffer larger than 1 bytes
 true
 Error Z_BUF_ERROR
+0
 exit 0

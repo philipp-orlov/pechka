@@ -32,7 +32,9 @@ constexpr unsigned kLiterals = 256, kDistances = 64, kContexts = 64;
 /// The most of the content that shares its codes.
 constexpr std::size_t kPart = std::size_t(1) << 20;
 /// Data up to this size has much that only the dictionary has.
-constexpr U32 kNearWorth = 2;  // so many bytes less a copy can have, if its distance is the last one
+// What copies cost, in quarters of a bit: a command and its distance, but for the size of this; and a distance that goes by one of the
+// last four, but not the last one.
+constexpr int kCopyCost = 28, kNearCost = 24;
 constexpr U32 kSpelled = 32768;
 
 template <typename T>
@@ -572,7 +574,11 @@ private:
     {
         if (most < 4)
             return;
-        const U32 four = load<U32>(p) ^ (mode == 1 ? 0x20u : mode == 2 ? letters(load<U32>(p)) : 0u), h = hash(four), bit = four * 0x85EBCA77u >> (32 - kSomeBits);
+        const U32 text = load<U32>(p);
+        // (Where all letters are to be capital ones there is no other one, and nothing beyond ASCII.)
+        if (mode == 2 && ((text & 0x80808080) || letters(text ^ 0x20202020)))
+            return;
+        const U32 four = text ^ (mode == 1 ? 0x20u : mode == 2 ? letters(text) : 0u), h = hash(four), bit = four * 0x85EBCA77u >> (32 - kSomeBits);
         if (!(some_[bit >> 6] >> (bit & 63) & 1)) [[likely]]
             return;
         for (U32 i = begin_[h]; i < begin_[h + 1]; ++i) {
@@ -1824,6 +1830,19 @@ void Encoder::part(U32 begin, U32 end, bool last)
 }
 
 #if defined(__ARM_NEON) && defined(__aarch64__)
+/// What one of these literals takes, about, in quarters of a bit.
+U32 quartersOf(const Byte* literals, std::size_t n) noexcept
+{
+    U32 counts[kLiterals] = {};
+    for (std::size_t i = 0; i < n; ++i)
+        ++counts[literals[i]];
+    double bits = 0;
+    for (const U32 count : counts)
+        if (count)
+            bits += count * std::log2(double(n) / count);
+    return U32(4 * bits / double(n));
+}
+
 /// With the search of the other encoders of our own.
 bool Encoder::quick()
 {
@@ -1849,50 +1868,91 @@ bool Encoder::quick()
         data = copy.get() + lz::kFront;
     }
     const U32 first = matches.enter(data, size_, 0, padded, true, effort);
+    matches.literalCost = 20;
     Lasts lasts;
     for (U32 at = 0; at < size_;) {
         const U32 end = size_ - at > kMost ? at + kMost : size_;
         matches.done = first + at;
         lz::Found found{runs, runs + places, runs + 2 * places, kept_.literals.get(end - at + 64)};
-        for (U32 k = at; k < end; k += lz::kChunk)
+        for (U32 k = at; k < end; k += lz::kChunk) {
+            const Byte* const from = found.literal;
             matches.find(first + k, std::min(first + k + lz::kChunk, first + end), first + end, found);
+            if (const std::size_t n = std::size_t(found.literal - from); n >= 128)
+                matches.literalCost = std::clamp(quartersOf(from, n), 12u, 23u);
+        }
         const std::size_t n = std::size_t(found.run - runs);
-        kept_.commands.resize(n + 1);
-        Command* to = kept_.commands.data();
+        std::vector<Command>& to = kept_.commands;
+        to.clear();
         U32 done = at, place = at;  // what the commands reach, and what the matches do
         const unsigned near = quality_ < 5 ? 1 : 4;
+        const int literalCost = int(matches.literalCost);
         for (std::size_t i = 0; i < n; ++i) {
-            const U32 begin = place + runs[i];
-            place = begin + runs[places + i];
-            U32 from = begin, length = runs[places + i], distance = runs[2 * places + i];
-            // The last distance, which takes no bits, is as good for a few bytes less, and the others of the last four for one less.
-            if (distance != lasts.of[0] && length >= 4) {
-                const U32 four = load<U32>(data_ + begin);
+            U32 from = place + runs[i], length = runs[places + i], distance = runs[2 * places + i];
+            place = from + length;
+            if (from < done) {  // (what is before went further than its match)
+                if (place < done + 4)
+                    continue;
+                length = place - done;
+                from = done;
+            }
+            // A copy from one of the last distances takes less: it can be better with some bytes fewer at an end. What it has more
+            // than the match counts too, but not as much: the next match may have it.
+            if (distance != lasts.of[0]) {
+                const U32 start = from, stop = place;
+                int most = literalCost * int(length) - 4 * int(log2Of(distance)) - kCopyCost;
+                bool better = most > 0;
                 for (unsigned code = 0; code < near; ++code) {
                     const std::int64_t last = lasts.at(code);
-                    if (last <= 0 || last > begin || load<U32>(data_ + begin - last) != four)
+                    if (last <= 0 || last >= start)
                         continue;
-                    U32 same = sameBytes(data_ + begin, data_ + begin - last, runs[places + i]), at = begin;
-                    for (; at > done && at > last && data_[at - 1] == data_[at - 1 - last]; ++same)
-                        --at;
-                    if (same + (code ? 1 : kNearWorth) >= length) {
+                    const Byte* const there = data_ - last;
+                    U32 begin = start, same, more = 0;
+                    if (stop - start >= 4 && load<U32>(data_ + start) == load<U32>(there + start)) {
+                        same = sameBytes(data_ + start, there + start, end - start);
+                        more = same - std::min(same, stop - start);
+                        for (; begin > done && begin > last && data_[begin - 1] == there[begin - 1]; ++same)
+                            --begin;
+                    } else {
+                        if (load<U32>(data_ + stop - 4) != load<U32>(there + stop - 4))
+                            continue;
+                        for (begin = stop; begin > start && data_[begin - 1] == there[begin - 1];)
+                            --begin;
+                        if (begin > start + 3)
+                            continue;
+                        more = sameBytes(data_ + stop, there + stop, end - stop);
+                        same = stop - begin + more;
+                    }
+                    if (const int worth = literalCost * int(same - more) + 2 * int(std::min(more, 16u)) - (code ? kNearCost : 0); worth > most) {
+                        better = true;
+                        most = worth;
+                        from = begin;
                         length = same;
                         distance = U32(last);
-                        from = at;
-                        if (!code)
-                            break;
                     }
+                }
+                if (!better)
+                    continue;
+            }
+            // Of the first literals some may be a copy from the last distance.
+            if (const U32 last = lasts.of[0]; from >= done + 3 && last <= done) {
+                for (U32 k = done, end = std::min(from, done + 8); k + 3 <= end;) {
+                    if (std::memcmp(data_ + k, data_ + k - last, 3)) {
+                        ++k;
+                        continue;
+                    }
+                    const U32 same = sameBytes(data_ + k, data_ + k - last, from - k);
+                    to.push_back({k - done, same, 0, same});
+                    done = k += same;
                 }
             }
             const U32 away = lasts.awayFor(distance);
-            *to++ = {from - done, length, away, length};
+            to.push_back({from - done, length, away, length});
             if (away)
                 lasts.push(distance);
             done = from + length;
         }
         if (done < end)
-            *to++ = {end - done, 0, 0, 0};
-        kept_.commands.resize(std::size_t(to - kept_.commands.data()));
+            to.push_back({end - done, 0, 0, 0});
         part(at, end, end == size_);
         at = end;
     }
