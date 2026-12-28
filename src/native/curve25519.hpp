@@ -21,7 +21,7 @@ void edPublic(std::uint8_t* pub, const std::uint8_t* priv) noexcept;
 void xPublic(std::uint8_t* pub, const std::uint8_t* priv) noexcept;
 /// The signature, 64 bytes, of `n` bytes.
 void sign(std::uint8_t* out, const std::uint8_t* data, std::size_t n, const std::uint8_t* priv, const std::uint8_t* pub) noexcept;
-/// Accepts just what OpenSSL and BoringSSL do: no cofactor, and R byte for byte.
+/// Accepts what OpenSSL does (no cofactor, and R byte for byte), but no key and no R of small order, as Bun.
 bool verify(const std::uint8_t* signature, const std::uint8_t* data, std::size_t n, const std::uint8_t* pub) noexcept;
 /// The shared secret, 32 bytes. False: it is zero, as for a public key of small order.
 bool derive(std::uint8_t* out, const std::uint8_t* priv, const std::uint8_t* pub) noexcept;
