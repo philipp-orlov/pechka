@@ -48,7 +48,7 @@ bool DeflateStream::write(std::string_view data, zip::Flush flush, std::string& 
         return true;
     }
     if (!data.empty()) {
-        if (!deflate(data, window_, last, out, looksOf(level_)))
+        if (!deflate(data, window_, last, out, level_))
             return false;
         if (data.size() < kWindow)
             window_.erase(0, window_.size() - std::min(window_.size(), kWindow - data.size())).append(data);

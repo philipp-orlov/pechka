@@ -5,88 +5,19 @@
 
 #if defined(__ARM_NEON) && defined(__aarch64__)
 
-#include <arm_neon.h>
+#include "matches.hpp"
 
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <memory>
 #include <new>
-#include <utility>
 
 namespace pechka {
 
 namespace {
 
-using Byte = std::uint8_t;
-using U32 = std::uint32_t;
-using U64 = std::uint64_t;
+using namespace lz;
 
 constexpr std::size_t kBlock = 128 * 1024;  // the most data of a block
 constexpr U32 kWindow = 1u << 21;           // how far back a match can be
-constexpr U32 kChunk = 16 * 1024;           // the data of one round of passes
-constexpr std::size_t kPlaces = kChunk / 2 + 64;
-constexpr U32 kFront = 16, kBack = 128;     // bytes before and after a place that a pass can read
-constexpr std::size_t kCopied = 64 * 1024;  // data up to this size is copied to where there are such bytes around it
-constexpr unsigned kTableBits = 16;         // the most of the tables' sizes
-constexpr unsigned kPlaceBits = 24;         // an entry of a table: the place, and a tag above it
-constexpr U32 kAhead = 48, kBehind = 16;    // what is compared at once of a candidate: the bytes from its place on, and before it
-
-template <typename T> inline T load(const void* p) noexcept
-{
-    T v;
-    std::memcpy(&v, p, sizeof v);
-    return v;
-}
-inline unsigned log2Of(U32 v) noexcept { return 31 - unsigned(std::countl_zero(v)); }
-/// `a <= b ? x : y`, with no branch: a compiler makes one of such an expression where it likes.
-inline U32 ifNotOver(U32 a, U32 b, U32 x, U32 y) noexcept
-{
-    asm("cmp %w1, %w2\n\tcsel %w0, %w0, %w3, ls" : "+r"(x) : "r"(a), "r"(b), "r"(y) : "cc");
-    return x;
-}
-/// The array of an object as a pointer of its own: else a compiler makes its address of the object's again and again.
-template <typename T> inline T* own(T* p) noexcept
-{
-    asm("" : "+r"(p));
-    return p;
-}
-
-// ------------------------------------------------------------- lanes ---
-
-/// For each set of four lanes the order that brings them to the front, and how many there are.
-constexpr auto kLanes = [] {
-    std::array<std::array<Byte, 16>, 16> t{};
-    for (unsigned m = 0; m < 16; ++m)
-        for (unsigned lane = 0, n = 0; lane < 4; ++lane)
-            if (m >> lane & 1) {
-                for (unsigned b = 0; b < 4; ++b)
-                    t[m][4 * n + b] = Byte(4 * lane + b);
-                ++n;
-            }
-    return t;
-}();
-constexpr Byte kCount[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
-constexpr U32 kIota[8] = {0, 1, 2, 3, 4, 5, 6, 7}, kLaneBit[4] = {1, 2, 4, 8};
-
-/// For each set of eight places without two neighbors, those that it has.
-constexpr auto kPlacesOf = [] {
-    std::array<std::array<std::uint16_t, 4>, 256> t{};
-    for (unsigned m = 0; m < 256; ++m)
-        for (unsigned b = 0, n = 0; b < 8 && n < 4; ++b)
-            if (m >> b & 1)
-                t[m][n++] = std::uint16_t(b);
-    return t;
-}();
-
-/// A bit for each lane that is set.
-inline unsigned laneMask(uint32x4_t m) noexcept { return vaddvq_u32(vandq_u32(m, vld1q_u32(kLaneBit))); }
-inline uint8x16_t orderOf(unsigned m) noexcept { return vld1q_u8(kLanes[m].data()); }
-/// Writes the lanes that the order has.
-inline void keep(U32* to, uint32x4_t v, uint8x16_t order) noexcept { vst1q_u32(to, vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(v), order))); }
+constexpr std::size_t kCopied = 64 * 1024;  // data up to this size is copied to where there are bytes around it
 
 // ------------------------------------------------------------- codes ---
 
@@ -470,6 +401,15 @@ Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n) noexcept
 {
     if (n < 16)
         return writePlain(out, p, n, 0);
+    if (n >= kBlock / 2) {
+        // Of so many literals 64 times 64 show whether all bytes come equally often.
+        std::uint16_t some[256] = {};
+        for (std::size_t piece = 0; piece < 64; ++piece)
+            for (std::size_t i = 0; i < 64; ++i)
+                ++some[p[n / 64 * piece + i]];
+        if (*std::max_element(some, some + 256) <= 36)
+            return writePlain(out, p, n, 0);
+    }
     // (A quarter of a block's literals fits 16 bits.)
     std::uint16_t h[4][256];
     std::memset(h, 0, sizeof h);
@@ -550,15 +490,7 @@ Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n) noexcept
 
 // ------------------------------------------------------------ encoder ---
 
-/// What a level does.
-struct Effort
-{
-    bool sparse;    ///< fewer anchors
-    unsigned many;  ///< the bytes that the first table goes by
-    unsigned few;   ///< and those of the second one; 0: there is none, but after a block that packed poorly
-};
-constexpr unsigned kFew = 4;
-constexpr Effort effortOf(int level) noexcept { return level < 3 ? Effort{true, 6, 0} : level == 3 ? Effort{false, 6, 0} : Effort{false, 8, kFew}; }
+constexpr Effort effortOf(int level) noexcept { return level < 3 ? Effort{true, 6, Effort::Nowhere} : level == 3 ? Effort{false, 6, Effort::Nowhere} : level == 4 ? Effort{false, 8, Effort::Anchors} : Effort{false, 8, Effort::Gaps}; }
 
 class Encoder
 {
@@ -569,284 +501,43 @@ public:
             usual_[k].make(kKinds[k].usual, kKinds[k].usualSymbols, kKinds[k].usualLog);
     }
     /// Whether there was memory for the tables.
-    bool good() const noexcept { return tables_ != nullptr; }
-    void part(std::string_view data, std::string_view window, bool follows, bool last, int level, std::string& out);
+    bool good() const noexcept { return matches_.good(); }
+    void part(std::string_view data, std::string_view window, bool last, int level, std::string& out);
 
 private:
-    template <int Width> std::size_t anchors(U32 begin, U32 end) noexcept;
-    template <bool Second> void look(std::size_t n) noexcept;
-    template <bool Second> std::size_t candidates(std::size_t n) noexcept;
-    void compare(std::size_t n, U32 end) noexcept;
-    std::size_t further(std::size_t n, U32 done) noexcept;
-    void choose(std::size_t n) noexcept;
     void find(U32 begin, U32 end) noexcept;
     Byte* writeSequences(Byte* out) noexcept;
     const Table* tableFor(unsigned kind, const U32* counts, unsigned& mode, Byte*& out) noexcept;
     void block(U32 begin, U32 end, bool last, std::string& out);
 
-    // The tables: the last place with a hash. The places go on from one part to the next, so that what is there of another one is too
-    // far away; from time to time the tables are cleared.
-    struct Free
-    {
-        void operator()(U32* p) const noexcept { std::free(p); }
-    };
-    std::unique_ptr<U32[], Free> tables_{static_cast<U32*>(std::calloc(std::size_t(2) << kTableBits, sizeof(U32)))};  // (its pages are made at their first use)
-    U32 next_ = 0;  ///< the first place for the next part
+    Matches<kWindow> matches_;
     Table usual_[3];
-    // The part.
-    const Byte* data_ = nullptr;  ///< with a place added: its byte
-    U32 begin_ = 0;               ///< the first place that a match can be compared from
-    U32 beginSecond_ = 0;         ///< the same for the second table
-    U32 stop_ = 0;                ///< the places before it can be looked at
-    U32 bound_ = 0;               ///< no match goes further
-    Effort effort_{};
-    unsigned bits_ = 0;           ///< the tables' size
-    bool poor_ = false;           ///< the last block packed poorly
-    // A round.
-    U32 anchor_[kPlaces], foundFirst_[kPlaces], foundSecond_[kPlaces], far_[kPlaces], limit_[kPlaces], before_[kPlaces], chosen_[kPlaces];
-    /// What the tables found: places, and how far before each the same is. Then where the matches begin and end.
-    struct
-    {
-        U32 at[kPlaces], away[kPlaces], from[kPlaces], to[kPlaces];
-    } set_;
+    bool sparse_ = false;
+    bool poor_ = false;  ///< the last block packed poorly
     // The block: its sequences and literals.
-    U32 done_ = 0;  ///< what the sequences reach
     std::size_t count_ = 0;
     Byte* literalEnd_ = nullptr;
-    U32 run_[kBlock / 4 + 64], length_[kBlock / 4 + 64], distance_[kBlock / 4 + 64];
+    U32 run_[kBlock / 3 + 64], length_[kBlock / 3 + 64], distance_[kBlock / 3 + 64];
     U32 lastDistance_ = 0;  ///< of the sequence before; 0: not known
-    Byte code_[3][kBlock / 4 + 64];
-    U64 extra_[kBlock / 4 + 64];       ///< the bits that follow the codes
-    Byte extraBits_[kBlock / 4 + 64];  ///< how many
+    Byte code_[3][kBlock / 3 + 64];
+    U64 extra_[kBlock / 3 + 64];       ///< the bits that follow the codes
+    Byte extraBits_[kBlock / 3 + 64];  ///< how many
     Table own_[3];
     Byte literal_[kBlock + 64];
     Byte made_[4 * kBlock];
     Byte copy_[kFront + kCopied + kBack];
 };
 
-/// The anchors: the places where the difference of a byte and the next one is less than at the `Width` places before and not more
-/// than at those after. The same text has the same anchors, wherever it is, and no two of them are neighbors.
-template <int Width> std::size_t Encoder::anchors(U32 begin, U32 end) noexcept
-{
-    static constexpr Byte kBits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    const uint8x16_t bits = vld1q_u8(kBits);
-    const uint32x4_t eight = vdupq_n_u32(8);
-    const auto value = [&](U32 at) {
-        return vreinterpretq_s8_u8(vsubq_u8(vld1q_u8(data_ + at), vld1q_u8(data_ + at + 1)));
-    };
-    // The least of a value and the ones after it, `Width` in all.
-    const auto least = [](int8x16_t v, int8x16_t next) { return Width == 1 ? v : vminq_s8(v, vextq_s8(v, next, 1)); };
-    U32* to = anchor_;
-    int8x16_t now = value(begin), before = least(value(begin - 16), now);
-    for (U32 at = begin; at < end;) {
-        const uint32x4_t base = vdupq_n_u32(at);
-        uint8x16_t some[4];
-        for (unsigned k = 0; k < 4; ++k, at += 16) {
-            const int8x16_t next = value(at + 16), here = least(now, next);
-            some[k] = vandq_u8(vandq_u8(vcltq_s8(now, vextq_s8(before, here, 16 - Width)), vcleq_s8(now, vextq_s8(here, least(next, next), 1))), bits);
-            now = next;
-            before = here;
-        }
-        const uint8x16_t sum = vpaddq_u8(vpaddq_u8(some[0], some[1]), vpaddq_u8(some[2], some[3]));
-        const uint8x8_t masks = vget_low_u8(vpaddq_u8(sum, sum));
-        const U64 mask = vget_lane_u64(vreinterpret_u64_u8(masks), 0), ends = vget_lane_u64(vreinterpret_u64_u8(vcnt_u8(masks)), 0) * 0x0101010101010101u;
-        uint32x4_t from = base;
-        for (unsigned k = 0; k < 8; ++k, from = vaddq_u32(from, eight)) {
-            const uint16x4_t places = vld1_u16(kPlacesOf[mask >> 8 * k & 255].data());
-            vst1q_u32(to + (ends << 8 >> 8 * k & 255), vaddw_u16(from, places));
-        }
-        to += ends >> 56;
-    }
-    while (to != anchor_ && to[-1] >= end)
-        --to;
-    return std::size_t(to - anchor_);
-}
-
-/// Puts the anchors in the tables: `foundFirst_` and `foundSecond_` say how far before each the one was that was there, if they have
-/// the same tag.
-template <bool Second> void Encoder::look(std::size_t n) noexcept
-{
-    const unsigned right = 64 - bits_ - (32 - kPlaceBits);
-    const U64 many = 0x9E3779B185EBCA87u << (64 - 8 * effort_.many), few = 0xCF1BBCDCB7A56463u << (64 - 8 * kFew);
-    U32 *const table = tables_.get(), *const table2 = table + (std::size_t(1) << kTableBits), *const found = own(foundFirst_), *const found2 = own(foundSecond_);
-    const U32* const anchor = own(anchor_);
-    const Byte* const data = data_;
-    for (std::size_t i = 0; i < n; ++i) {
-        const U32 at = anchor[i];
-        const U64 x = load<U64>(data + at);
-        const U32 h = U32(x * many >> right), entry = h << kPlaceBits | at;
-        found[i] = entry - std::exchange(table[h >> (32 - kPlaceBits)], entry);
-        if constexpr (Second) {
-            const U32 h2 = U32(x * few >> right), entry2 = h2 << kPlaceBits | at;
-            found2[i] = entry2 - std::exchange(table2[h2 >> (32 - kPlaceBits)], entry2);
-        }
-    }
-}
-
-/// The places where the tables found something: of those one after another with the same distance the first one, as the others are
-/// in its match.
-template <bool Second> std::size_t Encoder::candidates(std::size_t n) noexcept
-{
-    for (unsigned k = 0; k < 4; ++k)
-        foundFirst_[n + k] = foundSecond_[n + k] = ~0u;
-    const uint32x4_t window = vdupq_n_u32(kWindow), begin = vdupq_n_u32(begin_), beginSecond = vdupq_n_u32(beginSecond_);
-    uint32x4_t before = vdupq_n_u32(~0u);
-    std::size_t c = 0;
-    for (std::size_t i = 0; i < n; i += 4) {
-        const uint32x4_t a = vld1q_u32(anchor_ + i), most = vminq_u32(window, vsubq_u32(a, begin));
-        uint32x4_t d = vld1q_u32(foundFirst_ + i);
-        uint32x4_t in = vcleq_u32(d, most);
-        if constexpr (Second) {
-            const uint32x4_t d2 = vld1q_u32(foundSecond_ + i), in2 = vcleq_u32(d2, vminq_u32(window, vsubq_u32(a, beginSecond)));
-            d = vbslq_u32(in, d, d2);
-            in = vorrq_u32(in, in2);
-        }
-        d = vornq_u32(d, in);
-        const unsigned m = laneMask(vbicq_u32(in, vceqq_u32(d, vextq_u32(before, d, 3))));
-        before = d;
-        const uint8x16_t order = orderOf(m);
-        keep(set_.at + c, a, order);
-        keep(set_.away + c, d, order);
-        c += kCount[m];
-    }
-    return c;
-}
-
-/// Where the matches begin and end.
-void Encoder::compare(std::size_t n, U32 end) noexcept
-{
-    static constexpr Byte kBefore[16] = {15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}, kAfter[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-    const uint8x16_t b0 = vld1q_u8(kBefore), a0 = vld1q_u8(kAfter), a1 = vaddq_u8(a0, vdupq_n_u8(16)), a2 = vaddq_u8(a0, vdupq_n_u8(32));
-    const uint32x4_t low = vdupq_n_u32(255), all = vdupq_n_u32(kAhead), behind = vdupq_n_u32(kBehind), begin = vdupq_n_u32(begin_), stop = vdupq_n_u32(end), four = vdupq_n_u32(4);
-    for (unsigned k = 0; k < 3; ++k) {
-        set_.at[n + k] = set_.at[n - 1];
-        set_.away[n + k] = set_.away[n - 1];
-    }
-    // A byte of a lane has the first place that differs of 16, or 255: the lowest one of those before, the others of those after.
-    const auto differs = [&](std::size_t i) {
-        const Byte *const p = data_ + set_.at[i], *const q = p - set_.away[i];
-        const auto at = [&](std::ptrdiff_t k, uint8x16_t places) { return vorrq_u8(vceqq_u8(vld1q_u8(p + k), vld1q_u8(q + k)), places); };
-        return vpminq_u8(vpminq_u8(at(-16, b0), at(0, a0)), vpminq_u8(at(16, a1), at(32, a2)));
-    };
-    std::size_t f = 0;
-    uint32x4_t index = vld1q_u32(kIota);
-    for (std::size_t i = 0; i < n; i += 4, index = vaddq_u32(index, four)) {
-        const uint8x16_t bytes = vpminq_u8(vpminq_u8(differs(i), differs(i + 1)), vpminq_u8(differs(i + 2), differs(i + 3)));
-        const uint32x4_t v = vreinterpretq_u32_u8(bytes);
-        const uint8x16_t after = vminq_u8(vminq_u8(vreinterpretq_u8_u32(vshrq_n_u32(v, 8)), vreinterpretq_u8_u32(vshrq_n_u32(v, 16))), vreinterpretq_u8_u32(vshrq_n_u32(v, 24)));
-        const uint32x4_t length = vminq_u32(vandq_u32(vreinterpretq_u32_u8(after), low), all), at = vld1q_u32(set_.at + i);
-        // (Before the first place there may be bytes that are not of the data.)
-        const uint32x4_t most = vminq_u32(behind, vsubq_u32(vsubq_u32(at, vld1q_u32(set_.away + i)), begin));
-        vst1q_u32(set_.from + i, vsubq_u32(at, vminq_u32(vandq_u32(v, low), most)));
-        vst1q_u32(set_.to + i, vminq_u32(vaddq_u32(at, length), stop));
-        const unsigned m = laneMask(vceqq_u32(length, all));
-        keep(far_ + f, index, orderOf(m));
-        f += kCount[m];
-    }
-    // The long ones.
-    U32 reach = 0;
-    for (std::size_t k = 0; k < f && far_[k] < n; ++k) {
-        const U32 i = far_[k], d = set_.away[i];
-        U32 t = set_.to[i];
-        if (t < reach)
-            continue;  // (in the match of another one, which has it all but for some bytes at its end)
-        for (; t < end; t += 16) {
-            const uint8x16_t same = vceqq_u8(vld1q_u8(data_ + t), vld1q_u8(data_ + t - d));
-            if (const U64 x = ~vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(same), 4)), 0)) {
-                t += unsigned(std::countr_zero(x)) / 4;
-                break;
-            }
-        }
-        set_.to[i] = reach = std::min(t, end);
-    }
-}
-
-/// Those that end after all the ones before them.
-std::size_t Encoder::further(std::size_t n, U32 done) noexcept
-{
-    const uint32x4_t zero = vdupq_n_u32(0);
-    uint32x4_t most = vdupq_n_u32(done);
-    for (unsigned k = 0; k < 4; ++k)
-        set_.to[n + k] = 0;
-    std::size_t c = 0;
-    for (std::size_t i = 0; i < n; i += 4) {
-        const uint32x4_t to = vld1q_u32(set_.to + i), from = vld1q_u32(set_.from + i), away = vld1q_u32(set_.away + i);
-        uint32x4_t before = vextq_u32(zero, to, 3);
-        before = vmaxq_u32(before, vextq_u32(zero, before, 3));
-        before = vmaxq_u32(vmaxq_u32(before, vextq_u32(zero, before, 2)), most);
-        most = vdupq_laneq_u32(vmaxq_u32(before, to), 3);
-        const unsigned m = laneMask(vcgtq_u32(to, before));
-        const uint8x16_t order = orderOf(m);
-        keep(set_.to + c, to, order);
-        keep(set_.from + c, from, order);
-        keep(set_.away + c, away, order);
-        c += kCount[m];
-    }
-    return c;
-}
-
-/// Makes sequences of the matches that are worth it, one after another.
-void Encoder::choose(std::size_t n) noexcept
-{
-    // A match has to have four bytes that the next one does not have, and to cost less than its bytes would as literals: up to which
-    // place it can begin.
-    set_.from[n] = ~0u;
-    const uint32x4_t four = vdupq_n_u32(4);
-    const int32x4_t worth = vdupq_n_s32(36);
-    for (std::size_t i = 0; i < n; i += 4) {
-        const uint32x4_t from = vld1q_u32(set_.from + i), to = vld1q_u32(set_.to + i), next = vld1q_u32(set_.from + i + 1);
-        const int32x4_t cost = vshrq_n_s32(vsubq_s32(worth, vreinterpretq_s32_u32(vclzq_u32(vld1q_u32(set_.away + i)))), 2);
-        const uint32x4_t least = vmaxq_u32(four, vreinterpretq_u32_s32(vmaxq_s32(cost, vdupq_n_s32(0))));
-        const uint32x4_t limit = vminq_u32(vsubq_u32(vminq_u32(to, next), four), vsubq_u32(to, least));
-        vst1q_u32(limit_ + i, vandq_u32(limit, vcgeq_u32(limit, from)));
-    }
-    const U32 *const limits = own(limit_), *const froms = own(set_.from), *const tos = own(set_.to), *const aways = own(set_.away);
-    U32 *const chosen = own(chosen_), *const befores = own(before_);
-    U32 at = done_;
-    std::size_t c = 0;
-    for (std::size_t i = 0; i < n; ++i) {
-        chosen[c] = U32(i);
-        befores[c] = at;
-        c += at <= limits[i];
-        at = ifNotOver(at, limits[i], tos[i], at);
-    }
-    done_ = at;
-    Byte* literal = literalEnd_;
-    const Byte* const data = data_;
-    U32 *const runs = own(run_ + count_), *const lengths = own(length_ + count_), *const distances = own(distance_ + count_);
-    for (std::size_t k = 0; k < c; ++k) {
-        const U32 i = chosen[k], before = befores[k], from = froms[i], begin = ifNotOver(from, before, before, from), run = begin - before;
-        vst1q_u8(literal, vld1q_u8(data + before));
-        if (run > 16) [[unlikely]]
-            std::memcpy(literal + 16, data + before + 16, run - 16);
-        literal += run;
-        runs[k] = run;
-        lengths[k] = tos[i] - begin;
-        distances[k] = aways[i];
-    }
-    literalEnd_ = literal;
-    count_ += c;
-}
-
 /// The sequences and literals of the data from `begin` to `end`.
 void Encoder::find(U32 begin, U32 end) noexcept
 {
-    count_ = 0;
-    literalEnd_ = literal_;
-    done_ = begin;
-    const U32 stop = std::min(end, stop_), bound = std::min(end, bound_);
-    for (U32 at = std::max(begin, begin_); at < stop; at += kChunk) {
-        const U32 to = std::min(at + kChunk, stop);
-        const std::size_t places = effort_.sparse ? anchors<2>(at, to) : anchors<1>(at, to);
-        const bool second = effort_.few || (poor_ && !effort_.sparse);
-        second ? look<true>(places) : look<false>(places);
-        if (const std::size_t n = second ? candidates<true>(places) : candidates<false>(places)) {
-            compare(n, bound);
-            choose(further(n, done_));
-        }
-    }
-    std::memcpy(literalEnd_, data_ + done_, end - done_);
-    literalEnd_ += end - done_;
+    Found found{run_, length_, distance_, literal_};
+    matches_.done = begin;
+    for (U32 at = begin; at < end; at += kChunk)
+        matches_.find(at, std::min(at + kChunk, end), end, poor_, found);
+    count_ = std::size_t(found.run - run_);
+    std::memcpy(found.literal, matches_.data + matches_.done, end - matches_.done);
+    literalEnd_ = found.literal + (end - matches_.done);
 }
 
 /// The table for the codes of a kind, and what the block says of it: that it is the usual one (0), of one symbol (1) or its own (2).
@@ -1001,32 +692,22 @@ void Encoder::block(U32 begin, U32 end, bool last, std::string& out)
     find(begin, end);
     const std::size_t made = std::size_t(writeSequences(writeLiterals(made_, literal_, std::size_t(literalEnd_ - literal_))) - made_);
     const bool plain = made >= size;
-    poor_ = made > size / 8 * 3;
+    poor_ = !sparse_ && made > size / 8 * 3;
     const U32 head = U32(last) | (plain ? 0u : 2u) << 1 | (plain ? size : U32(made)) << 3;
     out.append(reinterpret_cast<const char*>(&head), 3);
     if (plain) {
         lastDistance_ = before;
-        out.append(reinterpret_cast<const char*>(data_ + begin), size);
+        out.append(reinterpret_cast<const char*>(matches_.data + begin), size);
     } else {
         out.append(reinterpret_cast<const char*>(made_), made);
     }
 }
 
-void Encoder::part(std::string_view data, std::string_view window, bool follows, bool last, int level, std::string& out)
+void Encoder::part(std::string_view data, std::string_view window, bool last, int level, std::string& out)
 {
-    effort_ = effortOf(level);
-    // (Small data has few places: the less of a table it uses, the less of it has to come to the processor.)
-    bits_ = std::min(kTableBits, log2Of(U32(data.size())) + 1);
-    poor_ = false;
-    if (next_ + kFront + window.size() + data.size() > std::size_t(1) << kPlaceBits) {
-        std::memset(tables_.get(), 0, (std::size_t(2) << kTableBits) * sizeof(U32));
-        next_ = 0;
-        follows = false;
-    }
-    if (follows)
-        next_ -= kFront + U32(window.size());
-    const U32 before = U32(window.size()), size = U32(data.size()), begin = next_ + kFront + before, end = begin + size;
-    const Byte* bytes = reinterpret_cast<const Byte*>(data.data());
+    const Effort effort = effortOf(level);
+    const std::size_t size = data.size();
+    const auto* bytes = reinterpret_cast<const Byte*>(data.data());
     const bool copied = last && window.empty() && size <= kCopied;
     if (copied) {
         std::memset(copy_, 0, kFront);
@@ -1034,17 +715,10 @@ void Encoder::part(std::string_view data, std::string_view window, bool follows,
         std::memset(copy_ + kFront + size, 0, kBack);
         bytes = copy_ + kFront;
     }
-    data_ = reinterpret_cast<const Byte*>(reinterpret_cast<std::uintptr_t>(bytes) - begin);
-    next_ = end;
+    const U32 begin = matches_.enter(bytes, size, window.size(), copied, last, effort), end = begin + U32(size);
+    sparse_ = effort.sparse;
+    poor_ = false;
     lastDistance_ = 0;
-    begin_ = begin - before + (copied ? 0 : kFront);
-    stop_ = copied ? end - std::min(size, 7u) : last ? end - kBack : end;
-    bound_ = copied || !last ? end : end - 16;
-    beginSecond_ = effort_.few ? begin_ : begin;
-    for (U32 at = follows ? begin : begin_; at < begin; at += kChunk) {
-        const std::size_t places = effort_.sparse ? anchors<2>(at, std::min(at + kChunk, begin)) : anchors<1>(at, std::min(at + kChunk, begin));
-        effort_.few ? look<true>(places) : look<false>(places);
-    }
     for (U32 at = begin; at < end; at += kBlock)
         block(at, std::min<U32>(end, at + kBlock), last && end - at <= kBlock, out);
 }
@@ -1062,14 +736,14 @@ void zstdHead(std::size_t size, std::string& out)
     out.append(reinterpret_cast<const char*>(head), (whole ? 5 : 6) + bytes);
 }
 
-bool zstdPart(std::string_view data, std::string_view window, bool follows, bool last, int level, std::string& out)
+bool zstdPart(std::string_view data, std::string_view window, bool last, int level, std::string& out)
 {
     thread_local std::unique_ptr<Encoder> kept;
     if (!kept)
         kept.reset(new (std::nothrow) Encoder);
     if (!kept || !kept->good())
         return false;
-    kept->part(data, window, follows, last, level, out);
+    kept->part(data, window, last, level, out);
     return true;
 }
 
@@ -1080,7 +754,7 @@ bool zstdPart(std::string_view data, std::string_view window, bool follows, bool
 namespace pechka {
 
 void zstdHead(std::size_t, std::string&) {}
-bool zstdPart(std::string_view, std::string_view, bool, bool, int, std::string&) { return false; }
+bool zstdPart(std::string_view, std::string_view, bool, int, std::string&) { return false; }
 
 }  // namespace pechka
 

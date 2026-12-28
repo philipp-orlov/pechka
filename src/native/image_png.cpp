@@ -595,7 +595,8 @@ void packRows(std::string& out, const std::uint8_t* pixels, std::uint32_t width,
         Piece& piece = pieces[i];
         piece.size = (to - from) * (n + 1);
         piece.check = adler32(std::string_view(data, piece.size));
-        if (!deflate(std::string_view(data, piece.size), std::string_view(data - before * (n + 1), before * (n + 1)), i + 1 == count, piece.bytes, level < 7 ? kAsPacked : looksOf(level)))
+        // (Below level 7 pictures lose more than text does.)
+        if (!deflate(std::string_view(data, piece.size), std::string_view(data - before * (n + 1), before * (n + 1)), i + 1 == count, piece.bytes, std::max(level, 7)))
             throw std::bad_alloc();
     });
     std::uint32_t check = 1;

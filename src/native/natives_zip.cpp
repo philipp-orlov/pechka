@@ -42,7 +42,6 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -137,33 +136,11 @@ void paramsOf(const Value& v, zip::Options& o)
 /// From this size the checksum of a gzip file is made on a second thread: of 32 MB of one line it is a third of the work.
 constexpr std::size_t kCheckApart = std::size_t(4) << 20;
 
-/// Whether the encoder of our own is meant: a level at which it packs, and nothing else than usual. (It does the same at all levels up
-/// to the usual one: it is as fast as the levels below, and what it makes is no larger.)
+/// Whether the encoder of our own is meant: a level at which it packs, and nothing else than usual.
 bool isUsual(const zip::Options& o)
 {
     const zip::Options usual;
     return (o.level == -1 || (o.level >= 1 && o.level <= 9)) && o.windowBits == usual.windowBits && o.memLevel == usual.memLevel && o.strategy == usual.strategy && o.params.empty();
-}
-
-/// Data of a kind that `zip::deflate` packs in less time than `deflate`, as its beginning shows: that has few matches, or that
-/// is the same line again and again.
-bool isSpecial(std::string_view data)
-{
-    constexpr std::size_t kLook = 16384, kLarge = 8 * kLook;
-    if (data.size() < kLarge)
-        return false;
-    std::string some;
-    deflate(data.substr(0, kLook), {}, true, some);
-    if (some.size() < kLook / 64)
-        return true;
-    // (Has few matches: is not much smaller than the letters alone would be.)
-    std::uint32_t counts[256] = {};
-    for (std::size_t i = 0; i < kLook; ++i)
-        ++counts[static_cast<unsigned char>(data[i])];
-    float bits = 0;
-    for (const std::uint32_t n : counts)
-        bits += n ? float(n) * std::log2(float(kLook) / float(n)) : 0;
-    return float(some.size()) > bits / 8 * 0.95f;
 }
 
 /// Data at the levels from 1 to 9, by the encoder of our own; much of it in parts, on other threads too. False: `out` has nothing.
@@ -188,7 +165,7 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
             }
             const std::size_t from = size * i / count, end = size * (i + 1) / count;
             try {
-                if (!deflate(data.substr(from, end - from), data.substr(0, from), i + 1 == count, pieces[i], looksOf(level)))
+                if (!deflate(data.substr(from, end - from), data.substr(0, from), i + 1 == count, pieces[i], level))
                     good = false;
             } catch (const std::bad_alloc&) {
                 good = false;
@@ -224,13 +201,13 @@ bool zstdUsual(std::string_view data, int level, std::string& out, unsigned thre
     std::atomic<std::size_t> next{0};
     std::atomic<bool> good{true};
     const auto work = [&]() noexcept {
-        for (std::size_t i, before = count; (i = next.fetch_add(1, std::memory_order_relaxed)) < count; before = i) {
+        for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < count;) {
             const std::size_t from = size * i / count, end = size * (i + 1) / count, window = std::min(from, kBefore);
             try {
                 pieces[i].reserve((end - from) / 2 + 64);
                 if (i == 0)
                     zstdHead(size, pieces[i]);
-                if (!zstdPart(data.substr(from, end - from), data.substr(from - window, window), i == before + 1, i + 1 == count, level, pieces[i]))
+                if (!zstdPart(data.substr(from, end - from), data.substr(from - window, window), i + 1 == count, level, pieces[i]))
                     good = false;
             } catch (const std::bad_alloc&) {
                 good = false;
@@ -315,9 +292,7 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
 {
     if (isUsual(o) && format <= zip::Format::Raw) {
         // (The levels above the usual one take much longer for what is special, and make it no smaller.)
-        if (isSpecial(data))
-            o.level = std::min(o.level, zip::Options().level);
-        else if (deflateUsual(format, o.level, data, out, o.threads))
+        if (deflateUsual(format, o.level, data, out, o.threads))
             return zip::Status::Ok;
     }
     if (format == zip::Format::Zstd && o.params.empty() && o.dictionary.empty()) {

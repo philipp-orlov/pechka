@@ -23,9 +23,8 @@ inline constexpr bool kHasZstdEncoder = false;
 /// Appends the head of a frame whose content has `size` bytes.
 void zstdHead(std::size_t size, std::string& out);
 /// Appends the blocks of `data`, a byte or more: a part of the frame's content, of which `window` is what was before it. What it makes
-/// goes by the data only, so that several threads can make the parts; when there are several, each has 128 bytes or more. `follows`:
-/// the last thing that this thread made was the part before, with the same level. `last`: it is the end of the frame. `level`: 1 to 5.
-/// False: there is no memory.
-bool zstdPart(std::string_view data, std::string_view window, bool follows, bool last, int level, std::string& out);
+/// goes by the data only, so that several threads can make the parts; when there are several, each has 128 bytes or more. `last`: it
+/// is the end of the frame. `level`: 1 to 5. False: there is no memory.
+bool zstdPart(std::string_view data, std::string_view window, bool last, int level, std::string& out);
 
 }  // namespace pechka
