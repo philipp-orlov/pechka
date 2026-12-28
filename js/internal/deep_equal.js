@@ -78,6 +78,8 @@ function sameKeys(a, b, strict, memo, skipIndices) {
         if (!Object.prototype.propertyIsEnumerable.call(b, k)) return false;
         if (!deepEqual(a[k], b[k], strict, memo)) return false;
     }
+    // (The cause of an error is no enumerable property.)
+    if (a instanceof Error && !ka.includes('cause')) return (!strict || Object.hasOwn(a, 'cause') === Object.hasOwn(b, 'cause')) && deepEqual(a.cause, b.cause, strict, memo);
     return true;
 }
 
