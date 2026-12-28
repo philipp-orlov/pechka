@@ -7,3 +7,4 @@ DataCloneError: The object can not be cloned. 25
 DataCloneError: The object can not be cloned. 25
 true16true 
 DataCloneError: The object can not be cloned. 25
+exit 0
