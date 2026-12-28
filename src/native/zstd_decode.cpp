@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 namespace pechka {
 
@@ -282,12 +283,20 @@ struct Decoder
     bool sequences(const Byte* data, std::size_t size, unsigned count, const Byte* lits, const Byte* litEnd, const Byte* begin, Byte*& out, Byte* end) noexcept;
 };
 
+/// Of each number up to 15: 1 in the byte of that number.
+alignas(16) constexpr auto kOneOf = [] {
+    std::array<std::array<Byte, 16>, 16> t{};
+    for (unsigned i = 0; i < 16; ++i)
+        t[i][i] = 1;
+    return t;
+}();
+
 /// The tree for literals: how many bytes it takes, or 0 for a fault.
 std::size_t Decoder::huffTree(const Byte* data, std::size_t size) noexcept
 {
     if (size == 0)
         return 0;
-    Byte weight[256 + 8];
+    Byte weight[256 + 16];
     unsigned symbols = 0;
     std::size_t used = 1;
     if (data[0] >= 128) {
@@ -316,31 +325,48 @@ std::size_t Decoder::huffTree(const Byte* data, std::size_t size) noexcept
         Backward in;
         if (!in.open(padded + kFront, data[0] - head))
             return 0;
-        Entry state[2] = {table[in.take(log)], table[in.take(log)]};
-        for (unsigned k = 0;; k ^= 1) {
+        Entry state = table[in.take(log)], other = table[in.take(log)];
+        const auto next = [&](Entry e) { return table[(e >> 16 & 0xFFFF) + in.take(e >> 8 & 15)]; };
+        for (; in.left() >= 4 * 6 && symbols <= 251; symbols += 4) {
+            in.refill();
+            weight[symbols] = Byte(state >> 46);
+            weight[symbols + 1] = Byte(other >> 46);
+            state = next(state);
+            other = next(other);
+            weight[symbols + 2] = Byte(state >> 46);
+            weight[symbols + 3] = Byte(other >> 46);
+            state = next(state);
+            other = next(other);
+        }
+        for (;;) {
             if (symbols >= 255)
                 return 0;
-            weight[symbols++] = Byte(state[k] >> 46);
-            const unsigned bits = state[k] >> 8 & 15;
-            if (in.left() < std::ptrdiff_t(bits)) {
+            weight[symbols++] = Byte(state >> 46);
+            if (in.left() < std::ptrdiff_t(state >> 8 & 15)) {
                 if (in.left() < 0)
                     return 0;
-                weight[symbols++] = Byte(state[k ^ 1] >> 46);
+                weight[symbols++] = Byte(other >> 46);
                 break;
             }
             in.refill();
-            state[k] = table[(state[k] >> 16 & 0xFFFF) + in.take(bits)];
+            state = std::exchange(other, next(state));
         }
     }
-    std::uint32_t rank[16] = {}, total = 0;
-    for (unsigned i = 0; i < symbols; ++i) {
-        if (weight[i] > kHuffLog + 1)
-            return 0;
-        ++rank[weight[i]];
-    }
-    for (unsigned w = 1; w < 16; ++w)
+    if (symbols > 255)
+        return 0;
+    // How many there are of each weight: sums of bytes, four by turns, as no more than 255 are counted.
+    std::memset(weight + symbols, 0, 8);
+    Sixteen sums[4] = {};
+    for (unsigned i = 0; i < symbols; i += 4)
+        for (unsigned k = 0; k < 4; ++k)
+            sums[k] += load<Sixteen>(kOneOf[weight[i + k]].data());
+    sums[0] += sums[1] + (sums[2] + sums[3]);
+    std::uint32_t rank[16], total = 0;
+    for (unsigned w = 0; w < 16; ++w)
+        rank[w] = sums[0][w];
+    for (unsigned w = 1; w <= kHuffLog + 1; ++w)
         total += rank[w] << (w - 1);
-    if (total == 0)
+    if (total == 0 || rank[13] || rank[14] || rank[15])
         return 0;
     const unsigned log = unsigned(std::bit_width(total)), rest = (1u << log) - total;
     if (log > kHuffLog || !std::has_single_bit(rest))
@@ -351,26 +377,34 @@ std::size_t Decoder::huffTree(const Byte* data, std::size_t size) noexcept
     // (At least two codes of the greatest length, and an even count of them.)
     if (rank[1] < 2 || (rank[1] & 1))
         return 0;
-    std::uint32_t at[16];
-    for (std::uint32_t w = 1, next = 0; w < 16; ++w) {
-        at[w] = next;
-        next += rank[w] << (w - 1);
+    // The symbols by their weights: a bit for each that is not 0, as many are. Then the entries of each.
+    std::uint64_t some[4] = {};
+    for (unsigned i = 0; i < symbols; i += 8) {
+        const std::uint64_t bits = (load<std::uint64_t>(weight + i) + 0x7F7F7F7F7F7F7F7Fu) >> 7 & 0x0101010101010101u;
+        some[i / 64] |= bits * 0x0102040810204080u >> 56 << i % 64;
     }
-    for (unsigned s = 0; s < symbols; ++s) {
-        const unsigned w = weight[s];
-        if (!w)
-            continue;
-        const std::uint32_t n = 1u << (w - 1);
-        const Pair e = (log + 1 - w) | 1u << 8 | s << 16;
-        const std::uint64_t both = std::uint64_t(e) << 32 | e;
-        Pair* const to = one + at[w];
-        at[w] += n;
-        if (n < 2) {
-            *to = e;
-            continue;
+    Byte ordered[256];
+    std::uint32_t at[16];
+    std::uint32_t before = 0;
+    for (unsigned w = 1; w < 16; ++w)
+        at[w] = std::exchange(before, before + rank[w]);
+    for (unsigned i = 0; i < symbols; i += 64)
+        for (std::uint64_t bits = some[i / 64]; bits; bits &= bits - 1) {
+            const unsigned s = i + unsigned(std::countr_zero(bits));
+            ordered[at[weight[s]]++] = Byte(s);
         }
-        for (std::uint32_t i = 0; i < n; i += 2)
-            std::memcpy(to + i, &both, 8);
+    using Four [[gnu::vector_size(16)]] = Pair;
+    const Byte* next = ordered;
+    Pair* to = one;
+    for (unsigned w = 1; w <= log; ++w) {
+        const std::uint32_t n = 1u << (w - 1);
+        const Pair bits = (log + 1 - w) | 1u << 8;
+        // (Four entries are written at once: those too many are written again after, and there is room, for codes this short make few.)
+        for (unsigned k = rank[w]; k; --k, to += n) {
+            const Four v = Four{} + (bits | Pair(*next++) << 16);
+            for (std::uint32_t i = 0; i < n; i += 4)
+                std::memcpy(to + i, &v, 16);
+        }
     }
     huffLog = log;
     pairs = false;

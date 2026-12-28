@@ -111,7 +111,8 @@ function zlibError(r, k, max, dictionary) {
     e.errno = tooLarge ? undefined : r[1] === 'unexpected end of file' ? -5 : -3;
     return e;
 }
-function toBuffer(u8) { return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); }
+// (What one call makes is a Buffer already, but for much data, which is given up as it is.)
+function toBuffer(u8) { return u8 instanceof Buffer ? u8 : Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); }
 
 function flushOfBrotli(kind) { return [0, 2, 4, 2][kind]; }
 function streamOf(k, opts) {
@@ -134,13 +135,13 @@ function syncFor(kind) {
             // (All at once zstd takes the size that is there.)
             if (k.format === 4 && opts.pledgedSrcSize !== undefined && opts.pledgedSrcSize !== data.length) throw zlibError([-1, 'Src size is incorrect'], k);
             const r = handle ? nz.streamWrite(handle, data, 4)
-                : nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts));
+                : nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts), Buffer.prototype);
             if (Array.isArray(r)) throw zlibError(r, k);
             if (r.length > opts.maxOutputLength) throw zlibError([-2], k, opts.maxOutputLength);
             return toBuffer(r);
         }
         if (k.format === 4 && opts.params) zstdHandle(k, opts);
-        const r = nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts));
+        const r = nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts), false, Buffer.prototype);
         if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength);
         return toBuffer(r);
     };
