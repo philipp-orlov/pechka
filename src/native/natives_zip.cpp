@@ -65,6 +65,7 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "quick_text.hpp"
 #include "tar/tar.hpp"
 #include "zip/zip.hpp"
 
@@ -79,6 +80,15 @@ template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+/// The same with a quick way for compiled code (`script::Context::quick`).
+template <script::Context::QuickFunction Q, class F>
+void defQuick(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    const Value made = ctx.function(name, std::forward<F>(f), arity);
+    ctx.quick<Q>(made);
+    target.set(name, made);
 }
 
 std::string_view viewOf(const Value& v, std::string& scratch)
@@ -1378,7 +1388,17 @@ void installZipNatives(Runtime& rt, Value& native)
 #endif
         return out;
     }, 1);
-    def(ctx, n, "crc32", [](CallInfo& ci) -> Value {
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        std::uint8_t* data;
+        std::size_t size;
+        double initial;
+        if (!call.number(1, initial))
+            return 0;
+        if (call.bytes(0, data, size))
+            return call.number(zip::crc32({reinterpret_cast<const char*>(data), size}, std::uint32_t(initial)));
+        const QuickAscii text(call, 0);
+        return text.ok ? call.number(zip::crc32(text.view, std::uint32_t(initial))) : 0;
+    }>(ctx, n, "crc32", [](CallInfo& ci) -> Value {
         std::string scratch;
         const std::string_view data = viewOf(ci.arg(0), scratch);
         const std::uint32_t initial = ci.arg(1).isNumber() ? std::uint32_t(ci.arg(1).toDouble()) : 0;

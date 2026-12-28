@@ -11,6 +11,7 @@
 #include "deflate.hpp"
 #include "hash/hash.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "quick_text.hpp"
 #include "text_codec.hpp"
 #include "zip/zip.hpp"
 
@@ -97,6 +98,33 @@ std::uint64_t hashOf(const Kind& kind, const Value& data, std::uint64_t seed)
     return kind.hash(text.data(), text.size(), seed);
 }
 
+/// The quick way into the hash of ASCII text or of bytes, with a small seed or none.
+template <std::size_t I>
+std::uint64_t quickHash(const script::Context::QuickCall& call)
+{
+    constexpr const Kind& kind = kKinds[I];
+    double seed = 0;
+    if (!call.isUndefined(1) && !(call.number(1, seed) && seed >= 0 && seed < 9007199254740992.0))
+        return 0;
+    std::uint64_t v;
+    std::uint8_t* data;
+    std::size_t size;
+    if (call.bytes(0, data, size)) {
+        v = kind.hash(reinterpret_cast<const char*>(data), size, std::uint64_t(seed));
+    } else {
+        const QuickAscii text(call, 0);
+        if (!text.ok)
+            return 0;
+        v = kind.hash(text.view.data(), text.view.size(), std::uint64_t(seed));
+    }
+    return kind.wide ? call.bigUint64(v) : call.number(double(v));
+}
+template <std::size_t... I>
+void addQuickHashes(script::Context& ctx, const Value& hashes, std::index_sequence<I...>)
+{
+    (ctx.quick<quickHash<I>>(hashes.get(kKinds[I].name)), ...);
+}
+
 }  // namespace
 
 void installHashNatives(Runtime& rt, Value& native)
@@ -112,6 +140,7 @@ void installHashNatives(Runtime& rt, Value& native)
                 const std::uint64_t v = hashOf(kind, data.isString() || data.isTypedArray() || data.isArrayBuffer() || data.isDataView() ? data : other.call({data}), seed);
                 return kind.wide ? ctx.bigUint64(v) : Value(double(v));
             }, 1));
+        addQuickHashes(ctx, made, std::make_index_sequence<std::size(kKinds)>());
         return made;
     }, 1));
 }

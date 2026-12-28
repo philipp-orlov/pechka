@@ -271,7 +271,22 @@ int widthOfText(std::basic_string_view<C> s, bool wide, bool countEscapes)
 {
     const std::size_t n = s.size();
     const auto at = [&](std::size_t k) { return std::uint32_t(std::make_unsigned_t<C>(s[k])); };
-    const Table& infos = *table.load();
+    bool plain = true;  // printable ASCII and nothing else
+    std::size_t k = 0;
+    for (; plain && k + 8 <= n; k += 8) {
+        unsigned other = 0;
+        for (std::size_t j = 0; j < 8; ++j)
+            other |= unsigned(at(k + j) - 0x20 >= 0x5f);
+        plain = !other;
+    }
+    for (; plain && k < n; ++k)
+        plain = at(k) - 0x20 < 0x5f;
+    if (plain)
+        return int(n);
+    const Table* const made = table.load();
+    if (!made)
+        return -1;
+    const Table& infos = *made;
     Cluster cluster(wide);
     int width = 0;
     for (std::size_t i = 0; i < n;) {
@@ -282,8 +297,12 @@ int widthOfText(std::basic_string_view<C> s, bool wide, bool countEscapes)
             if (cluster.open)
                 width += cluster.width();
             cluster.open = false;
-            ++width;
-            ++i;
+            const std::size_t from = i++;
+            while (i < n && at(i) - 0x20 < 0x5f)
+                ++i;
+            if (i < n && at(i) >= 0x300 && i > from + 1)
+                --i;  // (what comes may join it)
+            width += int(i - from);
             continue;
         }
         if (!countEscapes && (c == 0x1b || (c >= 0x80 && c <= 0x9f && c != 0x9c)))

@@ -25,6 +25,7 @@
 #include "base/encoding.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "legacy_text.hpp"
+#include "quick_text.hpp"
 #include "text_codec.hpp"
 #include "text_width.hpp"
 #include "url.hpp"
@@ -40,6 +41,15 @@ template <class F>
 void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
 {
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
+}
+
+/// The same with a quick way for compiled code (`script::Context::quick`).
+template <script::Context::QuickFunction Q, class F>
+void defQuick(script::Context& ctx, Value& target, const char* name, F&& f, int arity)
+{
+    const Value made = ctx.function(name, std::forward<F>(f), arity);
+    ctx.quick<Q>(made);
+    target.set(name, made);
 }
 
 /// A string as UTF-8, with each lone surrogate made U+FFFD (the engine gives them as three bytes of their own).
@@ -2061,6 +2071,104 @@ struct TextArg
     std::size_t size() const noexcept { return bytes.data() ? bytes.size() : units.size(); }
 };
 
+/// Whether `s` is an IPv4 address: four numbers up to 255 without zeros before them.
+bool isIpv4(std::string_view s) noexcept
+{
+    std::size_t i = 0;
+    for (int part = 0; part < 4; ++part) {
+        if (part && (i == s.size() || s[i++] != '.'))
+            return false;
+        const std::size_t from = i;
+        unsigned v = 0;
+        for (; i < s.size() && i < from + 3 && s[i] >= '0' && s[i] <= '9'; ++i)
+            v = v * 10 + unsigned(s[i] - '0');
+        if (i == from || v > 255 || (s[from] == '0' && i > from + 1))
+            return false;
+    }
+    return i == s.size();
+}
+
+/// Whether `s` is an IPv6 address: eight groups, "::" for one or more of zeros, an IPv4 address in place of the last two, and
+/// a zone ("%eth0") or none.
+bool isIpv6(std::string_view s) noexcept
+{
+    if (const std::size_t zone = s.find('%'); zone != std::string_view::npos) {
+        if (zone + 1 == s.size())
+            return false;
+        for (const char c : s.substr(zone + 1))
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '.' || c == ':'))
+                return false;
+        s = s.substr(0, zone);
+    }
+    int groups = 0;
+    bool gap = false;
+    std::size_t i = 0;
+    if (s.size() >= 2 && s[0] == ':' && s[1] == ':') {
+        gap = true;
+        i = 2;
+    }
+    while (i < s.size()) {
+        const std::size_t from = i;
+        while (i < s.size() && i < from + 4 && ((s[i] >= '0' && s[i] <= '9') || ((s[i] | 0x20) >= 'a' && (s[i] | 0x20) <= 'f')))
+            ++i;
+        if (i < s.size() && s[i] == '.') {
+            groups += 2;
+            return isIpv4(s.substr(from)) && (gap ? groups < 8 : groups == 8);
+        }
+        if (i == from)
+            return false;
+        ++groups;
+        if (i == s.size())
+            break;
+        if (s[i++] != ':' || i == s.size())
+            return false;
+        if (s[i] == ':') {
+            if (gap)
+                return false;
+            gap = true;
+            ++i;
+        }
+    }
+    return gap ? groups < 8 : groups == 8;
+}
+
+int ipKind(std::string_view s) noexcept { return isIpv4(s) ? 4 : isIpv6(s) ? 6 : 0; }
+
+/// Whether `s` is an HTTP token of one character or more.
+template <class C>
+bool isToken(const C* s, std::size_t n) noexcept
+{
+    constexpr std::uint64_t kLow = 0x03FF6CFA00000000, kHigh = 0x57FFFFFFC7FFFFFE;  // (!#$%&'*+-.0-9 and A-Z^_`a-z|~)
+    std::uint64_t ok = n != 0;
+    std::size_t i = 0;
+#if defined(__aarch64__)
+    // Eight at a time, the last ones once more: in `kRows` a bit for each half of 16 characters that has this lower digit.
+    if (n >= 8) {
+        static constexpr std::uint8_t kRows[16] = {0xE8, 0xFC, 0xF8, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xF8, 0xF8, 0xF4, 0x54, 0xD0, 0x54, 0xF4, 0x70};
+        static constexpr std::uint8_t kBits[16] = {1, 2, 4, 8, 16, 32, 64, 128};
+        const auto eight = [s](std::size_t at) {
+            if constexpr (sizeof(C) == 1)
+                return vld1_u8(reinterpret_cast<const std::uint8_t*>(s + at));
+            else
+                return vqmovn_u16(vld1q_u16(reinterpret_cast<const std::uint16_t*>(s + at)));
+        };
+        const uint8x16_t rows = vld1q_u8(kRows), bits = vld1q_u8(kBits);
+        for (;; i += 8) {
+            const uint8x8_t c = eight(std::min(i, n - 8));
+            if (vminv_u8(vtst_u8(vqtbl1_u8(rows, vand_u8(c, vdup_n_u8(15))), vqtbl1_u8(bits, vshr_n_u8(c, 4)))) == 0)
+                return false;
+            if (i + 8 >= n)
+                return true;
+        }
+    }
+#endif
+    for (; i < n; ++i) {
+        const std::uint32_t c = std::make_unsigned_t<C>(s[i]);
+        ok &= c < 64 ? kLow >> c : c < 128 ? kHigh >> (c - 64) : 0;
+    }
+    return ok & 1;
+}
+
 /// Text that a native puts together: on the stack as long as it is short.
 class UnitText
 {
@@ -2544,7 +2652,14 @@ void installTextNatives(Runtime& rt, Value& native)
         return Value(double(s.utf8Length()));  // (a surrogate with no partner: three bytes, as U+FFFD)
     }, 1);
     // escapeHtml(string): the string itself when it has none of & < > " '
-    def(ctx, text, "escapeHtml", [&ctx](CallInfo& ci) -> Value {
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        const char16_t* units;
+        const char* bytes;
+        std::size_t size;
+        if (!call.text(0, units, bytes, size) || (bytes ? hasHtmlSpecial(std::string_view(bytes, size)) : hasHtmlSpecial(std::u16string_view(units, size))))
+            return 0;
+        return call.argument(0);
+    }>(ctx, text, "escapeHtml", [&ctx](CallInfo& ci) -> Value {
         const Value s = ci.arg(0);
         if (const std::string_view bytes = s.latin1(); bytes.data()) {
             if (!hasHtmlSpecial(bytes))
@@ -2607,6 +2722,23 @@ void installTextNatives(Runtime& rt, Value& native)
             path.data[path.size++] = u'/';
         return unitString(ctx, path.view(), ci.arg(0));
     }, 1);
+    // windowsTail(path, from, above): what follows the root of a Windows path, normal; "..", when `above`, stays at its begin
+    def(ctx, text, "windowsTail", [&ctx](CallInfo& ci) -> Value {
+        std::u16string_view s = ci.arg(0).units();
+        s.remove_prefix(std::min(std::size_t(ci.arg(1).toInt()), s.size()));
+        UnitText path(s.size() + 1);
+        const auto isSeparator = [](char16_t c) { return c == u'/' || c == u'\\'; };
+        while (!s.empty() && isSeparator(s.front()))
+            s.remove_prefix(1);
+        const std::size_t root = !ci.arg(2).toBool();
+        if (root)
+            path.add(u"/");
+        for (const char16_t c : s)
+            path.data[path.size++] = isSeparator(c) ? u'/' : c;
+        makeNormal(path);
+        std::replace(path.data, path.data + path.size, u'/', u'\\');
+        return unitString(ctx, path.view(root), ci.arg(0));
+    }, 3);
     // resolvePaths(...paths): the absolute one that the last absolute path and those after it give; undefined also when none is
     def(ctx, text, "resolvePaths", [&ctx](CallInfo& ci) -> Value {
         std::size_t first = ci.size();
@@ -2837,14 +2969,22 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 4);
     // btoa(string): null when a character is above 255. atob(string): null when the text is not base64 (the HTML rule:
     // white space left out, padding optional).
-    // width(text, wide, countEscapes) -> the columns the text takes in a terminal (text_width.hpp); undefined before setWidths.
+    // width(text, wide, countEscapes) -> the columns the text takes in a terminal (text_width.hpp); undefined: setWidths first.
     // setWidths(list of arrays of numbers, the first and the last code point of each range)
-    def(ctx, text, "width", [](CallInfo& ci) -> Value {
-        if (!textWidthReady())
-            return Value::undefined();
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        const char16_t* units;
+        const char* bytes;
+        std::size_t size;
+        if (!call.text(0, units, bytes, size))
+            return 0;
+        const bool wide = call.isTrue(1), escapes = call.isTrue(2);
+        const int width = bytes ? textWidth(std::string_view(bytes, size), wide, escapes) : textWidth(std::u16string_view(units, size), wide, escapes);
+        return width < 0 ? 0 : call.number(width);
+    }>(ctx, text, "width", [](CallInfo& ci) -> Value {
         const TextArg s(ci.arg(0));
         const bool wide = ci.arg(1).toBool(), escapes = ci.arg(2).toBool();
-        return Value(std::int32_t(s.bytes.data() ? textWidth(s.bytes, wide, escapes) : textWidth(s.units, wide, escapes)));
+        const int width = s.bytes.data() ? textWidth(s.bytes, wide, escapes) : textWidth(s.units, wide, escapes);
+        return width < 0 ? Value::undefined() : Value(std::int32_t(width));
     }, 3);
     def(ctx, text, "setWidths", [](CallInfo& ci) -> Value {
         std::vector<Value> lists(16);
@@ -3058,7 +3198,18 @@ void installTextNatives(Runtime& rt, Value& native)
     }, 5);
     // indexOfBytes(view, needle, from, last) -> the first place at or after `from` where `needle` (a byte, or a view
     // that is not empty) is in `view`, or with `last` the last place at or before `from`; -1 when there is none.
-    def(ctx, text, "indexOfBytes", [](CallInfo& ci) -> Value {
+    // The quick way takes a byte.
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        std::uint8_t* data;
+        std::size_t size;
+        double what, from;
+        if (!call.bytes(0, data, size) || !call.number(1, what) || !call.number(2, from) || !(from >= 0 && from < double(size)))
+            return 0;
+        const std::string_view hay(reinterpret_cast<const char*>(data), size);
+        const char one = char(std::uint8_t(int(what)));
+        const std::size_t at = call.isTrue(3) ? findLast(hay, {&one, 1}, std::size_t(from)) : hay.find(one, std::size_t(from));
+        return call.number(at == std::string_view::npos ? -1.0 : double(at));
+    }>(ctx, text, "indexOfBytes", [](CallInfo& ci) -> Value {
         const Value::Bytes whole = ci.arg(0).bytes();
         const std::string_view hay(reinterpret_cast<const char*>(whole.data), whole.size);
         const Value what = ci.arg(1);
@@ -3082,6 +3233,29 @@ void installTextNatives(Runtime& rt, Value& native)
         }
         return at == std::string_view::npos ? Value(std::int32_t(-1)) : at <= 0x7FFFFFFFu ? Value(std::int32_t(at)) : Value(double(at));
     }, 4);
+    // isToken(text) -> whether it is a name of a header field: an HTTP token of one character or more
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        const char16_t* units;
+        const char* bytes;
+        std::size_t size;
+        if (!call.text(0, units, bytes, size))
+            return 0;
+        return call.boolean(bytes ? isToken(bytes, size) : isToken(units, size));
+    }>(ctx, text, "isToken", [](CallInfo& ci) -> Value {
+        const TextArg s(ci.arg(0));
+        return Value(s.bytes.data() ? isToken(s.bytes.data(), s.size()) : isToken(s.units.data(), s.size()));
+    }, 1);
+    // ipKind(text) -> 4 or 6 for the text of an IP address of that version, with a zone or without, else 0
+    defQuick<[](const script::Context::QuickCall& call) -> std::uint64_t {
+        const QuickAscii s(call, 0);
+        return s.ok ? call.number(ipKind(s.view)) : 0;
+    }>(ctx, text, "ipKind", [](CallInfo& ci) -> Value {
+        const TextArg s(ci.arg(0));
+        std::string narrow(s.bytes);
+        for (const char16_t c : s.units)
+            narrow += c < 0x80 ? char(c) : char(0x80);
+        return Value(std::int32_t(ipKind(narrow)));
+    }, 1);
     // decodeHex(string): pairs of hex digits up to the first that is not one (Node's rule).
     def(ctx, text, "decodeHex", [&ctx](CallInfo& ci) -> Value {
         const TextArg in(ci.arg(0));

@@ -860,7 +860,7 @@ function get(input, options, cb) {
 }
 
 function validateHeaderName(name) {
-    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+    if (typeof name !== 'string' || !native.text.isToken(name)) {
         const e = new TypeError(`Header name must be a valid HTTP token ["${name}"]`);
         e.code = 'ERR_INVALID_HTTP_TOKEN';
         throw e;

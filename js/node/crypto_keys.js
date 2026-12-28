@@ -183,8 +183,11 @@ class PublicKeyObject extends AsymmetricKeyObject {
         return require('web/subtle').importAny('spki', pk.export(dataOf(this), 0), algorithm, extractable, keyUsages);
     }
 }
+let publicOf;  // (PrivateKeyObject) => its native public key, made once
 class PrivateKeyObject extends AsymmetricKeyObject {
+    #public;
     constructor(handle) { super('private', handle); }
+    static { publicOf = (k) => k.#public ??= pk.publicOf(dataOf(k)); }
     export(options) { return encode(dataOf(this), true, options); }
     toCryptoKey(algorithm, extractable, keyUsages) {
         return require('web/subtle').importAny('pkcs8', pk.export(dataOf(this), 4), algorithm, extractable, keyUsages);
@@ -304,6 +307,7 @@ function createPublicKey(key) {
     const source = key !== null && typeof key === 'object' && !view(key) && key.key instanceof KeyObject ? key.key : key;
     if (source instanceof KeyObject && source.type !== 'private')
         throw makeError(TypeError, 'ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE', `Invalid key object type ${source.type}, expected private.`);
+    if (source instanceof PrivateKeyObject) return new PublicKeyObject({ token: kToken, data: publicOf(source) });
     return wrap('public', pk.publicOf(nativeKey(key, false)));
 }
 

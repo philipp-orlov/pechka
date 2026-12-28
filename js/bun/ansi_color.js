@@ -315,7 +315,6 @@ function codePoint(s, i, n) {
 
 /// Columns the text takes in a terminal; escape sequences take none. (The native has the rules of `Cluster` too.)
 function textWidth(s, wide, countEscapes) {
-    if (kAsciiRe.test(s)) return s.length;
     const width = native.text.width(s, wide, countEscapes);
     if (width !== undefined) return width;
     loadWidths();

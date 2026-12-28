@@ -13,62 +13,6 @@ function assertPath(p, name = 'path') {
 function isPosixSeparator(code) { return code === 47; }
 function isWindowsSeparator(code) { return code === 47 || code === 92; }
 
-/// `path` without its "." and ".." (and with ".." kept above the root when `allowAboveRoot`), its separators `separator`.
-function normalizeString(path, allowAboveRoot, separator = '/', isSeparator = isPosixSeparator) {
-    let res = '';
-    let lastSegmentLength = 0;
-    let lastSlash = -1;
-    let dots = 0;
-    let code = 0;
-    for (let i = 0; i <= path.length; ++i) {
-        if (i < path.length) code = path.charCodeAt(i);
-        else if (isSeparator(code)) break;
-        else code = 47;
-        if (isSeparator(code)) {
-            if (lastSlash === i - 1 || dots === 1) {
-                // nothing: an empty segment or "."
-            } else if (dots === 2) {
-                if (res.length < 2 || lastSegmentLength !== 2 || res.charCodeAt(res.length - 1) !== 46 || res.charCodeAt(res.length - 2) !== 46) {
-                    if (res.length > 2) {
-                        const lastSlashIndex = res.lastIndexOf(separator);
-                        if (lastSlashIndex === -1) {
-                            res = '';
-                            lastSegmentLength = 0;
-                        } else {
-                            res = res.slice(0, lastSlashIndex);
-                            lastSegmentLength = res.length - 1 - res.lastIndexOf(separator);
-                        }
-                        lastSlash = i;
-                        dots = 0;
-                        continue;
-                    } else if (res.length !== 0) {
-                        res = '';
-                        lastSegmentLength = 0;
-                        lastSlash = i;
-                        dots = 0;
-                        continue;
-                    }
-                }
-                if (allowAboveRoot) {
-                    res += res.length > 0 ? `${separator}..` : '..';
-                    lastSegmentLength = 2;
-                }
-            } else {
-                if (res.length > 0) res += separator + path.slice(lastSlash + 1, i);
-                else res = path.slice(lastSlash + 1, i);
-                lastSegmentLength = i - lastSlash - 1;
-            }
-            lastSlash = i;
-            dots = 0;
-        } else if (code === 46 && dots !== -1) {
-            ++dots;
-        } else {
-            dots = -1;
-        }
-    }
-    return res;
-}
-
 /// The current directory as path.posix sees it: on Windows with "/" and without the drive, as Node has it.
 function posixCwd() {
     if (process.platform !== 'win32') return process.cwd();
@@ -332,7 +276,7 @@ const win32 = {
                 if (isAbsolute && resolvedDevice.length > 0) break;
             }
         }
-        resolvedTail = normalizeString(resolvedTail, !resolvedAbsolute, '\\', isWindowsSeparator);
+        resolvedTail = native.text.windowsTail(resolvedTail, 0, !resolvedAbsolute);
         return resolvedAbsolute ? `${resolvedDevice}\\${resolvedTail}` : `${resolvedDevice}${resolvedTail}` || '.';
     },
     normalize(path) {
@@ -349,7 +293,7 @@ const win32 = {
             device = path.slice(0, colon + 1);  // "CON:", "COM1:": a device of its own
             rootEnd = colon + 1;
         }
-        let tail = rootEnd < len ? normalizeString(path.slice(rootEnd), !isAbsolute, '\\', isWindowsSeparator) : '';
+        let tail = rootEnd < len ? native.text.windowsTail(path, rootEnd, !isAbsolute) : '';
         if (tail.length === 0 && !isAbsolute) tail = '.';
         if (tail.length > 0 && isWindowsSeparator(path.charCodeAt(len - 1))) tail += '\\';
         if (!isAbsolute && device === '' && path.includes(':')) {
