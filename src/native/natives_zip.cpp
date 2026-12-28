@@ -480,22 +480,52 @@ mode_t maskOfNewFiles()
 }
 #endif
 
+/// A .tgz as it is unpacked, some of it at a time, or the bytes of a .tar.
+class TarballSource final : public tar::ByteSource
+{
+public:
+    explicit TarballSource(std::string_view bytes) : packed_(bytes), gzip_(bytes.starts_with("\x1f\x8b"))
+    {
+        if (!gzip_)
+            made_ = bytes;
+    }
+    std::size_t read(void* to, std::size_t size) override
+    {
+        while (made_.empty() && gzip_) {
+            const std::string_view some = packed_.substr(0, 16 * 1024);
+            packed_.remove_prefix(some.size());
+            room_.clear();
+            const zip::Status s = stream_.write(some, packed_.empty(), room_);
+            if (s == zip::Status::Error)
+                throw std::runtime_error(std::string("bad gzip data: ") + stream_.message());
+            made_ = room_;
+            if (packed_.empty())
+                gzip_ = false;
+        }
+        const std::size_t n = std::min(size, made_.size());
+        std::memcpy(to, made_.data(), n);
+        made_.remove_prefix(n);
+        return n;
+    }
+
+private:
+    std::string_view packed_, made_;  ///< what is not read yet, before and after
+    bool gzip_;
+    std::string room_;
+    InflateStream stream_{zip::Format::Gzip, 0, true};
+};
+
 }  // namespace
 
 std::string extractTarball(std::string_view bytes, const std::string& dir)
 {
-    std::string inflated;
-    std::string_view tarBytes = bytes;
-    if (bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0x1f && static_cast<unsigned char>(bytes[1]) == 0x8b) {
-        const char* message = "";
-        if (zip::inflate(zip::Format::Gzip, bytes, inflated, {}, &message) != zip::Status::Ok)
-            return std::string("bad gzip data: ") + message;
-        tarBytes = inflated;
-    }
     std::set<std::string> made;
     makeDirs(dir, made);
+    std::vector<char> room(64 * 1024);
     try {
-        tar::MemoryReader reader(base::Slice(tarBytes.data(), tarBytes.size()));
+        auto from = std::make_unique<TarballSource>(bytes);
+        TarballSource& source = *from;
+        tar::Reader reader(std::move(from));
         tar::Entry e;
         while (reader.next(e)) {
             const std::string rel = safeRelative(e.name, 1);
@@ -510,8 +540,9 @@ std::string extractTarball(std::string_view bytes, const std::string& dir)
                 continue;  // links and devices: npm does not install them either
             const std::size_t slash = path.rfind('/');
             makeDirs(path.substr(0, slash), made);
-            const base::Slice data = reader.payload(e);
 #if defined(_WIN32)
+            std::string data(e.size, '\0');
+            reader.read(data.data(), data.size());
             if (const int err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), (e.mode | 0644) & 0777))
                 return "cannot write " + path + ": " + sys::fs::errorText(err);
             continue;
@@ -520,23 +551,29 @@ std::string extractTarball(std::string_view bytes, const std::string& dir)
             const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
             if (fd < 0)
                 return "cannot write " + path + ": " + std::strerror(errno);
-            const char* p = reinterpret_cast<const char*>(data.data());
-            std::size_t left = data.size();
-            while (left > 0) {
-                const ssize_t n = ::write(fd, p, left);
-                if (n < 0) {
-                    if (errno == EINTR)
-                        continue;
-                    ::close(fd);
-                    return "cannot write " + path + ": " + std::strerror(errno);
+            const struct Close
+            {
+                int fd;
+                ~Close() { ::close(fd); }
+            } close{fd};
+            while (std::size_t left = reader.read(room.data(), room.size())) {
+                for (const char* p = room.data(); left > 0;) {
+                    const ssize_t n = ::write(fd, p, left);
+                    if (n < 0) {
+                        if (errno == EINTR)
+                            continue;
+                        return "cannot write " + path + ": " + std::strerror(errno);
+                    }
+                    p += n;
+                    left -= std::size_t(n);
                 }
-                p += n;
-                left -= std::size_t(n);
             }
             if (mode & maskOfNewFiles())
                 ::fchmod(fd, mode);
-            ::close(fd);
 #endif
+        }
+        // (What follows the archive is read too: a file that is cut or damaged there is not whole.)
+        while (source.read(room.data(), room.size())) {
         }
     } catch (const std::exception& ex) {
         return ex.what();
