@@ -90,7 +90,7 @@ struct Effort
 {
     bool sparse;    ///< fewer anchors
     unsigned many;  ///< the bytes that the first table goes by
-    /// Where the second table looks, which goes by 4 bytes: nowhere, but after a block that packed poorly; at the anchors; and at all
+    /// Where the second table looks, which goes by 4 bytes: nowhere, but after data with few matches; at the anchors; and at all
     /// places too that no match of the first one has; at all places, as the first one, which then goes by 12 bytes.
     enum { Nowhere, Anchors, Gaps, All } fours;
 };
@@ -113,15 +113,17 @@ public:
     /// and `kBack` after the part when it is `padded`. `last`: what is after it cannot be read.
     /// The place of its first byte.
     U32 enter(const Byte* data, std::size_t size, std::size_t window, bool padded, bool last, const Effort& effort) noexcept;
-    /// Adds the sequences of the data from `at` to `to`, a chunk or less; no match goes further than `bound`. `second`: with the
-    /// second table, also when the effort has none.
-    void find(U32 at, U32 to, U32 bound, bool second, Found& found) noexcept;
+    /// Adds the sequences of the data from `at` to `to`, a chunk or less; no match goes further than `bound`.
+    void find(U32 at, U32 to, U32 bound, Found& found) noexcept;
 
     const Byte* data = nullptr;  ///< with a place added: its byte
     U32 done = 0;                ///< what the sequences reach
+    /// What a literal takes, in quarters of a bit: the coder says it after some data.
+    U32 literalCost = 23;
 
 private:
     template <int Width, bool Bytes = false> std::size_t anchors(U32 begin, U32 end) noexcept;
+    std::size_t anchors(U32 begin, U32 end) noexcept { return effort_.sparse ? anchors<2>(begin, end) : anchors<1>(begin, end); }
     template <bool Second> void look(std::size_t n) noexcept;
     template <bool Second> std::size_t candidates(std::size_t n) noexcept;
     std::size_t gaps(std::size_t n, U32 at, U32 end) noexcept;
@@ -129,13 +131,17 @@ private:
     void lookFours(std::size_t n) noexcept;
     std::size_t candidatesOfFours(std::size_t n, std::size_t set) noexcept;
     std::size_t merge(std::size_t n, std::size_t m) noexcept;
+    bool inRows(std::size_t n) noexcept;
+    bool follow(U32 at, U32 to, U32 bound, Found& found) noexcept;
+    U32 costOf(const Found& from, const Found& to) const noexcept;
     std::size_t runs(U32 at, U32 to, U32 bound) noexcept;
     void proceed(U32 bound, Found& found) noexcept;
-    void search(U32 at, U32 to, U32 bound, bool second, Found& found) noexcept;
+    void search(U32 at, U32 to, U32 bound, Found& found, std::size_t n = 0) noexcept;
     std::size_t compare(std::size_t first, std::size_t n, U32 end) noexcept;
     std::size_t further(std::size_t n) noexcept;
     void choose(std::size_t n, Found& found) noexcept;
 
+    static constexpr U32 kSequence = 30;  // in quarters of a bit, about: a sequence with a distance of 1
     static constexpr unsigned kTableBits = Window > 32768 ? 16 : 15;  // the most of their sizes
     // The tables: the last place with a hash. The places go on from one part to the next, so that what is there of another one is too
     // far away; from time to time the tables are cleared.
@@ -152,6 +158,11 @@ private:
     Effort effort_{};
     unsigned bits_ = 0;  ///< the tables' size
     U32 last_ = 0;       ///< the distance of the last match
+    U32 lastButOne_ = 0;    ///< the one before that
+    bool rows_ = false;  ///< many matches of the data before had the same distance
+    int wait_ = 0, waited_ = 0;  ///< for so many chunks that look like rows `follow` is not tried, as it was no better before
+    bool lean_ = false;  ///< there were few matches in the data before
+    bool without_ = false;  ///< see `anchors`
     bool poor_ = false;  ///< there were next to no matches in the data before
     // A round.
     struct Four
@@ -172,7 +183,7 @@ private:
 
 /// The anchors: the places where the difference of a byte and the next one is less than at the `Width` places before and not more
 /// than at those after. (`Bytes`: that of the bytes themselves.) The same text has the same anchors, wherever it is, and no two of
-/// them are neighbors.
+/// them are neighbors. `without_`: 64 bytes had none, as in a run of 128 bytes that are the same.
 template <U32 Window> template <int Width, bool Bytes> std::size_t Matches<Window>::anchors(U32 begin, U32 end) noexcept
 {
     static constexpr Byte kBits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
@@ -185,6 +196,7 @@ template <U32 Window> template <int Width, bool Bytes> std::size_t Matches<Windo
     // The least of a value and the ones after it, `Width` in all.
     const auto least = [](int8x16_t v, int8x16_t next) { return Width == 1 ? v : vminq_s8(v, vextq_s8(v, next, 1)); };
     U32* to = anchor_;
+    unsigned without = 0;
     int8x16_t now = value(begin), before = least(value(begin - 16), now);
     for (U32 at = begin; at < end;) {
         const uint32x4_t base = vdupq_n_u32(at);
@@ -197,7 +209,9 @@ template <U32 Window> template <int Width, bool Bytes> std::size_t Matches<Windo
         }
         const uint8x16_t sum = vpaddq_u8(vpaddq_u8(some[0], some[1]), vpaddq_u8(some[2], some[3]));
         const uint8x8_t masks = vget_low_u8(vpaddq_u8(sum, sum));
-        const U64 mask = vget_lane_u64(vreinterpret_u64_u8(masks), 0), ends = vget_lane_u64(vreinterpret_u64_u8(vcnt_u8(masks)), 0) * 0x0101010101010101u;
+        const U64 mask = vget_lane_u64(vreinterpret_u64_u8(masks), 0);
+        without += mask == 0;
+        const U64 ends = vget_lane_u64(vreinterpret_u64_u8(vcnt_u8(masks)), 0) * 0x0101010101010101u;
         uint32x4_t from = base;
         for (unsigned k = 0; k < 8; ++k, from = vaddq_u32(from, eight)) {
             const uint16x4_t places = vld1_u16(kPlacesOf[mask >> 8 * k & 255].data());
@@ -207,6 +221,7 @@ template <U32 Window> template <int Width, bool Bytes> std::size_t Matches<Windo
     }
     while (to != anchor_ && to[-1] >= end)
         --to;
+    without_ = without != 0;
     if (std::size_t(to - anchor_) < (end - begin) / 64) [[unlikely]] {
         // (Where all these differences are the same there is none.)
         if constexpr (!Bytes)
@@ -513,6 +528,97 @@ template <U32 Window> std::size_t Matches<Window>::further(std::size_t n) noexce
     return c;
 }
 
+/// Whether many of the `n` matches have the same distance, as in data with rows.
+template <U32 Window> bool Matches<Window>::inRows(std::size_t n) noexcept
+{
+    constexpr std::size_t kSome = 32, kVotes = 4;
+    if (n < 8)
+        return false;
+    U32 some[kSome];
+    for (std::size_t i = 0; i < kSome; ++i)
+        some[i] = set_.away[i * n / kSome];
+    U32 most = 0;
+    for (const U32 one : some) {
+        uint32x4_t c = vdupq_n_u32(0);
+        for (std::size_t i = 0; i < kSome; i += 4)
+            c = vsubq_u32(c, vceqq_u32(vld1q_u32(some + i), vdupq_n_u32(one)));
+        most = std::max(most, vaddvq_u32(c));
+    }
+    return most >= kVotes;
+}
+
+/// The search for data with rows, one place after another: at each it tries the last distance, which mostly goes on behind a byte that
+/// is not the same, and then the first table. Whether the next data is to be searched so too.
+template <U32 Window> bool Matches<Window>::follow(U32 at, U32 to, U32 bound, Found& found) noexcept
+{
+    const unsigned right = 64 - bits_ - (32 - kPlaceBits);
+    const U64 many = 0x9E3779B185EBCA87u << (64 - 8 * effort_.many);
+    U32* const table = tables_.get();
+    const Byte* const data = this->data;
+    const auto enter = [&](U32 p) {
+        const U32 h = U32(load<U64>(data + p) * many >> right), entry = h << kPlaceBits | p;
+        return entry - std::exchange(table[h >> (32 - kPlaceBits)], entry);
+    };
+    U32 p = std::max({at, done, begin_ + 1}), last = last_, before = lastButOne_, again = 0, all = 0;
+    if (last - 1 >= p - begin_)
+        last = 1;
+    if (before - 1 >= p - begin_)
+        before = 1;
+    const auto put = [&](U32 from, U32 end, U32 away) {
+        while (end + 16 <= bound) {
+            const uint8x16_t same = vceqq_u8(vld1q_u8(data + end), vld1q_u8(data + end - away));
+            const U64 x = ~vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(same), 4)), 0);
+            end += x ? unsigned(std::countr_zero(x)) / 4 : 16;
+            if (x)
+                break;
+        }
+        end = std::min(end, bound);
+        const U32 run = from - done;
+        vst1q_u8(found.literal, vld1q_u8(data + done));
+        if (run > 16)
+            std::memcpy(found.literal + 16, data + done + 16, run - 16);
+        found.literal += run;
+        *found.run++ = run;
+        *found.length++ = end - from;
+        *found.distance++ = away;
+        done = p = end;
+        ++all;
+    };
+    while (p < to) {
+        U32 from = p + 1, away = last;
+        if (load<U32>(data + p + 1) == load<U32>(data + p + 1 - last)) {
+            enter(p);
+            ++again;
+        } else {
+            away = enter(p);
+            if (away - 1 >= std::min(Window, p - begin_) || load<U32>(data + p) != load<U32>(data + p - away)) {
+                p += 1 + ((p - done) >> 6);
+                continue;
+            }
+            from = p;
+            while (from > done && from - away > begin_ && data[from - 1] == data[from - 1 - away])
+                --from;
+        }
+        if (from + 4 > bound)
+            break;
+        put(from, (from > p ? from : p) + 4, away);
+        if (away != last)
+            before = std::exchange(last, away);
+        if (p < to)
+            enter(p - 2);
+        while (p < to && p + 4 <= bound && load<U32>(data + p) == load<U32>(data + p - before)) {
+            enter(p);
+            std::swap(last, before);
+            put(p, p + 4, last);
+            ++again;
+        }
+    }
+    last_ = last;
+    lastButOne_ = before;
+    // (In a deflate stream the last distance again saves less.)
+    return again >= all / (Window > 32768 ? 6 : 2);
+}
+
 /// Runs of one byte from `at` on, that go on to `bound` at most: those of 128 bytes or more, as short ones have a table's match. How many there are.
 template <U32 Window> std::size_t Matches<Window>::runs(U32 at, U32 to, U32 bound) noexcept
 {
@@ -543,8 +649,6 @@ template <U32 Window> std::size_t Matches<Window>::runs(U32 at, U32 to, U32 boun
 /// sequence takes, and has only the bytes that no other one has.
 template <U32 Window> void Matches<Window>::choose(std::size_t n, Found& found) noexcept
 {
-    // In quarters of a bit, about: a literal, and a sequence with a distance of 1.
-    constexpr U32 kLiteral = 23, kSequence = 30;
     if (n == 0)
         return;
     const uint32x4_t begin = vdupq_n_u32(done);
@@ -552,7 +656,7 @@ template <U32 Window> void Matches<Window>::choose(std::size_t n, Found& found) 
     for (std::size_t i = 0; i < n; i += 4) {
         const uint32x4_t from = vmaxq_u32(vld1q_u32(set_.from + i), begin), to = vld1q_u32(set_.to + i);
         const uint32x4_t cost = vsubq_u32(fixed, vshlq_n_u32(vclzq_u32(vld1q_u32(set_.away + i)), 2));
-        const uint32x4_t first = vmulq_n_u32(from, kLiteral), end = vmulq_n_u32(to, kLiteral);
+        const uint32x4_t first = vmulq_n_u32(from, literalCost), end = vmulq_n_u32(to, literalCost);
         vst1q_u32(set_.from + i, from);
         vst1q_s32(first_ + i, vreinterpretq_s32_u32(first));
         vst1q_s32(end_ + i, vreinterpretq_s32_u32(end));
@@ -577,7 +681,7 @@ template <U32 Window> void Matches<Window>::choose(std::size_t n, Found& found) 
         }
     };
     constexpr U32 kNone = ~0u;
-    const Last none{0, -int(done * kLiteral), kNone};
+    const Last none{0, -int(done * literalCost), kNone};
     Last one = none, two = none, three = none, best = none;
     const int *const firsts = own(first_), *const ends = own(end_), *const saves = own(saves_);
     U32* const befores = own(before_);
@@ -638,7 +742,11 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
 {
     effort_ = effort;
     poor_ = false;
-    last_ = 0;
+    lean_ = false;
+    last_ = lastButOne_ = 0;
+    literalCost = 23;
+    rows_ = false;
+    wait_ = waited_ = 0;
     // (Small data has few places: the less of a table it uses, the less of it has to come to the processor.)
     bits_ = std::min(kTableBits, log2Of(U32(size)) + 1);
     if (next_ + kFront + window + size > std::size_t(1) << kPlaceBits) {
@@ -654,32 +762,43 @@ template <U32 Window> U32 Matches<Window>::enter(const Byte* bytes, std::size_t 
     stop_ = padded ? end - U32(std::min<std::size_t>(size, 7)) : last ? end - std::min<U32>(U32(size), kBack) : end;
     bound_ = padded || !last ? end : end - 16;
     const U32 known = std::min(begin, padded || !last ? end : end - std::min(end, kBack));
-    for (U32 at = begin_; at < known; at += kChunk) {
+    U32 at = begin_;
+    if constexpr (constexpr U32 kNear = 256 * 1024, kStep = 128; Window > kNear) {
+        // (Of what is further away the first table gets a few places: a long repeat is found by them.)
+        const unsigned right = 64 - bits_ - (32 - kPlaceBits);
+        const U64 many = 0x9E3779B185EBCA87u << (64 - 8 * effort_.many);
+        U32* const table = own(tables_.get());
+        for (; at + kNear < begin; at += kStep) {
+            const U32 h = U32(load<U64>(this->data + at) * many >> right);
+            table[h >> (32 - kPlaceBits)] = h << kPlaceBits | at;
+        }
+    }
+    for (; at < known; at += kChunk) {
         const U32 to = std::min(at + kChunk, known);
         if (effort_.fours == Effort::All) {
             all(at, to, true);
         } else {
-            const std::size_t places = effort_.sparse ? anchors<2>(at, to) : anchors<1>(at, to);
-            effort_.fours ? look<true>(places) : look<false>(places);
+            const std::size_t n = anchors(at, to);
+            effort_.fours ? look<true>(n) : look<false>(n);
         }
     }
     return begin;
 }
 
-/// `find` for data with no run.
-template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, bool second, Found& found) noexcept
+/// `find` for data with no run. `n`: how many anchors it has, when they are made.
+template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, Found& found, std::size_t n) noexcept
 {
-    std::size_t n;
     if (effort_.fours == Effort::All) {
         // (What a match has already goes into the tables only.)
         const U32 from = std::clamp(done, at, to);
         all(at, from, true);
         n = all(from, to, false);
     } else {
-        second |= effort_.fours != Effort::Nowhere;
-        const std::size_t places = effort_.sparse ? anchors<2>(at, to) : anchors<1>(at, to);
-        second ? look<true>(places) : look<false>(places);
-        n = second ? candidates<true>(places) : candidates<false>(places);
+        const bool second = lean_ || effort_.fours != Effort::Nowhere;
+        if (n == 0)
+            n = anchors(at, to);
+        second ? look<true>(n) : look<false>(n);
+        n = second ? candidates<true>(n) : candidates<false>(n);
     }
     n = further(compare(0, n, bound));
     if (effort_.fours == Effort::Gaps) {
@@ -690,7 +809,46 @@ template <U32 Window> void Matches<Window>::search(U32 at, U32 to, U32 bound, bo
             n = further(merge(n, m));
         }
     }
+    if (effort_.fours >= Effort::Gaps || !inRows(n) || wait_-- > 0)
+        return choose(n, found);
+    // The better one of both. (The second one goes into arrays that are free now: a block's literals fit.)
+    static_assert(sizeof merged_ >= 144 * 1024 + 16);
+    const U32 from = done;
+    const Found start = found, other{chosen_, before_, rank_, reinterpret_cast<Byte*>(merged_)};
     choose(n, found);
+    const U32 end = done, last = last_, cost = costOf(start, found);
+    Found second = other;
+    done = from;
+    const bool rows = follow(at, to, bound, second);
+    if (costOf(other, second) + literalCost * end >= cost + literalCost * done) {
+        done = end;
+        last_ = last;
+        wait_ = waited_ = 2 * waited_ + 1;
+        return;
+    }
+    // (A deflate stream gains less by it: with the second table both are made of each chunk.)
+    rows_ = rows && (Window > 32768 || effort_.fours == Effort::Nowhere);
+    wait_ = waited_ = 0;
+    const std::size_t count = std::size_t(second.run - other.run), literals = std::size_t(second.literal - other.literal);
+    std::memcpy(start.run, other.run, count * sizeof(U32));
+    std::memcpy(start.length, other.length, count * sizeof(U32));
+    std::memcpy(start.distance, other.distance, count * sizeof(U32));
+    std::memcpy(start.literal, other.literal, literals);
+    found = {start.run + count, start.length + count, start.distance + count, start.literal + literals};
+}
+
+/// What sequences take, about, in the unit of `literalCost`.
+template <U32 Window> U32 Matches<Window>::costOf(const Found& from, const Found& to) const noexcept
+{
+    U32 cost = literalCost * U32(to.literal - from.literal), last = 0, before = 0;
+    for (const U32* d = from.distance; d != to.distance; ++d) {
+        // (A deflate stream has no sign for the last distance, but its code gets short then.)
+        const U32 far = 4 * log2Of(*d), again = Window > 32768 ? far : std::min(far, U32(6));
+        cost += kSequence + far - (*d == last || *d == before ? again : 0);
+        if (*d != last)
+            before = std::exchange(last, *d);
+    }
+    return cost;
 }
 
 /// The match that ended at `done`, where no one could go further, goes on: of a long one there is a part in each call for `bound`.
@@ -711,7 +869,7 @@ template <U32 Window> void Matches<Window>::proceed(U32 bound, Found& found) noe
     done = end;
 }
 
-template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, bool second, Found& found) noexcept
+template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, Found& found) noexcept
 {
     at = std::max(at, begin_);
     to = std::min(to, stop_);
@@ -720,14 +878,24 @@ template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, bool
         proceed(bound, found);
     if (at >= to || done >= to)
         return;  // (the tables do not get what a match has with all of the chunk)
-    const std::size_t n = runs(at, to, bound);
+    if (rows_) {
+        rows_ = follow(at, to, bound, found);
+        return;
+    }
+    std::size_t some = 0, n = 0;
+    if (!poor_ && effort_.fours != Effort::All)
+        some = anchors(at, to);
+    if (some == 0 || without_) {
+        n = runs(at, to, bound);
+        some = n ? 0 : some;
+    }
     const U32 size = to - at, before = done;
     const Byte* const literal = found.literal;
     const auto matched = [&] { return done - before - U32(found.literal - literal); };
     if (constexpr U32 kSome = 1024; poor_ && n == 0 && size > kSome) {
         // After data with next to no matches the first part shows whether that goes on. (When the same data comes again, one of these
         // parts finds that before long, and the match goes on from there.)
-        search(at, at + kSome, bound, second, found);
+        search(at, at + kSome, bound, found);
         if (matched() < kSome / 32)
             return;
         at += kSome;
@@ -736,7 +904,7 @@ template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, bool
     for (std::size_t r = 0; r < n; ++r) {
         const U32 from = runFrom_[r], end = runTo_[r];
         if (at < from)
-            search(at, std::min(from + 4, to), bound, second, found);
+            search(at, std::min(from + 4, to), bound, found);
         at = end - 16;
         if (done + 3 > end)
             continue;
@@ -750,8 +918,9 @@ template <U32 Window> void Matches<Window>::find(U32 at, U32 to, U32 bound, bool
         last_ = 1;
     }
     if (at < to)
-        search(at, to, bound, second, found);
+        search(at, to, bound, found, some);
     poor_ = matched() < size / 32;
+    lean_ = matched() < size / 32 * 27;
 }
 
 }  // namespace pechka::lz

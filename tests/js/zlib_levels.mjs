@@ -41,6 +41,7 @@ for (const [name, data] of Object.entries(inputs)) {
     if (!zlib.inflateRawSync(await stream(data, { level }, 40_000)).equals(data)) wrong.push('stream ' + level);
   }
   console.log(name, wrong.join() || 'whole');
+  // (Levels 7 to 9 do the same work in pechka, so that they make the same; of such words level 6 can make a little less than they do.)
   if (name === 'text' || name === 'long') console.log(sizes[9] <= sizes[7], sizes[7] < sizes[1]);
 }
 for (let level = 1; level <= 9; ++level) {

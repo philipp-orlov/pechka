@@ -187,11 +187,11 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
 }
 
 /// Data as one zstd frame at a level that packs fast, by the encoder of our own; much of it in parts, on other threads too, each of
-/// which goes by the 256 KB before it. False: `out` has nothing.
+/// which goes by the 2 MB before it. False: `out` has nothing.
 bool zstdUsual(std::string_view data, int level, std::string& out, unsigned threads)
 {
     // (Even parts, whose number depends on the size only: the output is the same on every machine.)
-    constexpr std::size_t kLeastPart = 512 * 1024, kMostPart = 2048 * 1024, kBefore = 256 * 1024;
+    constexpr std::size_t kLeastPart = 512 * 1024, kMostPart = 2048 * 1024, kBefore = 2048 * 1024;
     static_assert(2 * kMostPart <= kZstdMostPart);
     const std::size_t size = data.size();
     if (!kHasZstdEncoder || size < kZstdLeast || level < 1 || level > 5)

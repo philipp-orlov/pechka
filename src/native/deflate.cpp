@@ -538,6 +538,11 @@ bool isRun(const std::uint8_t* p, U32 size) noexcept
 /// Makes the sequences of the data from `at` to `end`, a chunk or less; the last match may go on to `bound`.
 void Deflater::group(U32 at, U32 end, U32 bound) noexcept
 {
+    if (groupCount) {
+        const auto [size, n] = groups[groupCount - 1].counts.literals();
+        if (n >= 256)
+            matches.literalCost = std::clamp(U32(4 * size / n), 8u, 32u);
+    }
     Group& g = groups[groupCount++];
     Counts& counts = g.counts;
     std::memset(&counts.lit, 0, sizeof counts.lit);
@@ -546,7 +551,7 @@ void Deflater::group(U32 at, U32 end, U32 bound) noexcept
     g.literals = lits;
     const U32 begin = matches.done;
     Found found{run, length, distance, lits};
-    matches.find(at, end, bound, false, found);
+    matches.find(at, end, bound, found);
     const std::size_t n = std::size_t(found.run - run);
     Sequence* s = to;
     at = begin;

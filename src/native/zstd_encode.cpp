@@ -397,7 +397,7 @@ Byte* writePlain(Byte* out, const Byte* p, std::size_t n, unsigned type) noexcep
     return out + size + (type == 1 ? 1 : n);
 }
 
-Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n) noexcept
+Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n, U32& cost) noexcept
 {
     if (n < 16)
         return writePlain(out, p, n, 0);
@@ -410,24 +410,23 @@ Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n) noexcept
         if (*std::max_element(some, some + 256) <= 36)
             return writePlain(out, p, n, 0);
     }
-    // (A quarter of a block's literals fits 16 bits.)
-    std::uint16_t h[4][256];
+    // (Not of 16 bits: a counter that was just written comes back later then.)
+    U32 h[2][256];
     std::memset(h, 0, sizeof h);
     std::size_t i = 0;
     for (; i + 8 <= n; i += 8) {
         const U64 v = load<U64>(p + i);
         for (unsigned k = 0; k < 8; ++k)
-            ++h[k & 3][v >> 8 * k & 255];
+            ++h[k & 1][v >> 8 * k & 255];
     }
     for (; i < n; ++i)
-        ++h[i & 3][p[i]];
+        ++h[0][p[i]];
     alignas(16) U32 counts[256];
     uint32x4_t top = vdupq_n_u32(0);
     unsigned last = 0;
     for (unsigned s = 0; s < 256; s += 8) {
-        const uint16x8_t a = vld1q_u16(h[0] + s), b = vld1q_u16(h[1] + s), c = vld1q_u16(h[2] + s), d = vld1q_u16(h[3] + s);
-        const uint32x4_t low = vaddq_u32(vaddl_u16(vget_low_u16(a), vget_low_u16(b)), vaddl_u16(vget_low_u16(c), vget_low_u16(d)));
-        const uint32x4_t high = vaddq_u32(vaddl_high_u16(a, b), vaddl_high_u16(c, d));
+        const uint32x4_t low = vaddq_u32(vld1q_u32(h[0] + s), vld1q_u32(h[1] + s));
+        const uint32x4_t high = vaddq_u32(vld1q_u32(h[0] + s + 4), vld1q_u32(h[1] + s + 4));
         vst1q_u32(counts + s, low);
         vst1q_u32(counts + s + 4, high);
         top = vmaxq_u32(top, vmaxq_u32(low, high));
@@ -462,6 +461,7 @@ Byte* writeLiterals(Byte* out, const Byte* p, std::size_t n) noexcept
         code[s] = next[l]++ << 8 | l;
         bits += U64(counts[s]) * l;
     }
+    cost = std::clamp(U32(4 * bits / n), 8u, 32u);
     const bool one = n < 256;  // stream, not four
     const unsigned head = n < 1024 ? 3 : n < 16384 ? 4 : 5;
     const std::size_t tree = writeWeights(out + head, weight, last, length);
@@ -512,13 +512,14 @@ private:
 
     Matches<kWindow> matches_;
     Table usual_[3];
-    bool sparse_ = false;
-    bool poor_ = false;  ///< the last block packed poorly
     // The block: its sequences and literals.
     std::size_t count_ = 0;
     Byte* literalEnd_ = nullptr;
     U32 run_[kBlock / 3 + 64], length_[kBlock / 3 + 64], distance_[kBlock / 3 + 64];
-    U32 lastDistance_ = 0;  ///< of the sequence before; 0: not known
+    struct Last
+    {
+        U32 first = 0, second = 0, third = 0;
+    } last_;  ///< the distances of the sequences before; 0: not known
     Byte code_[3][kBlock / 3 + 64];
     U64 extra_[kBlock / 3 + 64];       ///< the bits that follow the codes
     Byte extraBits_[kBlock / 3 + 64];  ///< how many
@@ -534,7 +535,7 @@ void Encoder::find(U32 begin, U32 end) noexcept
     Found found{run_, length_, distance_, literal_};
     matches_.done = begin;
     for (U32 at = begin; at < end; at += kChunk)
-        matches_.find(at, std::min(at + kChunk, end), end, poor_, found);
+        matches_.find(at, std::min(at + kChunk, end), end, found);
     count_ = std::size_t(found.run - run_);
     std::memcpy(found.literal, matches_.data + matches_.done, end - matches_.done);
     literalEnd_ = found.literal + (end - matches_.done);
@@ -601,8 +602,29 @@ Byte* Encoder::writeSequences(Byte* out) noexcept
     }
     if (!n)
         return out;
-    // The codes, 16 at a time. A distance that is the one before again has the number 1 (after a literal), all others are written.
-    const U32 last = distance_[n - 1];
+    // The number of each distance: 1 to 3 for one of the last three, else three more than it is.
+    Last last = last_;
+    for (std::size_t i = 0; i < n; ++i) {
+        const U32 d = distance_[i], a = last.first, b = last.second, c = last.third;
+        const bool behind = run_[i] == 0;  // a match right before it: the last distance itself is none of the three
+        U32 number = d + 3;
+        last = {d, a, b};
+        if ((d == a) | (d == b) | (d == c) | (d + 1 == a)) [[unlikely]] {
+            if (d == a && !behind) {
+                number = 1;
+                last = {a, b, c};
+            } else if (d == b) {
+                number = 2 - behind;
+                last = {b, a, c};
+            } else if (d == c) {
+                number = 3 - behind;
+            } else if (d + 1 == a && behind) {
+                number = 3;
+            }
+        }
+        distance_[i] = number;
+    }
+    last_ = last;
     for (unsigned k = 0; k < 16; ++k) {
         run_[n + k] = 0;
         length_[n + k] = 3;
@@ -615,19 +637,15 @@ Byte* Encoder::writeSequences(Byte* out) noexcept
     const auto bytes = [](const uint32x4_t* v) {
         return vcombine_u8(vqmovn_u16(vcombine_u16(vqmovn_u32(v[0]), vqmovn_u32(v[1]))), vqmovn_u16(vcombine_u16(vqmovn_u32(v[2]), vqmovn_u32(v[3]))));
     };
-    uint32x4_t before = vdupq_n_u32(lastDistance_);
     for (std::size_t i = 0; i < n; i += 16) {
         uint32x4_t run[4], length[4], runTop[4], lengthTop[4], top[4], number[4];
         for (unsigned k = 0; k < 4; ++k) {
             run[k] = vld1q_u32(run_ + i + 4 * k);
             length[k] = vsubq_u32(vld1q_u32(length_ + i + 4 * k), three);
-            const uint32x4_t d = vld1q_u32(distance_ + i + 4 * k);
-            const uint32x4_t again = vandq_u32(vceqq_u32(d, vextq_u32(before, d, 3)), vtstq_u32(run[k], run[k])), number1 = vbslq_u32(again, one, vaddq_u32(d, three));
-            number[k] = number1;
-            before = d;
+            number[k] = vld1q_u32(distance_ + i + 4 * k);
             runTop[k] = vsubq_u32(vdupq_n_u32(31 + 19), vclzq_u32(run[k]));
             lengthTop[k] = vsubq_u32(vdupq_n_u32(31 + 36), vclzq_u32(length[k]));
-            top[k] = vsubq_u32(vdupq_n_u32(31), vclzq_u32(number1));
+            top[k] = vsubq_u32(vdupq_n_u32(31), vclzq_u32(number[k]));
         }
         const uint8x16_t r = bytes(run), l = bytes(length);
         const uint8x16_t runCode = vbslq_u8(vcgeq_u8(r, k64), bytes(runTop), vqtbl4q_u8(runCodes, r));
@@ -647,7 +665,6 @@ Byte* Encoder::writeSequences(Byte* out) noexcept
             vst1q_u64(extra_ + i + 4 * k + 2, vorrq_u64(vmovl_high_u32(two), vshlq_u64(vmovl_high_u32(third), vmovl_high_s32(c))));
         }
     }
-    lastDistance_ = last;
     U32 counts[2][3][64];
     std::memset(counts, 0, sizeof counts);
     for (std::size_t i = 0; i < n; ++i)
@@ -688,15 +705,15 @@ Byte* Encoder::writeSequences(Byte* out) noexcept
 
 void Encoder::block(U32 begin, U32 end, bool last, std::string& out)
 {
-    const U32 size = end - begin, before = lastDistance_;
+    const U32 size = end - begin;
+    const Last before = last_;
     find(begin, end);
-    const std::size_t made = std::size_t(writeSequences(writeLiterals(made_, literal_, std::size_t(literalEnd_ - literal_))) - made_);
+    const std::size_t made = std::size_t(writeSequences(writeLiterals(made_, literal_, std::size_t(literalEnd_ - literal_), matches_.literalCost)) - made_);
     const bool plain = made >= size;
-    poor_ = !sparse_ && made > size / 8 * 3;
     const U32 head = U32(last) | (plain ? 0u : 2u) << 1 | (plain ? size : U32(made)) << 3;
     out.append(reinterpret_cast<const char*>(&head), 3);
     if (plain) {
-        lastDistance_ = before;
+        last_ = before;
         out.append(reinterpret_cast<const char*>(matches_.data + begin), size);
     } else {
         out.append(reinterpret_cast<const char*>(made_), made);
@@ -716,9 +733,7 @@ void Encoder::part(std::string_view data, std::string_view window, bool last, in
         bytes = copy_ + kFront;
     }
     const U32 begin = matches_.enter(bytes, size, window.size(), copied, last, effort), end = begin + U32(size);
-    sparse_ = effort.sparse;
-    poor_ = false;
-    lastDistance_ = 0;
+    last_ = {};
     for (U32 at = begin; at < end; at += kBlock)
         block(at, std::min<U32>(end, at + kBlock), last && end - at <= kBlock, out);
 }
