@@ -181,7 +181,7 @@ class Formatter {
             let hex = '';
             const n = Math.min(v.length, 50);
             for (let i = 0; i < n; i++) hex += ' ' + v[i].toString(16).padStart(2, '0');
-            return `<Buffer${hex}${v.length > 50 ? ` ... ${v.length - 50} more bytes` : ''}>`;
+            return `<Buffer${hex || ' '}${v.length > 50 ? ` ... ${v.length - 50} more bytes` : ''}>`;
         }
         const state = native.promiseState(v);
         if (state !== undefined) return `Promise { ${['<pending>', '<resolved>', '<rejected>'][state[0]]} }`;

@@ -77,7 +77,7 @@ function checkSize(size) {
 Buffer.alloc = function alloc(size, fill, encoding) {
     checkSize(size);
     const b = make(size);
-    if (fill !== undefined && fill !== 0 && size > 0) b.fill(fill, 0, size, encoding);
+    if (fill !== undefined && fill !== 0 && size > 0) b.fill(fill, 0, b.length, encoding);
     return b;
 };
 // Each buffer has its bytes to itself, as in Bun: no slab that small buffers share (Node's pool). A view over a slab
@@ -337,10 +337,20 @@ proto.write = function write(string, offset, length, encoding) {
     this.set(bytes.subarray(0, n), offset);
     return n;
 };
-proto.fill = function fill(value, offset = 0, end = this.length, encoding) {
-    if (typeof offset === 'string') { encoding = offset; offset = 0; end = this.length; }
-    else if (typeof end === 'string') { encoding = end; end = this.length; }
-    if (offset < 0 || end > this.length) throw codes.ERR_OUT_OF_RANGE('offset', `>= 0 && <= ${this.length}`, offset);
+function checkPlace(value, name, most) {
+    if (typeof value !== 'number') throw codes.ERR_INVALID_ARG_TYPE(name, 'number', value);
+    if (!Number.isInteger(value)) throw codes.ERR_OUT_OF_RANGE(name, 'an integer', value);
+    if (value < 0 || value > most) throw codes.ERR_OUT_OF_RANGE(name, `>= 0 && <= ${most}`, value);
+}
+proto.fill = function fill(value, offset, end, encoding) {
+    if (typeof value === 'string') {
+        if (typeof offset === 'string') { encoding = offset; offset = undefined; }
+        else if (typeof end === 'string') { encoding = end; end = undefined; }
+    }
+    if (offset === undefined) { offset = 0; end = this.length; }
+    else if (end === undefined) end = this.length;
+    if (offset !== 0) checkPlace(offset, 'offset', 2 ** 32);
+    if (end !== this.length) checkPlace(end, 'end', this.length);
     if (typeof value === 'number' || typeof value === 'boolean') {
         Uint8Array.prototype.fill.call(this, Number(value) & 255, offset, end);
         return this;
@@ -434,7 +444,7 @@ proto.inspect = function inspect(recurseTimes, ctx) {
     const n = Math.min(this.length, max);
     for (let i = 0; i < n; i++) s += (i ? ' ' : '') + this[i].toString(16).padStart(2, '0');
     if (this.length > max) s += ` ... ${this.length - max} more byte${this.length - max > 1 ? 's' : ''}`;
-    return `<Buffer${s ? ' ' + s : ''}>`;
+    return `<Buffer ${s}>`;
 };
 proto[Symbol.for('nodejs.util.inspect.custom')] = proto.inspect;
 Object.defineProperty(proto, 'parent', { get() { return this.buffer; }, configurable: true });
