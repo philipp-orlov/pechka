@@ -6,6 +6,7 @@
 // tables. The encoder writes what libjpeg writes by default: 4:2:0, the standard tables scaled by the quality, the
 // standard Huffman codes.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstdlib>
@@ -396,6 +397,25 @@ struct Component
     int size = 8;                         // the samples a block gives a side: 8, or less in a smaller picture
 };
 
+/// The numbers of the bits that are set in each byte, from the lowest byte of the value on.
+constexpr auto kBitsOf = [] {
+    std::array<std::uint64_t, 256> t{};
+    for (unsigned v = 0; v < 256; ++v)
+        for (unsigned bit = 0, n = 0; bit < 8; ++bit)
+            if (v >> bit & 1)
+                t[v] |= std::uint64_t(bit) << 8 * n++;
+    return t;
+}();
+
+/// A scan of a progressive file, with the codes as they are where it stands in the file.
+struct ProgressiveScan
+{
+    int count = 0, component[4] = {};
+    std::vector<Huffman> tables;  // of each component; none when it only refines the DC coefficients
+    int ss = 0, se = 0, ah = 0, al = 0, restartInterval = 0;
+    const std::uint8_t* data = nullptr;
+};
+
 struct Decoder
 {
     const std::uint8_t* d;
@@ -410,6 +430,7 @@ struct Decoder
     int adobe = -1;
     int blockSize = 8;  // of the component with the most samples: 8, or 4, 2, 1 for a picture at 1/2, 1/4, 1/8
     int scans = 0;
+    std::vector<ProgressiveScan> waiting;  // a progressive file's, which are read when all are known
     // For who takes the samples while a scan is read that has all of them: called before it, and the rows of MCUs that are done.
     std::function<void()> began{};
     std::atomic<int> rows{0};
@@ -518,10 +539,10 @@ struct Decoder
         store(c, bx, by, block, last);
     }
 
-    void progressiveDc(Bits& bits, Component& c, std::int16_t* block, int ah, int al)
+    static void progressiveDc(Bits& bits, const Huffman* table, Component& c, std::int16_t* block, int ah, int al)
     {
         if (ah == 0) {
-            c.pred = int(unsigned(c.pred) + unsigned(bits.extend(bits.decode(dc[c.td]) & 15)));
+            c.pred = int(unsigned(c.pred) + unsigned(bits.extend(bits.decode(*table) & 15)));
             block[0] = std::int16_t(unsigned(c.pred) << al);
         } else {
             bits.fill();
@@ -560,51 +581,82 @@ struct Decoder
         }
     }
 
-    /// A refinement of the AC coefficients: one more bit for those that have a value, and new ones of size 1.
+    /// A refinement of the AC coefficients: one more bit for those that have a value, and new ones of size 1. Each that has a value
+    /// gets its bit in the order of the places, so the bits are only collected while the new ones are read, and used at the end.
     static void refineAc(Bits& bits, const Huffman& table, std::int16_t* block, std::uint64_t& filled, int ss, int se, int al, int& eobRun)
     {
-        const int p1 = 1 << al;
-        const auto refine = [&](std::uint64_t which) {
-            while (which != 0) {
+        const std::uint64_t old = filled & ~std::uint64_t(0) << ss & ~std::uint64_t(0) >> (63 - se);
+        const int p1 = 1 << al, all = std::popcount(old);
+        std::uint64_t more = 0;  // the bits
+        int got = 0;             // how many
+        const auto collect = [&](int to) {
+            int n = to - got;
+            got = to;
+            for (; n > 32; n -= 32) {
                 bits.fill();
-                for (int left = 32; which != 0 && left > 0; --left, which &= which - 1) {
-                    std::int16_t& coefficient = block[kZigzag[std::countr_zero(which)]];
-                    const int sign = coefficient >> 15;
-                    const int more = int(bits.get(1)) & int((coefficient & p1) == 0);
-                    coefficient = std::int16_t(coefficient + (((p1 ^ sign) - sign) & -more));
-                }
+                more = more << 32 | bits.get(32);
             }
+            if (n > bits.n)
+                bits.fill();
+            more = more << n | bits.acc >> 1 >> (63 - n);
+            bits.skip(n);
         };
-        const std::uint64_t all = ~std::uint64_t(0) >> (63 - se);  // the places up to `se`
-        int k = ss;
         if (eobRun == 0) {
-            while (k <= se) {
-                const int rs = bits.decode(table), r = rs >> 4, s = rs & 15;
-                if (s == 0 && r != 15) {
-                    eobRun = blocksToEnd(bits, r);
-                    break;
-                }
-                const int value = s == 0 ? 0 : bits.get(1) ? p1 : -p1;
-                // Past `r` places with no value, and to the next such place.
-                const std::uint64_t from = all & ~std::uint64_t(0) << k;
-                std::uint64_t none = from & ~filled;
-                for (int i = 0; i < r; ++i)
-                    none &= none - 1;
-                refine(none == 0 ? from & filled : from & filled & ((none & -none) - 1));
-                if (none == 0)
-                    return;
-                k = std::countr_zero(none);
-                if (value != 0) {
-                    block[kZigzag[k]] = std::int16_t(value);
-                    filled |= std::uint64_t(1) << k;
-                }
-                ++k;
-            }
+            const int rs = bits.decode(table);
+            if ((rs & 15) == 0 && rs != 0xf0)
+                eobRun = blocksToEnd(bits, rs >> 4);
+            else
+                newAc(bits, table, block, filled, ss, se, p1, rs, eobRun, collect);
         }
-        if (eobRun > 0) {
-            if (k <= se)
-                refine(filled & all & ~std::uint64_t(0) << k);
+        if (eobRun > 0)
             --eobRun;
+        collect(all);
+        std::uint64_t left = old;
+        for (int at = all; at-- > 0; left &= left - 1) {
+            std::int16_t& coefficient = block[kZigzag[std::countr_zero(left)]];
+            const int sign = coefficient >> 15, one = int(more >> at & 1) & int((coefficient & p1) == 0);
+            coefficient = std::int16_t(coefficient + (((p1 ^ sign) - sign) & -one));
+        }
+    }
+
+    /// The new coefficients of a block in such a scan, from the code `rs` on; `collect(n)`: the bits of the first `n` that have a value.
+    template <class Collect>
+    static void newAc(Bits& bits, const Huffman& table, std::int16_t* block, std::uint64_t& filled, int ss, int se, int p1, int rs, int& eobRun,
+                      const Collect& collect)
+    {
+        // The places with no value, so that a run of them is one step: as many come before each as it is past the first place less
+        // its number here. (Past the last one: places that are too far.)
+        std::uint8_t none[64 + 16];
+        int count = 0;
+        const std::uint64_t free = ~filled >> ss;
+        for (unsigned i = 0; i < 64; i += 8) {
+            const unsigned byte = unsigned(free >> i) & 255;
+            const std::uint64_t places = kBitsOf[byte] + i * 0x0101010101010101u;
+            for (unsigned k = 0; k < 8; ++k)
+                none[count + int(k)] = std::uint8_t(places >> k * 8);
+            count += std::popcount(byte);
+        }
+        std::memset(none + count, 64, 16);
+        const int last = se - ss;
+        for (int at = 0;; ++at) {
+            const int r = rs >> 4, s = rs & 15;
+            if (s == 0 && r != 15) {
+                eobRun = blocksToEnd(bits, r);
+                return;
+            }
+            const int value = s == 0 ? 0 : bits.get(1) ? p1 : -p1;
+            at += r;
+            if (at >= count || none[at] > last)
+                return;
+            const int place = none[at];
+            collect(place - at);
+            if (value != 0) {
+                block[kZigzag[ss + place]] = std::int16_t(value);
+                filled |= std::uint64_t(1) << (ss + place);
+            }
+            if (place == last)
+                return;
+            rs = bits.decode(table);
         }
     }
 
@@ -635,7 +687,18 @@ struct Decoder
             if ((needsDc && !dc[in[i]->td].set) || (needsAc && !ac[in[i]->ta].set))
                 decodeFailed();
         }
-        if (scans == 1 && !progressive && n == count && n > 1)
+        if (progressive) {
+            ProgressiveScan& s = waiting.emplace_back();
+            s.count = n, s.ss = ss, s.se = se, s.ah = ah, s.al = al, s.restartInterval = restartInterval, s.data = p + len;
+            for (int i = 0; i < n; ++i) {
+                s.component[i] = int(in[i] - comps);
+                if (ss != 0 || ah == 0)
+                    s.tables.push_back(ss != 0 ? ac[in[i]->ta] : dc[in[i]->td]);
+            }
+            // (Its data has no marker but those of a restart, which the caller passes over.)
+            return p + len;
+        }
+        if (scans == 1 && n == count && n > 1)
             began();
         else if (scans == 2)
             ended();
@@ -655,48 +718,16 @@ struct Decoder
         };
         for (int c = 0; c < count; ++c)
             comps[c].pred = 0;
-        const auto one = [&](Component& c, int bx, int by) {
-            if (progressive)
-                progressiveDc(bits, c, &c.coefficients[(std::size_t(by) * std::size_t(c.blocksW) + std::size_t(bx)) * 64], ah, al);
-            else
-                baselineBlock(bits, c, bx, by);
-        };
         if (n == 1) {
             // One component: its blocks row by row, without those that only fill the last MCU.
             Component& c = *in[0];
-            const int bw = int((std::uint64_t(width) * unsigned(c.h) + unsigned(hmax) * 8 - 1) / (unsigned(hmax) * 8));
-            const int bh = int((std::uint64_t(height) * unsigned(c.v) + unsigned(vmax) * 8 - 1) / (unsigned(vmax) * 8));
-            if (progressive && ss != 0) {
-                const Huffman& table = ac[c.ta];
-                for (int by = 0; by < bh; ++by) {
-                    const std::size_t first = std::size_t(by) * std::size_t(c.blocksW);
-                    for (int bx = 0; bx < bw;) {
-                        // (In variables of its own, so that they stay in registers.)
-                        Bits row = bits;
-                        int run = eobRun;
-                        for (const int to = restartInterval == 0 ? bw : std::min(bw, bx + untilRestart), from = bx; bx < to; ++bx) {
-                            std::int16_t* const block = &c.coefficients[(first + std::size_t(bx)) * 64];
-                            if (ah != 0)
-                                refineAc(row, table, block, c.filled[first + std::size_t(bx)], ss, se, al, run);
-                            else if (run > 0)
-                                --run;
-                            else
-                                firstAc(row, table, block, c.filled[first + std::size_t(bx)], ss, se, al, run);
-                            if (restartInterval != 0 && bx > from)
-                                --untilRestart;
-                        }
-                        bits = row, eobRun = run;
-                        restart();
-                    }
-                }
-                return bits.p;
-            }
+            const auto [bw, bh] = ownBlocks(c);
             for (int by = 0; by < bh; ++by)
                 for (int bx = 0; bx < bw; ++bx) {
-                    one(c, bx, by);
+                    baselineBlock(bits, c, bx, by);
                     restart();
                 }
-        } else if (!progressive && restartInterval == 0) {
+        } else if (restartInterval == 0) {
             // (The bits are in a variable of the row's own, so that they stay in registers.)
             for (int my = 0; my < mcusY; ++my) {
                 Bits row = bits;
@@ -714,13 +745,101 @@ struct Decoder
                     for (int i = 0; i < n; ++i)
                         for (int v = 0; v < in[i]->v; ++v)
                             for (int h = 0; h < in[i]->h; ++h)
-                                one(*in[i], mx * in[i]->h + h, my * in[i]->v + v);
+                                baselineBlock(bits, *in[i], mx * in[i]->h + h, my * in[i]->v + v);
                     restart();
                     if (mx + 1 == mcusX)
                         done(my);
                 }
         }
         return bits.p;
+    }
+
+    /// The blocks of a component that the picture has, across and down.
+    std::pair<int, int> ownBlocks(const Component& c) const
+    {
+        return {int((std::uint64_t(width) * unsigned(c.h) + unsigned(hmax) * 8 - 1) / (unsigned(hmax) * 8)),
+                int((std::uint64_t(height) * unsigned(c.v) + unsigned(vmax) * 8 - 1) / (unsigned(vmax) * 8))};
+    }
+
+    /// The scans that wait, on up to `threads` threads: those of the AC coefficients of a component touch nothing that those of
+    /// another one or of the DC coefficients do. (The first component is mostly the one with the most to read.)
+    void readWaiting(unsigned threads)
+    {
+        inParallel(threads, std::size_t(count) + 1, [&](std::size_t group) {
+            for (const ProgressiveScan& s : waiting)
+                if (s.ss == 0 ? group == std::size_t(count) : group == std::size_t(s.component[0]))
+                    progressiveScan(s);
+        });
+    }
+
+    void progressiveScan(const ProgressiveScan& s)
+    {
+        Bits bits{s.data, d + size};
+        int eobRun = 0, untilRestart = s.restartInterval;
+        const auto restart = [&] {
+            if (s.restartInterval == 0 || --untilRestart != 0)
+                return;
+            untilRestart = s.restartInterval;
+            const std::uint8_t* at = bits.p;
+            const int m = bits.marker();
+            if (m < 0xd0 || m > 0xd7)
+                bits.p = m < 0 ? bits.end : at;  // (as in `scan`)
+            eobRun = 0;
+            for (int i = 0; s.ss == 0 && i < s.count; ++i)
+                comps[s.component[i]].pred = 0;
+        };
+        const auto blockAt = [&](Component& c, int bx, int by) { return &c.coefficients[(std::size_t(by) * std::size_t(c.blocksW) + std::size_t(bx)) * 64]; };
+        const auto dcOf = [&](int i, int bx, int by) {
+            Component& c = comps[s.component[i]];
+            progressiveDc(bits, s.tables.empty() ? nullptr : &s.tables[std::size_t(i)], c, blockAt(c, bx, by), s.ah, s.al);
+        };
+        if (s.ss == 0) {
+            for (int i = 0; i < s.count; ++i)
+                comps[s.component[i]].pred = 0;
+            if (s.count == 1) {
+                const auto [bw, bh] = ownBlocks(comps[s.component[0]]);
+                for (int by = 0; by < bh; ++by)
+                    for (int bx = 0; bx < bw; ++bx) {
+                        dcOf(0, bx, by);
+                        restart();
+                    }
+                return;
+            }
+            for (int my = 0; my < mcusY; ++my)
+                for (int mx = 0; mx < mcusX; ++mx) {
+                    for (int i = 0; i < s.count; ++i) {
+                        const Component& c = comps[s.component[i]];
+                        for (int v = 0; v < c.v; ++v)
+                            for (int h = 0; h < c.h; ++h)
+                                dcOf(i, mx * c.h + h, my * c.v + v);
+                    }
+                    restart();
+                }
+            return;
+        }
+        Component& c = comps[s.component[0]];
+        const Huffman& table = s.tables[0];
+        const auto [bw, bh] = ownBlocks(c);
+        for (int by = 0; by < bh; ++by) {
+            std::uint64_t* const filled = &c.filled[std::size_t(by) * std::size_t(c.blocksW)];
+            for (int bx = 0; bx < bw;) {
+                // (In variables of its own, so that they stay in registers.)
+                Bits row = bits;
+                int run = eobRun;
+                const int from = bx, to = s.restartInterval == 0 ? bw : std::min(bw, bx + untilRestart);
+                for (; bx < to; ++bx) {
+                    if (s.ah != 0)
+                        refineAc(row, table, blockAt(c, bx, by), filled[bx], s.ss, s.se, s.al, run);
+                    else if (run > 0)
+                        --run;
+                    else
+                        firstAc(row, table, blockAt(c, bx, by), filled[bx], s.ss, s.se, s.al, run);
+                }
+                bits = row, eobRun = run;
+                untilRestart -= to - from - 1;
+                restart();
+            }
+        }
     }
 
     void done(int my)
@@ -757,8 +876,11 @@ struct Decoder
         bool allocated = false, sawScan = false;
         for (;;) {
             // Bytes that are no marker are passed over, as Bun does for a damaged file.
-            while (p + 1 < end && !(p[0] == 0xff && p[1] != 0 && p[1] != 0xff))
-                ++p;
+            while (p + 1 < end && !(p[0] == 0xff && p[1] != 0 && p[1] != 0xff)) {
+                p = static_cast<const std::uint8_t*>(std::memchr(p + 1, 0xff, std::size_t(end - p - 1)));
+                if (p == nullptr)
+                    p = end;
+            }
             if (p + 1 >= end)
                 break;
             const int m = p[1];
@@ -824,8 +946,10 @@ struct Decoder
         }
         if (!sawScan)
             decodeFailed();
-        if (progressive)
+        if (progressive) {
+            readWaiting(threadsFor(width, height, threads));
             finishProgressive(threadsFor(width, height, threads));
+        }
     }
 };
 
