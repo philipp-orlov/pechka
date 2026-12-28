@@ -1316,6 +1316,15 @@ class ModuleHost {
     get __filename() { return this.m.filename; }
     get __dirname() { return this.m.path; }
 }
+/// What `import()` calls is a parameter of a module's function. Code made from a string (`new Function('s', 'return import(s)')`,
+/// `(0, eval)`) has it from the global scope: the importer is the module that runs the code.
+Object.defineProperty(globalThis, '%module', { configurable: true, get() {
+    for (const line of String(new Error().stack).split('\n')) {
+        const file = /(?:\(|at )(?:async )?(?:file:\/\/)?([^()]+?):\d+:\d+\)?\s*$/.exec(line)?.[1];
+        if (file !== undefined && path.isAbsolute(file)) return new ModuleHost(registry.get(file) || new Module(file, null));
+    }
+    return new ModuleHost(mainModule);
+} });
 
 function emptyNamespace() {
     const ns = Object.create(null);
