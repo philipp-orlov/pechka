@@ -54,6 +54,11 @@ if(PECHKA_FAST_START AND NOT MSVC AND NOT APPLE)
     add_compile_options(-fno-pie)
     add_link_options(-no-pie -static-libstdc++ -static-libgcc)
 endif()
+# What a start touches is some 900 functions of 25,000: side by side they are 1 MB of the file, not 8 (src/start_order.txt,
+# by cmake/start_order.cmake). And what nothing calls is left out: 2 MB.
+if(NOT MSVC)
+    add_compile_options(-ffunction-sections -fdata-sections)
+endif()
 # A build directory configured before with the other choice keeps the libraries it found in the cache: those of the
 # wrong kind are found again.
 foreach(var OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY ZLIB_LIBRARY ZLIB_LIBRARY_RELEASE ZSTD_LIBRARY)
@@ -234,6 +239,7 @@ if(SCRIPT_PGO STREQUAL "generate")
     target_compile_definitions(pechka_rt PRIVATE PECHKA_PROFILE)  # the training build of tests/scripts/release_pgo.sh
 endif()
 
+include(cmake/start_order.cmake)
 add_executable(pechka src/main.cpp)
 target_link_libraries(pechka PRIVATE pechka_rt)
 if(WIN32)
@@ -245,6 +251,10 @@ if(WIN32)
     target_link_options(pechka PRIVATE /DELAYLOAD:DNSAPI.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:Secur32.dll /DELAYLOAD:CRYPT32.dll
                         /DELAYLOAD:ncrypt.dll)
     target_link_libraries(pechka PRIVATE delayimp)
+endif()
+if(PECHKA_START_ORDER)
+    target_link_options(pechka PRIVATE "-Wl,-T,${PECHKA_START_ORDER}" -Wl,--gc-sections)
+    set_property(TARGET pechka APPEND PROPERTY LINK_DEPENDS "${PECHKA_START_ORDER}")
 endif()
 if(APPLE)
     # Nothing loads symbols from the program. With its 17,000 weak C++ symbols exported, the system's loader compares each

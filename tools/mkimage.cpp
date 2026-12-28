@@ -5,6 +5,7 @@
 // (`embed::kImages`). pechka then starts without parsing its own modules. It also writes the images of the engine's own
 // JavaScript texts, `Intl` and `Temporal` (`embed::kIntlImage`, `embed::kTemporalImage`).
 // usage: pechka_mkimage OUT.cpp
+#include <cctype>
 #include <cstdio>
 #include <exception>
 #include <string>
@@ -61,8 +62,12 @@ int main(int argc, char** argv)
         }
         ++made;
         total += image.size();
-        bytes("i" + std::to_string(i), image);
-        table += "    {i" + std::to_string(i) + ", sizeof(i" + std::to_string(i) + ")},\n";
+        std::string symbol = std::string("i_") + s.name;  // (a name that stays: src/start_order.txt has some of them)
+        for (char& c : symbol)
+            if (!std::isalnum(static_cast<unsigned char>(c)))
+                c = '_';
+        bytes(symbol, image);
+        table += "    {" + symbol + ", sizeof(" + symbol + ")},\n";
     }
     out += "}  // namespace\n\nextern const Image kImages[] = {\n" + table + "};\n";
     // The engine's texts (libscript `Context::builtinImage`); empty in a build of the engine without them.

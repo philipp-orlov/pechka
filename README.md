@@ -221,7 +221,7 @@ are git submodules in `deps/`: you need no other checkout.
    cmake --build build -j
    ```
 
-4. Find the executable at `build/pechka` (36.4 MB). Run `strip build/pechka` to make it 31.8 MB.
+4. Find the executable at `build/pechka` (38.9 MB). Run `strip build/pechka` to make it 34.4 MB.
    For a release with GCC, run `tests/scripts/release_pgo.sh build` in place of steps 2 and 3. It builds two times (about 2
    minutes) and uses what the training programs show. The executable is 34.3 MB. Whole programs take 1% less time on
    average; the range is 13% less to 15% more.
@@ -316,6 +316,15 @@ The scripts build into `../build`.
 1. Run `git pull`.
 2. Run `git submodule update --init`. It moves each library to the commit this version of pechka was tested with.
 3. Run `cmake --build build -j`.
+
+### The order of the code in the program file
+
+On Linux the linker puts the functions that a start calls side by side (`src/start_order.txt`, `cmake/start_order.cmake`). A
+start then brings 3 MB of the program file into memory, not 8 (`console.log`: 7.0 MB in all, not 11.5). A name in the list
+that the code no longer has does no harm.
+
+1. When much of the code has changed, write the list again (arm64 Linux): `tests/scripts/start_order/run.sh build/pechka`.
+2. Build pechka again.
 
 ### Work on a library
 
