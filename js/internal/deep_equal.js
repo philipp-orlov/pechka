@@ -61,7 +61,8 @@ function deepEqual(a, b, strict, memo) {
 function sameInside(a, b, strict, memo) {
     if (a instanceof Map) { if (!mapEqual(a, b, strict, memo)) return false; }
     else if (a instanceof Set) { if (!setEqual(a, b, strict, memo)) return false; }
-    else if (a instanceof Error && !(deepEqual(a.cause, b.cause, strict, memo) && deepEqual(a.errors, b.errors, strict, memo))) return false;
+    // (The cause of an error is no enumerable property.)
+    else if (a instanceof Error && !(deepEqual(a.cause, b.cause, strict, memo) && deepEqual(a.errors, b.errors, strict, memo) && (strict !== true || Object.hasOwn(a, 'cause') === Object.hasOwn(b, 'cause')))) return false;
     return sameKeys(a, b, strict, memo);
 }
 
@@ -88,8 +89,6 @@ function sameKeys(a, b, strict, memo, skipIndices) {
         if (!Object.prototype.propertyIsEnumerable.call(b, k)) return false;
         if (!deepEqual(a[k], b[k], strict, memo)) return false;
     }
-    // (The cause of an error is no enumerable property.)
-    if (a instanceof Error && !ka.includes('cause')) return (!strict || Object.hasOwn(a, 'cause') === Object.hasOwn(b, 'cause')) && deepEqual(a.cause, b.cause, strict, memo);
     return true;
 }
 
