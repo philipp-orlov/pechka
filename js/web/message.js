@@ -59,6 +59,7 @@ function moving(options, source) {
         } else if (item instanceof ArrayBuffer) {
             if (untransferable.has(item)) throw cloneError('Cannot transfer object marked as untransferable');
             if (buffers.includes(item)) throw cloneError('Transfer list contains duplicate ArrayBuffer');
+            if (item.detached) throw cloneError('The object can not be cloned.');
             buffers.push(item);
         } else throw cloneError('Found invalid value in transferList.');
     }
