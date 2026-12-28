@@ -199,6 +199,16 @@ void Runtime::install()
             return script::Value::undefined();
         return sourceFunction(ctx_, i);
     }, 1));
+    // keepHostGlobals(): the embedded sources read the globals as they are now, whatever the program makes of them;
+    // setHostGlobal(name, value): and this one as `value` (one that is made on first use).
+    native.set("keepHostGlobals", ctx_.function("keepHostGlobals", [this](script::CallInfo&) -> script::Value {
+        ctx_.keepHostGlobals();
+        return script::Value::undefined();
+    }, 0));
+    native.set("setHostGlobal", ctx_.function("setHostGlobal", [this](script::CallInfo& ci) -> script::Value {
+        ctx_.setHostGlobal(ci.arg(0).toString(), ci.arg(1));
+        return script::Value::undefined();
+    }, 2));
 
     const std::size_t boot = sourceIndex("internal/bootstrap.js");
     if (boot == embed::kSourceCount)
