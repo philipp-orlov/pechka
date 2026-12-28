@@ -381,7 +381,7 @@ struct Deflater
 
     void enter(std::size_t from, std::size_t size) noexcept;
     void slide(std::size_t by) noexcept;
-    void round(std::size_t from, std::size_t size) noexcept;
+    void round(std::size_t from, std::size_t size, bool last) noexcept;
     void blocks(Bits& bits, const std::uint8_t* data, bool last) noexcept;
     void run(std::string_view given, std::string_view window, bool last, std::string& made);
 };
@@ -751,8 +751,8 @@ void Deflater::slide(std::size_t by) noexcept
             vst1q_u32(table + i, vqsubq_u32(vld1q_u32(table + i), less));
 }
 
-/// Makes the sequences of `size` bytes from `from` on, which are in the rows.
-void Deflater::round(std::size_t from, std::size_t size) noexcept
+/// Makes the sequences of `size` bytes from `from` on, which are in the rows. `last`: there is no other round.
+void Deflater::round(std::size_t from, std::size_t size, bool last) noexcept
 {
     const std::uint8_t* const data = copy + kBefore;
     const std::uint32_t least = worth;
@@ -794,6 +794,8 @@ void Deflater::round(std::size_t from, std::size_t size) noexcept
     }
     for (std::size_t k = 0; k < parts; k += each)
         gather(data, partAt(k), partAt(k + each), part + k, part + k + each, groups[groupCount++], to, lits);
+    if (last)
+        return;
     float bits = 0, literals = 0;
     for (std::size_t k = groupCount - count; k < groupCount; ++k) {
         const auto [b, n] = groups[k].counts.literals();
@@ -851,9 +853,9 @@ void Deflater::run(std::string_view given, std::string_view window, bool last, s
         std::memcpy(room + used, data, n);
         std::memset(room + used + n, 0, kMaxMatch + 64);
         enter(entered, used + n - entered);
-        round(used, n);
         data += n;
         const bool whole = data == end;
+        round(used, n, whole);
         if (whole || groupCount + kWindow / kGroup > kMostGroups) {
             blocks(bits, from, whole && last);
             from = data;
