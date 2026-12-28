@@ -88,10 +88,14 @@ void codeLengths(const std::uint32_t* freq, Symbols& symbols, unsigned limit, st
     constexpr unsigned kOften = 64;
     std::uint64_t sorted[kLitLenSymbols];
     std::uint16_t place[kOften + 1] = {};
-    for (const unsigned k : symbols)
-        ++place[std::min(freq[k], kOften)];
+    unsigned most = 0;
+    for (const unsigned k : symbols) {
+        const unsigned f = std::min(freq[k], kOften);
+        most = std::max(most, f);
+        ++place[f];
+    }
     const unsigned often = place[kOften];
-    for (unsigned k = 0, from = 0; k <= kOften; ++k)
+    for (unsigned k = 0, from = 0; k <= most; ++k)
         from += std::exchange(place[k], std::uint16_t(from));
     for (const unsigned k : symbols)
         sorted[place[std::min(freq[k], kOften)]++] = std::uint64_t(freq[k]) << 16 | k;
@@ -245,23 +249,6 @@ struct Counts
 {
     std::uint32_t lit[288] = {}, dist[32] = {};
 
-    /// How many bits the symbols take, each as many as `bits` says.
-    std::uint32_t of(const std::uint8_t* bits) const noexcept
-    {
-        uint32x4_t sum = vdupq_n_u32(0);
-        const auto add = [&](const std::uint32_t* n, uint8x16_t b) __attribute__((always_inline)) {
-            const uint16x8_t low = vmovl_u8(vget_low_u8(b)), high = vmovl_high_u8(b);
-            sum = vmlaq_u32(sum, vld1q_u32(n), vmovl_u16(vget_low_u16(low)));
-            sum = vmlaq_u32(sum, vld1q_u32(n + 4), vmovl_high_u16(low));
-            sum = vmlaq_u32(sum, vld1q_u32(n + 8), vmovl_u16(vget_low_u16(high)));
-            sum = vmlaq_u32(sum, vld1q_u32(n + 12), vmovl_high_u16(high));
-        };
-        for (unsigned i = 0; i < 288; i += 16)
-            add(lit + i, vld1q_u8(bits + i));
-        for (unsigned i = 0; i < 32; i += 16)
-            add(dist + i, vld1q_u8(bits + 288 + i));
-        return vaddvq_u32(sum);
-    }
     /// About how many bits the symbols take with a code of their own.
     float bits() const noexcept { return of(lit, 288) + of(dist, 32); }
     /// About how many bits the literals take, and how many there are.
@@ -380,7 +367,16 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
     std::uint8_t length[320] = {}, *const distLength = length + 288;
     counts.lit[kEnd] = 1;
     Symbols litUsed(counts.lit, 288), distUsed(counts.dist, 32);
-    const std::uint64_t fixed = 3 + counts.of(kSizes.fixed), extra = counts.of(kSizes.extra);
+    // How many bits the symbols take, each as many as `bits` says.
+    const auto sizeOf = [&](const std::uint8_t* bits) {
+        std::uint64_t sum = 0;
+        for (const unsigned k : litUsed)
+            sum += std::uint64_t(counts.lit[k]) * bits[k];
+        for (const unsigned k : distUsed)
+            sum += std::uint64_t(counts.dist[k]) * bits[288 + k];
+        return sum;
+    };
+    const std::uint64_t fixed = 3 + sizeOf(kSizes.fixed), extra = sizeOf(kSizes.extra);
     std::uint64_t dynamic = ~std::uint64_t(0);
     std::uint8_t runs[320], runMore[320];
     std::uint8_t runLength[32] = {};
@@ -440,7 +436,7 @@ void block(Bits& bits, const std::uint8_t* data, std::size_t size, const Sequenc
         codesOf(runLength, runUsed, run);
         while (orders > 4 && !runLength[kOrder[orders - 1]])
             --orders;
-        dynamic = 3 + 14 + 3 * orders + counts.of(length) + runFreq[16] * 2 + runFreq[17] * 3 + runFreq[18] * 7;
+        dynamic = 3 + 14 + 3 * orders + sizeOf(length) + runFreq[16] * 2 + runFreq[17] * 3 + runFreq[18] * 7;
         for (const unsigned k : runUsed)
             dynamic += std::uint64_t(runFreq[k]) * runLength[k];
     }
