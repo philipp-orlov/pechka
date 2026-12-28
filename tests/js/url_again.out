@@ -1,0 +1,20 @@
+https://u:p@h.com:81/other?x=1&x=3&z=a+b%26%3D%C3%A9%27%28%29%7E*%21#f , https: , u , p , h.com:81 , 81 , /other , ?x=1&x=3&z=a+b%26%3D%C3%A9%27%28%29%7E*%21 , #f , x,1|x,3|z,a b&=é'()~*!
+https://u:p@h.com:81/a/b?x=1&y=2&x=3#f , https: , u , p , h.com:81 , 81 , /a/b , ?x=1&y=2&x=3 , #f , x,1|y,2|x,3
+https://u:p@h.com:81/a/b?x=1&y=2&x=3#f , https: , u , p , h.com:81 , 81 , /a/b , ?x=1&y=2&x=3 , #f , x,1|y,2|x,3
+true https://u:p@h.com:81/a/b?x=1&y=2&x=3#f , https: , u , p , h.com:81 , 81 , /a/b , ?x=1&y=2&x=3 , #f , x,1|y,2|x,3
+ERR_INVALID_URL not a url
+ERR_INVALID_URL not a url
+https://u:p@h.com:81/a/b?x=1&y=2&x=3#f , https: , u , p , h.com:81 , 81 , /a/b , ?x=1&y=2&x=3 , #f , x,1|y,2|x,3 https://u:p@h.com:81/c https://u:p@h.com:81/a/b?x=1&y=2&x=3#f
+http://a.b/ -> http://a.b/?k=v+w&k=%EF%BF%BD , http: ,  ,  , a.b ,  , / , ?k=v+w&k=%EF%BF%BD ,  , k,v w|k,� -> http://a.b/ , http: ,  ,  , a.b ,  , / ,  ,  ,  -> http://a.b/  -> http://a.b/
+http://a.b/? -> http://a.b/?k=v+w&k=%EF%BF%BD , http: ,  ,  , a.b ,  , / , ?k=v+w&k=%EF%BF%BD ,  , k,v w|k,� -> http://a.b/ , http: ,  ,  , a.b ,  , / ,  ,  ,  -> http://a.b/  -> http://a.b/?
+http://a.b/# -> http://a.b/?k=v+w&k=%EF%BF%BD# , http: ,  ,  , a.b ,  , / , ?k=v+w&k=%EF%BF%BD ,  , k,v w|k,� -> http://a.b/# , http: ,  ,  , a.b ,  , / ,  ,  ,  -> http://a.b/#  -> http://a.b/#
+http://a.b/?# -> http://a.b/?k=v+w&k=%EF%BF%BD# , http: ,  ,  , a.b ,  , / , ?k=v+w&k=%EF%BF%BD ,  , k,v w|k,� -> http://a.b/# , http: ,  ,  , a.b ,  , / ,  ,  ,  -> http://a.b/#  -> http://a.b/?#
+http://a.b?q#f -> http://a.b/?q=&k=v+w&k=%EF%BF%BD#f , http: ,  ,  , a.b ,  , / , ?q=&k=v+w&k=%EF%BF%BD , #f , q,|k,v w|k,� -> http://a.b/?q=#f , http: ,  ,  , a.b ,  , / , ?q= , #f , q, -> http://a.b/#f #f -> http://a.b/?q#f
+data:text/plain,a?q=1#f -> data:text/plain,a?q=1&k=v+w&k=%EF%BF%BD#f , data: ,  ,  ,  ,  , text/plain,a , ?q=1&k=v+w&k=%EF%BF%BD , #f , q,1|k,v w|k,� -> data:text/plain,a?q=1#f , data: ,  ,  ,  ,  , text/plain,a , ?q=1 , #f , q,1 -> data:text/plain,a#f #f -> data:text/plain,a?q=1#f
+data:text/plain,a  #f -> data:text/plain,a %20?k=v+w&k=%EF%BF%BD#f , data: ,  ,  ,  ,  , text/plain,a %20 , ?k=v+w&k=%EF%BF%BD , #f , k,v w|k,� -> data:text/plain,a %20#f , data: ,  ,  ,  ,  , text/plain,a %20 ,  , #f ,  -> data:text/plain,a %20#f #f -> data:text/plain,a %20#f
+custom://h/p?x -> custom://h/p?x=&k=v+w&k=%EF%BF%BD , custom: ,  ,  , h ,  , /p , ?x=&k=v+w&k=%EF%BF%BD ,  , x,|k,v w|k,� -> custom://h/p?x= , custom: ,  ,  , h ,  , /p , ?x= ,  , x, -> custom://h/p  -> custom://h/p?x
+custom:/p?x# -> custom:/p?x=&k=v+w&k=%EF%BF%BD# , custom: ,  ,  ,  ,  , /p , ?x=&k=v+w&k=%EF%BF%BD ,  , x,|k,v w|k,� -> custom:/p?x=# , custom: ,  ,  ,  ,  , /p , ?x= ,  , x, -> custom:/p#  -> custom:/p?x#
+file:///a/b?c -> file:///a/b?c=&k=v+w&k=%EF%BF%BD , file: ,  ,  ,  ,  , /a/b , ?c=&k=v+w&k=%EF%BF%BD ,  , c,|k,v w|k,� -> file:///a/b?c= , file: ,  ,  ,  ,  , /a/b , ?c= ,  , c, -> file:///a/b  -> file:///a/b?c
+blob:http://a.b/c?d=e#f -> blob:http://a.b/c?d=e&k=v+w&k=%EF%BF%BD#f , blob: ,  ,  ,  ,  , http://a.b/c , ?d=e&k=v+w&k=%EF%BF%BD , #f , d,e|k,v w|k,� -> blob:http://a.b/c?d=e#f , blob: ,  ,  ,  ,  , http://a.b/c , ?d=e , #f , d,e -> blob:http://a.b/c#f #f -> blob:http://a.b/c?d=e#f
+a=2 a=1&b=3 a=1
+exit 0

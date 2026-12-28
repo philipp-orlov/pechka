@@ -28,6 +28,11 @@ function domainToASCII(domain) {
 
 // Where the parts of the URL begin that the native made last (`url::Places`).
 const places = new Uint32Array(7);
+// The last input of the constructor, while `places` is still of it, and what came of it: a server is asked for the same URL
+// again and again.
+let lastInput, lastHref;
+// The last query that was taken apart, with its pairs.
+let lastQuery, lastPairs;
 let setQuery;
 const kProtocol = 0, kUsername = 1, kPassword = 2, kHost = 3, kHostname = 4, kPort = 5, kPathname = 6, kSearch = 7, kHash = 8;
 
@@ -35,11 +40,23 @@ class URL {
     #href;
     #protocolEnd; #userEnd; #host; #hostEnd; #path; #query; #fragment;
     #params = null;
-    static { setQuery = (url, text) => url.#set(kSearch, text); }
+    static { setQuery = (url, text) => url.#setQuery(text); }
     constructor(input, base = undefined) {
         if (arguments.length < 1) throw missing();
         input = String(input);
-        if (base !== undefined) base = String(base);
+        if (base === undefined) {
+            if (input !== lastInput) {
+                lastInput = undefined;
+                const href = native.text.parseUrl(input, undefined, domainToASCII, places);
+                if (href === null) throw failure(input);
+                lastInput = input;
+                lastHref = href;
+            }
+            this.#take(lastHref);
+            return;
+        }
+        base = String(base);
+        lastInput = undefined;
         const href = native.text.parseUrl(input, base, domainToASCII, places);
         if (href === null) throw failure(input, base);
         this.#take(href);
@@ -54,12 +71,24 @@ class URL {
         this.#query = places[5];
         this.#fragment = places[6];
     }
-    #set(part, value) { this.#take(native.text.setUrl(this.#href, part, String(value), domainToASCII, places)); }
+    #set(part, value) {
+        value = String(value);
+        lastInput = undefined;
+        this.#take(native.text.setUrl(this.#href, part, value, domainToASCII, places));
+    }
+    /// The query as URLSearchParams writes it: there is nothing in it to escape.
+    #setQuery(text) {
+        if (this.#host === this.#protocolEnd) return this.#set(kSearch, text);
+        const query = text === '' ? '' : '?' + text;
+        this.#href = this.#href.slice(0, this.#query) + query + this.#href.slice(this.#fragment);
+        this.#fragment = this.#query + query.length;
+    }
     /// The query, without its "?".
     #queryText() { return this.#href.slice(this.#query + 1, this.#fragment); }
     get href() { return this.#href; }
     set href(value) {
         value = String(value);
+        lastInput = undefined;
         const href = native.text.parseUrl(value, undefined, domainToASCII, places);
         if (href === null) throw failure(value);
         this.#take(href);
@@ -97,7 +126,13 @@ class URL {
     }
     get searchParams() {
         if (this.#params === null) {
-            this.#params = new URLSearchParams(this.search);
+            const query = this.#queryText();
+            if (query !== lastQuery) {
+                lastPairs = native.text.formPairs(query);
+                lastQuery = query;
+            }
+            this.#params = new URLSearchParams();
+            setPairs(this.#params, lastPairs.slice());
             setUrl(this.#params, this);
         }
         return this.#params;
@@ -118,13 +153,16 @@ URL.parse = function parse(input, base) {
 };
 URL.canParse = function canParse(input, base) {
     if (arguments.length < 1) throw missing();
-    return native.text.parseUrl(String(input), base === undefined ? undefined : String(base), domainToASCII, places) !== null;
+    input = String(input);
+    if (base !== undefined) base = String(base);
+    lastInput = undefined;
+    return native.text.parseUrl(input, base, domainToASCII, places) !== null;
 };
 URL.createObjectURL = function createObjectURL(blob) { return require('web/blob_urls').createObjectURL(blob); };
 URL.revokeObjectURL = function revokeObjectURL(url) { require('web/blob_urls').revokeObjectURL(url); };
 
 // ---- URLSearchParams ----
-let listOf, setList, setUrl;
+let listOf, setList, setPairs, setUrl;
 
 class URLSearchParams {
     #list;  // name, value, name, value, ...
@@ -132,6 +170,7 @@ class URLSearchParams {
     static {
         listOf = (params) => params.#list;
         setList = (params, query) => { params.#list = native.text.formPairs(query); };
+        setPairs = (params, list) => { params.#list = list; };
         setUrl = (params, url) => { params.#url = url; };
     }
     constructor(init = '') {
