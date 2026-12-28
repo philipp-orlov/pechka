@@ -204,6 +204,7 @@ add_library(pechka_rt STATIC
     src/native/inflate.cpp
     src/native/zip_streams.cpp
     src/native/zstd_decode.cpp
+    src/native/zstd_encode.cpp
     src/native/packages.cpp
     src/native/natives_pass.cpp
     src/native/natives_net.cpp

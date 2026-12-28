@@ -60,6 +60,7 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 #include "text_codec.hpp"
 #include "zip_streams.hpp"
 #include "zstd_decode.hpp"
+#include "zstd_encode.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -208,6 +209,50 @@ bool deflateUsual(zip::Format format, int level, std::string_view data, std::str
     return true;
 }
 
+/// Data as one zstd frame at a level that packs fast, by the encoder of our own; much of it in parts, on other threads too, each of
+/// which goes by the 256 KB before it. False: `out` has nothing.
+bool zstdUsual(std::string_view data, int level, std::string& out, unsigned threads)
+{
+    // (Even parts, whose number depends on the size only: the output is the same on every machine.)
+    constexpr std::size_t kLeastPart = 512 * 1024, kMostPart = 2048 * 1024, kBefore = 256 * 1024;
+    static_assert(2 * kMostPart <= kZstdMostPart);
+    const std::size_t size = data.size();
+    if (!kHasZstdEncoder || size < kZstdLeast || level < 1 || level > 5)
+        return false;
+    const std::size_t count = std::max<std::size_t>(size / std::clamp(size / 4, kLeastPart, kMostPart), 1);
+    std::vector<std::string> pieces(count);
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> good{true};
+    const auto work = [&]() noexcept {
+        for (std::size_t i, before = count; (i = next.fetch_add(1, std::memory_order_relaxed)) < count; before = i) {
+            const std::size_t from = size * i / count, end = size * (i + 1) / count, window = std::min(from, kBefore);
+            try {
+                pieces[i].reserve((end - from) / 2 + 64);
+                if (i == 0)
+                    zstdHead(size, pieces[i]);
+                if (!zstdPart(data.substr(from, end - from), data.substr(from - window, window), i == before + 1, i + 1 == count, level, pieces[i]))
+                    good = false;
+            } catch (const std::bad_alloc&) {
+                good = false;
+            }
+        }
+    };
+    onThreads(std::min<std::size_t>(threads, count), work);
+    if (!good)
+        return false;
+    if (count == 1) {
+        out.swap(pieces[0]);
+        return true;
+    }
+    std::size_t total = 0;
+    for (const std::string& piece : pieces)
+        total += piece.size();
+    out.reserve(total);
+    for (const std::string& piece : pieces)
+        out.append(piece);
+    return true;
+}
+
 #if defined(PECHKA_ZSTD_PARTS)
 /// Much data as one zstd frame, at a level that packs fast, in parts on several threads: each part goes by the 256 KB before it
 /// too, as in zstd's own mode with threads, which the libraries of the systems do not have. False: `out` has nothing.
@@ -275,10 +320,15 @@ zip::Status deflateAtOnce(zip::Format format, std::string_view data, std::string
         else if (deflateUsual(format, o.level, data, out, o.threads))
             return zip::Status::Ok;
     }
+    if (format == zip::Format::Zstd && o.params.empty() && o.dictionary.empty()) {
+        const int level = o.level == -1 ? ZSTD_CLEVEL_DEFAULT : o.level;
+        if (zstdUsual(data, level, out, o.threads))
+            return zip::Status::Ok;
 #if defined(PECHKA_ZSTD_PARTS)
-    if (format == zip::Format::Zstd && o.params.empty() && o.dictionary.empty() && zstdInParts(data, o.level == -1 ? ZSTD_CLEVEL_DEFAULT : o.level, out, o.threads))
-        return zip::Status::Ok;
+        if (zstdInParts(data, level, out, o.threads))
+            return zip::Status::Ok;
 #endif
+    }
     if (format != zip::Format::Gzip || data.size() < kCheckApart || o.threads < 2 || o.level < -1 || o.level > 9 || o.windowBits != 15 || o.memLevel != 8 || o.strategy || !o.params.empty())
         return zip::deflate(format, data, out, o);
     std::uint32_t check = 0;
