@@ -1,0 +1,6 @@
+24 application/json;charset=utf-8
+{
+  warm: true,
+  tiles: 18,
+}
+data/todos.csv title,done 2 rows

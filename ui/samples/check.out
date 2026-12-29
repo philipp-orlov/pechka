@@ -1,0 +1,3 @@
+check.ts(7,10): error TS18048: 'user.email' is possibly 'undefined'.
+check.ts(10,10): error TS2322: Type 'string' is not assignable to type 'number'.
+Found 2 errors in 1 file, checked 1 file [time]
