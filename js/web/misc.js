@@ -114,7 +114,9 @@ function cloneWhole(value, options) {
             if (v instanceof DOMException) out = new DOMException(v.message, v.name);
             else {
                 out = new (errorKinds[v.name] || Error)(v.message);
-                out.stack = v.stack;
+                const { stack } = v;
+                if (typeof stack === 'string') out.stack = stack;
+                else delete out.stack;
             }
         } else if (what === 4 || what === 5 || what === 6 || what === 8) {
             out = Object((what === 4 ? Boolean : what === 5 ? Number : what === 6 ? String : BigInt).prototype.valueOf.call(v));

@@ -78,3 +78,7 @@ t('old style', () => { function M(m) { const e = Error.call(this, m); this.messa
 t('hot read', () => { let bad = 0; for (let i = 0; i < 20000; i++) { const e = i & 1 ? new H('m' + i) : late('X', 'n' + i); if (head(e.stack) !== (i & 1 ? 'HttpError: m' : 'X: n') + i) bad++; if (typeof e.stack !== 'string') bad++; } return bad; });
 t('hot write', () => { let bad = 0; for (let i = 0; i < 20000; i++) { const e = new H('m'); e.stack = i; if (e.stack !== i || Object.keys(e).includes('stack')) bad++; } return bad; });
 t('hot mixed', () => { const all = []; for (let i = 0; i < 200; i++) { const e = new H('m' + i); if (i % 3) e.stack; if (i % 5 === 0) e.stack = 'w'; all.push(e, Object.create(e), { stack: 's' }); } const rd = e => e.stack; let n = 0; for (let k = 0; k < 100; k++) for (const e of all) { const s = rd(e); n += head(s).length; } return n; });
+// (a clone has a stack only when it is a string)
+for (const s of [5, undefined, null, {}, 'x', '', 'x\n    at y']) { const e = new Error('m'); e.stack = s; const c = structuredClone(e); console.log(String(s), Object.hasOwn(c, 'stack'), typeof c.stack, c.stack === s, JSON.stringify(c.stack)?.length > 30); }
+{ const e = new Error('m'); delete e.stack; const c = structuredClone(e); console.log(Object.hasOwn(c, 'stack'), typeof c.stack); }
+{ const e = new Error('m'); let n = 0; Object.defineProperty(e, 'stack', { get() { n++; return 'got'; } }); const c = structuredClone(e); console.log(typeof c.stack, n); }

@@ -65,4 +65,14 @@ old style = Error: q
 hot read = 0
 hot write = 0
 hot mixed = 490400
+5 false undefined false false
+undefined false undefined true false
+null false undefined false false
+[object Object] false undefined false false
+x true string true false
+ true string true false
+x
+    at y true string true false
+false undefined
+string 1
 exit 0
