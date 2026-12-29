@@ -12,3 +12,11 @@ show('captured', () => { Error.prepareStackTrace = (o, sites) => typeof sites[0]
 show('sites', () => { Error.prepareStackTrace = (e, sites) => sites; function named() { return new Error('d').stack; } return named()[0].getFunctionName(); });
 show('no function', () => { Error.prepareStackTrace = 5; return new Error('e').stack.split('\n')[0]; });
 show('an error inside', () => { Error.prepareStackTrace = (e) => typeof new Error('inner').stack; return new Error('f').stack; });
+// It is called once, at the first read of the stack: with the name that a constructor has set, by the function that is there then.
+show('named', () => { Error.prepareStackTrace = (e) => 'P ' + e.name; class Own extends Error { constructor(m) { super(m); this.name = 'Own'; } } return new Own('g').stack; });
+show('at the read', () => { let n = 0; const e = new Error('h'); Error.prepareStackTrace = () => 'P' + ++n; const before = n; return [before, e.stack, e.stack].join(); });
+show('replaced', () => { Error.prepareStackTrace = () => 'one'; const e = new Error('i'); Error.prepareStackTrace = () => 'two'; return e.stack; });
+show('captured for an error', () => { let n = 0; Error.prepareStackTrace = (e) => e.name + ++n; const e = new Error('j'); Error.captureStackTrace(e); e.name = 'Later'; return [n, e.stack, n].join(); });
+show('of the engine', () => { Error.prepareStackTrace = (e) => 'P ' + e.name; try { null.x; } catch (e) { return e.stack; } });
+show('throws', () => { Error.prepareStackTrace = () => { throw new Error('no'); }; const e = new Error('k'); let r; try { r = e.stack; } catch (x) { r = 'read throws ' + x.message; } return r; });
+show('never read', () => { let n = 0; Error.prepareStackTrace = () => n++; try { throw new Error('l'); } catch (e) { return n; } });

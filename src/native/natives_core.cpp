@@ -584,7 +584,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         ctx.watchPromise(ci.arg(0), ci.arg(1), ci.arg(2));
         return Value::undefined();
     }, 3);
-    // onErrorMade(fn): fn(error) for each error a program makes while it has an Error.prepareStackTrace.
+    // onErrorMade(fn): fn(error) at the first read of an error's stack while there is an Error.prepareStackTrace.
     def(ctx, native, "onErrorMade", [&ctx](CallInfo& ci) -> Value {
         ctx.setPrepareStackHandler([fn = ci.arg(0)](const Value& error) { fn.call({error}); });
         return Value::undefined();

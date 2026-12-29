@@ -39,10 +39,10 @@
 }
 
 // Error.prepareStackTrace (match-bun.md T0-06 step 4): the engine gives a stack as text; its lines become V8-style
-// CallSite objects for a program's prepareStackTrace (depd, callsites), when an error is made or a stack is captured.
-// (The stacks of the errors that the engine itself throws do not go through it.)
+// CallSite objects for a program's prepareStackTrace (depd, callsites), at the first read of an error's stack, or when a
+// stack is captured for an object that is no error.
 {
-    const capture = Error.captureStackTrace;
+    const capture = Error.captureStackTrace, { isError } = Error;
     const frameRe = /^\s*at (?:(.*?) \()?(.*?):(\d+)(?::(\d+))?\)?$/;
     class CallSite {
         constructor(name, file, line, column) { this._name = name; this._file = file; this._line = line; this._column = column; }
@@ -89,7 +89,7 @@
     Object.defineProperty(Error, 'captureStackTrace', {
         value: function captureStackTrace(target, constructorOpt) {
             capture(target, constructorOpt || captureStackTrace);
-            prepared(target);
+            if (!isError(target)) prepared(target);
         },
         writable: true, configurable: true, enumerable: false,
     });
