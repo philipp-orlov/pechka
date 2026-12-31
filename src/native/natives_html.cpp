@@ -24,6 +24,7 @@
 
 #include "html_rewriter.hpp"
 #include "markdown.hpp"
+#include "own_bytes.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "text_codec.hpp"
 #include "text_width.hpp"
@@ -399,14 +400,10 @@ void installHtmlNatives(Runtime& rt, Value& native)
         std::string& out = rewriterOf(ci).output();
         if (out.empty())
             return Value::undefined();
-        Value whole;
-        if (ci.arg(1).toBool()) {
-            whole = utf8String(ctx, out);
-        } else {
-            whole = ctx.newUint8ArrayUncleared(out.size());
-            std::memcpy(whole.bytes().data, out.data(), out.size());
-        }
-        out = {};
+        const Value whole = ci.arg(1).toBool() ? utf8String(ctx, out) : ownBytes(ctx, std::move(out));
+        if (out.capacity() > kOwnBytes)
+            out = {};
+        out.clear();
         return whole;
     }, 2);
 }

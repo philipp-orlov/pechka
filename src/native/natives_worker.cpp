@@ -125,7 +125,7 @@ void drainChild(WorkerLink& link)
         box.swap(link.toChild);
         link.childDrainPosted = false;
     }
-    for (const WireMessage& message : box) {
+    for (WireMessage& message : box) {
         if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
             break;
         script::Context& ctx = cs->rt->context();
@@ -401,8 +401,9 @@ void installWorkerNatives(Runtime& rt, Value& native)
         const std::shared_ptr<WireMessage> message = std::move(data);
         if (!message)
             return Value::undefined();
-        const WireMessage taken = std::move(*message);  // (the options of the runtime keep the empty one)
-        return ctx.array({taken.array(ctx), taken.buffers(ctx)});
+        WireMessage taken = std::move(*message);  // (the options of the runtime keep the empty one)
+        const Value bytes = taken.array(ctx);
+        return ctx.array({bytes, taken.buffers(ctx)});
     }, 0));
     const std::shared_ptr<WorkerLink> link = rt.options().worker;
     auto cs = std::make_shared<ChildState>();

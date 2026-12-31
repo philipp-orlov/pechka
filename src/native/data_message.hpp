@@ -19,10 +19,10 @@ inline bool messageOf(script::Context& ctx, const script::Value& value, std::str
     bytes.push_back(kDataMessage);
     return ctx.packData(value, bytes);
 }
-inline bool isDataMessage(const std::string& bytes) noexcept { return !bytes.empty() && bytes[0] == kDataMessage; }
-inline script::Value dataOfMessage(script::Context& ctx, const std::string& bytes)
+inline bool isDataMessage(std::string_view bytes) noexcept { return !bytes.empty() && bytes[0] == kDataMessage; }
+inline script::Value dataOfMessage(script::Context& ctx, std::string_view bytes)
 {
-    return ctx.unpackData(std::string_view(bytes).substr(1));
+    return ctx.unpackData(bytes.substr(1));
 }
 
 }  // namespace pechka

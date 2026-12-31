@@ -2,7 +2,7 @@
 // C++ without entering JavaScript; the rest come here as a Request.
 'use strict';
 
-const { Blob, Request, Response, Headers, requestFromServer } = require('web/fetch_types');
+const { Blob, Request, Response, Headers, requestFromServer, toArrayBuffer } = require('web/fetch_types');
 const nserve = native.serve;
 const text = native.text;
 
@@ -615,7 +615,7 @@ function serve(options) {
             const ws = sockets.get(socketId);
             if (!ws) return;
             if (binary) {
-                data = ws.binaryType === 'arraybuffer' ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+                data = ws.binaryType === 'arraybuffer' ? toArrayBuffer(data)
                     : ws.binaryType === 'uint8array' ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
             }
             // As hook('message', ws, data), without the rest arguments: this runs for every message.

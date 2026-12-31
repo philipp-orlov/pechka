@@ -52,6 +52,14 @@ function blobType(type) {
 }
 
 const copyOf = (b) => new Uint8Array(b);
+/// A Blob of bytes that nobody else has.
+function blobOwning(bytes) {
+    const out = Object.create(Blob.prototype);
+    out[kParts] = [bytes];
+    out._size = bytes.length;
+    out._type = '';
+    return out;
+}
 const parseJson = (b) => JSON.parse(dec(b));
 
 class Blob {
@@ -766,10 +774,7 @@ class Request {
             if (this._headers !== null) {
                 host = this._headers.get('host') || host;
             } else {
-                const raw = rawHeaderList(this);
-                for (let i = 0; i < raw.length; i += 2) {
-                    if (raw[i].length === 4 && raw[i].toLowerCase() === 'host') { host = raw[i + 1]; break; }
-                }
+                host = rawHost(this._rawHeaders) ?? host;
             }
             this._url = `${this._scheme}://${host}${this._target}`;
         }
@@ -823,6 +828,21 @@ const kRequestDefaults = {
     _referrer: 'about:client', _integrity: '', _duplex: undefined, _extra: undefined, _signal: null, _ip: undefined, _id: undefined, _served: undefined,
 };
 for (const [name, value] of Object.entries(kRequestDefaults)) Object.defineProperty(Request.prototype, name, { value, writable: true, configurable: true });
+/// The Host header in the lines of a request the server made (no list of them is made for it).
+function rawHost(raw) {
+    if (typeof raw !== 'string') {
+        for (let i = 0; i < raw.length; i += 2) if (raw[i].length === 4 && raw[i].toLowerCase() === 'host') return raw[i + 1];
+        return undefined;
+    }
+    for (let at = 0; ;) {
+        const name = raw.indexOf('\n', at);
+        if (name < 0) return undefined;
+        const end = raw.indexOf('\n', name + 1);
+        if (name - at === 4 && raw.slice(at, name).toLowerCase() === 'host') return raw.slice(name + 1, end < 0 ? raw.length : end);
+        if (end < 0) return undefined;
+        at = end + 1;
+    }
+}
 /// The header lines of a request the server made, as [name, value, name, ...]: the server gives them as that list or
 /// as one string with a line feed between the items, which is split here once.
 function rawHeaderList(request) {
@@ -1014,5 +1034,5 @@ NetworkResponse.prototype = Response.prototype;
 module.exports = {
     Blob, File, FormData, Headers, Request, Response, requestFromServer, responseFromNetwork, IncomingBody, BodyState, extractBody,
     consumeBody, encodeMultipart,
-    parseFormData, statusText,
+    parseFormData, statusText, toArrayBuffer, blobOwning,
 };

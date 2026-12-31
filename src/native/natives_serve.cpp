@@ -457,7 +457,16 @@ void setBody(http::HttpResponse& response, const Value& body)
     if (body.isNullish())
         return;
     if (body.isString()) {
-        response.body = wellFormedUtf8(body);  // as TextEncoder: U+FFFD for a surrogate with no partner
+        // As TextEncoder: U+FFFD for a surrogate with no partner. (ASCII that is not long goes into the memory of the
+        // connection's last body.)
+        const std::size_t size = body.stringLength();
+        if (size && size <= 16384 && response.body.capacity() >= size && response.body.capacity() <= 65536) {
+            response.body.resize(size);
+            if (!body.putAscii(response.body.data()))
+                response.body = wellFormedUtf8(body);
+        } else {
+            response.body = wellFormedUtf8(body);
+        }
         return;
     }
     const Value::Bytes b = body.bytes();

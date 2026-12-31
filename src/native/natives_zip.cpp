@@ -58,6 +58,7 @@ extern "C" void ZSTD_invalidateRepCodes(ZSTD_CCtx*);  // of the static library: 
 #include "deflate.hpp"
 #include "inflate.hpp"
 #include "on_threads.hpp"
+#include "own_bytes.hpp"
 #include "text_codec.hpp"
 #include "zip_streams.hpp"
 #include "zstd_decode.hpp"
@@ -105,22 +106,7 @@ std::string_view viewOf(const Value& v, std::string& scratch)
     return std::string_view(reinterpret_cast<const char*>(b.data), b.size);
 }
 
-/// From this size the Uint8Array takes over the string's memory: no copy. The string must not hold much spare room.
-constexpr std::size_t kAdoptBytes = 64 * 1024;
-
-Value bytes(script::Context& ctx, std::string& s, const Value& prototype = Value())
-{
-    if (s.size() >= kAdoptBytes && s.capacity() - s.size() <= s.size() / 8) {
-        auto* owned = new std::string(std::move(s));
-        const std::size_t size = owned->size();
-        Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* p) { delete static_cast<std::string*>(p); }, owned);
-        return ctx.newUint8Array(buffer, 0, size);
-    }
-    Value u8 = ctx.newUint8ArrayUncleared(s.size(), prototype);
-    if (!s.empty())
-        std::memcpy(u8.bytes().data, s.data(), s.size());
-    return u8;
-}
+Value bytes(script::Context& ctx, std::string& s, const Value& prototype = Value()) { return ownBytes(ctx, std::move(s), prototype); }
 
 zip::Options optionsOf(const CallInfo& ci, std::size_t first)
 {

@@ -59,6 +59,7 @@
 #include "pechka/native/tls_options.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "resp.hpp"
+#include "text_codec.hpp"
 
 namespace pechka {
 
@@ -541,12 +542,18 @@ struct NetState
             s.conn->asyncWrite(data, w.bytes.size(), std::move(onWritten));
     }
 
+    /// How many of the bytes the socket takes now; 0 while others wait, and with TLS.
+    std::size_t sendNow(Sock& s, std::string_view bytes, std::string_view more = {})
+    {
+        if (!s.conn || s.tls || s.writing || !s.writes.empty())
+            return 0;
+        return s.conn->tryWrite(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(),
+                                reinterpret_cast<const unsigned char*>(more.data()), more.size());
+    }
     /// Writes `out`: what the socket takes now, with no copy, and the rest when it can. `done(error)` only when that failed.
     void writeOut(double id, Sock& s, const Value& done)
     {
-        std::size_t sent = 0;
-        if (s.conn && !s.tls && !s.writing && s.writes.empty())
-            sent = s.conn->tryWrite(reinterpret_cast<const unsigned char*>(out.data()), out.size(), nullptr, 0);
+        const std::size_t sent = sendNow(s, out);
         if (sent < out.size()) {
             Write w;
             w.bytes.assign(out, sent);
@@ -790,12 +797,22 @@ void installNetNatives(Runtime& rt, Value& native)
             return Value(false);
         Write w;
         const Value data = ci.arg(1);
-        if (data.isString()) {
-            w.bytes = wellFormedUtf8(data);
-        } else {
+        std::string_view bytes;
+        if (!data.isString()) {
             const Value::Bytes b = data.bytes();
-            w.bytes.assign(reinterpret_cast<const char*>(b.data), b.size);
+            bytes = std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+        } else if (bytes = data.latin1(); !bytes.data() || !isAscii(bytes)) {
+            w.bytes = wellFormedUtf8(data);
+            bytes = w.bytes;
         }
+        // Most often nothing waits and the socket takes it all, from where it is.
+        const std::size_t sent = bytes.empty() ? 0 : st->sendNow(*it->second, bytes);
+        if (sent && sent == bytes.size())
+            return ci.arg(3).toBool() ? Value(true) : Value(0);
+        if (bytes.data() != w.bytes.data())
+            w.bytes.assign(bytes.substr(sent));
+        else
+            w.bytes.erase(0, sent);
         w.done = st->rt.kept(ci.arg(2));
         w.quiet = ci.arg(3).toBool();
         if (!w.quiet)
@@ -812,23 +829,30 @@ void installNetNatives(Runtime& rt, Value& native)
         std::string& out = st->out;
         out.clear();
         appendLatin1(out, ci.arg(1));
-        const Value body = ci.arg(2);
+        const Value body = ci.arg(2), tail = ci.arg(3);
+        std::string_view apart;  // a large body, from where it is
         if (body.isString()) {
             appendUtf8(out, body);
         } else if (!body.isNullish()) {
             const Value::Bytes b = body.bytes();
-            out.append(reinterpret_cast<const char*>(b.data), b.size);
+            const std::string_view bytes(reinterpret_cast<const char*>(b.data), b.size);
+            if (b.size >= 4096 && tail.stringLength() == 0)
+                apart = bytes;
+            else
+                out.append(bytes);
         }
-        appendLatin1(out, ci.arg(3));
+        appendLatin1(out, tail);
         // Most often nothing waits and the socket takes it all.
-        Sock& s = *it->second;
-        std::size_t sent = 0;
-        if (s.conn && !s.tls && !s.writing && s.writes.empty())
-            sent = s.conn->tryWrite(reinterpret_cast<const unsigned char*>(out.data()), out.size(), nullptr, 0);
-        if (sent == out.size())
+        const std::size_t size = out.size(), sent = st->sendNow(*it->second, out, apart);
+        if (sent == size + apart.size()) {
+            st->trimOut();
             return Value(0);
+        }
         Write w;
-        w.bytes.assign(out, sent);
+        if (sent < size)
+            w.bytes.assign(out, sent);
+        w.bytes.append(apart.substr(sent > size ? sent - size : 0));
+        st->trimOut();
         w.done = st->rt.kept(ci.arg(4));
         return st->write(id, std::move(w));
     }, 5);

@@ -134,7 +134,7 @@ function directSource(source) {
             const written = (async () => source.pull({
                 write(chunk) {
                     if (ended) return 0;
-                    const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) :
+                    const bytes = typeof chunk === 'string' ? native.text.encodeUtf8(chunk) :
                         chunk instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && chunk instanceof SharedArrayBuffer) ? new Uint8Array(chunk).slice() :
                         ArrayBuffer.isView(chunk) ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice() : null;
                     if (bytes === null) throw Object.assign(new TypeError('write() expects a string, ArrayBufferView, or ArrayBuffer'), { code: 'ERR_INVALID_ARG_TYPE' });

@@ -95,7 +95,19 @@ function indexOfLine(buffer, offset = 0) {
     return from < b.length ? Uint8Array.prototype.indexOf.call(b, 10, from) : -1;
 }
 
-const mmap = (path) => new Uint8Array(require('node/fs').readFileSync(path));
+/// Bun.mmap: the file itself as bytes; what is written to them goes to the file, unless `shared` is false.
+function mmap(path, options) {
+    const bad = (message) => require('internal/errors').makeError(TypeError, 'ERR_INVALID_ARG_TYPE', message);
+    if (typeof path !== 'string') throw bad('path must be a string');
+    if (options !== undefined && options !== null && typeof options !== 'object') throw bad('MMapOptions must be an object');
+    const { shared = true, sync = false, offset = 0, size } = options || {};
+    for (const [name, n] of [['offset', offset], ['size', size === undefined || size === null ? 0 : size]])
+        if (typeof n !== 'number' || !(n >= 0) || !Number.isSafeInteger(Math.trunc(n))) throw bad(`${name} must be a non-negative integer`);
+    const made = native.fs.mmap(path, Boolean(shared), Boolean(sync), Math.trunc(offset), size);
+    if (made instanceof Uint8Array) return made;
+    const opening = typeof made === 'number';
+    throw require('internal/errors').uvException(opening ? made : made[0], opening ? 'open' : 'mmap', opening ? path : undefined);
+}
 
 const kNamespaces = {
     dns: '6ba7b810-9dad-11d1-80b4-00c04fd430c8', url: '6ba7b811-9dad-11d1-80b4-00c04fd430c8',

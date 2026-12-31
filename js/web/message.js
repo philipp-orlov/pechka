@@ -65,9 +65,12 @@ function moving(options, source) {
     }
     return ports.length === 0 && buffers.length === 0 ? null : { ports, buffers };
 }
-/// The message is written: its buffers are empty here now, and its ports are no longer at home here.
+/// The message is written: its buffers are empty here now. (The native took the memory of those in `taken`, or will.)
+function emptied(t, taken) {
+    for (const b of t.buffers) if (!b.detached && (taken === undefined || !taken.includes(b))) b.transfer();
+}
+/// And its ports are no longer at home here.
 function moved(t) {
-    for (const b of t.buffers) b.transfer();
     for (const p of t.ports) {
         const s = p[kState];
         if (s.id === 0) continue;
@@ -81,14 +84,19 @@ function moved(t) {
 function sendWith(value, t, send) {
     if (t === null) return ser.serializeFor(value, send);
     // (They move before the message goes: its reader, on another thread, may take them at once.)
-    ser.serializeFor(value, (bytes, length, buffers) => { moved(t); send(bytes, length, buffers); }, t.ports);
+    ser.serializeFor(value, (bytes, length, buffers) => {
+        moved(t);
+        send(bytes, length, buffers);
+        emptied(t);
+    }, t.ports, t.buffers);
 }
 /// `value` as bytes of its own, with what `transfer` lists; `buffers` as for `serialize`.
 function pack(value, transfer, buffers) {
     const t = moving(transfer, null);
     if (t === null) return ser.serialize(value, undefined, buffers);
-    const bytes = ser.serialize(value, t.ports, buffers);
+    const bytes = ser.serialize(value, t.ports, buffers, t.buffers);
     moved(t);
+    emptied(t, buffers);
     return bytes;
 }
 

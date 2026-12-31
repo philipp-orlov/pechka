@@ -3,14 +3,15 @@
 // objects (own enumerable string keys), Map, Set, ArrayBuffer, the typed arrays and DataView (sharing their buffer as
 // the original did), Error and its kinds. An object met twice is one object after (cycles too). A function or a symbol
 // is a DataCloneError. A SharedArrayBuffer is not copied: in a message between threads it is written as its place in the
-// list of buffers that goes with the bytes (wire_message.hpp), and the reader gets a list of buffers on the same memory. In bytes that are no message
+// list of buffers that goes with the bytes (wire_message.hpp), and the reader gets a list of buffers on the same memory. A large
+// ArrayBuffer that is transferred goes in that list too, and its memory with it. In bytes that are no message
 // (node:v8's serialize) it is a DataCloneError.
 'use strict';
 
 const T = {
     undefined: 0, null: 1, true: 2, false: 3, int: 4, double: 5, string: 6, bigint: 7, array: 8, hole: 9, object: 10,
     ref: 11, date: 12, regexp: 13, map: 14, set: 15, arrayBuffer: 16, view: 17, error: 18, boolean: 19, number: 20,
-    stringObject: 21, bigintObject: 22, end: 23, port: 24, sharedBuffer: 25,
+    stringObject: 21, bigintObject: 22, end: 23, port: 24, sharedBuffer: 25, movedBuffer: 26,
 };
 const kViews = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array,
     Float64Array, BigInt64Array, BigUint64Array, DataView];
@@ -36,7 +37,8 @@ class Writer {
         this.seen = new Map();
         this.ports = null;  // the ports that move with the message: each is written as its index here
         this.share = false;  // the bytes are a message between threads, which may name buffers
-        this.buffers = null;  // the SharedArrayBuffers in it
+        this.buffers = null;  // the SharedArrayBuffers in it, and the ArrayBuffers of `moves`
+        this.moves = null;  // the ArrayBuffers that move with the message
     }
     room(n) {
         if (this.at + n <= this.buf.length) return;
@@ -126,7 +128,15 @@ class Writer {
             for (const x of v) this.value(x);
             return;
         }
-        if (v instanceof ArrayBuffer) { this.byte(T.arrayBuffer); return this.bytes(new Uint8Array(v)); }
+        if (v instanceof ArrayBuffer) {
+            // (The engine copies a smaller one: `Value::takeBytes`.)
+            if (this.moves !== null && v.byteLength > 8192 && !v.resizable && this.moves.includes(v)) {
+                this.byte(T.movedBuffer);
+                return this.uint((this.buffers || (this.buffers = [])).push(v) - 1);
+            }
+            this.byte(T.arrayBuffer);
+            return this.bytes(new Uint8Array(v));
+        }
         if (v instanceof SharedArrayBuffer) {
             if (!this.share) throw dataCloneError('the SharedArrayBuffer');
             this.byte(T.sharedBuffer);
@@ -268,7 +278,8 @@ class Reader {
             case T.stringObject: return this.keep(Object(this.string()));
             case T.bigintObject: return this.keep(Object(hexBigInt(this.string())));
             case T.port: return this.keep(this.ports[this.uint()]);
-            case T.sharedBuffer: return this.keep(this.buffers[this.uint()]);
+            case T.sharedBuffer:
+            case T.movedBuffer: return this.keep(this.buffers[this.uint()]);
         }
         throw new Error(`the serialized data is damaged (tag ${tag})`);
     }
@@ -297,9 +308,11 @@ function readHead(r) {
 function lastPorts() { return received === null ? undefined : received; }
 
 /// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it. `buffers`: the bytes are a
-/// message between threads; the SharedArrayBuffers in it are added to this list.
-function serialize(value, ports, buffers) {
+/// message between threads; the SharedArrayBuffers in it are added to this list, and those of `moves` (ArrayBuffers), which
+/// the native takes from there.
+function serialize(value, ports, buffers, moves) {
     const w = new Writer();
+    if (moves !== undefined) w.moves = moves;
     w.share = buffers !== undefined;
     w.buffers = buffers;
     writeHead(w, ports);
@@ -321,14 +334,15 @@ let sharedWriter = null;
 let writing = false;
 /// `send(buffer, length, buffers)` with `value` as the first `length` bytes of `buffer`, which is the writer's own: `send` copies
 /// what it keeps. Its result is given back.
-function serializeFor(value, send, ports) {
+function serializeFor(value, send, ports, moves) {
     if (writing) {
         // A getter of `value` sends a message of its own.
-        const buffers = [], bytes = serialize(value, ports, buffers);
+        const buffers = [], bytes = serialize(value, ports, buffers, moves);
         return send(bytes, bytes.length, buffers.length === 0 ? undefined : buffers);
     }
     const w = sharedWriter || (sharedWriter = new Writer());
     w.share = true;
+    if (moves !== undefined) w.moves = moves;
     writing = true;
     try {
         w.at = 0;
@@ -337,7 +351,7 @@ function serializeFor(value, send, ports) {
         return send(w.buf, w.at, w.buffers === null ? undefined : w.buffers);
     } finally {
         if (w.seen.size !== 0) w.seen.clear();
-        w.ports = w.buffers = null;
+        w.ports = w.buffers = w.moves = null;
         if (w.buf.length > 65536) sharedWriter = null;  // a large message does not keep its buffer
         writing = false;
     }

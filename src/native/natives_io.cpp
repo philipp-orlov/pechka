@@ -43,10 +43,12 @@
 #include <system_error>
 
 #include "net/io_loop.hpp"
+#include "own_bytes.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "sys/child.hpp"
 #include "sys/errno.hpp"
+#include "text_codec.hpp"
 
 namespace pechka {
 
@@ -626,6 +628,11 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
+std::string_view viewOf(const Value& v)
+{
+    const Value::Bytes b = v.bytes();
+    return std::string_view(reinterpret_cast<const char*>(b.data), b.size);
+}
 std::string bytesOrString(const Value& v)
 {
     if (v.isString())
@@ -813,7 +820,30 @@ void installIoNatives(Runtime& rt, Value& native)
         const int fd = ci.arg(0).toInt();
         Pipe& p = io->pipe(fd);
         Pipe::Pending w;
-        w.data = bytesOrString(ci.arg(1));
+        const Value data = ci.arg(1);
+#if !defined(_WIN32)
+        // Most writes go out now, from where the bytes are. (An error comes again below.)
+        std::string_view bytes = data.isString() ? data.latin1() : viewOf(data);
+        if (p.writes.empty() && !bytes.empty() && (!data.isString() || isAscii(bytes))) {
+            ssize_t n;
+            do
+                n = ::write(fd, bytes.data(), bytes.size());
+            while (n < 0 && errno == EINTR);
+            if (n > 0)
+                bytes.remove_prefix(std::size_t(n));
+            if (bytes.empty()) {
+                const Value cb = ci.arg(2);
+                if (cb.isFunction())
+                    io->rt.callback(cb, {Value::null()});
+                return Value::undefined();
+            }
+            w.data = bytes;
+        } else {
+            w.data = bytesOrString(data);
+        }
+#else
+        w.data = bytesOrString(data);
+#endif
         w.cb = io->rt.kept(ci.arg(2));
         const bool idle = p.writes.empty();
         p.writes.push_back(std::move(w));
@@ -945,14 +975,8 @@ void installIoNatives(Runtime& rt, Value& native)
         Value out = ctx.object();
         out.set("status", r.status.signal ? Value::null() : Value(r.status.exitCode));
         out.set("signal", r.status.signal ? Value(r.status.signal) : Value::null());
-        auto bytes = [&ctx](const std::string& s) {
-            Value u8 = ctx.newUint8ArrayUncleared(s.size());
-            if (!s.empty())
-                std::memcpy(u8.bytes().data, s.data(), s.size());
-            return u8;
-        };
-        out.set("stdout", bytes(r.out));
-        out.set("stderr", bytes(r.err));
+        out.set("stdout", ownBytes(ctx, std::move(r.out)));
+        out.set("stderr", ownBytes(ctx, std::move(r.err)));
         out.set("timedOut", Value(r.timedOut));
         out.set("overflow", Value(r.overflow));
         return out;

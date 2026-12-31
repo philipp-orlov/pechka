@@ -109,15 +109,15 @@ void drain(const std::shared_ptr<Side>& s)
             const int id = s->giving[s->given].first;
             if (id == 0)  // taken back by detach, or taken by take
                 continue;
-            const WireMessage message = std::move(s->giving[s->given].second);
+            WireMessage message = std::move(s->giving[s->given].second);
             script::Context& ctx = s->rt->context();
-            if (isDataMessage(message.bytes)) {
-                const Value args[3] = {Value(id), dataOfMessage(ctx, message.bytes), Value(true)};
+            if (isDataMessage(message.view())) {
+                const Value args[3] = {Value(id), dataOfMessage(ctx, message.view()), Value(true)};
                 s->rt->callback(s->onMessage, args, 3);
                 continue;
             }
             // (null: the peer closed)
-            const Value args[4] = {Value(id), message.bytes.empty() ? Value::null() : message.forCallback(ctx, s->inbox), Value(false), message.buffers(ctx)};
+            const Value args[4] = {Value(id), message.view().empty() ? Value::null() : message.forCallback(ctx, s->inbox), Value(false), message.buffers(ctx)};
             s->rt->callback(s->onMessage, args, 4);
         }
         s->giving.clear();
@@ -280,7 +280,8 @@ void installChannelNatives(Runtime& rt, Value& native)
         deliver(it->second.peer, std::move(message), me.get());
         return true;
     };
-    const auto broadcast = [me](int id, const WireMessage& message) {
+    const auto broadcast = [me](int id, WireMessage message) {
+        message.share();
         std::lock_guard<std::mutex> g(g_m);
         const auto it = g_boxes.find(id);
         if (it == g_boxes.end())
@@ -327,20 +328,21 @@ void installChannelNatives(Runtime& rt, Value& native)
                     found = &me->in[i];
             std::vector<WireMessage>& waiting = it->second.waiting;
             if (found) {
-                if (found->second.bytes.empty())
+                if (found->second.view().empty())
                     return Value::undefined();
                 message = std::move(found->second);
                 found->first = 0;
             } else {
-                if (waiting.empty() || waiting.front().bytes.empty())
+                if (waiting.empty() || waiting.front().view().empty())
                     return Value::undefined();
                 message = std::move(waiting.front());
                 waiting.erase(waiting.begin());
             }
         }
-        if (isDataMessage(message.bytes))
-            return ctx.array({dataOfMessage(ctx, message.bytes)});
-        return ctx.array({message.array(ctx), message.buffers(ctx)});
+        if (isDataMessage(message.view()))
+            return ctx.array({dataOfMessage(ctx, message.view())});
+        const Value bytes = message.array(ctx);
+        return ctx.array({bytes, message.buffers(ctx)});
     }, 1);
     def(ctx, n, "detach", [me](CallInfo& ci) -> Value {
         const int id = ci.arg(0).toInt();

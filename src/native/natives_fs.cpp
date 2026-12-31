@@ -9,18 +9,22 @@
 
 #include "pechka/rt/os.hpp"
 #else
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "pechka/rt/runtime.hpp"
+#include "own_bytes.hpp"
 #include "sys/fs.hpp"
 
 namespace pechka {
@@ -271,38 +275,23 @@ struct Out
     Kind kind = None;
     double number = 0;
     std::string text;
+    RawBytes raw;  ///< in place of `text`, for a large file
     std::vector<std::string> names;
     std::vector<std::uint8_t> types;
     sys::fs::Stat stat;
 };
-
-/// From this size a file's bytes stay in the buffer they were read into; below it a copy into the engine's own memory is
-/// cheaper than a second allocation.
-constexpr std::size_t kAdoptBytes = 64 * 1024;
 
 Value toValue(script::Context& ctx, Out& o)
 {
     switch (o.kind) {
         case Out::None: return Value::undefined();
         case Out::Number: return Value(o.number);
-        case Out::Text: return utf8String(ctx, o.text);
+        case Out::Text: return utf8String(ctx, o.raw.data ? std::string_view(o.raw.data.get(), o.raw.size) : std::string_view(o.text));
         case Out::MaybeText: return o.text.empty() ? Value::undefined() : utf8String(ctx, o.text);
         case Out::Part:
             o.kind = Out::Bytes;
             return ctx.array({Value(std::int32_t(o.number)), toValue(ctx, o)});
-        case Out::Bytes: {
-            if (o.text.size() >= kAdoptBytes) {
-                // A large file: the Uint8Array takes over the buffer it was read into, no copy.
-                auto* owned = new std::string(std::move(o.text));
-                const std::size_t size = owned->size();
-                Value buffer = ctx.newArrayBuffer(owned->data(), size, [](void*, void* s) { delete static_cast<std::string*>(s); }, owned);
-                return ctx.newUint8Array(buffer, 0, size);
-            }
-            Value u8 = ctx.newUint8ArrayUncleared(o.text.size());
-            if (!o.text.empty())
-                std::memcpy(u8.bytes().data, o.text.data(), o.text.size());
-            return u8;
-        }
+        case Out::Bytes: return o.raw.data ? ownBytes(ctx, std::move(o.raw)) : ownBytes(ctx, std::move(o.text));
         case Out::Names:
         case Out::TypedNames: {
             std::vector<Value> names;
@@ -501,10 +490,9 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
     target.set(name, ctx.function(name, std::forward<F>(f), arity));
 }
 
-constexpr std::size_t kLargeFile = std::size_t(2) << 20;
-
-/// The whole of a file into `out`, which is empty. A small one is read with no look at its size and no room cleared before.
-int readFile(const std::string& path, std::string& out)
+/// The whole of a file into `out`, which is empty, or from kOwnBytes on into `raw`, memory that is not cleared before. A small
+/// one is read with no look at its size.
+int readFile(const std::string& path, std::string& out, RawBytes& raw)
 {
 #if !defined(_WIN32)
     int fd;
@@ -532,7 +520,7 @@ int readFile(const std::string& path, std::string& out)
     bool more = fill(few, sizeof few);
     struct stat now;
     const std::size_t size = more && ::fstat(fd, &now) == 0 && S_ISREG(now.st_mode) ? std::size_t(now.st_size) : 0;
-    if (size < kLargeFile) {
+    if (size < kOwnBytes) {
         out.assign(few, have);
         // (One byte more than the size, to see the end.)
         for (std::size_t room = std::max(size + 1, 2 * sizeof few); more; room *= 2) {
@@ -543,9 +531,46 @@ int readFile(const std::string& path, std::string& out)
         out.resize(have);
         return err;
     }
-    ::close(fd);
+    for (std::size_t room = size + 1; more; room += room / 2) {
+        char* const p = static_cast<char*>(std::realloc(raw.data.get(), room));
+        if (!p) {
+            err = ENOMEM;
+            break;
+        }
+        raw.data.release();
+        raw.data.reset(p);
+        if (have == sizeof few)
+            std::memcpy(p, few, have);
+#if defined(__linux__)
+        // In huge pages: the first touch of each costs a fault.
+        constexpr std::uintptr_t kHuge = std::uintptr_t(2) << 20;
+        const std::uintptr_t from = (reinterpret_cast<std::uintptr_t>(p) + kHuge - 1) & ~(kHuge - 1);
+        const std::uintptr_t to = (reinterpret_cast<std::uintptr_t>(p) + room) & ~(kHuge - 1);
+        if (to > from)
+            ::madvise(reinterpret_cast<void*>(from), to - from, MADV_HUGEPAGE);
 #endif
-    return sys::fs::readFile(path.c_str(), out);  // (in huge pages)
+#if defined(__APPLE__)
+        // (Measured: the kernel's copy into memory that is in the cache, and there already, saves more than clearing it costs.)
+        if (room < (std::size_t(8) << 20))
+            std::memset(p + have, 0, room - have);
+        else
+            for (std::size_t i = have; i < room; i += 16384)
+                p[i] = 0;
+#endif
+        more = fill(p, room);
+        // (The file is shorter than its size said.)
+        if (char* const less = !more && have < room - room / 4 ? static_cast<char*>(std::realloc(p, have)) : nullptr) {
+            raw.data.release();
+            raw.data.reset(less);
+        }
+    }
+    ::close(fd);
+    raw.size = have;
+    return err;
+#else
+    (void)raw;
+    return sys::fs::readFile(path.c_str(), out);
+#endif
 }
 
 /// The whole of a file. One that is there already is written over and then cut to the new size, as Bun does: emptied
@@ -642,10 +667,71 @@ void installFsNatives(Runtime& rt, Value& native)
         std::string path = ci.arg(0).toString();
         const bool asText = ci.arg(1).toBool();
         return run(rt, ci, 2, [path, asText](Out& o) {
-            o.err = readFile(path, o.text);
+            o.err = readFile(path, o.text, o.raw);
             o.kind = asText ? Out::Text : Out::Bytes;
         });
     }, 3);
+    // mmap(path, shared, sync, offset, size) -> a Uint8Array on the file, or -errno (of `open`), or [-errno] of the mapping
+    def(ctx, fs, "mmap", [&ctx](CallInfo& ci) -> Value {
+        const std::string path = ci.arg(0).toString();
+        const bool shared = ci.arg(1).toBool();
+        const auto offset = std::uint64_t(ci.arg(3).toDouble());
+        const double most = ci.arg(4).isNumber() ? ci.arg(4).toDouble() : -1;
+        struct Mapped
+        {
+            void* base;
+            std::size_t size;
+        };
+        const auto view = [&](std::uint64_t whole) { return offset >= whole ? 0 : std::size_t(most >= 0 && most < double(whole - offset) ? std::uint64_t(most) : whole - offset); };
+        std::uint64_t start;
+        std::size_t size;
+        void* base;
+#if defined(_WIN32)
+        const HANDLE file = ::CreateFileW(os::widen(path).c_str(), GENERIC_READ | (shared ? GENERIC_WRITE : 0), FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return Value(::GetLastError() == ERROR_FILE_NOT_FOUND || ::GetLastError() == ERROR_PATH_NOT_FOUND ? -ENOENT : -EACCES);
+        LARGE_INTEGER whole{};
+        ::GetFileSizeEx(file, &whole);
+        size = view(std::uint64_t(whole.QuadPart));
+        start = offset & ~std::uint64_t(65535);
+        const HANDLE mapping = size ? ::CreateFileMappingW(file, nullptr, shared ? PAGE_READWRITE : PAGE_WRITECOPY, 0, 0, nullptr) : nullptr;
+        ::CloseHandle(file);
+        base = mapping ? ::MapViewOfFile(mapping, shared ? FILE_MAP_WRITE : FILE_MAP_COPY, DWORD(start >> 32), DWORD(start), std::size_t(offset - start) + size) : nullptr;
+        if (mapping)
+            ::CloseHandle(mapping);  // the view keeps it
+        if (!base)
+            return ctx.array({Value(-EINVAL)});
+        const auto release = [](void*, void* m) {
+            ::UnmapViewOfFile(static_cast<Mapped*>(m)->base);
+            delete static_cast<Mapped*>(m);
+        };
+#else
+        const int fd = ::open(path.c_str(), (shared ? O_RDWR : O_RDONLY) | O_CLOEXEC);
+        if (fd < 0)
+            return Value(-errno);
+        struct stat now;
+        size = ::fstat(fd, &now) == 0 && S_ISREG(now.st_mode) ? view(std::uint64_t(now.st_size)) : 0;
+        start = offset & ~std::uint64_t(::sysconf(_SC_PAGESIZE) - 1);
+        int flags = shared ? MAP_SHARED : MAP_PRIVATE;
+#if defined(MAP_SYNC) && defined(MAP_SHARED_VALIDATE)
+        if (ci.arg(2).toBool())
+            flags = MAP_SHARED_VALIDATE | MAP_SYNC;
+#endif
+        base = ::mmap(nullptr, size ? std::size_t(offset - start) + size : 0, PROT_READ | PROT_WRITE, flags, fd, off_t(start));  // (EINVAL for none)
+        const int err = errno;
+        ::close(fd);
+        if (base == MAP_FAILED)
+            return ctx.array({Value(-err)});
+        const auto release = [](void*, void* m) {
+            ::munmap(static_cast<Mapped*>(m)->base, static_cast<Mapped*>(m)->size);
+            delete static_cast<Mapped*>(m);
+        };
+#endif
+        const std::size_t before = std::size_t(offset - start);
+        const Value buffer = ctx.newArrayBuffer(static_cast<char*>(base) + before, size, release, new Mapped{base, before + size});
+        return ctx.newUint8Array(buffer, 0, size);
+    }, 5);
     // writeFile(path, data, append, exclusive, mode, cb?)
     def(ctx, fs, "writeFile", [&rt](CallInfo& ci) -> Value {
         std::string path = ci.arg(0).toString();

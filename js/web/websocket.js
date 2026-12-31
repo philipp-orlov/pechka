@@ -3,6 +3,7 @@
 'use strict';
 
 const { Event, EventTarget, DOMException, asInterface } = require('web/events');
+const { toArrayBuffer, blobOwning } = require('web/fetch_types');
 const nclient = native.client;
 
 const text = (v) => (v === undefined ? '' : `${v}`);
@@ -198,9 +199,9 @@ class WebSocket extends EventTarget {
     _onMessage(data) {
         if (typeof data !== 'string') {
             const t = this._binaryType;
-            data = t === 'arraybuffer' ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+            data = t === 'arraybuffer' ? toArrayBuffer(data)  // (its bytes were made for this message)
                 : t === 'nodebuffer' ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
-                : t === 'uint8array' ? data : new Blob([data]);
+                : t === 'uint8array' ? data : blobOwning(data);
         }
         if (this._origin === undefined) this._origin = new URL(this._url).origin;  // once, not for every message
         this.dispatchEvent(new MessageEvent('message', { data, origin: this._origin }));

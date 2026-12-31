@@ -1,0 +1,8 @@
+sent 0 0 true 8
+worker saw 1048576 7 true 10 8 and gave 65536 9
+port true 100000 true
+listed only true no buffer in it
+failed DataCloneError false
+broadcast 100000:é 100000:é 100000:é 100000:é 200000:3 200000:3 200000:3 200000:3
+workerData 0 [ 50000, 4 ]
+exit 0

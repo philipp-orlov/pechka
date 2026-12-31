@@ -1,0 +1,12 @@
+plain Uint8Array(11) [ 104, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100 ]
+part Uint8Array(4) [ 108, 111, 32, 119 ]
+size past the end 11
+no path TypeError ERR_INVALID_ARG_TYPE path must be a string
+no options TypeError ERR_INVALID_ARG_TYPE MMapOptions must be an object
+offset TypeError ERR_INVALID_ARG_TYPE offset must be a non-negative integer
+missing Error ENOENT ENOENT: no such file or directory, open '<dir>/no'
+empty Error EINVAL EINVAL: invalid argument, mmap
+file Hello world eE
+large true
+a page in the middle 77
+exit 0
