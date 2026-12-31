@@ -142,5 +142,5 @@ function dnsObject() {
 module.exports = {
     readableStreamToArray, readableStreamToBytes, readableStreamToArrayBuffer, readableStreamToText, readableStreamToJSON,
     readableStreamToBlob, readableStreamToFormData, ArrayBufferSink, concatArrayBuffers,
-    allocUnsafe: (n) => new Uint8Array(n), deepMatch, indexOfLine, mmap, randomUUIDv5, dnsObject,
+    allocUnsafe: (n) => native.allocUnsafe(n), deepMatch, indexOfLine, mmap, randomUUIDv5, dnsObject,
 };

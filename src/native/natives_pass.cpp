@@ -150,7 +150,7 @@ void installPassNatives(Runtime& rt, Value& native)
         if (!ci.arg(8).isNullish())
             job->associated = bytesOf(ci.arg(8));
         const auto tag = [&rt](const std::string& bytes) {
-            Value u8 = rt.context().newUint8Array(bytes.size());
+            Value u8 = rt.context().newUint8ArrayUncleared(bytes.size());
             if (!bytes.empty())
                 std::memcpy(u8.bytes().data, bytes.data(), bytes.size());
             return u8;

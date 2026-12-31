@@ -339,6 +339,15 @@ void installCoreNatives(Runtime& rt, Value& native)
     } else {
         native.set("standalone", Value::undefined());
     }
+    // allocUnsafe(size) -> Uint8Array: its bytes are not cleared.
+    def(ctx, native, "allocUnsafe", [&ctx](CallInfo& ci) -> Value {
+        const double size = ci.arg(0).toDouble();
+        if (!(size > -1) && size == size)
+            ci.fail(script::ErrorCode::RangeError, "Invalid typed array length: " + ci.arg(0).toString());
+        if (size > double(std::size_t(1) << 35))
+            ci.fail(script::ErrorCode::RangeError, "Out of memory");
+        return ctx.newUint8ArrayUncleared(size == size ? std::size_t(size) : 0);
+    }, 1);
     // standaloneFunction(): the module function of the standalone program from its code image; undefined when there is
     // no image or it does not load (the loader then compiles the source).
     def(ctx, native, "standaloneFunction", [&rt, &ctx](CallInfo&) -> Value {
@@ -363,7 +372,7 @@ void installCoreNatives(Runtime& rt, Value& native)
             rest.remove_prefix(8 + load64(rest.data()));
             const std::uint64_t bytes = load64(rest.data());
             if (index == 0) {
-                Value u8 = ctx.newUint8Array(bytes);
+                Value u8 = ctx.newUint8ArrayUncleared(bytes);
                 if (bytes)
                     std::memcpy(u8.bytes().data, rest.data() + 8, bytes);
                 return u8;
@@ -959,7 +968,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         std::vector<std::string> texts;
         std::vector<std::string_view> pieces;
         const std::size_t total = piecesOf(ci.arg(0), texts, pieces);
-        Value bytes = ctx.newUint8Array(total);
+        Value bytes = ctx.newUint8ArrayUncleared(total);
         char* to = total ? reinterpret_cast<char*>(bytes.bytes().data) : nullptr;
         for (const std::string_view piece : pieces) {
             std::memcpy(to, piece.data(), piece.size());

@@ -117,7 +117,7 @@ void drain(const std::shared_ptr<Side>& s)
             }
             Value arg;  // null: the peer closed
             if (bytes.size() >= kInbox) {  // (an array of exactly the inbox's size would be taken for it)
-                arg = ctx.newUint8Array(bytes.size());
+                arg = ctx.newUint8ArrayUncleared(bytes.size());
                 std::memcpy(arg.bytes().data, bytes.data(), bytes.size());
             } else if (!bytes.empty()) {
                 if (s->inbox.isNullish())
@@ -353,7 +353,7 @@ void installChannelNatives(Runtime& rt, Value& native)
         }
         if (isDataMessage(bytes))
             return ctx.array({dataOfMessage(ctx, bytes)});
-        Value out = ctx.newUint8Array(bytes.size());
+        Value out = ctx.newUint8ArrayUncleared(bytes.size());
         std::memcpy(out.bytes().data, bytes.data(), bytes.size());
         return out;
     }, 1);

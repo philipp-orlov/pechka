@@ -258,7 +258,7 @@ struct Io : std::enable_shared_from_this<Io>
                 }
             }
             if (!chunk.empty()) {
-                Value view = rt.context().newUint8Array(chunk.size());
+                Value view = rt.context().newUint8ArrayUncleared(chunk.size());
                 std::memcpy(view.bytes().data, chunk.data(), chunk.size());
                 const Value cb = p->onData;
                 rt.callback(cb, {view});
@@ -306,7 +306,7 @@ struct Io : std::enable_shared_from_this<Io>
             rt.callback(cb, {atEnd ? Value::null() : Value(-sys::errnoOfWin32(error))});
             return;
         }
-        Value view = rt.context().newUint8Array(std::size_t(bytes));
+        Value view = rt.context().newUint8ArrayUncleared(std::size_t(bytes));
         std::memcpy(view.bytes().data, p.readBuffer.get(), std::size_t(bytes));
         const Value cb = p.onData;
         std::shared_ptr<Pipe> keep = p.shared_from_this();
@@ -554,7 +554,7 @@ struct Io
                 rt.callback(cb, {Value::null()});
                 return;
             }
-            Value view = rt.context().newUint8Array(std::size_t(n));
+            Value view = rt.context().newUint8ArrayUncleared(std::size_t(n));
             std::memcpy(view.bytes().data, scratch.get(), std::size_t(n));
             const Value cb = p.onData;
             rt.callback(cb, {view});
@@ -946,7 +946,7 @@ void installIoNatives(Runtime& rt, Value& native)
         out.set("status", r.status.signal ? Value::null() : Value(r.status.exitCode));
         out.set("signal", r.status.signal ? Value(r.status.signal) : Value::null());
         auto bytes = [&ctx](const std::string& s) {
-            Value u8 = ctx.newUint8Array(s.size());
+            Value u8 = ctx.newUint8ArrayUncleared(s.size());
             if (!s.empty())
                 std::memcpy(u8.bytes().data, s.data(), s.size());
             return u8;

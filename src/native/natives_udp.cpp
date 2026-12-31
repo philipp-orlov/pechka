@@ -73,7 +73,7 @@ void installUdpNatives(Runtime& rt, Value& native)
             if (!sock)
                 return;
             script::Context& c = rt.context();
-            Value bytes = c.newUint8Array(size);
+            Value bytes = c.newUint8ArrayUncleared(size);
             if (size)
                 std::memcpy(bytes.bytes().data, data, size);
             rt.callback(sock->onMessage, {bytes, c.str(address), Value(double(port)), Value(family)});

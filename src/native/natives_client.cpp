@@ -190,7 +190,7 @@ struct Listener
 
     static Value bytesOf(Runtime& rt, std::string_view bytes)
     {
-        Value u8 = rt.context().newUint8Array(bytes.size());
+        Value u8 = rt.context().newUint8ArrayUncleared(bytes.size());
         if (!bytes.empty())
             std::memcpy(u8.bytes().data, bytes.data(), bytes.size());
         return u8;
@@ -689,7 +689,7 @@ void installClientNatives(Runtime& rt, Value& native)
             script::Context& c = rtp->context();
             Value payload;
             if (binary) {
-                payload = c.newUint8Array(data.size());
+                payload = c.newUint8ArrayUncleared(data.size());
                 if (!data.empty())
                     std::memcpy(payload.bytes().data, data.data(), data.size());
             } else {
@@ -700,7 +700,7 @@ void installClientNatives(Runtime& rt, Value& native)
         h.onControl = [rtp, fns](std::string_view data, bool pong) {
             if (fns->empty())
                 return;
-            const Value payload = rtp->context().newUint8Array(data.size());
+            const Value payload = rtp->context().newUint8ArrayUncleared(data.size());
             if (!data.empty())
                 std::memcpy(payload.bytes().data, data.data(), data.size());
             rtp->callback((*fns)[4], {payload, Value(pong)});
@@ -820,7 +820,7 @@ void installClientNatives(Runtime& rt, Value& native)
             if (check.isFunction())
                 options.checkServer = [&rt, check](const std::string& host, const std::string& der) -> std::string {
                     script::Context& c = rt.context();
-                    Value certificate = c.newUint8Array(der.size());
+                    Value certificate = c.newUint8ArrayUncleared(der.size());
                     if (!der.empty())
                         std::memcpy(certificate.bytes().data, der.data(), der.size());
                     const Value answer = check.call({c.str(host), certificate});

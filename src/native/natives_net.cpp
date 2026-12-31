@@ -402,7 +402,7 @@ struct NetState
                 readMore(id);
                 return;
             }
-            Value chunk = ctx.newUint8Array(r.bytes - used);
+            Value chunk = ctx.newUint8ArrayUncleared(r.bytes - used);
             std::memcpy(chunk.bytes().data, reinterpret_cast<const char*>(r.data) + used, r.bytes - used);
             rt.callback(sock->onData, {chunk});
             readMore(id);
@@ -871,7 +871,7 @@ void installNetNatives(Runtime& rt, Value& native)
             s.tls = std::make_shared<http::internal::TlsStream>(s.conn, st->contextFor(ci.arg(2), asServer), name, false);
             if (ci.arg(4).isFunction())
                 s.tls->onSession([st, hook = ci.arg(4)](const std::string& session) {
-                    Value bytes = st->rt.context().newUint8Array(session.size());
+                    Value bytes = st->rt.context().newUint8ArrayUncleared(session.size());
                     std::memcpy(bytes.bytes().data, session.data(), session.size());
                     st->rt.callback(hook, {bytes});
                 });
@@ -899,7 +899,7 @@ void installNetNatives(Runtime& rt, Value& native)
         script::Context& c = st->rt.context();
         const http::TlsDetails d = it->second->tls->details();
         const auto bytes = [&c](const std::string& text) {
-            Value out = c.newUint8Array(text.size());
+            Value out = c.newUint8ArrayUncleared(text.size());
             if (!text.empty())
                 std::memcpy(out.bytes().data, text.data(), text.size());
             return out;

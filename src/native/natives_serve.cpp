@@ -420,7 +420,7 @@ void Serve::drain()
         const double requestId = pending.add(Pending{a.context, std::move(a.done), a.server, &a.context->loop(), std::move(a.address)});
         Value body = Value::null();
         if (!a.body.empty()) {
-            body = cx.newUint8Array(a.body.size());
+            body = cx.newUint8ArrayUncleared(a.body.size());
             std::memcpy(body.bytes().data, a.body.data(), a.body.size());
         }
         call(it->second->onRequest, requestId, a.method, a.target, a.head, body);
@@ -565,7 +565,7 @@ void installServeNatives(Runtime& rt, Value& native)
             const double requestId = s->pending.add(Pending{&c, std::move(done), id, nullptr, {}});
             Value body = Value::null();
             if (req.body.size()) {
-                body = cx.newUint8Array(req.body.size());
+                body = cx.newUint8ArrayUncleared(req.body.size());
                 std::memcpy(body.bytes().data, req.body.data(), req.body.size());
             }
             const Value cb = it->second->onRequest;
@@ -658,7 +658,7 @@ void installServeNatives(Runtime& rt, Value& native)
                 };
                 c->onDrained([hook] { hook("drain", {}); });
                 c->onControl([s, hook](std::string_view data, bool pong) {
-                    const Value payload = s->rt.context().newUint8Array(data.size());
+                    const Value payload = s->rt.context().newUint8ArrayUncleared(data.size());
                     if (!data.empty())
                         std::memcpy(payload.bytes().data, data.data(), data.size());
                     hook("control", {payload, Value(pong)});
@@ -672,7 +672,7 @@ void installServeNatives(Runtime& rt, Value& native)
                     script::Context& cx = s->rt.context();
                     Value payload;
                     if (binary) {
-                        payload = cx.newUint8Array(message.size());
+                        payload = cx.newUint8ArrayUncleared(message.size());
                         if (!message.empty())
                             std::memcpy(payload.bytes().data, message.data(), message.size());
                     } else {

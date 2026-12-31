@@ -260,7 +260,7 @@ Value toJs(script::Context& ctx, const sql::Value& v, bool safeIntegers)
         case sql::Type::Text: return ctx.text(v.text());  // data: not entered in the table of names
         case sql::Type::Blob: {
             const sql::BlobView b = v.blob();
-            Value u8 = ctx.newUint8Array(b.size());
+            Value u8 = ctx.newUint8ArrayUncleared(b.size());
             if (b.size())
                 std::memcpy(u8.bytes().data, b.data(), b.size());
             return u8;

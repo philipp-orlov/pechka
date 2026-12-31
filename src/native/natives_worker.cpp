@@ -120,7 +120,7 @@ std::atomic<int> g_nextThreadId{1};
 
 Value bytesOf(script::Context& ctx, const std::string& s)
 {
-    Value u8 = ctx.newUint8Array(s.size());
+    Value u8 = ctx.newUint8ArrayUncleared(s.size());
     if (!s.empty())
         std::memcpy(u8.bytes().data, s.data(), s.size());
     return u8;

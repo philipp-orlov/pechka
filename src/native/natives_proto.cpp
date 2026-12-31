@@ -95,7 +95,7 @@ void appendText(std::string& out, const Value& v)
 
 Value bytesValue(script::Context& ctx, const std::string& s)
 {
-    Value u8 = ctx.newUint8Array(s.size());
+    Value u8 = ctx.newUint8ArrayUncleared(s.size());
     if (!s.empty())
         std::memcpy(u8.bytes().data, s.data(), s.size());
     return u8;
