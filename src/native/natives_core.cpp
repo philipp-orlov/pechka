@@ -835,19 +835,12 @@ void installCoreNatives(Runtime& rt, Value& native)
     //   manifestHead(handle) -> the first line; manifestVersions(handle) -> [version, ...] in the text's order
     //   manifestLine(handle, version) -> its JSON text | undefined; manifestBody(handle) -> the lines after the head
     def(ctx, native, "manifestOpen", [&ctx](CallInfo& ci) -> Value {
-        auto m = std::make_unique<SlimManifest>();
         if (ci.arg(0).isString()) {
-            const std::string file = ci.arg(0).toString();
-            FILE* f = std::fopen(file.c_str(), "rb");
-            if (!f)
-                return Value::null();
-            char chunk[65536];
-            for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
-                m->text.append(chunk, got);
-            std::fclose(f);
-        } else {
-            m->text = ci.arg(1).toString();
+            auto m = openManifest(ci.arg(0).toString());
+            return m ? manifestHandle(ctx, std::move(m)) : Value::null();
         }
+        auto m = std::make_unique<SlimManifest>();
+        m->text = ci.arg(1).toString();
         const std::size_t nl = m->text.find('\n');
         if (nl == std::string::npos)
             return Value::null();
@@ -862,15 +855,15 @@ void installCoreNatives(Runtime& rt, Value& native)
     };
     def(ctx, native, "manifestHead", [&ctx, manifestOf](CallInfo& ci) -> Value {
         const SlimManifest& m = manifestOf(ci);
-        return ctx.str(std::string_view(m.text).substr(0, m.body - 1));
+        return ctx.str(m.view().substr(0, m.body - 1));
     }, 1);
     def(ctx, native, "manifestBody", [&ctx, manifestOf](CallInfo& ci) -> Value {
         const SlimManifest& m = manifestOf(ci);
-        return ctx.str(std::string_view(m.text).substr(m.body));
+        return ctx.str(m.view().substr(m.body));
     }, 1);
     def(ctx, native, "manifestVersions", [&ctx, manifestOf](CallInfo& ci) -> Value {
         const SlimManifest& m = manifestOf(ci);
-        const std::string_view t = m.text;
+        const std::string_view t = m.view();
         std::vector<Value> versions;
         for (std::size_t at = m.body; at < t.size();) {
             const std::size_t tab = t.find('\t', at);
@@ -886,7 +879,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, native, "manifestLine", [&ctx, manifestOf](CallInfo& ci) -> Value {
         const SlimManifest& m = manifestOf(ci);
-        const std::string_view t = m.text;
+        const std::string_view t = m.view();
         const std::string needle = "\n" + ci.arg(1).toString() + "\t";
         const std::size_t at = t.find(needle, m.body - 1);
         if (at == std::string_view::npos)
@@ -894,6 +887,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         const std::size_t from = at + needle.size(), end = t.find('\n', from);
         return ctx.str(t.substr(from, end == std::string_view::npos ? std::string_view::npos : end - from));
     }, 2);
+    // manifestClose(handle): its memory goes now, not when the handle is collected.
+    def(ctx, native, "manifestClose", [manifestOf](CallInfo& ci) -> Value {
+        manifestOf(ci).close();
+        return Value::undefined();
+    }, 1);
     // manifestParse(bytes, done): a packument made slim off the loop's thread (a large one is megabytes of JSON, and
     // the requests for the others wait while the loop parses); done(handle | null), the handle as manifestOpen's.
     def(ctx, native, "manifestParse", [&ctx, &rt](CallInfo& ci) -> Value {
@@ -922,7 +920,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         if (!f)
             return Value(false);
         bool ok = std::fwrite(head.data(), 1, head.size(), f) == head.size() && std::fputc('\n', f) != EOF;
-        const std::string_view body = std::string_view(m.text).substr(m.body);
+        const std::string_view body = m.view().substr(m.body);
         ok = ok && std::fwrite(body.data(), 1, body.size(), f) == body.size();
         return Value(std::fclose(f) == 0 && ok);
     }, 3);

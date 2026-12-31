@@ -17,8 +17,21 @@ namespace pechka {
 struct SlimManifest
 {
     std::string text;
-    std::size_t body = 0;  ///< where the version lines start
+    std::string_view file;  ///< or the file with it, mapped
+    std::size_t body = 0;   ///< where the version lines start
+
+    SlimManifest() = default;
+    SlimManifest(const SlimManifest&) = delete;
+    SlimManifest& operator=(const SlimManifest&) = delete;
+    ~SlimManifest() { close(); }
+    std::string_view view() const noexcept { return file.data() ? file : std::string_view(text); }
+    /// Gives its memory back: it is empty then.
+    void close() noexcept;
 };
+
+/// The manifest that was written to `file`, or null. A large one is not read but mapped: a file of the cache is never written
+/// again, another one takes its name.
+std::unique_ptr<SlimManifest> openManifest(const std::string& file);
 
 /// The slim manifest of the packument `json`, or null when that is not a JSON object. `more` goes into the head line, after
 /// its last member (`,"name":value`).

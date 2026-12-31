@@ -568,6 +568,7 @@ struct LinkWork
     {
         std::string from, to, error;
         bool copy = false, scripts = false;
+        bool look = true;  ///< for scripts, in its package.json
     };
     std::deque<Job> jobs;  ///< (each stays in its place)
     WorkShare share;       ///< (its threads end before the jobs do)
@@ -1327,9 +1328,11 @@ void installZipNatives(Runtime& rt, Value& native)
             j.from = item.get(std::uint32_t(0)).toString();
             j.to = item.get(std::uint32_t(1)).toString();
             j.copy = item.get(std::uint32_t(2)).toBool();
+            j.look = item.get(std::uint32_t(3)).toBool();
             (*work)->share.give([&j, &share = (*work)->share] {
                 std::string text;
-                readText(j.from + "/package.json", text);
+                if (j.look)
+                    readText(j.from + "/package.json", text);
                 // "preinstall" and "postinstall" end in install": one search finds all three.
                 j.scripts = text.find("install\"") != std::string::npos;
                 // (linkTree makes the directories above it when they are missing: a package nested under another may

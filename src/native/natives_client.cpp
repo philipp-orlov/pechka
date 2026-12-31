@@ -424,8 +424,10 @@ struct Download
                 return;
             body.swap(plain);
         }
+        std::string().swap(plain);
         if (!dir.empty()) {
             ok = integrityHolds(body, integrity) && extractTarball(body, scratch).empty() && sys::fs::rename(scratch.c_str(), dir.c_str()) == 0;
+            std::string().swap(body);  // (many wait for the program's thread at a time)
             return;
         }
         // The head line says when it came, and its ETag.
@@ -443,13 +445,16 @@ struct Download
             more += '"';
         }
         manifest = slimManifest(body, more);
+        std::string().swap(body);
         if (!manifest)
             return;
         const std::string part = file + ".tmp";
         if (FILE* f = std::fopen(part.c_str(), "wb")) {
             const bool whole = std::fwrite(manifest->text.data(), 1, manifest->text.size(), f) == manifest->text.size();
-            if (std::fclose(f) == 0 && whole)
-                sys::fs::rename(part.c_str(), file.c_str());
+            // The file takes the place of the text in memory.
+            if (std::fclose(f) == 0 && whole && sys::fs::rename(part.c_str(), file.c_str()) == 0 && manifest->text.size() >= 32768)
+                if (auto mapped = openManifest(file))
+                    manifest = std::move(mapped);
         }
     }
 };
@@ -633,8 +638,8 @@ void installClientNatives(Runtime& rt, Value& native)
                     d->work();
                 back->send(finish);
             };
-            // (A packument is read at once: what it names is asked for next, and the pool may have many tarballs to unpack.)
-            const bool quick = d->dir.empty() && d->body.size() < (std::size_t(1) << 20);
+            // (A small packument is read at once: what it names is asked for next.)
+            const bool quick = d->dir.empty() && d->coding.empty() && d->body.size() < 16384;
             if (quick || !pool->tryEnqueueBoxed(last))
                 last();
         };

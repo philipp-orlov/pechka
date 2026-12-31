@@ -5,6 +5,14 @@
 // copied from it, with no tree made: typescript's is 9 MB of 400,000 values, and a project asks for hundreds of packuments.
 #include "pechka/native/packages.hpp"
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 
@@ -119,6 +127,49 @@ void appendCompact(std::string& out, std::string_view value)
 
 }  // namespace
 
+void SlimManifest::close() noexcept
+{
+#if !defined(_WIN32)
+    if (file.data())
+        ::munmap(const_cast<char*>(file.data()), file.size());
+#endif
+    file = {};
+    std::string().swap(text);
+    body = 0;
+}
+
+std::unique_ptr<SlimManifest> openManifest(const std::string& path)
+{
+    auto m = std::make_unique<SlimManifest>();
+#if !defined(_WIN32)  // (there a mapped file cannot be replaced)
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return nullptr;
+    struct stat st;
+    if (::fstat(fd, &st) == 0 && st.st_size >= 32768) {
+        void* const map = ::mmap(nullptr, std::size_t(st.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
+        if (map != MAP_FAILED)
+            m->file = std::string_view(static_cast<const char*>(map), std::size_t(st.st_size));
+    }
+    FILE* const f = m->file.data() ? nullptr : ::fdopen(fd, "rb");
+    if (!f)
+        ::close(fd);
+#else
+    FILE* const f = std::fopen(path.c_str(), "rb");
+#endif
+    if (f) {
+        char chunk[65536];
+        for (std::size_t got; (got = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+            m->text.append(chunk, got);
+        std::fclose(f);
+    }
+    const std::size_t nl = m->view().find('\n');
+    if (nl == std::string_view::npos)
+        return nullptr;
+    m->body = nl + 1;
+    return m;
+}
+
 std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_view more)
 {
     static constexpr std::string_view kFields[] = {"dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta",
@@ -126,7 +177,8 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
     constexpr std::size_t kCount = std::size(kFields);
     auto made = std::make_unique<SlimManifest>();
     std::string_view name, tags;
-    std::string lines;
+    std::string& lines = made->text;
+    lines.reserve(json.size() / 8 + 256);
     JsonWalk w(json);
     w.object([&](std::string_view key) {
         if (key == "name") {
@@ -176,8 +228,8 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
     });
     if (!w.ok || w.peek())
         return nullptr;
-    std::string& out = made->text;
-    out.reserve(lines.size() + tags.size() + 256);
+    std::string out;
+    out.reserve(tags.size() + 256);
     out += '{';
     if (!name.empty())
         appendCompact(out.append("\"name\":"), name);
@@ -185,7 +237,8 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
         appendCompact(out.append(name.empty() ? "\"dist-tags\":" : ",\"dist-tags\":"), tags);
     out.append(out.size() == 1 && !more.empty() ? more.substr(1) : more).append("}\n");
     made->body = out.size();
-    out += lines;
+    lines.insert(0, out);
+    lines.shrink_to_fit();  // (it stays until all are resolved)
     return made;
 }
 

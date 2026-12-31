@@ -107,6 +107,11 @@ class Registry {
         }
         return p;
     }
+    /// Lets go of the packuments and, now, of their text.
+    forget() {
+        for (const p of this.packuments.values()) Promise.resolve(p).then((m) => m.close(), () => {});
+        this.packuments.clear();
+    }
     /// `url` fetched by a native, with no part of it on this thread (native.client.download): [status, result], or null
     /// when it did not give what was asked for: then `fetch` does it again, with redirects, and has the words for a fault.
     async download(url, extra, dir, file, integrity) {
@@ -307,6 +312,7 @@ class Manifest {
         }
         return picked;
     }
+    close() { native.manifestClose(this._handle); }
     has(version) { return this.get(version) !== undefined; }
     get(version) {
         let v = this.parsed.get(version);
@@ -1093,7 +1099,8 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     const given = new Map();  // package -> its number in what `linkDone` gives
     const link = (list) => {
         for (const n of list) given.set(n, given.size);
-        native.zip.linkLater(list.map((n) => [n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version), n.dir(root), Boolean(n.meta.local)]));
+        native.zip.linkLater(list.map((n) => [n.meta.local ? n.meta.dir : registry.cacheDir(n.meta.realName, n.meta.version), n.dir(root), Boolean(n.meta.local),
+            !opts.ignoreScripts && !n.meta.hasInstallScript]));  // (whether to look for install scripts in it)
     };
     // Where there is no node_modules yet, that begins while the rest is resolved and fetched: as soon as a package has its
     // place and the cache its files. (Not with workspaces: what is below one goes through its link, made first.)
@@ -1119,7 +1126,7 @@ async function installFrom(root, pkg, registry, config, opts, changing) {
     } else if (early) {
         settled(allNodes(tree));
     }
-    registry.packuments.clear();  // what resolution needed; the rest of the work does not
+    registry.forget();  // what resolution needed; the rest of the work does not
     const nodes = allNodes(tree);
     // The lockfile keeps every dependency, dev ones too, even for --production.
     const lockTree = opts.production && !lock ? await resolveTree(pkg, registry, false, workspaces, root).catch(giveUp) : opts.production ? null : tree;
