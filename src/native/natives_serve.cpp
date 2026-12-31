@@ -26,6 +26,7 @@
 //   stop(id)    close the listener and the connections
 //   ref(id, on) hold the loop open while listening (the default), or not
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -183,23 +184,52 @@ using StaticTable = std::unordered_map<std::string, std::vector<StaticRoute>>;
 struct Statics
 {
     std::atomic<const StaticTable*> current{nullptr};
-    std::vector<std::unique_ptr<StaticTable>> all;  ///< every table published, alive while the server is
-
-    /// On any loop's thread.
-    const http::HttpResponse* find(const http::HttpRequest& req) const
+    /// How many threads read `current` now, by thread: a count of each one's own costs no other thread a cache line.
+    struct alignas(64) Readers
     {
-        const StaticTable* t = current.load(std::memory_order_acquire);
+        std::atomic<unsigned> count{0};
+    };
+    mutable std::array<Readers, 16> readers;
+
+    ~Statics() { delete current.load(std::memory_order_relaxed); }
+    /// `table` is the one from now on. The one before goes when no thread copies a response out of it any more.
+    void publish(std::unique_ptr<const StaticTable> table)
+    {
+        const std::unique_ptr<const StaticTable> before(current.exchange(table.release()));
+        for (const Readers& r : readers)
+            while (before && r.count.load() != 0)
+                std::this_thread::yield();
+    }
+    /// On any loop's thread: whether `req` has a static response, which is then copied to `out`.
+    bool answer(const http::HttpRequest& req, http::HttpResponse& out) const
+    {
+        if (!current.load(std::memory_order_relaxed))
+            return false;
+        static std::atomic<unsigned> threads{0};
+        thread_local const unsigned thread = threads.fetch_add(1);
+        struct Reading
+        {
+            std::atomic<unsigned>& count;
+            explicit Reading(std::atomic<unsigned>& c) : count(c) { ++count; }
+            ~Reading() { --count; }
+        } reading(readers[thread % readers.size()].count);
+        const StaticTable* t = current.load();
         if (!t)
-            return nullptr;
+            return false;
         thread_local std::string key;  // the path's bytes, with no allocation once it has grown
         key.assign(req.path);
         const auto it = t->find(key);
         if (it == t->end())
-            return nullptr;
+            return false;
         for (const StaticRoute& r : it->second)
-            if (r.any || r.method == req.method || (r.method == http::HttpMethod::Get && req.method == http::HttpMethod::Head))
-                return &r.response;
-        return nullptr;
+            if (r.any || r.method == req.method || (r.method == http::HttpMethod::Get && req.method == http::HttpMethod::Head)) {
+                out.status = r.response.status;
+                for (const auto& h : r.response.headers.items())
+                    out.headers.add(h.first, h.second);
+                out.body = r.response.body;
+                return true;
+            }
+        return false;
     }
 };
 
@@ -511,12 +541,7 @@ void installServeNatives(Runtime& rt, Value& native)
         const int id = serve->nextServer++;
         Serve* s = serve.get();
         served->server->onRequest([s, id, statics = served->statics](http::HttpContext& c, std::function<void()> done) {
-            if (const http::HttpResponse* fixed = statics->find(c.request())) {
-                http::HttpResponse& r = c.response();
-                r.status = fixed->status;
-                for (const auto& h : fixed->headers.items())
-                    r.headers.add(h.first, h.second);
-                r.body = fixed->body;
+            if (statics->answer(c.request(), c.response())) {
                 done();
                 return;
             }
@@ -863,7 +888,7 @@ void installServeNatives(Runtime& rt, Value& native)
         const auto it = serve->servers.find(ci.arg(0).toInt());
         if (it == serve->servers.end())
             return Value::undefined();
-        // A new table for the routes as they are now; the loops that read the one before may go on reading it.
+        // A new table for the routes as they are now.
         auto table = std::make_unique<StaticTable>();
         const Value list = ci.arg(1);
         for (std::uint32_t i = 0, count = list.length(); i + 4 < count; i += 5) {
@@ -876,9 +901,9 @@ void installServeNatives(Runtime& rt, Value& native)
             setHeaders(r.response, list.get(i + 3));
             setBody(r.response, list.get(i + 4));
         }
-        Statics& statics = *it->second->statics;
-        statics.current.store(table->empty() ? nullptr : table.get(), std::memory_order_release);
-        statics.all.push_back(std::move(table));
+        if (table->empty())
+            table.reset();
+        it->second->statics->publish(std::move(table));
         return Value::undefined();
     }, 2);
 

@@ -185,7 +185,15 @@ std::string digestName(std::string name)
 /// The digest of a name, fetched once for each name on this thread: a fetched digest starts with no look-up.
 const EVP_MD* digestOf(const std::string& given)
 {
-    thread_local std::unordered_map<std::string, EVP_MD*> known;
+    struct Known : std::unordered_map<std::string, EVP_MD*>
+    {
+        ~Known()
+        {
+            for (const auto& [name, md] : *this)
+                EVP_MD_free(md);
+        }
+    };
+    thread_local Known known;
     const auto it = known.find(given);
     if (it != known.end())
         return it->second;
@@ -266,7 +274,15 @@ struct Once
 /// The cipher of a name, fetched once for each name on this thread.
 const EVP_CIPHER* cipherOf(std::string name)
 {
-    thread_local std::unordered_map<std::string, EVP_CIPHER*> known;
+    struct Known : std::unordered_map<std::string, EVP_CIPHER*>
+    {
+        ~Known()
+        {
+            for (const auto& [name, cipher] : *this)
+                EVP_CIPHER_free(cipher);
+        }
+    };
+    thread_local Known known;
     const auto it = known.find(name);
     if (it != known.end())
         return it->second;
@@ -401,7 +417,8 @@ void installCryptoNatives(Runtime& rt, Value& native)
             }
             return ctx.native(digestKey(), d, freeDigest);
         }
-        thread_local EVP_MAC* const mac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
+        thread_local const std::unique_ptr<EVP_MAC, void (*)(EVP_MAC*)> fetched(EVP_MAC_fetch(nullptr, "HMAC", nullptr), EVP_MAC_free);
+        EVP_MAC* const mac = fetched.get();
         if (!mac)
             return Value::null();
         auto* d = new Digest();

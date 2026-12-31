@@ -100,7 +100,11 @@ void* largeMemory(std::size_t& size, bool zeros)
                 return zeros ? std::memset(p, 0, wanted) : p;
             }
     }
+#if defined(_WIN32)
+    void* const p = zeros ? std::calloc(size, 1) : std::malloc(size);  // (no aligned_alloc there, and no huge pages)
+#else
     void* const p = zeros ? std::calloc(size, 1) : size % kHugePage == 0 ? std::aligned_alloc(kHugePage, size) : std::malloc(size);
+#endif
     if (p == nullptr)
         throw std::bad_alloc();
 #if defined(__linux__)
