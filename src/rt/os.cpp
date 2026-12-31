@@ -286,7 +286,11 @@ bool runOnStack(std::size_t stackBytes, void (*fn)(void*), void* arg)
     s.on.uc_link = &s.from;
     const auto at = reinterpret_cast<std::uintptr_t>(&s);
     ::makecontext(&s.on, reinterpret_cast<void (*)()>(enterStack), 2, unsigned(at >> 32), unsigned(at));
-    return ::swapcontext(&s.from, &s.on) == 0;
+    // (It comes back only when `fn` does: a program that ends leaves the process inside it.)
+    const int rc = ::swapcontext(&s.from, &s.on);
+    script::setThreadStack(nullptr, 0);
+    ::munmap(low, stackBytes);
+    return rc == 0;
 }
 #else
 bool runOnStack(std::size_t, void (*)(void*), void*) { return false; }

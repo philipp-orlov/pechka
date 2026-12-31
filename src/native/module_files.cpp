@@ -107,6 +107,13 @@ std::string ModuleFiles::file(const std::string& path)
     return k == IsFile && (!in.listed || kindOf(found) == IsFile) ? found : std::string();
 }
 
+void ModuleFiles::clear()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    folders_ = {};
+    files_ = {};
+}
+
 std::string ModuleFiles::find(const std::string& dir, const std::string& specifier)
 {
 #if defined(_WIN32)

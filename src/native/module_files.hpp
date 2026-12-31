@@ -18,6 +18,8 @@ public:
     /// `resolvePath` finds it: the file itself, the file with an extension of the loader, or the index file of a folder.
     /// Empty: nothing is there, or it is a case for the loader (a link to a file, a folder with a package.json).
     std::string find(const std::string& dir, const std::string& specifier);
+    /// Forgets the folders and files that it has seen.
+    void clear();
 
 private:
     enum Kind : unsigned char

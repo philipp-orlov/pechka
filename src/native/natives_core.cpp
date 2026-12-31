@@ -38,7 +38,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -116,17 +115,8 @@ std::uint64_t residentBytes()
 {
 #if defined(_WIN32)
     return os::residentBytes();
-#elif defined(__APPLE__)
-    mach_task_basic_info info{};
-    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-    if (::task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
-        return 0;
-    return info.resident_size;
 #else
-    std::ifstream in("/proc/self/statm");
-    std::uint64_t pages = 0, resident = 0;
-    in >> pages >> resident;
-    return resident * std::uint64_t(::sysconf(_SC_PAGESIZE));
+    return sys::residentBytes();
 #endif
 }
 
@@ -680,8 +670,13 @@ void installCoreNatives(Runtime& rt, Value& native)
 #else
         out.set("freemem", Value(double(::sysconf(_SC_AVPHYS_PAGES)) * double(::sysconf(_SC_PAGESIZE))));
         double uptime = 0;
-        std::ifstream in("/proc/uptime");
-        in >> uptime;
+        if (const int fd = ::open("/proc/uptime", O_RDONLY | O_CLOEXEC); fd >= 0) {
+            char text[64];
+            const ssize_t n = ::read(fd, text, sizeof text - 1);
+            ::close(fd);
+            text[n > 0 ? n : 0] = '\0';
+            uptime = std::strtod(text, nullptr);
+        }
 #endif
         out.set("uptime", Value(uptime));
         double load[3] = {0, 0, 0};
@@ -757,6 +752,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, native, "endAhead", [modules](CallInfo&) -> Value {
         modules->ahead.reset();
+        modules->files.clear();
         return Value::undefined();
     });
     // compile(source, name, typescript, scriptParams) -> { fn, requests, imports, exports, stars, isModule, isAsync }
@@ -1057,8 +1053,10 @@ void installCoreNatives(Runtime& rt, Value& native)
         options.root = o.get("root").toString();
         std::string why;
         *pending = PendingBundle();
-        if (!bundleGraph(ci.arg(0).toString(), options, pending->modules, why))
+        if (!bundleGraph(ci.arg(0).toString(), options, pending->modules, why)) {
+            pending->modules = {};
             return Value::null();
+        }
         pending->mods = shakeModules(pending->modules);
         pending->verdicts = shake(pending->mods);
         Value leaves = ctx.array();
