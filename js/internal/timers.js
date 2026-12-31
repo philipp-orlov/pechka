@@ -77,6 +77,7 @@ class Timeout {
     }
     close() {
         this.#cleared = true;
+        this.#args = this.#context = undefined;  // (it never runs again; `_onTimeout` stays to be read, as in Bun)
         if (!this.#destroyed) {
             this.#destroyed = true;
             if (this.#ref) flags[1]--;
@@ -248,17 +249,27 @@ function setInterval(callback, delay, ...args) {
 function clearTimeout(t) { if (t != null) clear(t); }
 
 // ---- setImmediate ----
-let runImmediate, closeImmediate;
+// Those that wait, first to last, and those of the turn that runs now: one that is cleared leaves its list at once.
+let runImmediates, closeImmediate;
+let firstImmediate = null, lastImmediate = null, immediateNow = null;
 class Immediate {
     #callback; #args; #context;
     #id = nextId++;
     #destroyed = false;
     #ref = true;
+    #prev = lastImmediate;
+    #next = null;
     constructor(callback, args) {
         this.#callback = callback;
         this.#args = args;
         this.#context = asyncContext.used ? native.asyncContext() : undefined;
         flags[1]++;
+        if (lastImmediate !== null) lastImmediate.#next = this;
+        else {
+            firstImmediate = this;
+            native.scheduleImmediate();
+        }
+        lastImmediate = this;
     }
     ref() {
         if (!this.#ref) {
@@ -280,14 +291,22 @@ class Immediate {
     [Symbol.for('nodejs.util.inspect.custom')]() { return `Immediate (#${this.#id})`; }
     static {
         closeImmediate = (im) => {
-            if (typeof im !== 'object' || im === null || !(#ref in im) || im.#destroyed) return false;
+            if (typeof im !== 'object' || im === null || !(#ref in im) || im.#destroyed) return;
             im.#destroyed = true;
             if (im.#ref) flags[1]--;
-            return true;
+            const prev = im.#prev, next = im.#next;
+            if (prev !== null) prev.#next = next;
+            else if (immediateNow === im) immediateNow = next;
+            else firstImmediate = next;
+            if (next !== null) next.#prev = prev;
+            else if (lastImmediate === im) lastImmediate = prev;
+            im.#callback = im.#args = im.#context = undefined;
+            im.#prev = im.#next = null;
         };
-        runImmediate = (im) => {
-            const around = asyncContext.used ? asyncContext.enter(im.#context) : undefined;
-            const callback = im.#callback, args = im.#args;
+        const run = (im) => {
+            const callback = im.#callback, args = im.#args, context = im.#context;
+            closeImmediate(im);
+            const around = asyncContext.used ? asyncContext.enter(context) : undefined;
             try {
                 if (args === undefined) callback.call(im);
                 else callback.call(im, ...args);
@@ -296,27 +315,23 @@ class Immediate {
             }
             if (asyncContext.used) native.asyncContext(around);
         };
+        /// (One made meanwhile waits for the next turn.)
+        runImmediates = () => {
+            immediateNow = firstImmediate;
+            firstImmediate = lastImmediate = null;
+            while (immediateNow !== null) {
+                run(immediateNow);
+                if (runMicrotasks) runMicrotasks();
+            }
+        };
     }
 }
 Object.defineProperty(Immediate.prototype, Symbol.toStringTag, { value: 'Immediate', configurable: true });
-let immediates = [];
 function setImmediate(callback, ...args) {
     if (typeof callback !== 'function') throw invalidCallback(callback);
-    const im = new Immediate(callback, args.length ? args : undefined);
-    if (immediates.push(im) === 1) native.scheduleImmediate();
-    return im;
+    return new Immediate(callback, args.length ? args : undefined);
 }
 function clearImmediate(im) { closeImmediate(im); }
-function onImmediate() {
-    const queue = immediates;
-    immediates = [];
-    for (const im of queue) {
-        if (!closeImmediate(im)) continue;  // (cleared meanwhile)
-        runImmediate(im);
-        if (runMicrotasks) runMicrotasks();
-    }
-}
-
 function invalidCallback(callback) {
     const e = new TypeError(`The "callback" argument must be of type function. Received ${callback === null ? 'null' : typeof callback}`);
     e.code = 'ERR_INVALID_ARG_TYPE';
@@ -326,6 +341,6 @@ function invalidCallback(callback) {
 module.exports = {
     Timeout, Immediate,
     setTimeout, clearTimeout, setInterval, clearInterval: clearTimeout, setImmediate, clearImmediate,
-    onTimer, onImmediate,
+    onTimer, onImmediate: runImmediates,
     setMicrotaskRunner(fn) { runMicrotasks = fn; },
 };
