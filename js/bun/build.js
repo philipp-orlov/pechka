@@ -364,7 +364,7 @@ function bundleOne(entry, o, assets) {
     /// printed are made here. Gives what `emit` needs (`native.bundleRows`), or null when the native gave up: the walk
     /// is then done here.
     function fromGraph() {
-        if (Object.keys(o.loader).length || process.env.NODE_PATH || loader.aliasesFor(path.dirname(entry)) !== null) return null;
+        if (Object.keys(o.loader).length || process.env.NODE_PATH || loader.configured) return null;
         const leaves = native.bundleGraph(entry, {
             minify: o.minify, scriptParams: kScriptParams, defines: o.defines,
             importConditions: [...(conditionsFor(true) || loader.conditionsFor(true))],

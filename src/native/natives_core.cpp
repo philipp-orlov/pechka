@@ -54,6 +54,7 @@
 #include "script/zone.hpp"
 #include "sys/fs.hpp"
 #include "sys/proc.hpp"
+#include "jsonc.hpp"
 #include "module_files.hpp"
 #include "modules_ahead.hpp"
 #include "on_threads.hpp"
@@ -1035,6 +1036,7 @@ void installCoreNatives(Runtime& rt, Value& native)
         return error.empty() ? Value(double(total)) : ctx.str(error);
 #endif
     }, 2);
+    def(ctx, native, "stripJsonc", [&ctx](CallInfo& ci) -> Value { return ctx.str(stripJsonc(ci.arg(0).toString())); }, 1);
     // bundleGraph(entry, options) -> leaves | null: the module graph of a bundle, walked on all cores (see
     // native/bundle_graph.hpp) and shaken; null when it gives up (the bundler then walks it in JavaScript). options:
     // { minify, scriptParams, defines, importConditions, requireConditions, external, nodeBuiltins, bunBuiltins, leaves,

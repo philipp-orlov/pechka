@@ -215,10 +215,12 @@ function tryExtensions(p) {
 function tryDirectory(dir, conditions) {
     const pj = readPackageJson(dir);
     if (pj) {
-        // As Bun: "main", then the index file, then "module".
-        for (const field of mainFields || (conditions.has('browser') && conditions.has('import') ? ['module', 'main'] : ['main', 'module'])) {
+        // As Bun: "main", then the index file, then "module". In a bundle an import takes "module" before "main", and
+        // require() takes "main" alone.
+        const bundling = dirListings !== null, esm = conditions.has('import');
+        for (const field of mainFields || (bundling && !esm ? ['main'] : esm && (bundling || conditions.has('browser')) ? ['module', 'main'] : ['main', 'module'])) {
             const main = pj[field];
-            if (field === 'module' && mainFields === null && typeof pj.main !== 'string') {
+            if (field === 'module' && mainFields === null && !bundling && typeof pj.main !== 'string') {
                 const f = tryIndex(dir);
                 if (f) return f;
             }
@@ -799,24 +801,7 @@ function compileInto(m, source, filename, as) {
 function readConfigJson(file) {
     const text = fsn.readFile(file, true);
     if (typeof text !== 'string') return null;
-    let out = '';
-    for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (c === '"') {
-            const start = i;
-            for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
-            out += text.slice(start, i + 1);
-        } else if (c === '/' && text[i + 1] === '/') {
-            while (i < text.length && text[i] !== '\n') i++;
-            out += '\n';
-        } else if (c === '/' && text[i + 1] === '*') {
-            const end = text.indexOf('*/', i + 2);
-            i = end < 0 ? text.length : end + 1;
-        } else {
-            out += c;
-        }
-    }
-    try { return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')); } catch { return null; }
+    try { return JSON.parse(native.stripJsonc(text)); } catch { return null; }
 }
 
 const jsxPragmas = new Map();
@@ -1698,4 +1683,6 @@ module.exports = { kRequired, watchReads(fn) { onRead = fn; }, configure, preloa
         bunBuiltins.vitest = 'bun/vitest';
         bunBuiltins['@jest/globals'] = 'bun/test';
     },
+    /// Options of the command line that change how names are resolved: native.bundleGraph knows none of them.
+    get configured() { return mainFields !== null || tsconfig !== null || preserveSymlinks || extensionsSet || jsxOptions !== null; },
     get internals() { return { registry, builtinCache, Module, States: { kNew, kLinked, kEvaluating, kEvaluated, kErrored }, load, evaluate, namespaceOf, seenBy, exportNames }; } };

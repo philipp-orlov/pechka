@@ -679,12 +679,8 @@ function allNodes(root) {
 }
 
 // ---- bun.lock ----
-/// JSON with comments and trailing commas (bun.lock). One pass of a regular expression over the text: a string is
-/// kept as it is, a comment goes, and a comma that only white space separates from a closing bracket goes.
-function parseJsonc(text) {
-    return JSON.parse(text.replace(kJsoncPart, (part, string) => (string !== undefined ? string : '')));
-}
-const kJsoncPart = /("(?:[^"\\]|\\[^])*")|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|(,)(?=\s*[}\]])/g;
+/// JSON with comments and trailing commas (bun.lock).
+function parseJsonc(text) { return JSON.parse(native.stripJsonc(text)); }
 
 const kFieldOrder = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'optionalPeers'];
 

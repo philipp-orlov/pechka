@@ -6,8 +6,6 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-
-#include "sys/fs.hpp"
 #else
 #include <dirent.h>
 #include <fcntl.h>
@@ -31,6 +29,8 @@
 #include <unordered_set>
 
 #include "json/json.hpp"
+#include "jsonc.hpp"
+#include "sys/fs.hpp"
 
 namespace pechka {
 
@@ -417,6 +417,8 @@ private:
     std::optional<std::string> tryDirectory(const std::string& dir, const Conds& conds)
     {
         if (const std::shared_ptr<const Json> pj = readPackageJson(dir)) {
+            // As Bun's bundler: an import takes "module" before "main", require() takes "main" alone. (At run time "main" and
+            // the index file come first.)
             const bool esm = conds.count("import") != 0;
             for (const char* field : {"module", "main"}) {
                 if (!esm && std::string_view(field) == "module")
@@ -571,27 +573,228 @@ private:
         return resolveFilePath(resolvePath(dir, subpath), conds);
     }
 
+    // ---- "paths" and "baseUrl" of tsconfig.json, as loader.js readAliases, aliasesFor and resolveAlias ----
+
+    struct Aliases
+    {
+        struct Path
+        {
+            std::string before, after;  ///< the name around its `*`
+            bool star = false;
+            std::vector<std::string> targets;
+        };
+        std::vector<Path> paths;  ///< the exact names first, then the longest beginning
+        std::string base;         ///< what the targets are relative to
+        std::string baseUrl;      ///< empty: none
+    };
+    /// What a config says, with those it extends under it.
+    struct AliasConfig
+    {
+        std::optional<Json> paths;
+        std::string pathsBase, baseUrl;
+    };
+
+    static bool isPathSpecifier(const std::string& s)
+    {
+        return startsWith(s, "./") || startsWith(s, "../") || s == "." || s == ".." || startsWith(s, "/");
+    }
+
+    bool readAliases(const std::string& file, std::unordered_set<std::string>& seen, AliasConfig& out)
+    {
+        if (seen.count(file))
+            return false;
+        const std::optional<Json> config = readConfigJson(file);
+        if (!config || !config->isObject())
+            return false;
+        seen.insert(file);
+        const std::string dir = dirname(file);
+        const auto extend = [&](const Json& parent) {
+            if (!parent.isString())
+                throw Decline{file + ": \"extends\" is no text"};
+            std::string p = parent.asString();
+            if (isPathSpecifier(p)) {
+                p = resolvePath(dir, p);
+            } else {
+                for (std::string d = dir;; d = dirname(d)) {
+                    const std::string at = resolvePath(d, "node_modules/" + p);
+                    if (kind(at) != 0 || kind(at + ".json") == 1) {
+                        p = at;
+                        break;
+                    }
+                    if (d == "/")
+                        return;
+                }
+            }
+            const int k = kind(p);
+            AliasConfig from;
+            if (!readAliases(k == 2 ? p + "/tsconfig.json" : k == 1 ? p : p + ".json", seen, from))
+                return;
+            if (from.paths) {
+                out.paths = std::move(from.paths);
+                out.pathsBase = from.pathsBase;
+            }
+            if (!from.baseUrl.empty())
+                out.baseUrl = from.baseUrl;
+        };
+        if (const Json* parents = member(&*config, "extends")) {
+            if (parents->isArray())
+                for (const Json& parent : parents->asArray())
+                    extend(parent);
+            else
+                extend(*parents);
+        }
+        const Json* o = member(&*config, "compilerOptions");
+        if (const std::string* url = stringOf(member(o, "baseUrl")))
+            out.baseUrl = resolvePath(dir, *url);
+        if (const Json* paths = member(o, "paths"); paths && paths->isObject()) {
+            out.paths = *paths;
+            out.pathsBase = dir;
+        }
+        return true;
+    }
+
+    /// The aliases of the nearest tsconfig.json (or jsconfig.json) above `dir`, or null. A package has none.
+    std::shared_ptr<const Aliases> aliasesFor(const std::string& dir)
+    {
+        {
+            std::lock_guard<std::mutex> lock(fsMutex_);
+            const auto it = aliases_.find(dir);
+            if (it != aliases_.end())
+                return it->second;
+        }
+        std::shared_ptr<const Aliases> found;
+        if (basename(dir) != "node_modules") {
+            const std::string file = resolvePath(dir, kind(resolvePath(dir, "tsconfig.json")) == 1 ? "tsconfig.json" : "jsconfig.json");
+            if (kind(file) == 1) {
+                AliasConfig config;
+                std::unordered_set<std::string> seen;
+                if (readAliases(file, seen, config) && (config.paths || !config.baseUrl.empty()))
+                    found = aliasesOf(config);
+            } else if (dir != "/") {
+                found = aliasesFor(dirname(dir));
+            }
+        }
+        std::lock_guard<std::mutex> lock(fsMutex_);
+        return aliases_.emplace(dir, std::move(found)).first->second;
+    }
+
+    static std::shared_ptr<const Aliases> aliasesOf(const AliasConfig& config)
+    {
+        auto out = std::make_shared<Aliases>();
+        out->base = config.baseUrl.empty() ? config.pathsBase : config.baseUrl;
+        out->baseUrl = config.baseUrl;
+        if (config.paths) {
+            for (const auto& [name, targets] : config.paths->asObject()) {
+                if (!targets.isArray())
+                    continue;
+                Aliases::Path path;
+                const std::size_t star = name.find('*');
+                path.star = star != std::string::npos;
+                path.before = name.substr(0, star);
+                if (path.star)
+                    path.after = name.substr(star + 1);
+                for (const Json& t : targets.asArray()) {
+                    if (!t.isString())
+                        throw Decline{"a target of \"paths\" that is no text"};
+                    path.targets.push_back(t.asString());
+                }
+                out->paths.push_back(std::move(path));
+            }
+        }
+        std::stable_sort(out->paths.begin(), out->paths.end(), [](const Aliases::Path& a, const Aliases::Path& b) {
+            return a.star != b.star ? b.star : a.before.size() > b.before.size();
+        });
+        return out;
+    }
+
+    std::optional<std::string> resolveAlias(const Aliases& aliases, const std::string& specifier, const Conds& conds)
+    {
+        for (const Aliases::Path& path : aliases.paths) {
+            if (path.star ? !(specifier.size() >= path.before.size() + path.after.size() && startsWith(specifier, path.before) &&
+                              endsWith(specifier, path.after))
+                          : specifier != path.before)
+                continue;
+            for (std::string target : path.targets) {
+                if (const std::size_t at = target.find('*'); at != std::string::npos)
+                    target.replace(at, 1, path.star ? specifier.substr(path.before.size(), specifier.size() - path.before.size() - path.after.size()) : std::string());
+                if (std::optional<std::string> f = resolveFilePath(resolvePath(aliases.base, target), conds))
+                    return f;
+                if (!isPathSpecifier(target))
+                    if (std::optional<std::string> f = builtinOf(target))
+                        return f;
+            }
+            break;
+        }
+        if (aliases.baseUrl.empty())
+            return std::nullopt;
+        return resolveFilePath(resolvePath(aliases.baseUrl, specifier), conds);
+    }
+
+    // ---- links, as loader.js realOf ----
+
+    /// The folder `dir` leads to over symbolic links.
+    std::string realFolder(const std::string& dir)
+    {
+        {
+            std::lock_guard<std::mutex> lock(fsMutex_);
+            const auto it = realFolders_.find(dir);
+            if (it != realFolders_.end())
+                return it->second;
+        }
+        std::string real;
+        if (sys::fs::realPath(dir.c_str(), real) != 0)
+            real = dir;
+        std::lock_guard<std::mutex> lock(fsMutex_);
+        return realFolders_.emplace(dir, std::move(real)).first->second;
+    }
+
+    /// The file `file` leads to: a module is known by that name, and finds its own imports from there.
+    std::string realOf(std::string file)
+    {
+        const std::string dir = dirname(file);
+        const std::shared_ptr<const Listing> names = listingOf(dir);
+        const Listing::Entry* const e = names ? names->find(basename(file)) : nullptr;
+        if (e && e->kind == 1) {
+            const std::string real = realFolder(dir);
+            return real == dir ? file : resolvePath(real, basename(file));
+        }
+        std::string real;
+        return sys::fs::realPath(file.c_str(), real) == 0 ? real : file;
+    }
+
+    /// The id of a builtin, or nothing.
+    std::optional<std::string> builtinOf(const std::string& specifier) const
+    {
+        if (startsWith(specifier, "node:"))
+            return nodeBuiltins_.count(specifier.substr(5)) ? std::optional(specifier) : std::nullopt;
+        if (nodeBuiltins_.count(specifier))
+            return "node:" + specifier;
+        return bunBuiltins_.count(specifier) ? std::optional(specifier) : std::nullopt;
+    }
+
     /// The file `specifier` names from `fromFile`, or a builtin's id (no slash in front).
     std::string resolve(const std::string& specifier, const std::string& fromFile, bool esm)
     {
-        if (startsWith(specifier, "node:")) {
-            if (nodeBuiltins_.count(specifier.substr(5)))
-                return specifier;
-        } else if (nodeBuiltins_.count(specifier)) {
-            return "node:" + specifier;
-        } else if (bunBuiltins_.count(specifier)) {
-            return specifier;
-        }
+        std::string id = resolveName(specifier, fromFile, esm);
+        return id[0] == '/' ? realOf(std::move(id)) : id;
+    }
+
+    std::string resolveName(const std::string& specifier, const std::string& fromFile, bool esm)
+    {
+        if (std::optional<std::string> id = builtinOf(specifier))
+            return *id;
         const std::string fromDir = dirname(fromFile);
         const Conds& conds = esm ? importConds_ : requireConds_;
         if (startsWith(specifier, "file://"))
             throw Decline{"a file:// specifier"};
-        if (startsWith(specifier, "./") || startsWith(specifier, "../") || specifier == "." || specifier == ".." ||
-            startsWith(specifier, "/")) {
+        if (isPathSpecifier(specifier)) {
             if (std::optional<std::string> f = resolveFilePath(resolvePath(fromDir, specifier), conds))
                 return *f;
             throw Decline{"cannot resolve " + specifier + " from " + fromFile};
         }
+        if (const std::shared_ptr<const Aliases> aliases = aliasesFor(fromDir))
+            if (std::optional<std::string> f = resolveAlias(*aliases, specifier, conds))
+                return *f;
         if (startsWith(specifier, "#")) {
             std::string scopeDir;
             const std::shared_ptr<const Json> scope = packageScope(fromDir, scopeDir);
@@ -602,7 +805,7 @@ private:
                         if (std::optional<std::string> f = resolveFilePath(resolvePath(scopeDir, *target), conds))
                             return *f;
                     } else {
-                        return resolve(*target, scopeDir + "/package.json", esm);
+                        return resolveName(*target, scopeDir + "/package.json", esm);
                     }
                 }
             }
@@ -650,41 +853,9 @@ private:
         std::string text;
         if (!readText(file, text))
             return std::nullopt;
-        std::string out;
-        for (std::size_t i = 0; i < text.size(); ++i) {
-            const char c = text[i];
-            if (c == '"') {
-                const std::size_t start = i;
-                for (++i; i < text.size() && text[i] != '"'; ++i)
-                    if (text[i] == '\\')
-                        ++i;
-                out.append(text, start, std::min(i + 1, text.size()) - start);
-            } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-                while (i < text.size() && text[i] != '\n')
-                    ++i;
-                out += '\n';
-            } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
-                const std::size_t end = text.find("*/", i + 2);
-                i = end == std::string::npos ? text.size() : end + 1;
-            } else {
-                out += c;
-            }
-        }
-        // `,` before `}` or `]` with only white space between: out.
-        std::string clean;
-        for (std::size_t i = 0; i < out.size(); ++i) {
-            if (out[i] == ',') {
-                std::size_t j = i + 1;
-                while (j < out.size() && (out[j] == ' ' || out[j] == '\t' || out[j] == '\n' || out[j] == '\r' || out[j] == '\f' || out[j] == '\v'))
-                    ++j;
-                if (j < out.size() && (out[j] == '}' || out[j] == ']'))
-                    continue;
-            }
-            clean += out[i];
-        }
         Json value;
         std::string error;
-        if (!Json::parse(clean, value, error))
+        if (!Json::parse(stripJsonc(text), value, error))
             return std::nullopt;
         return value;
     }
@@ -898,7 +1069,8 @@ private:
     std::mutex fsMutex_;
     std::unordered_map<std::string, std::shared_ptr<const Listing>> listings_;
     std::unordered_map<std::string, std::shared_ptr<const Json>> packages_;
-    std::unordered_map<std::string, std::string> pragmas_;
+    std::unordered_map<std::string, std::string> pragmas_, realFolders_;
+    std::unordered_map<std::string, std::shared_ptr<const Aliases>> aliases_;
 
     std::mutex queueMutex_;
     std::condition_variable ready_;

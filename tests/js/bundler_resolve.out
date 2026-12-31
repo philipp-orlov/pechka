@@ -1,0 +1,6 @@
+bun the same text: true
+["module","module",1,1,"lib a","exact","from baseUrl"]
+browser the same text: true
+["module","module",1,1,"lib a","exact","from baseUrl"]
+["main","index",1,1,"lib a","exact","from baseUrl"]
+exit 0
