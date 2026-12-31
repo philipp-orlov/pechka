@@ -46,6 +46,7 @@
 
 #include "pechka/native/bundle_graph.hpp"
 #include "json/json.hpp"
+#include "json/writer.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -163,6 +164,36 @@ Value moduleInfoObject(script::Context& ctx, const script::ModuleInfo& info)
     out.set("isModule", Value(info.isModule));
     out.set("isAsync", Value(info.isAsync));
     return out;
+}
+
+/// The same as JSON.
+std::string moduleInfoJson(const script::ModuleInfo& info)
+{
+    return json::toString([&](json::Writer& w) {
+        w.beginObject().key("requests").beginArray();
+        for (const script::ModuleInfo::Request& r : info.requests) {
+            w.beginObject().key("specifier").value(r.specifier).key("type").value(r.type);
+            if (!r.phase.empty())
+                w.key("phase").value(r.phase);
+            w.endObject();
+        }
+        w.endArray().key("imports").beginArray();
+        for (const script::ModuleInfo::Import& i : info.imports)
+            w.beginObject().key("request").value(i.request).key("name").value(i.name).endObject();
+        w.endArray().key("exports").beginArray();
+        for (const script::ModuleInfo::Export& e : info.exports) {
+            w.beginObject().key("name").value(e.name).key("request");
+            if (e.request == script::ModuleInfo::kLocal)
+                w.value(-1);
+            else
+                w.value(e.request);
+            w.key("importName").value(e.importName).key("fixed").value(e.fixed).endObject();
+        }
+        w.endArray().key("stars").beginArray();
+        for (const std::uint32_t s : info.starExports)
+            w.value(s);
+        w.endArray().key("isModule").value(info.isModule).key("isAsync").value(info.isAsync).endObject();
+    });
 }
 
 /// A bundle between the walk of its graph and the join of its text (`bundleGraph` or `bundleRowsOf`, then
@@ -412,7 +443,7 @@ void installCoreNatives(Runtime& rt, Value& native)
                                                              script::Language::JavaScript, /*lazy=*/false);
                 std::vector<std::uint8_t> image = a.serialize();
                 p.image.assign(image.begin(), image.end());
-                p.info = ctx.global().get("JSON").get("stringify").call({moduleInfoObject(ctx, info)}).toString();
+                p.info = moduleInfoJson(info);
             } catch (const std::exception&) {
                 p.image.clear();  // no image of this program: it is compiled at its start, which reports an error
                 p.info.clear();

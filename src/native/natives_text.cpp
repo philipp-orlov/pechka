@@ -72,6 +72,23 @@ std::string utf8Of(const Value& v)
 /// the bytes are not valid in it, or the system does not have it.
 bool decodeCodePage(int page, const std::string& name, std::string_view in, std::string& out)
 {
+    // The tables of TextDecoder, for the code pages where they give what the system gives for each byte.
+    if (name.rfind("ISO-8859-", 0) == 0 || name == "CP866" || name == "CP1256" || name == "KOI8-R") {
+        const int encoding = legacyEncoding(name == "CP866" ? "ibm866" : name == "CP1256" ? "windows-1256" : name == "KOI8-R" ? "koi8-r" : "iso-8859-" + name.substr(9));
+        std::u16string units(in.size(), u'\0');
+        if (!isSingleByte(encoding) || !decodeSingleByte(encoding, in, units.data()))
+            return false;
+        for (const char16_t c : units) {  // (No surrogates.)
+            if (c < 0x80) {
+                out += char(c);
+            } else if (c < 0x800) {
+                out += {char(0xC0 | c >> 6), char(0x80 | (c & 0x3F))};
+            } else {
+                out += {char(0xE0 | c >> 12), char(0x80 | (c >> 6 & 0x3F)), char(0x80 | (c & 0x3F))};
+            }
+        }
+        return true;
+    }
 #if defined(_WIN32)
     (void)name;
     if (in.empty())
