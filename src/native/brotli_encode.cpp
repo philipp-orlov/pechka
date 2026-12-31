@@ -17,6 +17,7 @@
 #include "brotli_tables.hpp"
 #if defined(__ARM_NEON) && defined(__aarch64__)
 #include "matches.hpp"
+#include "workspaces.hpp"
 #endif
 
 namespace pechka {
@@ -2005,11 +2006,12 @@ bool brotlied(const std::uint8_t* data, std::size_t size, int quality, std::stri
 {
     const std::size_t before = out.size();
     try {
-        static thread_local std::unique_ptr<Kept> kept;
-        std::unique_ptr<Kept> mine = kept ? std::move(kept) : std::make_unique<Kept>();
-        Encoder(data, U32(size), quality, *mine, out).all();
-        if (size <= 256 * 1024 || mine->inParts)
-            kept = std::move(mine);
+        Workspace<Kept> kept;
+        if (!kept)
+            return false;
+        Encoder(data, U32(size), quality, *kept, out).all();
+        if (size > 256 * 1024 && !kept->inParts)
+            kept.drop();
         return true;
     } catch (const std::bad_alloc&) {
         out.resize(before);

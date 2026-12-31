@@ -6,6 +6,7 @@
 #if defined(__ARM_NEON) && defined(__aarch64__)
 
 #include "matches.hpp"
+#include "workspaces.hpp"
 
 #include <new>
 
@@ -665,9 +666,7 @@ void Deflater::pack(std::string_view given, std::string_view window, bool last, 
 
 bool deflate(std::string_view data, std::string_view window, bool last, std::string& out, int level)
 {
-    thread_local std::unique_ptr<Deflater> kept;
-    if (!kept)
-        kept.reset(new (std::nothrow) Deflater);
+    const Workspace<Deflater> kept;
     if (!kept || !kept->matches.good())
         return false;
     kept->pack(data, window, last, out, effortOf(level));

@@ -56,6 +56,7 @@
 #include "sys/proc.hpp"
 #include "module_files.hpp"
 #include "modules_ahead.hpp"
+#include "on_threads.hpp"
 #include "text_codec.hpp"
 
 #if defined(_WIN32)
@@ -1187,14 +1188,7 @@ void installCoreNatives(Runtime& rt, Value& native)
                 transpileFile(item.path, item.prefix, o, item.result, item.error, item.given ? &item.source : nullptr);
             }
         };
-        // A thread for every four files, up to the cores: starting one costs about as much as printing a small file.
-        const std::size_t threads = std::min<std::size_t>((items.size() + 3) / 4, std::max(1u, std::thread::hardware_concurrency()));
-        std::vector<std::thread> pool;
-        for (std::size_t t = 1; t < threads; ++t)
-            pool.emplace_back(work);
-        work();
-        for (std::thread& t : pool)
-            t.join();
+        onThreads((items.size() + 3) / 4, work);  // (a thread for every four files)
         Value out = ctx.array();
         for (Item& item : items) {
             if (!item.error.empty()) {

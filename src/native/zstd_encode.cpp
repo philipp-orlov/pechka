@@ -6,6 +6,7 @@
 #if defined(__ARM_NEON) && defined(__aarch64__)
 
 #include "matches.hpp"
+#include "workspaces.hpp"
 
 #include <new>
 
@@ -763,9 +764,7 @@ void zstdHead(std::size_t size, std::string& out)
 
 bool zstdPart(std::string_view data, std::string_view window, bool last, int level, std::string& out)
 {
-    thread_local std::unique_ptr<Encoder> kept;
-    if (!kept)
-        kept.reset(new (std::nothrow) Encoder);
+    const Workspace<Encoder> kept;
     if (!kept || !kept->good())
         return false;
     kept->part(data, window, last, level, out);

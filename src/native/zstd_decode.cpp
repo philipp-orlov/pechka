@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "zstd_decode.hpp"
+#include "workspaces.hpp"
 
 #include <algorithm>
 #include <array>
@@ -970,8 +971,10 @@ std::size_t unzstdSize(const std::uint8_t* data, std::size_t size) noexcept
 bool unzstdWhole(const std::uint8_t* data, std::size_t size, std::uint8_t* out, std::size_t room) noexcept
 {
     const Head h = headOf(data, size);
-    thread_local const std::unique_ptr<Decoder> decoder(new Decoder);
-    return h.bytes && h.content == room && decoder->frame(data, size, h.bytes, h.check, out, room);
+    if (!h.bytes || h.content != room)
+        return false;
+    const Workspace<Decoder> decoder;
+    return decoder && decoder->frame(data, size, h.bytes, h.check, out, room);
 }
 
 }  // namespace pechka
