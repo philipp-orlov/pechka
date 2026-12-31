@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 
 #include "sys/fs.hpp"
@@ -345,80 +346,127 @@ std::size_t gzipHead(std::string_view data)
     return n >= 10 && n + 8 < data.size() ? n : 0;
 }
 
+/// Where a decoder's bytes go: a new Uint8Array (`prototype`: Buffer's, or none), or memory that no engine knows.
+struct ToValue
+{
+    script::Context& ctx;
+    const Value& prototype;
+    Value made;
+};
+std::uint8_t* roomIn(ToValue& to, std::size_t size)
+{
+    to.made = to.ctx.newUint8ArrayUncleared(size, to.prototype);
+    return static_cast<std::uint8_t*>(to.made.bytes().data);
+}
+void takeIn(ToValue& to, Unbrotlied& r)
+{
+    if (r.size < kOwnBytes) {
+        std::uint8_t* const at = roomIn(to, r.size);
+        if (r.size)
+            std::memcpy(at, r.bytes.get(), r.size);
+        return;
+    }
+    const Value buffer = to.ctx.newArrayBuffer(r.bytes.get(), r.size, [](void* p, void*) { std::free(p); });
+    (void)r.bytes.release();
+    to.made = to.ctx.newUint8Array(buffer, 0, r.size);
+}
+std::uint8_t* roomIn(RawBytes& to, std::size_t size)
+{
+    to.data.reset(static_cast<char*>(std::malloc(size + !size)));
+    if (!to.data)
+        throw std::bad_alloc();
+    to.size = size;
+    return reinterpret_cast<std::uint8_t*>(to.data.get());
+}
+void takeIn(RawBytes& to, Unbrotlied& r)
+{
+    to.size = r.size;
+    to.data.reset(reinterpret_cast<char*>(r.bytes.release()));
+}
+
 /// The data of a gzip file that has one member, of a zstd frame that says its size, of a brotli stream, or of a small zlib or raw
-/// stream, by the decoders of our own. Undefined: `zip::inflate` is to do it, and has the messages.
-Value inflateAtOnce(script::Context& ctx, zip::Format format, std::string_view data, const zip::Options& o, const Value& prototype)
+/// stream, by the decoders of our own, into `out`: a `ToValue`, or `RawBytes` on any thread. False: `zip::inflate` is to do it,
+/// and has the messages.
+template <class Out>
+bool inflateAtOnce(zip::Format format, std::string_view data, const zip::Options& o, Out& to)
 {
     const std::size_t maxOutput = o.maxOutput;
     constexpr std::size_t kRoom = 65536;
     thread_local const std::unique_ptr<std::uint8_t[]> room(new std::uint8_t[kRoom]);
     const auto* const p = reinterpret_cast<const std::uint8_t*>(data.data());
     const auto made = [&](std::size_t size) {
-        Value out = ctx.newUint8ArrayUncleared(size, prototype);
+        std::uint8_t* const at = roomIn(to, size);
         if (size)
-            std::memcpy(out.bytes().data, room.get(), size);
-        return out;
+            std::memcpy(at, room.get(), size);
+        return true;
     };
     if (format == zip::Format::Gzip) {
         const std::size_t head = gzipHead(data);
         if (!head)
-            return Value::undefined();
+            return false;
         std::uint32_t tail[2];
         std::memcpy(tail, p + data.size() - 8, 8);
         const std::size_t size = tail[1], packed = data.size() - head - 8;
         // (Deflate packs at most 1032 bytes into one.)
         if (!size || size > data.size() * 1032 || (maxOutput && size > maxOutput))
-            return Value::undefined();
+            return false;
         // (A few are copied: with room after them the decoder has no end to look for.)
         const bool few = size <= kRoom / 8;
-        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size, prototype);
-        std::uint8_t* const to = few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data);
-        const Inflated r = inflateWhole(p + head, packed, to, few ? kRoom : size);
-        if (!r.good || r.used != packed || r.made != size || zip::crc32({reinterpret_cast<const char*>(to), size}) != tail[0])
-            return Value::undefined();
-        return few ? made(size) : out;
+        std::uint8_t* const at = few ? room.get() : roomIn(to, size);
+        const Inflated r = inflateWhole(p + head, packed, at, few ? kRoom : size);
+        if (!r.good || r.used != packed || r.made != size || zip::crc32({reinterpret_cast<const char*>(at), size}) != tail[0])
+            return false;
+        return !few || made(size);
     }
     if (format == zip::Format::Zstd) {
         const std::size_t size = unzstdSize(p, data.size());
         if (!size || (maxOutput && size > maxOutput) || !o.params.empty())
-            return Value::undefined();
+            return false;
         const bool few = size <= kRoom / 8;
-        Value out = few ? Value() : ctx.newUint8ArrayUncleared(size, prototype);
-        if (!unzstdWhole(p, data.size(), few ? room.get() : static_cast<std::uint8_t*>(out.bytes().data), size))
-            return Value::undefined();
-        return few ? made(size) : out;
+        if (!unzstdWhole(p, data.size(), few ? room.get() : roomIn(to, size), size))
+            return false;
+        return !few || made(size);
     }
     if (format == zip::Format::Brotli) {
         Unbrotlied r;
         if (!o.params.empty() || !unbrotli(p, data.size(), maxOutput, r))
-            return Value::undefined();
-        // (Much of it is not copied.)
-        if (r.size >= kRoom) {
-            const Value buffer = ctx.newArrayBuffer(r.bytes.get(), r.size, [](void* p, void*) { std::free(p); });
-            (void)r.bytes.release();
-            return ctx.newUint8Array(buffer, 0, r.size);
-        }
-        Value out = ctx.newUint8ArrayUncleared(r.size, prototype);
-        if (r.size)
-            std::memcpy(out.bytes().data, r.bytes.get(), r.size);
-        return out;
+            return false;
+        takeIn(to, r);
+        return true;
     }
     const bool zlib = format == zip::Format::Zlib;
     if ((!zlib && format != zip::Format::Raw) || data.size() > kRoom / 4 || data.size() < (zlib ? 7u : 1u))
-        return Value::undefined();
+        return false;
     // (A window of up to 32 KB, and no dictionary.)
     if (zlib && (!kHasDeflate || (p[0] & 15) != 8 || p[0] >> 4 > 7 || (p[0] << 8 | p[1]) % 31 || (p[1] & 32)))
-        return Value::undefined();
+        return false;
     const std::size_t head = zlib ? 2 : 0, tail = zlib ? 4 : 0;
     const Inflated r = inflateWhole(p + head, data.size() - head - tail, room.get(), kRoom);
     if (!r.good || (maxOutput && r.made > maxOutput))
-        return Value::undefined();
+        return false;
     if (zlib) {
         const std::uint8_t* const sum = p + head + r.used;
         if (adler32({reinterpret_cast<const char*>(room.get()), r.made}) != (std::uint32_t(sum[0]) << 24 | sum[1] << 16 | sum[2] << 8 | sum[3]))
-            return Value::undefined();
+            return false;
     }
     return made(r.made);
+}
+
+/// The same by a stream, with the text of what is wrong. Ok: `out` has all.
+zip::Status inflateSlowly(zip::Format format, std::string_view data, const zip::Options& o, bool lenient, std::string& out, std::string& message)
+{
+    if (kHasDeflate && format <= zip::Format::Auto) {
+        InflateStream s(format, o.maxOutput, lenient);
+        const zip::Status st = s.write(data, true, out);
+        if (st == zip::Status::End)
+            return zip::Status::Ok;
+        message = s.message();
+        return st == zip::Status::TooLarge ? st : zip::Status::Error;
+    }
+    const char* text = "";
+    const zip::Status st = zip::inflate(format, data, out, o, &text);
+    message = text ? text : "";
+    return st;
 }
 
 const int kDeflateKey = 0;
@@ -660,10 +708,17 @@ std::string extractTarball(std::string_view bytes, const std::string& dir)
             const std::size_t slash = path.rfind('/');
             makeDirs(path.substr(0, slash), made);
 #if defined(_WIN32)
-            std::string data(e.size, '\0');
-            reader.read(data.data(), data.size());
-            if (const int err = sys::fs::writeFile(path.c_str(), data.data(), data.size(), (e.mode | 0644) & 0777))
-                return "cannot write " + path + ": " + sys::fs::errorText(err);
+            const int fd = ::_wopen(os::widen(path).c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+            if (fd < 0)
+                return "cannot write " + path + ": " + std::strerror(errno);
+            const struct Close
+            {
+                int fd;
+                ~Close() { ::_close(fd); }
+            } close{fd};
+            while (const std::size_t left = reader.read(room.data(), room.size()))
+                if (::_write(fd, room.data(), unsigned(left)) != int(left))
+                    return "cannot write " + path + ": " + std::strerror(errno);
             continue;
 #else
             const mode_t mode = (e.mode | 0644) & 0777;
@@ -1134,6 +1189,27 @@ bool readText(const std::string& file, std::string& text)
     return true;
 }
 
+/// The work of deflateLater and inflateLater, on a thread of the pool.
+struct Later
+{
+    zip::Format format;
+    zip::Options o;
+    std::string data, out, message;
+    RawBytes whole;
+    zip::Status status = zip::Status::Ok;
+
+    template <class F>
+    void attempt(F&& work)
+    {
+        try {
+            work();
+        } catch (const std::bad_alloc&) {
+            status = zip::Status::Error;
+            message = "out of memory";
+        }
+    }
+};
+
 }  // namespace
 
 void installZipNatives(Runtime& rt, Value& native)
@@ -1159,19 +1235,58 @@ void installZipNatives(Runtime& rt, Value& native)
         if (ci.arg(2).isNumber())
             o.maxOutput = std::size_t(ci.arg(2).toDouble());
         paramsOf(ci.arg(3), o);
-        if (Value whole = inflateAtOnce(ctx, zip::Format(ci.arg(0).toInt()), data, o, ci.arg(5)); !whole.isUndefined())
-            return whole;
-        const char* message = "";
-        if (kHasDeflate && zip::Format(ci.arg(0).toInt()) <= zip::Format::Auto) {
-            InflateStream s(zip::Format(ci.arg(0).toInt()), o.maxOutput, ci.arg(4).toBool());
-            const zip::Status st = s.write(data, true, out);
-            return st == zip::Status::End ? bytes(ctx, out, ci.arg(5)) : ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(s.message())});
-        }
-        const zip::Status st = zip::inflate(zip::Format(ci.arg(0).toInt()), data, out, o, &message);
-        if (st == zip::Status::Ok)
-            return bytes(ctx, out, ci.arg(5));
-        return ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(message ? message : "")});
+        ToValue whole{ctx, ci.arg(5), Value()};
+        if (inflateAtOnce(zip::Format(ci.arg(0).toInt()), data, o, whole))
+            return whole.made;
+        std::string message;
+        const zip::Status st = inflateSlowly(zip::Format(ci.arg(0).toInt()), data, o, ci.arg(4).toBool(), out, message);
+        return st == zip::Status::Ok ? bytes(ctx, out, ci.arg(5)) : ctx.array({Value(st == zip::Status::TooLarge ? -2 : -1), ctx.str(message)});
     }, 4);
+    // deflateLater(format, data, level, windowBits, memLevel, strategy, params, prototype, done) and inflateLater(format, data,
+    // maxOutput, params, prototype, done): what `deflate` and `inflate` give goes to `done`; the work is on the blocking pool,
+    // from a copy of the bytes (the program may write to them, or transfer them, meanwhile).
+    def(ctx, n, "deflateLater", [&ctx, &rt](CallInfo& ci) -> Value {
+        std::string scratch;
+        const auto job = std::make_shared<Later>();
+        job->format = zip::Format(ci.arg(0).toInt());
+        job->data = viewOf(ci.arg(1), scratch);
+        job->o = optionsOf(ci, 2);
+        job->o.threads = job->data.size() < 65536 ? 1 : unsigned(os::usableCores());
+        paramsOf(ci.arg(6), job->o);
+        rt.runBlocking([job] { job->attempt([&] { job->status = deflateAtOnce(job->format, job->data, job->out, job->o); }); },
+                       [&ctx, job, prototype = ci.arg(7), done = ci.arg(8)] {
+                           done.call({job->status == zip::Status::Ok ? bytes(ctx, job->out, prototype) : ctx.array({Value(-1), ctx.str("deflate failed")})});
+                       });
+        return Value::undefined();
+    }, 9);
+    def(ctx, n, "inflateLater", [&ctx, &rt](CallInfo& ci) -> Value {
+        std::string scratch;
+        const auto job = std::make_shared<Later>();
+        job->format = zip::Format(ci.arg(0).toInt());
+        job->data = viewOf(ci.arg(1), scratch);
+        if (ci.arg(2).isNumber())
+            job->o.maxOutput = std::size_t(ci.arg(2).toDouble());
+        paramsOf(ci.arg(3), job->o);
+        rt.runBlocking([job] {
+            job->attempt([&] {
+                if (inflateAtOnce(job->format, job->data, job->o, job->whole))
+                    return;
+                job->whole = RawBytes();
+                job->status = inflateSlowly(job->format, job->data, job->o, false, job->out, job->message);
+            });
+        }, [&ctx, job, prototype = ci.arg(4), done = ci.arg(5)] {
+            if (job->status != zip::Status::Ok) {
+                done.call({ctx.array({Value(job->status == zip::Status::TooLarge ? -2 : -1), ctx.str(job->message)})});
+            } else if (job->whole.data) {
+                Value made = ownBytes(ctx, std::move(job->whole));
+                made.setPrototype(prototype);
+                done.call({made});
+            } else {
+                done.call({bytes(ctx, job->out, prototype)});
+            }
+        });
+        return Value::undefined();
+    }, 6);
     def(ctx, n, "stream", [&ctx](CallInfo& ci) -> Value {
         zip::Options o = optionsOf(ci, 2);
         if (ci.arg(6).isNumber())

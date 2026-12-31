@@ -119,12 +119,21 @@ function streamOf(k, opts) {
     return nz.stream(k.deflate, k.format, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, opts.maxOutputLength,
         opts.dictionary === undefined ? null : input(opts.dictionary), paramsOf(k, opts));
 }
+/// What a native gave for the whole of the data, as a Buffer; throws its error.
+function whole(k, r, opts) {
+    if (Array.isArray(r)) throw zlibError(r, k, k.deflate ? undefined : opts.maxOutputLength);
+    if (k.deflate && r.length > opts.maxOutputLength) throw zlibError([-2], k, opts.maxOutputLength);
+    return toBuffer(r);
+}
+/// Whether the options ask for what a stream does and one call does not: a dictionary, or an end that is not one.
+function needsStream(k, opts) {
+    return k.format !== 4 && (opts.dictionary !== undefined || (opts.finishFlush !== undefined && opts.finishFlush !== (k.format === 5 ? 2 : 4)));
+}
 function syncFor(kind) {
     const k = kinds[kind];
     return function (buffer, opts = {}) {
         const data = input(buffer), brotli = k.format === 5;
-        // (What a stream does and one call does not: a dictionary, or an end that is not one.)
-        if (k.format !== 4 && (opts.dictionary !== undefined || (opts.finishFlush !== undefined && opts.finishFlush !== (brotli ? 2 : 4)))) {
+        if (needsStream(k, opts)) {
             const end = opts.finishFlush === undefined ? 4 : brotli ? flushOfBrotli(opts.finishFlush) : opts.finishFlush;
             const r = nz.streamWrite(streamOf(k, opts), data, end);
             if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength, opts.dictionary);
@@ -134,23 +143,33 @@ function syncFor(kind) {
             const handle = k.format === 4 ? zstdHandle(k, opts) : undefined;
             // (All at once zstd takes the size that is there.)
             if (k.format === 4 && opts.pledgedSrcSize !== undefined && opts.pledgedSrcSize !== data.length) throw zlibError([-1, 'Src size is incorrect'], k);
-            const r = handle ? nz.streamWrite(handle, data, 4)
-                : nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts), Buffer.prototype);
-            if (Array.isArray(r)) throw zlibError(r, k);
-            if (r.length > opts.maxOutputLength) throw zlibError([-2], k, opts.maxOutputLength);
-            return toBuffer(r);
+            return whole(k, handle ? nz.streamWrite(handle, data, 4)
+                : nz.deflate(k.format, data, levelOf(k, opts), opts.windowBits, opts.memLevel, opts.strategy, paramsOf(k, opts), Buffer.prototype), opts);
         }
         if (k.format === 4 && opts.params) zstdHandle(k, opts);
-        const r = nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts), false, Buffer.prototype);
-        if (Array.isArray(r)) throw zlibError(r, k, opts.maxOutputLength);
-        return toBuffer(r);
+        return whole(k, nz.inflate(k.format, data, opts.maxOutputLength, paramsOf(k, opts), false, Buffer.prototype), opts);
     };
 }
-function asyncFor(sync) {
+/// From so many bytes the work goes to the pool: less takes about as long as the way there.
+const kLater = 32768;
+function asyncFor(kind, sync) {
+    const k = kinds[kind];
     return function (buffer, opts, cb) {
         if (typeof opts === 'function') { cb = opts; opts = {}; }
+        const data = input(buffer), o = opts ?? {};
         let r, err = null;
-        try { r = sync(buffer, opts); } catch (e) { err = e; }
+        try {
+            if (data.length >= kLater && !needsStream(k, o) && (k.format !== 4 || (o.params === undefined && o.pledgedSrcSize === undefined))) {
+                const done = (made) => {
+                    try { r = whole(k, made, o); } catch (e) { err = e; }
+                    setImmediate(cb, err, r);
+                };
+                if (k.deflate) nz.deflateLater(k.format, data, levelOf(k, o), o.windowBits, o.memLevel, o.strategy, paramsOf(k, o), Buffer.prototype, done);
+                else nz.inflateLater(k.format, data, o.maxOutputLength, paramsOf(k, o), Buffer.prototype, done);
+                return;
+            }
+            r = sync(buffer, opts);
+        } catch (e) { err = e; }
         // Node runs these on its pool: the callback comes in a later round of the loop, not before the microtasks.
         setImmediate(cb, err, r);
     };
@@ -270,7 +289,7 @@ for (const kind of Object.keys(kinds)) {
     const lower = kind[0].toLowerCase() + kind.slice(1);
     const sync = syncFor(kind);
     zlib[lower + 'Sync'] = sync;
-    zlib[lower] = asyncFor(sync);
+    zlib[lower] = asyncFor(kind, sync);
 }
 // The constants are the module's own too, as in Node: there to read, left out when the names are listed.
 for (const name of Object.keys(constants)) {

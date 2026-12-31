@@ -1,0 +1,25 @@
+gzip true true true true
+  cut true
+  damaged true
+  too large true
+deflate true true true true
+  cut true
+  damaged true
+  too large true
+deflateRaw true true true true
+  cut true
+  damaged true
+  too large true
+brotliCompress true true true true
+  cut true
+  damaged true
+  too large true
+zstdCompress true true true true
+  cut true
+  damaged true
+  too large true
+unzip true
+written to after the call true
+the loop went on true microtask,callback
+ERR_INVALID_ARG_TYPE
+exit 0
