@@ -111,7 +111,7 @@ void ModulesAhead::follow(const std::string& file, const std::vector<std::string
         // (The handlers of the program run on its own thread.)
 #if !defined(_WIN32)
         sigset_t all, old;
-        ::sigfillset(&all);
+        sigfillset(&all);  // (a macro on macOS)
         ::pthread_sigmask(SIG_BLOCK, &all, &old);
 #endif
         threads_.emplace_back([this] { work(); });
