@@ -79,7 +79,7 @@ for (const name of ['URL', 'URLSearchParams'])
     lazyGlobal(name, () => internalRequire('web/url')[name]);
 for (const name of ['Event', 'EventTarget', 'CustomEvent', 'AbortController', 'AbortSignal', 'DOMException'])
     lazyGlobal(name, () => internalRequire('web/events')[name]);
-for (const name of ['performance', 'structuredClone', 'reportError', 'navigator'])
+for (const name of ['structuredClone', 'reportError', 'navigator'])
     lazyGlobal(name, () => internalRequire('web/misc')[name]);
 for (const name of ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader', 'ReadableStreamDefaultController',
     'ReadableByteStreamController', 'ReadableStreamBYOBRequest', 'WritableStream', 'WritableStreamDefaultWriter',
@@ -100,7 +100,6 @@ for (const name of ['MessageChannel', 'MessagePort', 'BroadcastChannel'])
     lazyGlobal(name, () => internalRequire('web/message')[name]);
 for (const name of ['CompressionStream', 'DecompressionStream'])
     lazyGlobal(name, () => internalRequire('web/compression')[name]);
-// (performance was of web/misc: this takes the place of the getter made above.)
 for (const name of ['performance', 'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure', 'PerformanceObserver',
     'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming', 'PerformanceTiming'])
     lazyGlobal(name, () => internalRequire('web/performance')[name]);
@@ -134,13 +133,14 @@ for (const name of ['onerror', 'onmessage']) {
 }
 internalRequire('internal/polyfills');
 
-const loader = internalRequire('internal/loader');
+// (Loaded by what runs modules: `pechka check`, `pm` and an install with nothing to do need none of it.)
+const loader = () => internalRequire('internal/loader');
 
 const kStartFiles = ['bunfig.toml', '.env', '.env.local', ...['development', 'production', 'test'].flatMap((m) => ['.env.' + m, `.env.${m}.local`])];
 const kNoOptions = { preload: [], filters: [] };
 /// `run()` when the modules of `list` have run (--preload).
 function after(list, run) {
-    const waits = list.length !== 0 ? loader.preload(list) : undefined;
+    const waits = list.length !== 0 ? loader().preload(list) : undefined;
     if (waits !== undefined) waits.then(run).catch((e) => internal.onUncaught(e)); else run();
 }
 
@@ -158,13 +158,13 @@ return {
             const watch = internalRequire('internal/watch');
             const reporter = watch.reporter();
             if (reporter === undefined) return watch.supervise();
-            loader.watchReads(reporter);
+            loader().watchReads(reporter);
             internalRequire('internal/check').watchReads(reporter);
         }
         // (Most programs start with no option and none of these files.)
         const options = native.runOptions.length !== 0 || kStartFiles.some((f) => native.fs.kind(f) === 1) ? internalRequire('internal/options').start() : kNoOptions;
         if (native.standalone !== undefined) {
-            loader.runStandalone(native.standalone);
+            loader().runStandalone(native.standalone);
             return;
         }
         if (native.command === 'repl') {
@@ -249,7 +249,7 @@ return {
         if (native.evalSource !== undefined) {
             if (!passes({ entries: [native.evalName], sources: [native.evalName, native.evalSource] })) return;
             const run = () => {
-                const value = loader.runEval(native.evalSource, native.evalName, native.printResult);
+                const value = loader().runEval(native.evalSource, native.evalName, native.printResult);
                 if (native.printResult) Promise.resolve(value).then((v) => console.log(v));
             };
             after(options.preload, run);
@@ -282,7 +282,7 @@ return {
         }
         // A child started with an IPC channel (child_process.fork): process.send and the 'message' event.
         if (native.getenv('PECHKA_IPC_PATH') !== undefined) internalRequire('internal/ipc').connectParent();
-        after(options.preload, () => loader.runMain(native.argv[1]));
+        after(options.preload, () => loader().runMain(native.argv[1]));
     },
     runTicks: processModule.runTicks,
     onTimer: timers.onTimer,

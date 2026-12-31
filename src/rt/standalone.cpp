@@ -84,12 +84,12 @@ bool writeAll(int fd, const void* from, std::size_t bytes)
     return true;
 }
 
-void* mapAll(int fd, std::size_t bytes)
+void* mapAll(int fd, std::uint64_t from, std::size_t bytes)
 {
     const HANDLE mapping = ::CreateFileMappingW(HANDLE(::_get_osfhandle(fd)), nullptr, PAGE_READONLY, 0, 0, nullptr);
     if (!mapping)
         return nullptr;
-    void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, bytes);
+    void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, DWORD(from >> 32), DWORD(from), bytes);
     ::CloseHandle(mapping);  // the view keeps the mapping
     return view;
 }
@@ -141,9 +141,9 @@ bool writeAll(int fd, const void* from, std::size_t bytes)
     return true;
 }
 
-void* mapAll(int fd, std::size_t bytes)
+void* mapAll(int fd, std::uint64_t from, std::size_t bytes)
 {
-    void* map = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    void* map = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, off_t(from));
     return map == MAP_FAILED ? nullptr : map;
 }
 void unmapAll(void* map, std::size_t bytes) { ::munmap(map, bytes); }
@@ -195,13 +195,16 @@ bool read(const char* path, Program& out, std::uint64_t* runnerBytes)
     }
     if (runner > size || total != size - kTrailerBytes - runner)
         return false;
-    void* map = mapAll(f.fd, std::size_t(size));
+    // The program's bytes, from a place that a mapping may begin at (64 KiB on Windows, whole pages elsewhere): the runner
+    // before them is mapped already, by the system.
+    const std::uint64_t from = runner & ~std::uint64_t(0xFFFF);
+    void* map = mapAll(f.fd, from, std::size_t(size - from));
     if (!map)
         return false;
     out.map = map;
-    out.mapBytes = std::size_t(size);
+    out.mapBytes = std::size_t(size - from);
     std::string_view* parts[kParts] = {&out.name, &out.source, &out.image, &out.info, &out.files};
-    std::uint64_t at = runner;
+    std::uint64_t at = runner - from;
     for (std::size_t i = 0; i < kParts; ++i) {
         *parts[i] = std::string_view(static_cast<const char*>(map) + at, std::size_t(sizes[i]));
         at += sizes[i];

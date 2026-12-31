@@ -131,24 +131,24 @@ void Runtime::install()
     installFsNatives(*this, native);
     installTextNatives(*this, native);
     installIoNatives(*this, native);
-    installServeNatives(*this, native);
-    installClientNatives(*this, native);
-    installCryptoNatives(*this, native);
+    lazyGroup(*this, native, "serve", installServeNatives);
+    lazyGroup(*this, native, "client", installClientNatives);
+    lazyGroup(*this, native, "crypto", installCryptoNatives);
     lazyGroup(*this, native, "pkey", installPkeyNatives);
     installZipNatives(*this, native);
     lazyGroup(*this, native, "html", installHtmlNatives);
-    installPassNatives(*this, native);
+    lazyGroup(*this, native, "pass", installPassNatives);
     installNetNatives(*this, native);
-    installDnsNatives(*this, native);
-    installUdpNatives(*this, native);
+    lazyGroup(*this, native, "dns", installDnsNatives);
+    lazyGroup(*this, native, "udp", installUdpNatives);
     lazyGroup(*this, native, "proc", installProcessNatives);
     lazyGroup(*this, native, "fsx", installFsMoreNatives);
     lazyGroup(*this, native, "image", installImageNatives);
-    installSqliteNatives(*this, native);
+    lazyGroup(*this, native, "sqlite", installSqliteNatives);
     installHashNatives(*this, native);
-    installProtoNatives(*this, native);
-    installFfiNatives(*this, native);
-    installSecretsNatives(*this, native);
+    lazyGroup(*this, native, "proto", installProtoNatives);
+    lazyGroup(*this, native, "ffi", installFfiNatives);
+    lazyGroup(*this, native, "secrets", installSecretsNatives);
     installWorkerNatives(*this, native);
     lazyGroup(*this, native, "channel", installChannelNatives);
     lazyGroup(*this, native, "checker", installCheckNatives);
@@ -182,13 +182,6 @@ void Runtime::install()
     (void)zoneApplied;
 #endif
 
-    // source(name): an embedded source as a string, made when the loader first asks for it.
-    native.set("source", ctx_.function("source", [this](script::CallInfo& ci) -> script::Value {
-        const std::size_t i = sourceIndex(ci.arg(0).toString());
-        if (i == embed::kSourceCount)
-            return script::Value::undefined();
-        return ctx_.str(std::string_view(embed::kSources[i].data, embed::kSources[i].size));
-    }, 1));
     native.set("hasSource", ctx_.function("hasSource", [](script::CallInfo& ci) -> script::Value {
         return script::Value(sourceIndex(ci.arg(0).toString()) != embed::kSourceCount);
     }, 1));

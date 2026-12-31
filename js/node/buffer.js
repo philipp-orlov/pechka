@@ -9,7 +9,6 @@ const { codes } = require('internal/errors');
 
 const kMaxLength = 2 ** 32;
 const kStringMaxLength = 2 ** 29 - 24;
-const encodings = new Set(['utf8', 'utf-8', 'hex', 'base64', 'base64url', 'ascii', 'latin1', 'binary', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le']);
 
 function normalizeEncoding(enc) {
     // The usual spellings first, with no text made.
@@ -769,11 +768,10 @@ function transcode(source, fromEnc, toEnc) {
     return Buffer.from(Buffer.from(source).toString(fromEnc), toEnc);
 }
 
-const { atob, btoa } = require('web/encoding');
-
 module.exports = {
     Buffer, SlowBuffer: Buffer.allocUnsafeSlow, kMaxLength, kStringMaxLength, constants: { MAX_LENGTH: kMaxLength, MAX_STRING_LENGTH: kStringMaxLength },
-    INSPECT_MAX_BYTES: 50, atob, btoa, isUtf8, isAscii, transcode,
+    INSPECT_MAX_BYTES: 50, isUtf8, isAscii, transcode,
     resolveObjectURL(url) { return require('web/blob_urls').lookup(String(url)); },
+    get atob() { return require('web/encoding').atob; }, get btoa() { return require('web/encoding').btoa; },
     get Blob() { return globalThis.Blob; }, get File() { return globalThis.File; },
 };
