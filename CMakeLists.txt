@@ -124,6 +124,7 @@ if(NOT TARGET http)
     set(HTTP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(HTTP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(HTTP_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+    set(HTTP_WITH_SYNC_WS_CLIENT OFF CACHE BOOL "" FORCE)  # WebSocket is on http::Client
     set(HTTP_WITH_SSL ON CACHE BOOL "" FORCE)  # https in fetch and node:https: the TLS client
     set(HTTP_TLS_SCHANNEL ON CACHE BOOL "" FORCE)  # on Windows: SChannel, not OpenSSL
     add_subdirectory("${PECHKA_HTTP_DIR}" libhttp)

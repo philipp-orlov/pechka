@@ -2890,6 +2890,13 @@ void installTextNatives(Runtime& rt, Value& native)
     // fatal decoder. `state`: the bytes of a `LegacyState`.
     def(ctx, text, "legacyEncoding", [](CallInfo& ci) -> Value { return Value(legacyEncoding(ci.arg(0).toString())); }, 1);
     def(ctx, text, "decodeLegacy", [&ctx](CallInfo& ci) -> Value {
+        // (One byte for each character: straight into the string.)
+        if (const int encoding = ci.arg(3).toInt(); isSingleByte(encoding)) {
+            const std::string_view in = viewOf(ci, 0);
+            bool good = true;
+            const Value made = ctx.strFill(in.size(), [&](char16_t* units) { good = decodeSingleByte(encoding, in, units); });
+            return good || !ci.arg(4).toBool() ? made : Value::null();
+        }
         LegacyState state;
         if (ci.arg(6).bytes().size < sizeof state)
             return Value::null();

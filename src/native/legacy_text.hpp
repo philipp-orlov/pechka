@@ -22,6 +22,11 @@ struct LegacyState
 /// The number of an encoding by its name in lower case, or -1.
 int legacyEncoding(std::string_view name);
 
+/// Of an encoding with one byte for each character: the text of `in` into `to`, which has room for as many units. False when
+/// a byte has no character (`to` then has U+FFFD for it).
+bool isSingleByte(int encoding);
+bool decodeSingleByte(int encoding, std::string_view in, char16_t* to);
+
 /// Adds the text of `in` to `out`. `last`: nothing follows. With `fatal` it stops at the first error, and gives false.
 bool decodeLegacy(int encoding, std::string_view in, bool fatal, bool last, LegacyState& state, std::u16string& out);
 

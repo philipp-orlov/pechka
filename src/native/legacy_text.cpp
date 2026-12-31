@@ -286,23 +286,6 @@ bool decodeBytes(Next next, std::string_view in, bool fatal, bool last, LegacySt
     return true;
 }
 
-bool decodeSingle(int encoding, std::string_view in, bool fatal, std::u16string& out)
-{
-    const std::uint16_t* const table = tables().units.data() + 128 * encoding;
-    const std::size_t at = out.size();
-    out.resize(at + in.size());
-    char16_t* to = out.data() + at;
-    bool none = false;
-    for (const char ch : in) {
-        const auto b = std::uint8_t(ch);
-        const std::uint16_t c = b < 0x80 ? b : table[b - 0x80];
-        const bool good = c != 0 || b == 0;
-        none |= !good;
-        *to++ = good ? char16_t(c) : u'\xFFFD';
-    }
-    return !(none && fatal);
-}
-
 bool decodeUtf16(bool big, std::string_view in, bool fatal, bool last, LegacyState& state, std::u16string& out)
 {
     Source s(state, in);
@@ -462,10 +445,29 @@ int legacyEncoding(std::string_view name)
     return -1;
 }
 
+bool isSingleByte(int encoding) { return encoding >= 0 && encoding < kSingleCount; }
+
+bool decodeSingleByte(int encoding, std::string_view in, char16_t* to)
+{
+    const std::uint16_t* const table = tables().units.data() + 128 * encoding;
+    bool none = false;
+    for (const char ch : in) {
+        const auto b = std::uint8_t(ch);
+        const std::uint16_t c = b < 0x80 ? b : table[b - 0x80];
+        const bool good = c != 0 || b == 0;
+        none |= !good;
+        *to++ = good ? char16_t(c) : u'\xFFFD';
+    }
+    return !none;
+}
+
 bool decodeLegacy(int encoding, std::string_view in, bool fatal, bool last, LegacyState& state, std::u16string& out)
 {
-    if (encoding < kSingleCount)
-        return decodeSingle(encoding, in, fatal, out);
+    if (isSingleByte(encoding)) {
+        const std::size_t at = out.size();
+        out.resize(at + in.size());
+        return decodeSingleByte(encoding, in, out.data() + at) || !fatal;
+    }
     switch (encoding) {
         case kUtf16le:
         case kUtf16be: return decodeUtf16(encoding == kUtf16be, in, fatal, last, state, out);
