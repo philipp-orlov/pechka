@@ -271,7 +271,34 @@ private:
     };
 
     // ---- the file system, as loader.js sees it while a bundle is made ----
-    using Listing = std::unordered_map<std::string, int>;  // name -> 1 file, 2 directory, 0 look at it
+    /// The names in a directory, sorted, their characters in one string.
+    struct Listing
+    {
+        struct Entry
+        {
+            std::uint32_t at, size;
+            int kind;  ///< 1 file, 2 directory, 0 look at it
+        };
+        std::string text;
+        std::vector<Entry> entries;
+
+        std::string_view name(const Entry& e) const { return std::string_view(text).substr(e.at, e.size); }
+        void add(std::string_view name, int kind)
+        {
+            entries.push_back({std::uint32_t(text.size()), std::uint32_t(name.size()), kind});
+            text += name;
+        }
+        void sort()
+        {
+            std::sort(entries.begin(), entries.end(), [this](const Entry& a, const Entry& b) { return name(a) < name(b); });
+        }
+        const Entry* find(std::string_view wanted) const
+        {
+            const auto it = std::lower_bound(entries.begin(), entries.end(), wanted,
+                                             [this](const Entry& e, std::string_view w) { return name(e) < w; });
+            return it != entries.end() && name(*it) == wanted ? &*it : nullptr;
+        }
+    };
 
     std::shared_ptr<const Listing> listingOf(const std::string& dir)
     {
@@ -287,7 +314,7 @@ private:
         if (sys::fs::readDirectory(dir.c_str(), entries) == 0) {
             names = std::make_shared<Listing>();
             for (const sys::fs::DirEntry& e : entries)
-                (*names)[e.name] = e.type == sys::fs::EntryType::File ? 1 : e.type == sys::fs::EntryType::Directory ? 2 : 0;
+                names->add(e.name, e.type == sys::fs::EntryType::File ? 1 : e.type == sys::fs::EntryType::Directory ? 2 : 0);
         }
 #else
         if (DIR* d = ::opendir(dir.c_str())) {
@@ -295,11 +322,13 @@ private:
             while (const dirent* e = ::readdir(d)) {
                 if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0)))
                     continue;
-                (*names)[e->d_name] = e->d_type == DT_REG ? 1 : e->d_type == DT_DIR ? 2 : 0;
+                names->add(e->d_name, e->d_type == DT_REG ? 1 : e->d_type == DT_DIR ? 2 : 0);
             }
             ::closedir(d);
         }
 #endif
+        if (names)
+            names->sort();
         std::lock_guard<std::mutex> lock(fsMutex_);
         return listings_.emplace(dir, std::move(names)).first->second;
     }
@@ -310,11 +339,11 @@ private:
         const std::size_t slash = p.rfind('/');
         if (slash != std::string::npos && slash > 0) {
             if (const std::shared_ptr<const Listing> names = listingOf(p.substr(0, slash))) {
-                const auto it = names->find(p.substr(slash + 1));
-                if (it == names->end())
+                const Listing::Entry* const e = names->find(std::string_view(p).substr(slash + 1));
+                if (!e)
                     return 0;
-                if (it->second != 0)
-                    return it->second;
+                if (e->kind != 0)
+                    return e->kind;
             }
         }
 #if defined(_WIN32)
@@ -1353,6 +1382,8 @@ void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVer
             out.externals.emplace_back(spec);
     };
     std::string row;  // the text since the last printed code
+    constexpr std::size_t kWritten = std::size_t(-1);
+    std::unordered_map<std::string_view, std::size_t> lastOf;  // a specifier of a module: where it is written last
     const auto flush = [&] {
         if (!row.empty())
             out.pieces.push_back(out.texts.emplace_back(std::move(row)));
@@ -1425,22 +1456,17 @@ void bundleRows(const std::vector<ShakeModule>& mods, const std::vector<ShakeVer
         rest[5] = "{";
         if (v.run) {
             // (A specifier written twice keeps its first place and its last value, as a property of an object does.)
+            lastOf.clear();
+            for (std::size_t k = 0; k < m.map.size(); ++k)
+                lastOf[m.map[k].specifier] = k;
             for (std::size_t k = 0; k < m.map.size(); ++k) {
-                bool again = false, last = true;
-                for (std::size_t e = 0; e < m.map.size(); ++e) {
-                    if (e < k && m.map[e].specifier == m.map[k].specifier)
-                        again = true;
-                    if (e > k && m.map[e].specifier == m.map[k].specifier)
-                        last = false;
-                }
-                if (m.map[k].module < 0 && last)
-                    out.requiresExternal = true;
-                if (again)
+                std::size_t& place = lastOf[m.map[k].specifier];
+                const std::size_t value = place;
+                if (value == kWritten)
                     continue;
-                std::size_t value = k;
-                for (std::size_t e = k + 1; e < m.map.size(); ++e)
-                    if (m.map[e].specifier == m.map[k].specifier)
-                        value = e;
+                place = kWritten;
+                if (m.map[value].module < 0)
+                    out.requiresExternal = true;
                 if (rest[5].size() > 1)
                     rest[5] += ',';
                 quoteInto(rest[5], m.map[k].specifier);
@@ -1553,12 +1579,7 @@ bool bundleGraph(const std::string& entry, const BundleGraphOptions& options, st
     why = "the native walk takes POSIX paths";
     return false;
 #endif
-    auto graph = std::make_unique<Graph>(options);
-    const bool ok = graph->run(entry, out, why);
-    // The graph's own tables (the listings of the folders, the package.json files) are freed apart: the caller has
-    // what it asked for (0.4 ms of a walk of 9 ms).
-    std::thread([doomed = std::move(graph)]() mutable { doomed.reset(); }).detach();
-    return ok;
+    return Graph(options).run(entry, out, why);
 }
 
 }  // namespace pechka
