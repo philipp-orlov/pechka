@@ -7,6 +7,7 @@
 'use strict';
 
 const proto = native.proto;
+proto.pgBuffers(Buffer.prototype);
 const newPromise = native.promise, settle = native.settle, fail = native.fail;
 
 // The one member of a query, a symbol: its state. A program that lists a query's members sees none, as with Bun. The
@@ -257,7 +258,7 @@ function finishRows(rows, command, count, proto) {
     rows.affectedRows = kAffects.has(command) ? count : 0;
     return rows;
 }
-/// The types whose values the JavaScript makes (dates, bytea, arrays) come from C++ as text.
+/// The types whose values the JavaScript makes (dates, arrays) come from C++ as text.
 function decodeRows(st, rows, mode) {
     if (st.jsCols === null || st.jsCols.length === 0 || mode === 2) return;
     for (const row of rows)
@@ -276,7 +277,6 @@ class Connection {
     constructor(options) {
         this.options = options;
         this.sock = null;
-        this.rest = null;
         // Queries sent, waiting for their results; four values each: the query, its statement (null: a simple query),
         // its rows (undefined until the first) and its mode (0 objects, 1 values, 2 raw).
         this.queue = [];
@@ -313,7 +313,7 @@ class Connection {
                 'ERR_POSTGRES_CONNECTION_TIMEOUT')), timeout) : null;
             sock.once('connect', () => {
                 if (!o.tls) {
-                    sock._direct((chunk) => this.data(chunk));
+                    sock._direct((buffer, size) => this.data(buffer, size), true);
                     this.startup();
                     return;
                 }
@@ -323,7 +323,12 @@ class Connection {
                     if (b[0] !== 0x53) return this.fail(clientError('The server does not support SSL connections', 'ERR_POSTGRES_TLS_NOT_AVAILABLE'));
                     const secure = require('node/tls').connect({ socket: sock, servername: o.hostname, ...o.tls });
                     this.sock = secure;
-                    secure.on('data', (chunk) => this.data(chunk));
+                    let rest = null;
+                    secure.on('data', (chunk) => {
+                        const b = rest === null ? chunk : Buffer.concat([rest, chunk]);
+                        const used = this.data(b, b.length);
+                        rest = used < b.length ? Buffer.from(b.subarray(used)) : null;
+                    });
                     secure.on('error', (e) => this.fail(clientError(e.message, 'ERR_POSTGRES_CONNECTION_CLOSED')));
                     secure.once('secureConnect', () => this.startup());
                 });
@@ -414,8 +419,8 @@ class Connection {
         if (this.sock && !this.sock.destroyed) this.sock.end(frame('X', Buffer.alloc(0)));
         if (this.onClose) this.onClose(this);
     }
-    data(chunk) {
-        const b = this.rest === null ? chunk : Buffer.concat([this.rest, chunk]);
+    /// The messages in the first `size` bytes of b, which is overwritten after: how many bytes the whole ones are.
+    data(b, size) {
         let at = 0;
         for (;;) {
             // Results in C++ (proto.pgParse): their rows made and their queries settled there; it stops at a message
@@ -428,7 +433,7 @@ class Connection {
                 const known = mode !== 2 && d !== null && d.keys !== null;
                 const settle = st === null || !known || this.error !== null || st.jsCols.length !== 0 ? 0 : lateMode ? 1 : 2;
                 const r = proto.pgParse(b, at, queue, h, known ? d.keys : null, known ? d.oids : null, known ? d.like : null, mode, settle,
-                    known ? d.proto : null);
+                    known ? d.proto : null, size);
                 at = r[0];
                 if (r[2] !== h) this.advance(r[2]);
                 if (r[3] !== undefined) {
@@ -440,19 +445,19 @@ class Connection {
                 if (r[1] === 0) break;
                 if (r[1] === 3) continue;
             }
-            if (b.length - at < 5) break;
+            if (size - at < 5) break;
             const len = b.readInt32BE(at + 1);
-            if (b.length - at < len + 1) break;
+            if (size - at < len + 1) break;
             this.message(b[at], b, at + 5, at + 1 + len);
             at += len + 1;
         }
-        this.rest = at < b.length ? Buffer.from(b.subarray(at)) : null;
+        return at;
     }
     /// The queries before 'head' are settled.
     advance(head) {
         const queue = this.queue;
         if (head === queue.length) {
-            this.queue = [];
+            queue.length = 0;
             this.head = 0;
         } else if (head > 16384 && head * 2 > queue.length) {
             this.queue = queue.slice(head);
@@ -755,13 +760,15 @@ class Connection {
     }
     flush() {
         this.flushQueued = false;
-        if (this.pending.length === 0 || this.closed || !this.sock || this.startDone) return;
-        const list = this.pending;
-        this.pending = [];
-        const bytes = proto.pgEncode(list);
-        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
-        if (this.sock._writeDirect !== undefined && !this.options.tls) this.sock._writeDirect(data);
-        else this.sock.write(data);
+        const list = this.pending, sock = this.sock;
+        if (list.length === 0 || this.closed || !sock || this.startDone) return;
+        // A plain socket: encoded into the write in C++, with no byte array.
+        if (!this.options.tls && sock._id !== null && sock.writableLength === 0 && !sock.destroyed) sock._bytesWritten += native.net.pgWrite(sock._id, list, sock._directDone);
+        else {
+            const bytes = proto.pgEncode(list);
+            sock.write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+        }
+        list.length = 0;
     }
 }
 
@@ -782,8 +789,8 @@ function typesOf(sig, n) {
 
 /// A statement's columns as C++ reads its rows: the names, and the types it decodes (0: text, which the JavaScript
 /// decodes afterwards for jsCols, or passes on).
-const kNativeTypes = new Set([16, 21, 23, 26, 700, 701, 114, 3802]);
-const kJsTypes = new Set([1082, 1114, 1184, 17, -20]);  // date, timestamp, timestamptz, bytea (and the arrays)
+const kNativeTypes = new Set([16, 17, 21, 23, 26, 700, 701, 114, 3802, -20]);
+const kJsTypes = new Set([1082, 1114, 1184]);  // date, timestamp, timestamptz (and the arrays)
 function describe(st, fields, transform) {
     st.proto = resultPrototype({ string: st.text, types: st.types || [], columns: fields.map((f) => ({ name: f[0], type: Math.abs(f[1]), table: f[2], number: f[3] })) });
     st.fields = fields;

@@ -66,7 +66,7 @@ class Socket extends Duplex {
         if (this._noDelay !== undefined) nnet.setNoDelay(id, this._noDelay);
         if (this._keepAlive !== undefined) nnet.setKeepAlive(id, this._keepAlive[0], this._keepAlive[1]);
         this._readAddresses(id);
-        nnet.read(id, (data) => this._onData(data));
+        nnet.read(id, (data, size) => this._onData(data, size));
         if (this.isPaused() && this.readableFlowing === false) nnet.pause(id);
         if (!this._refed) nnet.ref(id, false, false);
     }
@@ -79,10 +79,11 @@ class Socket extends Duplex {
     }
     /// pechka's clients (Bun.redis, Bun.sql): the bytes read go to fn(buffer), not through the stream. The end of the
     /// stream and errors go as before.
-    /// raw: fn gets the bytes as native code made them (a Uint8Array), not as a Buffer.
-    _direct(fn, raw) {
+    /// fn gets the bytes as native code made them (a Uint8Array), not as a Buffer. framed: fn(buffer, size) gives the number of
+    /// bytes it used of a buffer that the next read overwrites; the others come again.
+    _direct(fn, framed) {
         this._directFn = fn;
-        this._directRaw = raw === true;
+        if (framed) nnet.frames(this._id, Buffer.prototype);
         this._directDone = (err) => { if (err) this.destroy(errnoError(err, 'write')); };
         this.resume();  // flowing, so that the end of the stream is seen and closes the socket
     }
@@ -92,7 +93,7 @@ class Socket extends Duplex {
         this._bytesWritten += data.length;
         nnet.write(this._id, data, this._directDone, true);  // called back only when the write failed
     }
-    _onData(data) {
+    _onData(data, size) {
         if (this._timeout > 0) this._touch();
         if (data === null) {
             this.push(null);
@@ -102,8 +103,13 @@ class Socket extends Duplex {
             return;
         }
         if (typeof data === 'number') { this.destroy(errnoError(-data, 'read')); return; }
+        if (size !== undefined) {
+            const used = this._directFn(data, size);
+            this.bytesRead += used;
+            return used;
+        }
         this.bytesRead += data.length;
-        if (this._directFn !== undefined) { this._directFn(this._directRaw ? data : adopt(data)); return; }
+        if (this._directFn !== undefined) { this._directFn(data); return; }
         // The connection of an HTTP server: past the stream while nobody else listens and nothing waits in it.
         const http = this._http, state = this._readableState;
         if (http !== undefined && state.flowing && state.length === 0 && !state.sync && this._events.data === http.listeners.data) http.onData(adopt(data));

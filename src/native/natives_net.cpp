@@ -153,6 +153,8 @@ struct Sock
     std::size_t maxHead = 0;
     Value respQueue;        ///< Bun.redis: the replies in a read settle its commands here (resp.hpp)
     bool respHeld = false;  ///< the JavaScript holds bytes of a reply not complete: it reads what comes
+    bool framed = false;    ///< Bun.sql: onData(buffer, size) reads whole messages, in place, and gives the bytes it used
+    std::string rest;       ///< the start of a message that is not complete
     bool reading = false, paused = false, readPending = false;
     bool refHeld = false;
     std::deque<Write> writes;
@@ -195,6 +197,7 @@ struct NetState
     std::map<double, std::shared_ptr<Sock>> sockets;
     std::map<double, std::unique_ptr<Server>> servers;
     double next = 1;
+    Value frames;  ///< (giveFrames)
     std::string out;  ///< the bytes of writeParts; kept for its room
     http::HttpParser parser;  ///< of readHead
     http::HttpRequest request;
@@ -291,6 +294,37 @@ struct NetState
         }
         const Value args[] = {methodText(head), targetText(), Value(head.flags), linesText(), Value(head.length), rest, Value(double(bytes.size()))};
         return rt.callback(sock.onHead, args, std::size(args)).toBool();
+    }
+
+    /// The bytes of a framed socket to its onData, behind those of a message that was not complete, in a buffer that every read
+    /// of every such socket uses: no array is made for a read. False: the socket is closed.
+    bool giveFrames(Sock& sock, std::string_view bytes)
+    {
+        const std::size_t before = sock.rest.size(), size = before + bytes.size();
+        if (!frames.isObject() || frames.bytes().size < size)
+            frames = rt.context().newUint8ArrayUncleared(std::max<std::size_t>(size + size / 4, 65536), sock.bufferProto);
+        std::uint8_t* const to = frames.bytes().data;
+        if (before)
+            std::memcpy(to, sock.rest.data(), before);
+        std::memcpy(to + before, bytes.data(), bytes.size());
+        const Value buffer = frames, onData = sock.onData;
+        // (The callback uses the buffer up to its end, before anything else reads: a program's code runs after it.)
+        const Value args[] = {buffer, Value(double(size))};
+        Value used;
+        try {
+            used = onData.call(args, 2);
+        } catch (const script::Exception& e) {
+            if (!rt.stoppedByInterrupt())
+                rt.hooks.get("onUncaught").call({e.value()});
+        }
+        const std::size_t done = used.isNumber() ? std::min(std::size_t(used.toDouble()), size) : size;
+        sock.rest.assign(reinterpret_cast<const char*>(to) + done, size - done);
+        if (sock.rest.empty() && sock.rest.capacity() > 65536)
+            sock.rest = std::string();
+        if (size > (std::size_t(1) << 20))
+            frames = Value();
+        rt.afterCallback();
+        return sock.onData.isFunction();
     }
 
     /// The context of these settings, made once. Throws std::runtime_error.
@@ -390,8 +424,16 @@ struct NetState
             std::size_t used = 0;
             if (sock->respQueue.isArray() && !sock->respHeld) {
                 // A client's replies: settled from these bytes; the JavaScript gets only what is left for it.
+                // (A stretch at a time, each with its jobs: the jobs of 50,000 replies at once are 10 MB.)
                 bool more = false;
-                used = respSettle(ctx, reinterpret_cast<const std::uint8_t*>(r.data), r.bytes, 0, sock->respQueue, more);
+                for (std::size_t from = 0;; from = used) {
+                    used = respSettle(ctx, reinterpret_cast<const std::uint8_t*>(r.data), r.bytes, from, sock->respQueue, more, 1024);
+                    if (used == from || used == r.bytes || more)
+                        break;
+                    rt.afterCallback();
+                    if (rt.exiting() || !sock->respQueue.isArray())  // (the program closed it)
+                        return;
+                }
                 if (used == r.bytes && !more) {
                     rt.afterCallback();
                     readMore(id);
@@ -400,6 +442,11 @@ struct NetState
             }
             if (sock->maxHead > 0 && giveHead(*sock, std::string_view(reinterpret_cast<const char*>(r.data), r.bytes))) {
                 readMore(id);
+                return;
+            }
+            if (sock->framed) {
+                if (giveFrames(*sock, std::string_view(reinterpret_cast<const char*>(r.data), r.bytes)))
+                    readMore(id);
                 return;
             }
             Value chunk = ctx.newUint8ArrayUncleared(r.bytes - used);
@@ -494,6 +541,29 @@ struct NetState
             s.conn->asyncWrite(data, w.bytes.size(), std::move(onWritten));
     }
 
+    /// Writes `out`: what the socket takes now, with no copy, and the rest when it can. `done(error)` only when that failed.
+    void writeOut(double id, Sock& s, const Value& done)
+    {
+        std::size_t sent = 0;
+        if (s.conn && !s.tls && !s.writing && s.writes.empty())
+            sent = s.conn->tryWrite(reinterpret_cast<const unsigned char*>(out.data()), out.size(), nullptr, 0);
+        if (sent < out.size()) {
+            Write w;
+            w.bytes.assign(out, sent);
+            w.done = rt.kept(done);
+            w.quiet = true;
+            s.writes.push_back(std::move(w));
+        }
+        trimOut();
+        writeNext(id);
+    }
+    /// One large write does not keep its memory in `out`.
+    void trimOut()
+    {
+        if (out.capacity() > 262144)
+            out = std::string();
+    }
+
     /// Queues a write. What completes at once gives its error (0: none) as the result, not by 'done': a callback would
     /// run the jobs in the middle of the program's code. Otherwise true, and 'done' comes later.
     Value write(double id, Write w)
@@ -547,7 +617,7 @@ void installNetNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("net", n);
     rt.atShutdown([st] {
-        st->lastMethodValue = st->lastTargetValue = Value();
+        st->lastMethodValue = st->lastTargetValue = st->frames = Value();
         for (auto& [id, s] : st->sockets) {
             if (s->connecting)
                 s->connecting->cancel();
@@ -771,6 +841,28 @@ void installNetNatives(Runtime& rt, Value& native)
             it->second->respQueue = ci.arg(1);
         return Value::undefined();
     }, 2);
+    // Bun.sql. frames(socketId, prototype): from now on onData(buffer, size) gives the number of bytes it used, and the rest
+    // comes again with the next ones; the buffer is good during the call. pgWrite(socketId, list, done): a turn's queries, as
+    // respWrite; it gives the number of bytes.
+    def(ctx, n, "frames", [st](CallInfo& ci) -> Value {
+        const auto it = st->sockets.find(ci.arg(0).toDouble());
+        if (it != st->sockets.end()) {
+            it->second->framed = true;
+            it->second->bufferProto = ci.arg(1);
+        }
+        return Value::undefined();
+    }, 2);
+    def(ctx, n, "pgWrite", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(0);
+        st->out.clear();
+        pgEncodeTo(st->out, ci.arg(1));
+        const std::size_t size = st->out.size();
+        st->writeOut(id, *it->second, ci.arg(2));
+        return Value(double(size));
+    }, 3);
     def(ctx, n, "respHold", [st](CallInfo& ci) -> Value {
         const auto it = st->sockets.find(ci.arg(0).toDouble());
         if (it != st->sockets.end())
@@ -782,12 +874,9 @@ void installNetNatives(Runtime& rt, Value& native)
         const auto it = st->sockets.find(id);
         if (it == st->sockets.end())
             return Value(false);
-        Write w;
-        respEncodeTo(w.bytes, ci.arg(1));
-        w.done = st->rt.kept(ci.arg(2));
-        w.quiet = true;
-        it->second->writes.push_back(std::move(w));
-        st->writeNext(id);
+        st->out.clear();
+        respEncodeTo(st->out, ci.arg(1));
+        st->writeOut(id, *it->second, ci.arg(2));
         return Value(true);
     }, 3);
     def(ctx, n, "shutdown", [st](CallInfo& ci) -> Value {

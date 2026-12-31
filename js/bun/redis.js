@@ -4,8 +4,6 @@
 // takes no other command (Bun's subscriber mode).
 'use strict';
 
-const kIncomplete = Symbol('incomplete');
-
 function redisError(message, code) {
     const e = new Error(message);
     Object.defineProperty(e, 'name', { value: 'RedisError', writable: true, configurable: true });
@@ -19,91 +17,7 @@ class ServerError {
     constructor(text) { this.text = text; }
     toError() { return redisError(this.text, 'ERR_REDIS_SERVER_ERROR'); }  // Bun 1.4.5's code for a server's error
 }
-/// An out-of-band push (RESP3 '>'): pub/sub messages and subscription replies.
-class Push {
-    constructor(items) { this.items = items; }
-}
-
-// ---- the reply parser: reads one value at P in B, or gives kIncomplete with P left where it was ----
-let B = null, P = 0;
-const text = native.text;
-/// The index of the CR at or after `from` in B, or -1.
-function crAt(from) {
-    const len = B.length;
-    for (let i = from; i < len; i++) if (B[i] === 13) return i;
-    return -1;
-}
-/// The integer in B from `from` to `end`: read digit by digit when it is exact that way (up to 15 digits).
-function intAt(from, end) {
-    if (end - from > 15) return Number(text.decodeLatin1(B, from, end, false));
-    let i = from, neg = false, n = 0;
-    if (B[i] === 45) { neg = true; i++; }
-    for (; i < end; i++) n = n * 10 + (B[i] - 48);
-    return neg ? -n : n;
-}
-function lineText(from, end) { return text.decodeLatin1(B, from, end, false); }
-function readDouble(t) {
-    if (t === 'inf') return Infinity;
-    if (t === '-inf') return -Infinity;
-    if (t === 'nan') return NaN;
-    return Number(t);
-}
-function read(asBuffer) {
-    if (P >= B.length) return kIncomplete;
-    const type = B[P];
-    const end = crAt(P + 1);
-    if (end < 0 || end + 1 >= B.length) return kIncomplete;
-    const next = end + 2;
-    switch (type) {
-        case 43: { const v = lineText(P + 1, end); P = next; return v; }                  // + simple string
-        case 45: { const v = lineText(P + 1, end); P = next; return new ServerError(v); } // - error
-        case 58: { const v = intAt(P + 1, end); P = next; return v; }       // : integer
-        case 95: P = next; return null;                                      // _ null
-        case 44: { const v = readDouble(lineText(P + 1, end)); P = next; return v; }      // , double
-        case 35: P = next; return B[end - 1] === 116;                        // # boolean ('t')
-        case 40: { const v = BigInt(lineText(P + 1, end)); P = next; return v; }          // ( big number
-        case 36: case 61: case 33: {                                         // $ bulk, = verbatim, ! bulk error
-            const n = intAt(P + 1, end);
-            if (n < 0) { P = next; return null; }
-            if (next + n + 2 > B.length) return kIncomplete;
-            let v = asBuffer && type === 36 ? Buffer.from(B.subarray(next, next + n)) : text.decodeUtf8(B, next, next + n, false, false);
-            P = next + n + 2;
-            if (type === 61) v = v.slice(4);  // "txt:"
-            return type === 33 ? new ServerError(v) : v;
-        }
-        case 42: case 126: case 62: {                           // * array, ~ set, > push
-            const n = intAt(P + 1, end);
-            const start = P;
-            P = next;
-            if (n < 0) return null;
-            const out = new Array(n);
-            for (let i = 0; i < n; i++) {
-                const v = read(asBuffer);
-                if (v === kIncomplete) { P = start; return kIncomplete; }
-                out[i] = v;
-            }
-            return type === 62 ? new Push(out) : out;
-        }
-        case 37: case 124: {                                     // % map, | attribute
-            const n = intAt(P + 1, end);
-            const start = P;
-            P = next;
-            const out = Object.create(null);
-            for (let i = 0; i < n; i++) {
-                const k = read(false);
-                if (k === kIncomplete) { P = start; return kIncomplete; }
-                const v = read(asBuffer);
-                if (v === kIncomplete) { P = start; return kIncomplete; }
-                out[String(k)] = v;
-            }
-            if (type === 37) return out;
-            const v = read(asBuffer);  // an attribute comes before the value it describes, which is the reply
-            if (v === kIncomplete) { P = start; return kIncomplete; }
-            return v;
-        }
-    }
-    throw redisError('Invalid response from the server', 'ERR_REDIS_INVALID_RESPONSE');
-}
+const serverError = (text) => new ServerError(text);
 
 // ---- commands to bytes: proto.respEncode, a turn's commands at once ----
 const proto = native.proto, nnet = native.net;
@@ -217,7 +131,7 @@ class RedisClient {
             });
             this._plain = !useTls;  // a plain TCP socket: reads and writes go around its stream
             if (useTls) sock.on('data', (chunk) => this._data(chunk));
-            else sock._direct((chunk) => this._data(chunk), true);
+            else sock._direct((chunk) => this._data(chunk), false);
             sock.on('error', (e) => { cause = e; });
             sock.on('close', () => {
                 if (timer) clearTimeout(timer);
@@ -295,12 +209,38 @@ class RedisClient {
         return promise;
     }
 
-    _send(name, args, map, buffer, method) {
-        if (this._state === 3) return Promise.reject(closedError());
+    /// Why the command `name` cannot be sent now: undefined when it can.
+    _refused(name, method) {
+        if (this._state === 3) return closedError();
         if (this._subscribed !== 0 && !kSubscriberCommands.has(name))
-            return Promise.reject(redisError('RedisClient.prototype.' + (method || name.toLowerCase()) + ' cannot be called while in subscriber mode.',
-                'ERR_REDIS_INVALID_STATE'));
+            return redisError('RedisClient.prototype.' + (method || name.toLowerCase()) + ' cannot be called while in subscriber mode.',
+                'ERR_REDIS_INVALID_STATE');
+        return undefined;
+    }
+    _send(name, args, map, buffer, method) {
+        const refused = this._refused(name, method);
+        if (refused !== undefined) return Promise.reject(refused);
         try { checkArgs(args); } catch (e) { return Promise.reject(e); }
+        const out = this._out, count = args.length;
+        out.push(name, count);
+        for (let i = 0; i < count; i++) out.push(args[i]);
+        return this._sent(map, buffer);
+    }
+    /// The same of one argument and of two: no array of them is made.
+    _send1(name, a, map, buffer, method) {
+        if ((typeof a !== 'string' && typeof a !== 'number') || this._state === 3 || this._subscribed !== 0) return this._send(name, [a], map, buffer, method);
+        this._out.push(name, 1, a);
+        return this._sent(map, buffer);
+    }
+    _send2(name, a, b, map, buffer, method) {
+        if ((typeof a !== 'string' && typeof a !== 'number') || (typeof b !== 'string' && typeof b !== 'number') || this._state === 3 || this._subscribed !== 0)
+            return this._send(name, [a, b], map, buffer, method);
+        this._out.push(name, 2, a, b);
+        return this._sent(map, buffer);
+    }
+    /// The command whose name and arguments are last in the list of this turn's (no array of them is kept until the write)
+    /// takes its place in the queue: its promise.
+    _sent(map, buffer) {
         const promise = newPromise();
         const queue = this._queue;
         const head = queue[0];
@@ -319,15 +259,8 @@ class RedisClient {
             }
             queue.push(entry);
         }
-        // The command in the list of this turn's: its name, the number of its arguments, the arguments (no array of
-        // them is kept until the write).
-        const out = this._out, count = args.length;
-        if (count === 1) out.push(name, 1, args[0]);
-        else {
-            out.push(name, count);
-            for (let i = 0; i < count; i++) out.push(args[i]);
-        }
-        // Commands of one turn go in one write, at the end of the turn. A command that comes when none waits, as the
+        // Commands of one turn go in one write, at the end of the turn. (Written in parts while a
+        // turn makes 100,000 of them, they take 0.6 of the time and 10 MB more: the replies are all there at once.) A command that comes when none waits, as the
         // one before it did alone, is one of a row of single commands: it goes at once (no job is queued for it).
         if (!idle) {
             this._sinceIdle++;
@@ -368,8 +301,8 @@ class RedisClient {
     }
 
     _data(chunk) {
-        B = this._rest === null ? chunk : Buffer.concat([this._rest, chunk]);
-        P = 0;
+        const B = this._rest === null ? chunk : Buffer.concat([this._rest, chunk]);
+        let P = 0;
         const queue = this._queue;
         for (;;) {
             // The plain replies at once, in C++; the reply it stops at is read here.
@@ -378,10 +311,12 @@ class RedisClient {
             P = -r - 1;
             const head = queue[0];
             const q = queue[head];
-            const start = P;
-            const v = read(q !== undefined && q.buffer === true);
-            if (v === kIncomplete) { P = start; break; }
-            if (v instanceof Push) { this._push(v.items); continue; }
+            const reply = proto.respRead(B, P, q !== undefined && q.buffer === true ? Buffer.prototype : undefined, serverError);
+            if (reply === undefined) break;  // not complete
+            if (reply === null) throw redisError('Invalid response from the server', 'ERR_REDIS_INVALID_RESPONSE');
+            const v = reply[1];
+            P = reply[0];
+            if (reply[2]) { this._push(v); continue; }
             if (q === undefined) continue;
             queue[head] = undefined;
             queue[0] = head + 1;
@@ -407,7 +342,6 @@ class RedisClient {
         if ((rest === null) !== (this._rest === null) && this._plain && this._sock !== null && this._sock._id !== null)
             nnet.respHold(this._sock._id, rest !== null);
         this._rest = rest;
-        B = null;
     }
 
     _push(items) {
@@ -483,7 +417,7 @@ class RedisClient {
     send(command, args, options) {
         return this._send(String(command).toUpperCase(), Array.isArray(args) ? args.slice() : [], null, wantsBuffer(options), 'send');
     }
-    getBuffer(key) { return this._send('GET', [key], null, true, 'getBuffer'); }
+    getBuffer(key) { return this._send1('GET', key, null, true, 'getBuffer'); }
     ping(message) { return this._send('PING', message === undefined ? [] : [message], null, false, 'ping'); }
 }
 
@@ -503,12 +437,17 @@ const kCommands = ('append bitcount blmove blmpop blpop brpop brpoplpush bzmpop 
 for (const method of kCommands) {
     const name = method.toUpperCase();
     const map = kMaps[method] || null;
+    const bytes = method === 'dump';
     Object.defineProperty(RedisClient.prototype, method, {
-        value: { [method](...args) {
+        value: { [method](a, b) {
             // A last argument { buffer: true }: the strings of the reply as Buffers. DUMP's reply is bytes always.
-            const buffer = args.length > 0 && wantsBuffer(args[args.length - 1]);
+            const n = arguments.length;
+            if (n === 1 && typeof a !== 'object') return this._send1(name, a, map, bytes, method);
+            if (n === 2 && typeof b !== 'object') return this._send2(name, a, b, map, bytes, method);
+            const args = Array.from(arguments);
+            const buffer = n > 0 && wantsBuffer(args[n - 1]);
             if (buffer) args.pop();
-            return this._send(name, args, map, buffer || method === 'dump', method);
+            return this._send(name, args, map, buffer || bytes, method);
         } }[method],
         writable: true,
         configurable: true,

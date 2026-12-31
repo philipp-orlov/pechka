@@ -4,19 +4,22 @@
 // Wire protocols of the clients of outside services, in C++: Redis's RESP (Bun.redis) and PostgreSQL's frontend/backend
 // protocol (Bun.sql). The JavaScript of the clients keeps the state and the API; these encode a turn's commands into one
 // buffer and read whole replies, making their values here. What is rare (errors, pushes, dates, binary replies) goes
-// back to the JavaScript, which reads it with its own code.
+// back to the JavaScript.
 //   respEncode(list): [name, the number of arguments, the arguments, name, ...] to a Uint8Array of RESP arrays of bulk
 //     strings.
 //   respParse(bytes, at, queue): where it stopped (negated, less one, when the reply there is the JavaScript's to
 //     read): the replies from 'at', each settling the promise at queue[head] when that is a promise and the reply is a
 //     plain value. queue[0] is the head; see resp.hpp, which natives_net.cpp uses for a socket's reads and writes.
+//   respRead(bytes, at, bufferProto, makeError): [the place after the reply at 'at', its value, whether it is a push]; undefined
+//     when it is not complete, null when it is none. The bulk strings are bytes with 'bufferProto' for a prototype.
 //   pgEncode(list): [op, name, text, params, types, ...] (op 1 parse and run, 2 run a prepared statement, 3 a simple
 //     query, 4 parse and describe the statement) to a Uint8Array of the messages.
-//   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle, proto): [at, status, head, command, count]: the messages
+//   pgParse(bytes, at, queue, head, keys, oids, like, mode, settle, proto, size): [at, status, head, command, count]: the messages
 //     of the results from 'at'. The queue holds four values a query from 'head': its promise, its statement, its rows
 //     (made here) and its mode. Status 0: more bytes needed; 1: ReadyForQuery read; 2: the message at 'at' is the
 //     JavaScript's; 3: call again. settle 1: a complete result gets its count and command and settles its promise
 //     here, and 'head' moves on; 2: so do the results after it of the same statement and mode.
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -24,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "pechka/rt/runtime.hpp"
@@ -140,21 +144,37 @@ void respArg(std::string& out, std::string& scratch, const Value& a, std::size_t
     out += "\r\n";
 }
 
+/// The elements of a long array one after another, a stretch at a time: no copy of the whole array is made.
+class Walk
+{
+public:
+    explicit Walk(const Value& list) : list_(list), n_(list.length()) {}
+    std::uint32_t size() const { return n_; }
+    /// (Elements are asked for in their order; the one before stays good until the next stretch is read.)
+    const Value& operator[](std::uint32_t i)
+    {
+        if (i >= from_ + have_) {
+            from_ = i;
+            have_ = std::min(kStretch, n_ - i);
+            list_.elements(part_, have_, from_);
+        }
+        return part_[i - from_];
+    }
+
+private:
+    static constexpr std::uint32_t kStretch = 250;  // (of whole queries: `pgEncodeList` has five values for each)
+    const Value& list_;
+    std::uint32_t n_, from_ = 0, have_ = 0;
+    Value part_[kStretch];
+};
+
 /// list: [name, the number of arguments, the arguments, name, ...].
 void respEncodeList(std::string& out, const Value& list)
 {
-    // The values of a short list on the stack; the text of an argument in a buffer that is kept: a command at a time
-    // (Bun.redis one by one) makes no block of memory but the bytes.
-    constexpr std::uint32_t kSmall = 16;
-    const std::uint32_t n = list.length();
-    Value few[kSmall];
-    std::vector<Value> many;
-    Value* items = few;
-    if (n > kSmall) {
-        many.resize(n);
-        items = many.data();
-    }
-    list.elements(items, n);
+    // The text of an argument is in a buffer that is kept: a command at a time (Bun.redis one by one) makes no block of
+    // memory but the bytes.
+    Walk items(list);
+    const std::uint32_t n = items.size();
     thread_local std::string scratch, body;
     out.reserve(out.size() + 12 * n);
     for (std::uint32_t i = 0; i + 1 < n;) {
@@ -170,6 +190,9 @@ void respEncodeList(std::string& out, const Value& list)
         out += "\r\n";
         out += body;
     }
+    for (std::string* kept : {&scratch, &body})
+        if (kept->capacity() > 65536)
+            *kept = std::string();
 }
 
 Value respEncode(script::Context& ctx, const Value& list)
@@ -179,14 +202,16 @@ Value respEncode(script::Context& ctx, const Value& list)
     return bytesValue(ctx, out);
 }
 
-/// Reads one reply. 1: a value in 'out'; 0: not all of it is here; -1: one the JavaScript reads (an error, a push, a
-/// big number, an attribute, text that is not ASCII where Latin-1 is meant, too deep).
+/// Reads one reply. 1: a value in 'out'; 0: not all of it is here; -1: an error or a push where only values are meant, or
+/// bytes that are no reply.
 struct RespReader
 {
     script::Context& ctx;
     const std::uint8_t* b;
     std::size_t n;
     std::size_t p;
+    // For `respRead`: the bulk strings as arrays of this prototype, and what makes an error reply a value.
+    Value bufferProto{}, makeError{};
 
     /// The CR that ends the line from 'from', with its LF here too; npos when not.
     std::size_t lineEnd(std::size_t from) const
@@ -207,11 +232,46 @@ struct RespReader
         return std::string_view(reinterpret_cast<const char*>(b + from), to - from);
     }
 
+    Value latin1(std::size_t from, std::size_t to) const
+    {
+        const std::string_view t = view(from, to);
+        for (const char c : t)
+            if (static_cast<unsigned char>(c) >= 0x80)
+                return ctx.strFill8(t.size(), [t](std::uint8_t* out) { std::memcpy(out, t.data(), t.size()); });
+        return ctx.text(t);
+    }
+
+    /// An array, a set or a push.
+    int list(Value& out, int depth)
+    {
+        const std::size_t start = p, end = lineEnd(p + 1);
+        if (end == std::string::npos)
+            return 0;
+        long long len;
+        if (!integer(p + 1, end, len))
+            return -1;
+        if (len > 0 && std::size_t(len) > n)  // (an element has three bytes or more)
+            return 0;
+        p = end + 2;
+        if (len < 0) {
+            out = Value::null();
+            return 1;
+        }
+        std::vector<Value> items(static_cast<std::size_t>(len));
+        for (Value& item : items)
+            if (const int r = read(item, depth + 1); r != 1) {
+                p = start;
+                return r;
+            }
+        out = ctx.array(items.data(), items.size());
+        return 1;
+    }
+
     int read(Value& out, int depth)
     {
         if (p >= n)
             return 0;
-        if (depth > 64)
+        if (depth > 512)
             return -1;
         const std::uint8_t type = b[p];
         const std::size_t end = lineEnd(p + 1);
@@ -219,14 +279,20 @@ struct RespReader
             return 0;
         const std::size_t next = end + 2;
         switch (type) {
-            case '+': {
-                for (std::size_t i = p + 1; i < end; ++i)
-                    if (b[i] >= 0x80)
-                        return -1;
-                out = ctx.text(view(p + 1, end));
+            case '+':
+                out = latin1(p + 1, end);
                 p = next;
                 return 1;
-            }
+            case '-':
+                if (!makeError.isFunction())
+                    return -1;
+                out = makeError.call({latin1(p + 1, end)});
+                p = next;
+                return 1;
+            case '(':
+                out = ctx.global().get("BigInt").call({ctx.str(view(p + 1, end))});
+                p = next;
+                return 1;
             case ':': {
                 long long v;
                 if (!integer(p + 1, end, v))
@@ -262,6 +328,10 @@ struct RespReader
                 p = next;
                 return 1;
             }
+            case '!':
+                if (!makeError.isFunction())
+                    return -1;
+                [[fallthrough]];
             case '$':
             case '=': {
                 long long len;
@@ -272,47 +342,64 @@ struct RespReader
                     p = next;
                     return 1;
                 }
-                if (next + std::size_t(len) + 2 > n)
+                if (std::size_t(len) > n || next + std::size_t(len) + 2 > n)
                     return 0;
                 std::size_t from = next;
                 if (type == '=')
                     from += len >= 4 ? 4 : std::size_t(len);  // "txt:"
-                out = ctx.text(view(from, next + std::size_t(len)));
+                if (type == '$' && bufferProto.isObject()) {
+                    out = ctx.newUint8ArrayUncleared(std::size_t(len), bufferProto);
+                    if (len)
+                        std::memcpy(out.bytes().data, b + from, std::size_t(len));
+                } else {
+                    out = ctx.text(view(from, next + std::size_t(len)));
+                    if (type == '!')
+                        out = makeError.call({out});
+                }
                 p = next + std::size_t(len) + 2;
                 return 1;
             }
             case '*':
-            case '~': {
+            case '~': return list(out, depth);
+            case '%':
+            case '|': {
                 long long len;
                 if (!integer(p + 1, end, len))
                     return -1;
                 const std::size_t start = p;
                 p = next;
-                if (len < 0) {
-                    out = Value::null();
-                    return 1;
+                const Value proto = std::exchange(bufferProto, Value());
+                Value map = ctx.object();
+                map.setPrototype(Value::null());  // as Bun's replies
+                int r = 1;
+                for (long long i = 0; i < len && r == 1; ++i) {
+                    Value key, value;
+                    bufferProto = Value();
+                    r = read(key, depth + 1);
+                    bufferProto = proto;
+                    if (r == 1)
+                        r = read(value, depth + 1);
+                    if (r == 1)
+                        map.set(key.toString(), value);
                 }
-                std::vector<Value> items(static_cast<std::size_t>(len));
-                for (long long i = 0; i < len; ++i) {
-                    const int r = read(items[std::size_t(i)], depth + 1);
-                    if (r != 1) {
-                        p = start;
-                        return r;
-                    }
-                }
-                out = ctx.array(items.data(), items.size());
-                return 1;
+                bufferProto = proto;
+                if (r == 1 && type == '|')  // it comes before the value that it describes, which is the reply
+                    r = read(out, depth + 1);
+                else
+                    out = map;
+                if (r != 1)
+                    p = start;
+                return r;
             }
-            case '%':  // a map: Bun's replies have no prototype; the JavaScript makes those
             default:
-                return -1;  // '-', '!', '>', '(', '|' and anything unknown
+                return -1;  // '>' (a push: `respRead`) and anything unknown
         }
     }
 };
 
 /// The replies from 'at'; see the top of the file.
 std::size_t respSettleFrom(script::Context& ctx, const std::uint8_t* data, std::size_t size, std::size_t from, const Value& list,
-                           bool& more)
+                           bool& more, std::uint32_t most = UINT32_MAX)
 {
     Value queue = list;
     const std::uint32_t first = std::uint32_t(queue.get(0U).toInt());
@@ -320,7 +407,7 @@ std::size_t respSettleFrom(script::Context& ctx, const std::uint8_t* data, std::
     const std::uint32_t queued = queue.length();
     RespReader r{ctx, data, size, from};
     more = false;
-    while (r.p < r.n) {
+    while (r.p < r.n && head - first < most) {
         const std::size_t start = r.p;
         if (head >= queued) {
             more = true;  // a push, or a reply nobody waits for
@@ -343,8 +430,15 @@ std::size_t respSettleFrom(script::Context& ctx, const std::uint8_t* data, std::
         ctx.resolvePromise(waiting, v);
         ++head;
     }
-    if (head != first)
+    if (head != first) {
+        // Nobody waits any more: the array lets go of them all. (Emptying each place in its turn left the heap in pieces: 11 MB
+        // more for 100,000 commands. One command at a time uses the same place again.)
+        if (head == queued && queued > 2) {
+            queue.set("length", Value(1));
+            head = 1;
+        }
         queue.set(0U, Value(double(head)));
+    }
     return r.p;
 }
 
@@ -356,11 +450,25 @@ Value respParse(script::Context& ctx, CallInfo& ci)
     return Value(more ? -double(p) - 1 : double(p));
 }
 
+/// respRead(bytes, at, bufferProto, makeError) -> [the place after it, value, is a push], undefined when not all of the reply is
+/// here, or null for bytes that are no reply.
+Value respRead(script::Context& ctx, CallInfo& ci)
+{
+    const Value::Bytes bytes = ci.arg(0).bytes();
+    RespReader r{ctx, bytes.data, bytes.size, std::size_t(ci.arg(1).toInt()), ci.arg(2), ci.arg(3)};
+    // (A push is an array that no command waits for. None is inside another reply.)
+    const bool push = r.p < r.n && r.b[r.p] == '>';
+    Value v;
+    const int got = push ? r.list(v, 0) : r.read(v, 0);
+    return got > 0 ? ctx.array({Value(double(r.p)), v, Value(push)}) : got == 0 ? Value::undefined() : Value::null();
+}
+
 // --------------------------------------------------------------------------------------------- PostgreSQL ---
 
 struct PgOut
 {
     std::string s;
+    explicit PgOut(std::string&& kept) : s(std::move(kept)) {}
     std::size_t begin(char type)
     {
         s.push_back(type);
@@ -431,17 +539,17 @@ void pgExecuteSync(PgOut& o)
     o.end(at);
 }
 
-Value pgEncode(script::Context& ctx, const Value& list)
+/// See `pgEncode` at the top of the file.
+void pgEncodeList(std::string& out, const Value& list)
 {
-    const std::uint32_t n = list.length();
-    std::vector<Value> items(n);
-    list.elements(items.data(), n);
-    PgOut o;
-    o.s.reserve(64 * (n / 5 + 1));
+    Walk items(list);
+    const std::uint32_t n = items.size();
+    PgOut o{std::move(out)};
+    o.s.reserve(o.s.size() + 64 * (n / 5 + 1));
     std::string scratch;
     std::vector<Value> params, types;
     for (std::uint32_t i = 0; i + 4 < n; i += 5) {
-        const int op = items[i].toInt();
+        const int op = items[i].toInt();  // (the five are in one stretch)
         const Value& name = items[i + 1];
         const Value& text = items[i + 2];
         if (op == 3) {
@@ -485,7 +593,7 @@ Value pgEncode(script::Context& ctx, const Value& list)
         }
         pgExecuteSync(o);
     }
-    return bytesValue(ctx, o.s);
+    out = std::move(o.s);
 }
 
 std::int32_t be32(const std::uint8_t* p)
@@ -494,7 +602,7 @@ std::int32_t be32(const std::uint8_t* p)
 }
 
 /// A column's text as Bun gives it, by type (the types the JavaScript decodes come as oid 0: text).
-Value pgValue(script::Context& ctx, std::int32_t oid, std::string_view t)
+Value pgValue(script::Context& ctx, std::int32_t oid, std::string_view t, const Value& bufferProto)
 {
     switch (oid) {
         case 16: return Value(t == "t");
@@ -524,6 +632,28 @@ Value pgValue(script::Context& ctx, std::int32_t oid, std::string_view t)
         }
         case 114:
         case 3802: return ctx.parseJson(t);
+        case -20: {  // int8 with the option `bigint`
+            std::int64_t v;
+            const auto r = std::from_chars(t.data(), t.data() + t.size(), v);
+            if (r.ec == std::errc() && r.ptr == t.data() + t.size())
+                return ctx.bigInt64(v);
+            break;
+        }
+        case 17: {  // bytea: "\\x" and the digits, or (before PostgreSQL 9) text
+            const bool hex = t.size() >= 2 && t[0] == '\\' && t[1] == 'x' && t.size() % 2 == 0;
+            const std::size_t size = hex ? t.size() / 2 - 1 : t.size();
+            Value out = ctx.newUint8ArrayUncleared(size, bufferProto);
+            std::uint8_t* const to = size ? out.bytes().data : nullptr;
+            if (!hex) {
+                if (size)
+                    std::memcpy(to, t.data(), size);
+                return out;
+            }
+            const auto digit = [](char c) { return std::uint8_t(c <= '9' ? c - '0' : (c | 32) - 'a' + 10); };
+            for (std::size_t i = 0; i < size; ++i)
+                to[i] = std::uint8_t(digit(t[2 * i + 2]) << 4 | digit(t[2 * i + 3]));
+            return out;
+        }
         default: break;
     }
     return ctx.text(t);
@@ -535,6 +665,7 @@ struct PgNames
     Value count, command, lastInsertRowid, affectedRows;
     Value lastCommand;
     std::string lastTag;
+    Value bufferProto;  ///< of the bytes in a result (pgBuffers)
 };
 
 /// The messages of the results from 'at'; see the top of the file.
@@ -577,7 +708,7 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
     Value command = Value::undefined(), count = Value::undefined();
     int status = 0;
     const std::uint8_t* b = bytes.data;
-    const std::size_t n = bytes.size;
+    const std::size_t n = std::min(bytes.size, std::size_t(ci.arg(10).toInt()));  // (a buffer that is used again has old bytes behind)
     while (n - at >= 5) {
         const std::size_t len = std::size_t(be32(b + at + 1));
         if (n - at < len + 1)
@@ -601,7 +732,7 @@ Value pgParse(script::Context& ctx, CallInfo& ci, PgNames& names)
                 i += 4;
                 if (cl >= 0) {
                     cells[std::size_t(k)] = pgValue(ctx, oids[std::size_t(k)],
-                                                    std::string_view(reinterpret_cast<const char*>(b + i), std::size_t(cl)));
+                                                    std::string_view(reinterpret_cast<const char*>(b + i), std::size_t(cl)), names.bufferProto);
                     i += std::size_t(cl);
                 }
             }
@@ -682,15 +813,13 @@ void def(script::Context& ctx, Value& target, const char* name, F&& f, int arity
 
 }  // namespace
 
-void respEncodeTo(std::string& out, const script::Value& list)
-{
-    respEncodeList(out, list);
-}
+void respEncodeTo(std::string& out, const script::Value& list) { respEncodeList(out, list); }
+void pgEncodeTo(std::string& out, const script::Value& list) { pgEncodeList(out, list); }
 
 std::size_t respSettle(script::Context& ctx, const std::uint8_t* data, std::size_t size, std::size_t from,
-                       const script::Value& queue, bool& more)
+                       const script::Value& queue, bool& more, std::uint32_t most)
 {
-    return respSettleFrom(ctx, data, size, from, queue, more);
+    return respSettleFrom(ctx, data, size, from, queue, more, most);
 }
 
 void installProtoNatives(Runtime& rt, Value& native)
@@ -699,14 +828,23 @@ void installProtoNatives(Runtime& rt, Value& native)
     Value p = ctx.object();
     def(ctx, p, "respEncode", [&ctx](CallInfo& ci) -> Value { return respEncode(ctx, ci.arg(0)); }, 1);
     def(ctx, p, "respParse", [&ctx](CallInfo& ci) -> Value { return respParse(ctx, ci); }, 3);
-    def(ctx, p, "pgEncode", [&ctx](CallInfo& ci) -> Value { return pgEncode(ctx, ci.arg(0)); }, 1);
+    def(ctx, p, "respRead", [&ctx](CallInfo& ci) -> Value { return respRead(ctx, ci); }, 4);
+    def(ctx, p, "pgEncode", [&ctx](CallInfo& ci) -> Value { 
+        std::string out;
+        pgEncodeList(out, ci.arg(0));
+        return bytesValue(ctx, out);
+    }, 1);
     auto names = std::make_shared<PgNames>();
     names->count = ctx.str("count");
     names->command = ctx.str("command");
     names->lastInsertRowid = ctx.str("lastInsertRowid");
     names->affectedRows = ctx.str("affectedRows");
     rt.atShutdown([names] { *names = PgNames(); });
-    def(ctx, p, "pgParse", [&ctx, names](CallInfo& ci) -> Value { return pgParse(ctx, ci, *names); }, 10);
+    def(ctx, p, "pgParse", [&ctx, names](CallInfo& ci) -> Value { return pgParse(ctx, ci, *names); }, 11);
+    def(ctx, p, "pgBuffers", [names](CallInfo& ci) -> Value {
+        names->bufferProto = ci.arg(0);
+        return Value::undefined();
+    }, 1);
     // A statement's model row for Context::objectLike: its columns' names, each undefined.
     def(ctx, p, "pgLike", [&ctx](CallInfo& ci) -> Value {
         const std::uint32_t n = ci.arg(0).length();
