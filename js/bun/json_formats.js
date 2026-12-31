@@ -27,7 +27,7 @@ function toText(v) {
 function setKey(o, k, v) {
     if (k === '__proto__') {
         kProtoDesc.value = v;
-        Object.defineProperty(o, k, kProtoDesc);
+        try { Object.defineProperty(o, k, kProtoDesc); } finally { kProtoDesc.value = undefined; }
     } else o[k] = v;
 }
 
@@ -656,6 +656,7 @@ const JSON5 = {
             throw stackError(e);
         } finally {
             fs = '';
+            fv = undefined;
         }
     },
     stringify(value, replacer, space) {
@@ -870,13 +871,14 @@ function lRun(input, name, start, end) {
             continue;
         } catch {}
         lt = text; li = pos;
-        const ok = lValue();
+        const ok = lValue(), value = lv;
         lt = '';
+        lv = undefined;
         if (!ok) {
             if (li !== to) error = new SyntaxError('Failed to parse JSONL');
             break;
         }
-        values.push(lv);
+        values.push(value);
         read = pos = li;
         while ((c = text.charCodeAt(pos)) === 32 || c === 13 || c === 9) pos++;
         if (c === c && c !== 10) { error = new SyntaxError('Failed to parse JSONL'); break; }
