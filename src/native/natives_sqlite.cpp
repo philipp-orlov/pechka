@@ -103,6 +103,8 @@ struct Stmt
     sql::Statement st;
     double db = 0;
     std::size_t parameters = 0;
+    std::vector<std::string> names;  ///< of the parameters, asked for at the first run with names
+    bool borrows = false;  ///< a parameter is the program's bytes: only during a run
     Db* owner = nullptr;  ///< the database, which outlives its statements (close drops them first)
     bool writes = false;
     std::vector<std::string> columns;
@@ -115,14 +117,37 @@ struct Stmt
 struct State
 {
     std::map<double, std::shared_ptr<Db>> dbs;
-    std::map<double, std::shared_ptr<Stmt>> stmts;
-    std::vector<Stmt*> stmtById;  ///< the statements of `stmts` by id, for the calls of each step (no tree to walk)
+    /// The place of a statement. A finalized one leaves it to another, whose id is not the same: the place + kPlaces for
+    /// each use before (an id of `db.prepare` may outlive its database).
+    struct Place
+    {
+        std::unique_ptr<Stmt> stmt;
+        double id = 0;
+    };
+    static constexpr double kPlaces = 16777216;
+    std::vector<Place> stmts;
+    std::vector<std::uint32_t> freePlaces;
+    std::string text;  ///< the UTF-8 of a parameter
     double next = 1;
     std::vector<Value> cells;  ///< the values of the row being made
     std::vector<script::Context::RowCell> rowCells;  ///< the same where the row goes straight into the array of all
     std::vector<Value> blank;  ///< undefined values, for the object that gives rows their shape
     Value counts;  ///< 16 bytes: the changes and the last insert rowid of the last `step` in mode 0
     unsigned char* countsData = nullptr;  ///< where `counts` keeps them (its buffer lives as long as `counts`)
+    /// The place of the statement `id`, or null for one that is finalized.
+    Place* place(double id)
+    {
+        if (!(id >= 0))
+            return nullptr;
+        const std::size_t at = id < kPlaces ? std::size_t(id) : std::size_t(std::uint64_t(id) % std::uint64_t(kPlaces));
+        return at < stmts.size() && stmts[at].stmt && stmts[at].id == id ? &stmts[at] : nullptr;
+    }
+    void finalize(Place& p)
+    {
+        p.stmt.reset();
+        freePlaces.push_back(std::uint32_t(&p - stmts.data()));
+    }
+
     bool readsOpen = false;  ///< some Db has a read transaction, and the end-of-turn hook is set
 };
 
@@ -310,8 +335,9 @@ private:
 };
 
 /// Binds positional parameter `i` (0-based) in its cell: a number or a short ASCII string goes in with no value made
-/// on the way.
-void bindArg(sql::Statement& st, std::size_t i, const Value& v)
+/// on the way, and long text or bytes with one copy. `text8` is a buffer to use. With `borrows`, many bytes are not
+/// copied: the cell refers to the program's, and `*borrows` is set.
+void bindArg(sql::Statement& st, std::size_t i, const Value& v, std::string& text8, bool* borrows)
 {
     if (v.isNumber()) {
         sql::Value& cell = st.parameter(i + 1);
@@ -348,30 +374,61 @@ void bindArg(sql::Statement& st, std::size_t i, const Value& v)
                 return;
             }
         }
+        text8.resize(v.utf8Length());
+        v.putUtf8(text8.data());
+        st.parameter(i + 1).setText(text8);
+        if (text8.capacity() > 65536)
+            text8 = std::string();
+        return;
+    }
+    if (v.isObject()) {
+        Value::Bytes b;
+        try {
+            b = v.bytes();
+        } catch (const script::Error&) {
+            throw BindError();
+        }
+        if (borrows && b.size >= 4096) {
+            st.parameter(i + 1).setBlobRef(b.data, b.size);
+            *borrows = true;
+        } else {
+            st.parameter(i + 1).setBlob(b.data, b.size);
+        }
+        return;
     }
     st.bind(i + 1, toSql(v));
 }
 
-void bindParams(sql::Statement& st, const Value& params, std::size_t parameters)
+void bindParams(Stmt& s, const Value& params, std::string& text8, bool* borrows)
 {
+    sql::Statement& st = s.st;
     if (params.isArray()) {
         Value few[8];
         const std::uint32_t n = params.elements(few, 8);
-        if (n < parameters)
+        if (n > s.parameters)
+            st.bind(std::size_t(n), sql::Value());  // (says that there is no such parameter)
+        if (n < s.parameters)
             st.clear();  // the ones not given are NULL; when all are given, each is set below
         for (std::uint32_t i = 0; i < n; ++i)
-            st.bind(std::size_t(i) + 1, toSql(i < 8 ? few[i] : params.get(i)));
+            bindArg(st, i, i < 8 ? few[i] : params.get(i), text8, borrows);
         return;
     }
     st.clear();
-    if (params.isNullish())
+    if (!params.isObject())
         return;
-    if (params.isObject()) {
-        for (const std::string& k : params.keys()) {
-            if (st.parameterIndex(k) == 0)
-                continue;  // a key the statement does not name
-            st.bind(std::string_view(k), toSql(params.get(std::string_view(k))));
-        }
+    if (s.names.empty())
+        for (std::size_t i = 1; i <= s.parameters; ++i)
+            s.names.push_back(st.parameterName(i));
+    for (std::size_t i = 0; i < s.names.size(); ++i) {
+        const std::string_view name = s.names[i];
+        if (name.empty())
+            continue;  // a plain `?`
+        // (With its prefix or without; a key that the statement does not name is not looked at.)
+        for (const std::string_view key : {name, name.substr(1)})
+            if (params.hasOwn(key)) {
+                bindArg(st, i, params.get(key), text8, borrows);
+                break;
+            }
     }
 }
 
@@ -393,9 +450,8 @@ void installSqliteNatives(Runtime& rt, Value& native)
     auto stmtOf = [st](CallInfo& ci) -> Stmt* {
         const script::CallInfo::Args args = ci.args();
         const double id = args.empty() ? -1 : args[0].toDouble();
-        if (id >= 0 && id < double(st->stmtById.size()))
-            if (Stmt* s = st->stmtById[std::size_t(id)])
-                return s;
+        if (State::Place* p = st->place(id))
+            return p->stmt.get();
         ci.fail(script::ErrorCode::Exception, "Statement has finalized");
     };
 
@@ -455,15 +511,9 @@ void installSqliteNatives(Runtime& rt, Value& native)
         const auto it = st->dbs.find(id);
         if (it == st->dbs.end())
             return Value::undefined();
-        for (auto s = st->stmts.begin(); s != st->stmts.end();) {
-            if (s->second->db != id) {
-                ++s;
-                continue;
-            }
-            if (std::size_t(s->first) < st->stmtById.size())
-                st->stmtById[std::size_t(s->first)] = nullptr;
-            s = st->stmts.erase(s);
-        }
+        for (State::Place& p : st->stmts)
+            if (p.stmt && p.stmt->db == id)
+                st->finalize(p);
         std::shared_ptr<Db> d = it->second;
         st->dbs.erase(it);
         dropRead(*d);
@@ -489,7 +539,7 @@ void installSqliteNatives(Runtime& rt, Value& native)
         auto d = dbOf(ci);
         return ctx.array({Value(double(d->db.changes())), Value(double(d->db.lastInsertRowid()))});
     }, 1);
-    def(ctx, n, "exec", [&ctx, dbOf](CallInfo& ci) -> Value {
+    def(ctx, n, "exec", [&ctx, st, dbOf](CallInfo& ci) -> Value {
         auto d = dbOf(ci);
         dropRead(*d);
         return guarded(ci, [&]() -> Value {
@@ -498,9 +548,11 @@ void installSqliteNatives(Runtime& rt, Value& native)
             if (params.isNullish() || (params.isArray() && params.length() == 0)) {
                 d->db.exec(text);
             } else {
-                sql::Statement s = d->db.prepare(text);
-                bindParams(s, params, s.parameters());
-                s.exec();
+                Stmt s;
+                s.st = d->db.prepare(text);
+                s.parameters = s.st.parameters();
+                bindParams(s, params, st->text, nullptr);
+                s.st.exec();
             }
             return ctx.array({Value(double(d->db.changes())), Value(double(d->db.lastInsertRowid()))});
         });
@@ -509,25 +561,29 @@ void installSqliteNatives(Runtime& rt, Value& native)
         auto d = dbOf(ci);
         const double dbId = ci.arg(0).toDouble();
         return guarded(ci, [&]() -> Value {
-            auto s = std::make_shared<Stmt>();
+            auto s = std::make_unique<Stmt>();
             s->st = d->db.prepare(ci.arg(1).toString());
             s->db = dbId;
             s->owner = d.get();
             s->writes = s->st.writes();
             s->parameters = s->st.parameters();
-            const double id = st->next++;
-            st->stmts[id] = s;
-            if (st->stmtById.size() <= std::size_t(id))
-                st->stmtById.resize(std::size_t(id) + 1, nullptr);
-            st->stmtById[std::size_t(id)] = s.get();
-            return ctx.array({Value(id), Value(double(s->st.parameters()))});
+            if (st->stmts.empty())
+                st->stmts.emplace_back();  // 0 is no statement's id
+            if (st->freePlaces.empty()) {
+                const std::size_t at = st->stmts.size();
+                st->stmts.emplace_back().id = double(at) - State::kPlaces;
+                st->freePlaces.push_back(std::uint32_t(at));
+            }
+            State::Place& p = st->stmts[st->freePlaces.back()];
+            st->freePlaces.pop_back();
+            p.id += State::kPlaces;
+            p.stmt = std::move(s);
+            return ctx.array({Value(p.id), Value(double(p.stmt->parameters))});
         });
     }, 2);
     def(ctx, n, "finalize", [st](CallInfo& ci) -> Value {
-        const double id = ci.arg(0).toDouble();
-        if (id >= 0 && id < double(st->stmtById.size()))
-            st->stmtById[std::size_t(id)] = nullptr;
-        st->stmts.erase(id);
+        if (State::Place* p = st->place(ci.arg(0).toDouble()))
+            st->finalize(*p);
         return Value::undefined();
     }, 1);
     auto columnsOf = [&ctx](Stmt& s) {
@@ -635,15 +691,28 @@ void installSqliteNatives(Runtime& rt, Value& native)
         st->countsData = nullptr;
         st->cells.clear();
         st->blank.clear();
-        for (auto& [id, s] : st->stmts) {
-            s->keys.clear();
-            s->like = Value();
-            s->likeWidth = 0;
-        }
+        for (State::Place& p : st->stmts)
+            if (p.stmt) {
+                p.stmt->keys.clear();
+                p.stmt->like = Value();
+                p.stmt->likeWidth = 0;
+            }
     });
     // The statement runs with the parameters bound already.
     auto run = [&ctx, &rt, st, columnsOf](CallInfo& ci, Stmt* s, int mode, bool safe, bool bindArgs) -> Value {
         return guarded(ci, [&]() -> Value {
+            // (A function of the program's could take the bytes away while the statement runs: `transfer`.)
+            bool* const borrows = s->owner->functions.empty() && !s->owner->hook ? &s->borrows : nullptr;
+            struct GiveBack
+            {
+                Stmt* s;
+                ~GiveBack()
+                {
+                    if (s->borrows)
+                        s->st.clear();
+                    s->borrows = false;
+                }
+            } const giveBack{s};
             if (bindArgs) {
                 // stepArgs: up to four values, each an argument of the call (no array is made for them).
                 const script::CallInfo::Args args = ci.args();
@@ -651,9 +720,9 @@ void installSqliteNatives(Runtime& rt, Value& native)
                 if (given < s->parameters)
                     s->st.clear();
                 for (std::size_t i = 0; i < given; ++i)
-                    bindArg(s->st, i, args[2 + i]);
+                    bindArg(s->st, i, args[2 + i], st->text, borrows);
             } else {
-                bindParams(s->st, ci.arg(1), s->parameters);
+                bindParams(*s, ci.arg(1), st->text, borrows);
             }
             Db& d = *s->owner;
             if (mode == 0) {
