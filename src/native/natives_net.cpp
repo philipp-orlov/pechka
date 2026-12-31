@@ -58,6 +58,7 @@
 #include "net/connect.hpp"
 #include "pechka/native/tls_options.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "pechka/rt/slot_table.hpp"
 #include "resp.hpp"
 #include "text_codec.hpp"
 
@@ -195,7 +196,7 @@ struct NetState
 {
     Runtime& rt;
     std::map<std::string, http::internal::TlsContext> contexts;  ///< by their settings (contextFor)
-    std::map<double, std::shared_ptr<Sock>> sockets;
+    SlotTable<std::shared_ptr<Sock>> sockets;  ///< (their ids are not those of `servers`: 2^24 and more)
     std::map<double, std::unique_ptr<Server>> servers;
     double next = 1;
     Value frames;  ///< (giveFrames)
@@ -575,7 +576,7 @@ struct NetState
     /// run the jobs in the middle of the program's code. Otherwise true, and 'done' comes later.
     Value write(double id, Write w)
     {
-        const std::shared_ptr<Sock> sock = sockets.at(id);
+        const std::shared_ptr<Sock> sock = sockets.find(id)->second;
         int result = -1;
         w.result = &result;
         sock->writes.push_back(std::move(w));
@@ -591,8 +592,7 @@ struct NetState
     {
         auto s = std::make_shared<Sock>();
         s->conn = std::make_shared<net::TcpConnection>(rt.loop(), fd);
-        const double id = next++;
-        sockets[id] = s;
+        const double id = sockets.add(s);
         hold(s->refHeld);
         return id;
     }
@@ -625,7 +625,7 @@ void installNetNatives(Runtime& rt, Value& native)
     native.set("net", n);
     rt.atShutdown([st] {
         st->lastMethodValue = st->lastTargetValue = st->frames = Value();
-        for (auto& [id, s] : st->sockets) {
+        st->sockets.each([](std::shared_ptr<Sock>& s) {
             if (s->connecting)
                 s->connecting->cancel();
             if (s->conn)
@@ -633,7 +633,7 @@ void installNetNatives(Runtime& rt, Value& native)
             s->tls.reset();
             s->onData = Value();
             s->writes.clear();
-        }
+        });
         st->sockets.clear();
         for (auto& [id, s] : st->servers)
             s->onConnection = Value();
@@ -647,8 +647,7 @@ void installNetNatives(Runtime& rt, Value& native)
         const Value done = st->rt.kept(ci.arg(3));
         auto s = std::make_shared<Sock>();
         s->connecting = std::make_unique<net::TcpConnect>(st->rt.loop());
-        const double id = st->next++;
-        st->sockets[id] = s;
+        const double id = st->sockets.add(s);
         st->hold(s->refHeld);
         auto start = [st, id, timeout, done](const sockaddr_storage& address, socklen_t length) {
             const auto it = st->sockets.find(id);
@@ -733,7 +732,7 @@ void installNetNatives(Runtime& rt, Value& native)
             }
             const double socketId = st->adopt(fd);
             if (it->second->tls) {
-                Sock& sock = *st->sockets[socketId];
+                Sock& sock = *st->sockets.find(socketId)->second;
                 sock.tls = std::make_shared<http::internal::TlsStream>(sock.conn, it->second->tls);
             }
             st->rt.callback(it->second->onConnection, {Value(socketId)});

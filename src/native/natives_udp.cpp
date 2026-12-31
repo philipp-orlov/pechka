@@ -19,6 +19,7 @@
 
 #include "net/udp.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "pechka/rt/slot_table.hpp"
 
 namespace pechka {
 
@@ -42,8 +43,7 @@ struct Socket
 
 struct State
 {
-    std::map<double, std::shared_ptr<Socket>> sockets;
-    double nextId = 1;
+    SlotTable<std::shared_ptr<Socket>> sockets;
 };
 
 }  // namespace
@@ -65,8 +65,7 @@ void installUdpNatives(Runtime& rt, Value& native)
         if (s->udp->fd() < 0)
             return Value(-double(errno ? errno : EMFILE));
         s->onMessage = rt.kept(ci.arg(3));
-        const double id = st->nextId++;
-        st->sockets[id] = s;
+        const double id = st->sockets.add(s);
         std::weak_ptr<Socket> weak = s;
         s->udp->start([&rt, weak](const unsigned char* data, std::size_t size, const std::string& address, std::uint16_t port, int family) {
             auto sock = weak.lock();

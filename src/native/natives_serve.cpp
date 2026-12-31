@@ -44,6 +44,7 @@
 #include "pechka/native/tls_options.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "pechka/rt/slot_table.hpp"
 
 namespace pechka {
 
@@ -82,90 +83,6 @@ struct Answer
     std::function<void()> done;
     int server;
     http::HttpResponse response;
-};
-
-/// The requests the program has not answered yet, in slots used again. An id is a slot and how many times it was
-/// taken, so the id of a request that was answered finds nothing even when its slot holds another one.
-class PendingTable
-{
-public:
-    double add(Pending p)
-    {
-        std::uint32_t slot;
-        if (!free_.empty()) {
-            slot = free_.back();
-            free_.pop_back();
-        } else {
-            slot = std::uint32_t(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& s = slots_[slot];
-        s.pending = std::move(p);
-        s.used = true;
-        ++live_;
-        return double((std::uint64_t(++s.generation) << kSlotBits) | slot);
-    }
-    Pending* find(double id)
-    {
-        Slot* s = slotOf(id);
-        return s ? &s->pending : nullptr;
-    }
-    /// Takes the request out into `out`; its slot is free again. False for an id that names none.
-    bool take(double id, Pending& out)
-    {
-        Slot* s = slotOf(id);
-        if (!s)
-            return false;
-        release(*s, out);
-        return true;
-    }
-    template <class F>
-    void eraseIf(F&& f)
-    {
-        Pending gone;
-        for (Slot& s : slots_)
-            if (s.used && f(s.pending))
-                release(s, gone);
-    }
-    void clear()
-    {
-        slots_.clear();
-        free_.clear();
-        live_ = 0;
-    }
-    std::size_t size() const { return live_; }
-
-private:
-    static constexpr unsigned kSlotBits = 24;  // (and up to 28 bits of generation: an id stays an exact double)
-    struct Slot
-    {
-        Pending pending;
-        std::uint64_t generation = 0;
-        bool used = false;
-    };
-    Slot* slotOf(double id)
-    {
-        if (!(id >= 0))
-            return nullptr;
-        const std::uint64_t bits = std::uint64_t(id);
-        const std::uint64_t slot = bits & ((std::uint64_t(1) << kSlotBits) - 1);
-        if (slot >= slots_.size())
-            return nullptr;
-        Slot& s = slots_[slot];
-        return s.used && s.generation == (bits >> kSlotBits) ? &s : nullptr;
-    }
-    void release(Slot& s, Pending& out)
-    {
-        out = std::move(s.pending);
-        s.pending = Pending();
-        s.used = false;
-        free_.push_back(std::uint32_t(&s - slots_.data()));
-        --live_;
-    }
-
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> free_;
-    std::size_t live_ = 0;
 };
 
 /// Connections the JavaScript thread serves itself before helper loops take the next: a request on one of them
@@ -282,13 +199,13 @@ struct Serve
     Runtime& rt;
     std::unordered_map<double, Streamed> streams;
     Value onStream;
-    std::map<int, Value> methodNames;  ///< "GET", "POST", ...: made once, not for each request
+    std::array<Value, 16> methodNames;  ///< "GET", "POST", ...: made once, not for each request
     std::string headScratch;
     std::string lastTarget;  ///< the target of the request before, with its string: a busy path is asked for again
     Value lastTargetValue;
     std::map<int, std::unique_ptr<Served>> servers;
-    PendingTable pending;
-    std::map<double, Socket> sockets;
+    SlotTable<Pending> pending;  ///< the requests that the program has not answered yet
+    std::unordered_map<double, Socket> sockets;
     int nextServer = 1;
     /// Requests of the helper loops, filled on their threads, emptied on the JavaScript thread in one task.
     std::mutex inboxLock;
@@ -384,7 +301,7 @@ void Serve::call(const Value& cb, double requestId, http::HttpMethod m, std::str
                  const Value& body)
 {
     script::Context& cx = rt.context();
-    Value& method = methodNames[int(m)];
+    Value& method = methodNames.at(std::size_t(m));
     if (!method.isString())
         method = cx.str(http::methodName(m));
     if (!lastTargetValue.isString() || lastTarget != target) {
@@ -490,7 +407,7 @@ void installServeNatives(Runtime& rt, Value& native)
             s->wsMessage = Value();
         }
         serve->servers.clear();
-        serve->methodNames.clear();
+        serve->methodNames.fill(Value());
         serve->lastTargetValue = Value();
         serve->pending.clear();
         serve->sockets.clear();
@@ -757,7 +674,8 @@ void installServeNatives(Runtime& rt, Value& native)
     }, 3);
 
     def(ctx, n, "remoteAddress", [serve, &ctx](CallInfo& ci) -> Value {
-        const Pending* p = serve->pending.find(ci.arg(0).toDouble());
+        const auto* s = serve->pending.find(ci.arg(0).toDouble());
+        const Pending* const p = s ? &s->second : nullptr;
         return p ? ctx.str(p->loop ? p->address : p->context->remoteAddress()) : Value::null();
     }, 1);
     def(ctx, n, "respond", [serve](CallInfo& ci) -> Value {
@@ -879,7 +797,8 @@ void installServeNatives(Runtime& rt, Value& native)
     }, 2);
     def(ctx, n, "watch", [serve](CallInfo& ci) -> Value {
         const double requestId = ci.arg(0).toDouble();
-        const Pending* p = serve->pending.find(requestId);
+        const auto* slot = serve->pending.find(requestId);
+        const Pending* const p = slot ? &slot->second : nullptr;
         if (!p)
             return Value(false);
         Serve* s = serve.get();
