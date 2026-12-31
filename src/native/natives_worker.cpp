@@ -25,6 +25,7 @@
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "data_message.hpp"
+#include "wire_message.hpp"
 
 namespace pechka {
 
@@ -33,62 +34,12 @@ using script::Value;
 
 namespace {
 
-/// The memory of the SharedArrayBuffers that are inside messages, for the whole process: a message is bytes, and it
-/// names a buffer's memory by an id of this table. The table holds the memory until a thread first reads the
-/// message, so that a sender may drop its buffer right after the send. After that the buffers hold it, and the entry
-/// stays for the other readers of the same bytes (a BroadcastChannel has many).
-/// (A message that no thread ever reads keeps its memory.)
-struct SharedMemories
-{
-    struct Entry
-    {
-        std::shared_ptr<void> held;
-        std::weak_ptr<void> memory;
-    };
-    std::mutex m;
-    std::map<double, Entry> entries;
-    double next = 1;
-    std::size_t sweepAt = 64;
-
-    double add(std::shared_ptr<void> memory)
-    {
-        std::lock_guard<std::mutex> g(m);
-        if (entries.size() >= sweepAt) {
-            // The entries whose memory no buffer has any more.
-            for (auto it = entries.begin(); it != entries.end();)
-                it = !it->second.held && it->second.memory.expired() ? entries.erase(it) : std::next(it);
-            sweepAt = std::max<std::size_t>(64, entries.size() * 2);
-        }
-        Entry e;
-        e.memory = memory;
-        e.held = std::move(memory);
-        entries.emplace(next, std::move(e));
-        return next++;
-    }
-    std::shared_ptr<void> take(double id)
-    {
-        std::lock_guard<std::mutex> g(m);
-        const auto it = entries.find(id);
-        if (it == entries.end())
-            return nullptr;
-        std::shared_ptr<void> memory = it->second.held ? std::move(it->second.held) : it->second.memory.lock();
-        it->second.held.reset();
-        return memory;
-    }
-};
-
-SharedMemories& sharedMemories()
-{
-    static SharedMemories table;
-    return table;
-}
-
 /// The worker's side, owned by its thread: what a message from the parent is given to.
 struct ChildState
 {
     Runtime* rt = nullptr;
     Value onMessage;
-    Value inbox;        ///< where a message's bytes are put for `onMessage` (`messageBytes`)
+    Value inbox;        ///< where a message's bytes are put for `onMessage` (`WireMessage::forCallback`)
     bool kept = false;  ///< holds the worker's loop open (a 'message' listener is there)
 };
 
@@ -100,16 +51,16 @@ struct WorkerLink
 {
     std::mutex m;
     net::IoLoop* parentLoop = nullptr;                ///< null once the parent's runtime is gone
-    std::function<void(int, std::string)> onParent;  ///< runs on the parent's thread
+    std::function<void(int, WireMessage)> onParent;  ///< runs on the parent's thread
     std::shared_ptr<ChildState> child;                ///< while the worker's runtime runs
     std::shared_ptr<ChildState> made;                 ///< made by the worker's natives, on its thread
-    std::vector<std::string> toChild;
+    std::vector<WireMessage> toChild;
     bool childDrainPosted = false;
-    std::vector<std::pair<int, std::string>> toParent;
+    std::vector<std::pair<int, WireMessage>> toParent;
     bool parentDrainPosted = false;
     /// The mailboxes as last emptied, kept for their capacity: each touched only by the thread that empties its box.
-    std::vector<std::string> childBox;
-    std::vector<std::pair<int, std::string>> parentBox;
+    std::vector<WireMessage> childBox;
+    std::vector<std::pair<int, WireMessage>> parentBox;
     bool terminated = false;
     unsigned spinUs = 0;  ///< how long the worker's loop waits for a message after work before it sleeps (`spinWorkers`)
 };
@@ -118,44 +69,12 @@ namespace {
 
 std::atomic<int> g_nextThreadId{1};
 
-Value bytesOf(script::Context& ctx, const std::string& s)
-{
-    Value u8 = ctx.newUint8ArrayUncleared(s.size());
-    if (!s.empty())
-        std::memcpy(u8.bytes().data, s.data(), s.size());
-    return u8;
-}
-
-/// The bytes of a view; with `length` a number, the first `length` of them.
-std::string stringOf(const Value& v, const Value& length = Value())
-{
-    const Value::Bytes b = v.bytes();
-    std::size_t n = b.size;
-    if (length.isNumber())
-        n = std::min(n, std::size_t(length.toDouble()));
-    return std::string(reinterpret_cast<const char*>(b.data), n);
-}
-
-/// A message's bytes for a callback: copied into `inbox`, one buffer for every message that fits (the callback reads
-/// it before the next message comes), or into an array of its own for a large one.
-Value messageBytes(script::Context& ctx, Value& inbox, const std::string& s)
-{
-    constexpr std::size_t kInbox = 16384;  // js/internal/serialize.js `kInboxBytes`
-    if (s.size() >= kInbox)  // (an array of exactly the inbox's size would be taken for it)
-        return bytesOf(ctx, s);
-    if (inbox.isNullish())  // (a `Value` starts as null)
-        inbox = ctx.newUint8Array(kInbox);
-    if (!s.empty())
-        std::memcpy(inbox.bytes().data, s.data(), s.size());
-    return inbox;
-}
-
 /// On the parent's thread. The link outlives the call: the parent's entry holds it until the exit event, which is the
 /// last a worker sends, and `link` is not touched after the events are taken.
 void drainParent(WorkerLink& link)
 {
-    std::vector<std::pair<int, std::string>> box;
-    std::function<void(int, std::string)> on;
+    std::vector<std::pair<int, WireMessage>> box;
+    std::function<void(int, WireMessage)> on;
     {
         std::lock_guard<std::mutex> g(link.m);
         box.swap(link.parentBox);
@@ -179,7 +98,7 @@ void drainParent(WorkerLink& link)
     }
 }
 
-void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, std::string payload)
+void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, WireMessage payload)
 {
     std::lock_guard<std::mutex> g(link->m);
     if (!link->parentLoop)
@@ -200,20 +119,20 @@ void sendToParent(const std::shared_ptr<WorkerLink>& link, int kind, std::string
 void drainChild(WorkerLink& link)
 {
     ChildState* cs = link.made.get();
-    std::vector<std::string>& box = link.childBox;  // (only this thread touches it)
+    std::vector<WireMessage>& box = link.childBox;  // (only this thread touches it)
     {
         std::lock_guard<std::mutex> g(link.m);
         box.swap(link.toChild);
         link.childDrainPosted = false;
     }
-    for (std::string& bytes : box) {
+    for (const WireMessage& message : box) {
         if (!cs->rt || cs->rt->exiting() || cs->onMessage.isUndefined())
             break;
         script::Context& ctx = cs->rt->context();
-        if (isDataMessage(bytes))
-            cs->rt->callback(cs->onMessage, {dataOfMessage(ctx, bytes), Value(true)});
+        if (isDataMessage(message.bytes))
+            cs->rt->callback(cs->onMessage, {dataOfMessage(ctx, message.bytes), Value(true)});
         else
-            cs->rt->callback(cs->onMessage, {messageBytes(ctx, cs->inbox, bytes)});
+            cs->rt->callback(cs->onMessage, {message.forCallback(ctx, cs->inbox), Value(false), message.buffers(ctx)});
     }
     box.clear();
 }
@@ -260,7 +179,7 @@ void workerThread(void* p)
         {
             std::lock_guard<std::mutex> g(link->m);
             link->child = cs;
-            rt.loop().setSpin(link->spinUs);
+            rt.setSpin(link->spinUs);
             wakeChild(link);  // what was sent before the worker ran: after its program's first turn
             terminated = link->terminated;
         }
@@ -295,7 +214,7 @@ struct ParentState
         bool refd = true;
     };
     std::map<int, Entry> workers;
-    Value inbox;  ///< where a worker's message is put for `onEvent` (`messageBytes`)
+    Value inbox;  ///< where a worker's message is put for `onEvent` (`WireMessage::forCallback`)
     int nextId = 1;
 };
 
@@ -310,7 +229,7 @@ void spinWorkers(ParentState& ps)
     for (auto& [id, e] : ps.workers) {
         std::lock_guard<std::mutex> g(e.link->m);
         if (std::exchange(e.link->spinUs, us) != us && e.link->child)
-            e.link->child->rt->loop().setSpin(us);
+            e.link->child->rt->setSpin(us);
     }
 }
 
@@ -353,12 +272,13 @@ void installWorkerNatives(Runtime& rt, Value& native)
             start->options.evalSource = eval.toString();
         const Value data = o.get("data");
         if (!data.isUndefined())
-            start->options.workerData = stringOf(data);
+            start->options.workerData = std::make_shared<WireMessage>(data, Value(), o.get("buffers"));
         const int threadId = g_nextThreadId.fetch_add(1);
         start->options.threadId = threadId;
         start->options.refuseStrings = rt.options().refuseStrings;
         start->options.runOptions = rt.options().runOptions;
         start->options.execArgv = rt.options().execArgv;
+        start->options.program = rt.options().program;
         auto link = std::make_shared<WorkerLink>();
         link->parentLoop = &rt.loop();
         start->options.worker = link;
@@ -368,7 +288,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
         spinWorkers(*ps);
         // Events come on this thread (the parent's loop); the entry goes with the exit event.
         std::weak_ptr<ParentState> weak = ps;
-        link->onParent = [weak, id](int kind, std::string payload) {
+        link->onParent = [weak, id](int kind, WireMessage payload) {
             auto ps = weak.lock();
             if (!ps || !ps->rt)
                 return;
@@ -388,21 +308,21 @@ void installWorkerNatives(Runtime& rt, Value& native)
                 ps->workers.erase(it);
                 spinWorkers(*ps);
                 if (ps->workers.empty() && !prt.isWorker())
-                    prt.loop().setSpin(0);
+                    prt.setSpin(0);
             }
-            if (kind == 1 && isDataMessage(payload)) {
-                prt.callback(onEvent, {Value(5), dataOfMessage(prt.context(), payload)});
+            if (kind == 1 && isDataMessage(payload.bytes)) {
+                prt.callback(onEvent, {Value(5), dataOfMessage(prt.context(), payload.bytes)});
                 return;
             }
-            Value arg = kind == 1 || kind == 2 ? messageBytes(prt.context(), ps->inbox, payload)
-                        : kind == 3            ? Value(std::stoi(payload))
-                        : kind == 4            ? prt.context().str(payload)
+            Value arg = kind == 1 || kind == 2 ? payload.forCallback(prt.context(), ps->inbox)
+                        : kind == 3            ? Value(std::stoi(payload.bytes))
+                        : kind == 4            ? prt.context().str(payload.bytes)
                                                : Value::undefined();
-            prt.callback(onEvent, {Value(kind), arg});
+            prt.callback(onEvent, {Value(kind), arg, payload.buffers(prt.context())});
         };
         rt.ref();
         if (!rt.isWorker())
-            rt.loop().setSpin(kParentSpinUs);
+            rt.setSpin(kParentSpinUs);
         // A JavaScript program recurses deeply: the thread gets a large stack (reserved, not committed), as the main one.
         StartInfo* raw = start.release();
         if (!os::startThread(std::size_t(256) << 20, workerThread, raw, false)) {
@@ -418,11 +338,12 @@ void installWorkerNatives(Runtime& rt, Value& native)
         if (it == ps->workers.end())
             return Value(false);
         const auto& link = it->second.link;
+        WireMessage message(ci.arg(1), ci.arg(2), ci.arg(3));
         std::lock_guard<std::mutex> g(link->m);
-        link->toChild.push_back(stringOf(ci.arg(1), ci.arg(2)));
+        link->toChild.push_back(std::move(message));
         wakeChild(link);
         return Value(true);
-    }, 3));
+    }, 4));
     w.set("sendData", ctx.function("sendData", [&ctx, ps](CallInfo& ci) -> Value {
         std::string bytes;
         if (!messageOf(ctx, ci.arg(1), bytes))
@@ -467,22 +388,22 @@ void installWorkerNatives(Runtime& rt, Value& native)
         return Value::undefined();
     }, 2));
 
-    // ---- both sides: a SharedArrayBuffer inside a message ----
-    w.set("share", ctx.function("share", [](CallInfo& ci) -> Value {
-        return Value(sharedMemories().add(ci.arg(0).shareBytes()));
-    }, 1));
-    w.set("shared", ctx.function("shared", [&ctx](CallInfo& ci) -> Value {
-        const std::shared_ptr<void> memory = sharedMemories().take(ci.arg(0).toDouble());
-        return memory ? ctx.newSharedArrayBuffer(memory) : Value::undefined();
-    }, 1));
+    // sameMemory(sharedArrayBuffer) -> another one on its memory
+    w.set("sameMemory", ctx.function("sameMemory", [&ctx](CallInfo& ci) -> Value { return ctx.newSharedArrayBuffer(ci.arg(0).shareBytes()); }, 1));
 
     // ---- the worker's side ----
     w.set("isWorker", Value(rt.isWorker()));
     w.set("threadId", Value(rt.options().threadId));
     if (!rt.isWorker())
         return;
-    if (!rt.options().workerData.empty())
-        w.set("data", bytesOf(ctx, rt.options().workerData));
+    // takeData() -> [bytes, buffers] of the workerData, once; undefined without one.
+    w.set("takeData", ctx.function("takeData", [&ctx, data = rt.options().workerData](CallInfo&) mutable -> Value {
+        const std::shared_ptr<WireMessage> message = std::move(data);
+        if (!message)
+            return Value::undefined();
+        const WireMessage taken = std::move(*message);  // (the options of the runtime keep the empty one)
+        return ctx.array({taken.array(ctx), taken.buffers(ctx)});
+    }, 0));
     const std::shared_ptr<WorkerLink> link = rt.options().worker;
     auto cs = std::make_shared<ChildState>();
     cs->rt = &rt;
@@ -493,9 +414,9 @@ void installWorkerNatives(Runtime& rt, Value& native)
         cs->rt = nullptr;
     });
     w.set("post", ctx.function("post", [link](CallInfo& ci) -> Value {
-        sendToParent(link, 1, stringOf(ci.arg(0), ci.arg(1)));
+        sendToParent(link, 1, WireMessage(ci.arg(0), ci.arg(1), ci.arg(2)));
         return Value::undefined();
-    }, 2));
+    }, 3));
     w.set("postData", ctx.function("postData", [&ctx, link](CallInfo& ci) -> Value {
         std::string bytes;
         if (!messageOf(ctx, ci.arg(0), bytes))
@@ -504,7 +425,7 @@ void installWorkerNatives(Runtime& rt, Value& native)
         return Value(true);
     }, 1));
     w.set("error", ctx.function("error", [link](CallInfo& ci) -> Value {
-        sendToParent(link, 2, stringOf(ci.arg(0)));
+        sendToParent(link, 2, WireMessage(ci.arg(0), Value(), Value()));
         return Value::undefined();
     }, 1));
     w.set("onMessage", ctx.function("onMessage", [cs](CallInfo& ci) -> Value {

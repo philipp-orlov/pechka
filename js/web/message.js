@@ -81,13 +81,13 @@ function moved(t) {
 function sendWith(value, t, send) {
     if (t === null) return ser.serializeFor(value, send);
     // (They move before the message goes: its reader, on another thread, may take them at once.)
-    ser.serializeFor(value, (bytes, length) => { moved(t); send(bytes, length); }, t.ports);
+    ser.serializeFor(value, (bytes, length, buffers) => { moved(t); send(bytes, length, buffers); }, t.ports);
 }
-/// `value` as bytes of its own, with what `transfer` lists.
-function pack(value, transfer) {
+/// `value` as bytes of its own, with what `transfer` lists; `buffers` as for `serialize`.
+function pack(value, transfer, buffers) {
     const t = moving(transfer, null);
-    if (t === null) return ser.serialize(value, undefined, true);
-    const bytes = ser.serialize(value, t.ports, true);
+    if (t === null) return ser.serialize(value, undefined, buffers);
+    const bytes = ser.serialize(value, t.ports, buffers);
     moved(t);
     return bytes;
 }
@@ -113,7 +113,7 @@ const contextNow = () => (asyncContext.used ? asyncContext.get() : undefined);
 
 // ---- MessagePort ----
 let postId = 0;
-const postBytes = (bytes, length) => nc.post(postId, bytes, length);
+const postBytes = (bytes, length, buffers) => nc.post(postId, bytes, length, buffers);
 
 /// Messages come from now on (those that waited too); `ref`: the port may hold the loop open.
 function startPort(port, ref) {
@@ -190,7 +190,7 @@ for (const name of ['port1', 'port2']) Object.defineProperty(MessageChannel.prot
 Object.defineProperty(MessageChannel.prototype, Symbol.toStringTag, { value: 'MessageChannel', configurable: true });
 
 // ---- BroadcastChannel ----
-const castBytes = (bytes, length) => nc.broadcast(postId, bytes, length);
+const castBytes = (bytes, length, buffers) => nc.broadcast(postId, bytes, length, buffers);
 
 class BroadcastChannel extends EventTarget {
     constructor(name) {
@@ -232,15 +232,15 @@ for (const name of ['name', 'postMessage', 'close', 'ref', 'unref']) Object.defi
 Object.defineProperty(BroadcastChannel.prototype, Symbol.toStringTag, { value: 'BroadcastChannel', configurable: true });
 
 // ---- what the mailboxes give ----
-nc.listen((id, bytes, whole) => {
+nc.listen((id, bytes, whole, buffers) => {
     const target = live.get(id);
     if (target === undefined) return;
-    if (!asyncContext.used) return give(target, id, bytes, whole);
+    if (!asyncContext.used) return give(target, id, bytes, whole, buffers);
     // (In the async context that made the port, as in Node.)
     const around = asyncContext.enter(target[kState].context);
-    try { give(target, id, bytes, whole); } finally { asyncContext.set(around); }
+    try { give(target, id, bytes, whole, buffers); } finally { asyncContext.set(around); }
 });
-function give(target, id, bytes, whole) {
+function give(target, id, bytes, whole, buffers) {
     if (bytes === null && whole !== true) {
         // The port closed, or its peer did: then this one closes too.
         live.delete(id);
@@ -256,16 +256,16 @@ function give(target, id, bytes, whole) {
     const { MessageEvent } = require('web/websocket');
     if (whole === true) return void target.dispatchEvent(new MessageEvent('message', { data: bytes }));
     let data;
-    try { data = ser.deserializeFrom(bytes); } catch { return void target.dispatchEvent(new MessageEvent('messageerror')); }
+    try { data = ser.deserializeFrom(bytes, buffers); } catch { return void target.dispatchEvent(new MessageEvent('messageerror')); }
     target.dispatchEvent(new MessageEvent('message', { data, ports: ser.lastPorts() }));
 }
 
 /// node:worker_threads' receiveMessageOnPort: the port's next message, taken out of turn.
 function receive(port) {
     const s = port[kState];
-    const bytes = s.id === 0 ? undefined : nc.take(s.id);
-    if (bytes === undefined) return undefined;
-    return { message: Array.isArray(bytes) ? bytes[0] : ser.deserialize(bytes) };
+    const taken = s.id === 0 ? undefined : nc.take(s.id);
+    if (taken === undefined) return undefined;
+    return { message: taken.length === 1 ? taken[0] : ser.deserialize(taken[0], taken[1]) };
 }
 
 module.exports = { MessageChannel, MessagePort, BroadcastChannel, moving, sendWith, pack, arrive, receive, untransferable, uncloneable };

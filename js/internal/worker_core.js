@@ -17,7 +17,7 @@ function scriptPath(target) {
 }
 
 /// `value` to worker `id`, as bytes.
-const sendBytes = (bytes, length) => native.worker.send(sendId, bytes, length);
+const sendBytes = (bytes, length, buffers) => native.worker.send(sendId, bytes, length, buffers);
 let sendId = 0;
 function sendTo(id, value, transfer) {
     sendId = id;
@@ -45,21 +45,23 @@ function startWorker(target, options, handlers) {
         if (blob === undefined) throw new TypeError(`Blob URL is missing: ${target}`);
         spec.eval = Buffer.from(blob._bytes()).toString();
     } else spec.file = scriptPath(target);
-    if (options.transferList) spec.data = require('web/message').pack(options.workerData, options.transferList);
-    else if (options.workerData !== undefined) spec.data = serialize(options.workerData, undefined, true);
+    const buffers = [];
+    if (options.transferList) spec.data = require('web/message').pack(options.workerData, options.transferList, buffers);
+    else if (options.workerData !== undefined) spec.data = serialize(options.workerData, undefined, buffers);
     if (environment.size !== 0) {
         // A first byte of 0 (no version of the format): the environment data follows, then the workerData.
-        const env = serialize(environment, undefined, true), data = spec.data || serialize(undefined);
+        const env = serialize(environment, undefined, buffers), data = spec.data || serialize(undefined);
         const all = new Uint8Array(5 + env.length + data.length);
         new DataView(all.buffer).setUint32(1, env.length);
         all.set(env, 5);
         all.set(data, 5 + env.length);
         spec.data = all;
     }
-    const [id, threadId] = native.worker.start(spec, (kind, payload) => {
+    if (buffers.length !== 0) spec.buffers = buffers;
+    const [id, threadId] = native.worker.start(spec, (kind, payload, came) => {
         switch (kind) {
             case 0: handlers.online(); break;
-            case 1: handlers.message(deserializeFrom(payload), lastPorts()); break;  // the bytes are in a buffer the next event overwrites
+            case 1: handlers.message(deserializeFrom(payload, came), lastPorts()); break;  // the bytes are in a buffer the next event overwrites
             case 2: handlers.error(deserializeFrom(payload)); break;
             case 3: handlers.exit(payload); break;
             case 4: handlers.error(new Error(payload)); break;

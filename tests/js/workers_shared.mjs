@@ -46,6 +46,27 @@ if (isMainThread) {
     show('structuredClone', clone.a.buffer !== sab, clone.a.buffer instanceof SharedArrayBuffer, cells[3]);
     try { v8.serialize(sab); show('v8 no throw'); } catch (e) { show('v8', e.name); }
     show('timeout', await Atomics.waitAsync(flag, 0, 2, 10).value);
+
+    // A SharedArrayBuffer goes with its messages: none is kept when nobody listens, and each of many listeners gets it.
+    const alone = new BroadcastChannel('alone');
+    const before = process.memoryUsage().rss;
+    for (let i = 0; i < 50; i++) {
+        const big = new SharedArrayBuffer(16 << 20);
+        new Uint8Array(big).fill(1);
+        alone.postMessage(big);
+        if (i % 5 === 4) Bun.gc(true);
+    }
+    Bun.gc(true);
+    show('broadcast to nobody keeps nothing', process.memoryUsage().rss - before < 200 << 20);
+    alone.close();
+    const from = new BroadcastChannel('three'), listeners = [1, 2, 3].map(() => new BroadcastChannel('three'));
+    const all = listeners.map((c) => new Promise((done) => { c.onmessage = (e) => done(e.data); }));
+    from.postMessage({ s: new Uint8Array(new SharedArrayBuffer(1 << 20)).fill(7) });
+    Bun.gc(true);
+    const three = await Promise.all(all);
+    three[0].s[9] = 8;
+    show('three listeners', three.map(({ s }) => s.buffer instanceof SharedArrayBuffer && s.length === 1 << 20 && s[5] === 7 && s[9] === 8));
+    for (const c of [from, ...listeners]) c.close();
 } else if (workerData.tag === 'add') {
     for (let i = 0; i < workerData.each; i++) Atomics.add(workerData.cells, 0, 1);
 } else {

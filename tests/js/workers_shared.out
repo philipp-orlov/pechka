@@ -8,4 +8,6 @@ port true 77
 structuredClone true true 5
 v8 DataCloneError
 timeout timed-out
+broadcast to nobody keeps nothing true
+three listeners [ true, true, true ]
 exit 0

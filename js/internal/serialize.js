@@ -2,8 +2,8 @@
 // standard's StructuredSerialize: primitives (bigint too), wrapper objects, Date, RegExp, Array (holes kept), plain
 // objects (own enumerable string keys), Map, Set, ArrayBuffer, the typed arrays and DataView (sharing their buffer as
 // the original did), Error and its kinds. An object met twice is one object after (cycles too). A function or a symbol
-// is a DataCloneError. A SharedArrayBuffer is not copied: in a message between threads it is written as the id of its
-// memory (native.worker.share), and the reader makes a buffer on the same memory. In bytes that are no message
+// is a DataCloneError. A SharedArrayBuffer is not copied: in a message between threads it is written as its place in the
+// list of buffers that goes with the bytes (wire_message.hpp), and the reader gets a list of buffers on the same memory. In bytes that are no message
 // (node:v8's serialize) it is a DataCloneError.
 'use strict';
 
@@ -35,7 +35,8 @@ class Writer {
         this.at = 0;
         this.seen = new Map();
         this.ports = null;  // the ports that move with the message: each is written as its index here
-        this.share = false;  // the bytes are a message between threads: a SharedArrayBuffer is written as its memory's id
+        this.share = false;  // the bytes are a message between threads, which may name buffers
+        this.buffers = null;  // the SharedArrayBuffers in it
     }
     room(n) {
         if (this.at + n <= this.buf.length) return;
@@ -129,7 +130,7 @@ class Writer {
         if (v instanceof SharedArrayBuffer) {
             if (!this.share) throw dataCloneError('the SharedArrayBuffer');
             this.byte(T.sharedBuffer);
-            return this.uint(native.worker.share(v));
+            return this.uint((this.buffers || (this.buffers = [])).push(v) - 1);
         }
         if (ArrayBuffer.isView(v)) {
             const kind = kViews.findIndex((C) => v instanceof C);
@@ -180,6 +181,7 @@ class Reader {
         this.at = 0;
         this.objects = [];
         this.ports = null;
+        this.buffers = undefined;  // what came with the bytes
     }
     byte() { return this.buf[this.at++]; }
     uint() {
@@ -266,11 +268,7 @@ class Reader {
             case T.stringObject: return this.keep(Object(this.string()));
             case T.bigintObject: return this.keep(Object(hexBigInt(this.string())));
             case T.port: return this.keep(this.ports[this.uint()]);
-            case T.sharedBuffer: {
-                const buffer = native.worker.shared(this.uint());
-                if (buffer === undefined) throw new Error('the memory of a SharedArrayBuffer in the message is gone');
-                return this.keep(buffer);
-            }
+            case T.sharedBuffer: return this.keep(this.buffers[this.uint()]);
         }
         throw new Error(`the serialized data is damaged (tag ${tag})`);
     }
@@ -298,19 +296,21 @@ function readHead(r) {
 /// The ports that came with the message read last: a MessageEvent's `ports`.
 function lastPorts() { return received === null ? undefined : received; }
 
-/// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it. `share`: the bytes are a
-/// message between threads, which a SharedArrayBuffer may be in.
-function serialize(value, ports, share) {
+/// `value` as bytes: a Uint8Array of its own. `ports`: the MessagePorts that move with it. `buffers`: the bytes are a
+/// message between threads; the SharedArrayBuffers in it are added to this list.
+function serialize(value, ports, buffers) {
     const w = new Writer();
-    w.share = share === true;
+    w.share = buffers !== undefined;
+    w.buffers = buffers;
     writeHead(w, ports);
     w.value(value);
     return w.buf.slice(0, w.at);
 }
 
-function deserialize(bytes) {
+function deserialize(bytes, buffers) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
     const r = new Reader(u8);
+    r.buffers = buffers;
     readHead(r);
     return r.value();
 }
@@ -319,13 +319,13 @@ function deserialize(bytes) {
 const kInboxBytes = 16384;  // natives_worker.cpp `messageBytes`
 let sharedWriter = null;
 let writing = false;
-/// `send(buffer, length)` with `value` as the first `length` bytes of `buffer`, which is the writer's own: `send` copies
+/// `send(buffer, length, buffers)` with `value` as the first `length` bytes of `buffer`, which is the writer's own: `send` copies
 /// what it keeps. Its result is given back.
 function serializeFor(value, send, ports) {
     if (writing) {
         // A getter of `value` sends a message of its own.
-        const bytes = serialize(value, ports, true);
-        return send(bytes, bytes.length);
+        const buffers = [], bytes = serialize(value, ports, buffers);
+        return send(bytes, bytes.length, buffers.length === 0 ? undefined : buffers);
     }
     const w = sharedWriter || (sharedWriter = new Writer());
     w.share = true;
@@ -334,10 +334,10 @@ function serializeFor(value, send, ports) {
         w.at = 0;
         writeHead(w, ports);
         w.value(value);
-        return send(w.buf, w.at);
+        return send(w.buf, w.at, w.buffers === null ? undefined : w.buffers);
     } finally {
         if (w.seen.size !== 0) w.seen.clear();
-        w.ports = null;
+        w.ports = w.buffers = null;
         if (w.buf.length > 65536) sharedWriter = null;  // a large message does not keep its buffer
         writing = false;
     }
@@ -345,14 +345,17 @@ function serializeFor(value, send, ports) {
 let sharedReader = null;
 /// The value in the bytes of `inbox`, a buffer that the next message overwrites: all of it is copied out here. A large
 /// message comes in an array of its own, which is not kept.
-function deserializeFrom(inbox) {
-    if (inbox.length !== kInboxBytes) return deserialize(inbox);
+function deserializeFrom(inbox, buffers) {
+    if (inbox.length !== kInboxBytes) return deserialize(inbox, buffers);
     let r = sharedReader;
     if (r === null || r.buf !== inbox) r = sharedReader = new Reader(inbox);
     r.at = 0;
     if (r.objects.length !== 0) r.objects = [];
+    r.buffers = buffers;
     readHead(r);
-    return r.value();
+    const value = r.value();
+    r.buffers = undefined;
+    return value;
 }
 
 module.exports = { serialize, deserialize, serializeFor, deserializeFrom, lastPorts, hooks };

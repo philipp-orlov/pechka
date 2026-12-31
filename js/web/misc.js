@@ -93,7 +93,7 @@ function cloneWhole(value, options) {
             } else out = ArrayBuffer.prototype.slice.call(v, 0);
         } else if (what === 23) {
             // Not copied: another buffer on the same memory.
-            out = native.worker.shared(native.worker.share(v));
+            out = native.worker.sameMemory(v);
         } else if (what === 17 || what === 18) {
             const { buffer, byteOffset, length } = what === 18 ? dataViewGetters : typedGetters;
             const buf = clone(buffer.call(v));

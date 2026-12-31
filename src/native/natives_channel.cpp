@@ -4,14 +4,15 @@
 // MessagePort and BroadcastChannel (js/web/message.js): mailboxes that every runtime of the process sees, so that a
 // port moves to a worker and a broadcast reaches each thread. A mailbox is a number. Messages are bytes
 // (js/internal/serialize.js, or data_message.hpp for plain data); a message of no bytes says that the other port closed.
-//   listen(fn): fn(id, bytes | null) gets this runtime's messages; fn(id, value, true): one of plain data
+//   listen(fn): fn(id, bytes | null, false, buffers) gets this runtime's messages; fn(id, value, true): one of plain data
 //   pair() -> [a, b]: two ports, each the other's peer, at home here, not started
 //   open(name) -> id: a broadcast channel, started
 //   start(id): what waits and what comes goes to fn
-//   post(id, bytes, length): to the peer of port id
-//   broadcast(id, bytes, length): to every other channel of id's name
+//   post(id, bytes, length, buffers): to the peer of port id
+//   broadcast(id, bytes, length, buffers): to every other channel of id's name
 //   postData(id, value), broadcastData(id, value) -> false: not plain data, nothing is sent
-//   take(id) -> bytes | [value] | undefined: the next message of a port, at once
+//   take(id) -> [bytes, buffers] | [value] | undefined: the next message of a port, at once
+//   (buffers: the SharedArrayBuffers that the bytes name, or undefined: wire_message.hpp)
 //   detach(id), attach(id): the port leaves this runtime inside a message, and arrives in another
 //   ref(id, on): whether the mailbox may hold the loop open
 //   close(id)
@@ -29,6 +30,7 @@
 
 #include "pechka/rt/runtime.hpp"
 #include "data_message.hpp"
+#include "wire_message.hpp"
 
 namespace pechka {
 
@@ -41,10 +43,10 @@ using script::Value;
 struct Side
 {
     Runtime* rt = nullptr;
-    net::IoLoop* loop = nullptr;
-    std::vector<std::pair<int, std::string>> in;
+    net::IoLoop* loop = nullptr;  ///< since the first mailbox (`home`)
+    std::vector<std::pair<int, WireMessage>> in;
     bool posted = false;  ///< a task to give out `in` waits on the loop, or runs
-    std::vector<std::pair<int, std::string>> giving;  ///< what is given out now; a detached port's rest is taken back
+    std::vector<std::pair<int, WireMessage>> giving;  ///< what is given out now; a detached port's rest is taken back
     std::size_t given = 0;
     bool flight = false;  ///< holds the loop for a message this runtime sent to itself
     bool scope = false;   ///< holds the loop for the global scope's 'message' listeners
@@ -61,7 +63,7 @@ struct Box
     int peer = 0;                      ///< a port's other end; 0 when that is closed, and for a channel
     bool channel = false;
     std::string name;                  ///< a channel's
-    std::vector<std::string> waiting;  ///< messages that came before the start
+    std::vector<WireMessage> waiting;  ///< messages that came before the start
 };
 
 std::mutex g_m;
@@ -85,7 +87,6 @@ void postDrain(const std::shared_ptr<Side>& s)
 void drain(const std::shared_ptr<Side>& s)
 {
     constexpr std::size_t kTurn = 1024;
-    constexpr std::size_t kInbox = 16384;  // js/internal/serialize.js kInboxBytes
     for (std::size_t told = 0;;) {
         {
             std::lock_guard<std::mutex> g(g_m);
@@ -108,25 +109,16 @@ void drain(const std::shared_ptr<Side>& s)
             const int id = s->giving[s->given].first;
             if (id == 0)  // taken back by detach, or taken by take
                 continue;
-            const std::string bytes = std::move(s->giving[s->given].second);
+            const WireMessage message = std::move(s->giving[s->given].second);
             script::Context& ctx = s->rt->context();
-            if (isDataMessage(bytes)) {
-                const Value args[3] = {Value(id), dataOfMessage(ctx, bytes), Value(true)};
+            if (isDataMessage(message.bytes)) {
+                const Value args[3] = {Value(id), dataOfMessage(ctx, message.bytes), Value(true)};
                 s->rt->callback(s->onMessage, args, 3);
                 continue;
             }
-            Value arg;  // null: the peer closed
-            if (bytes.size() >= kInbox) {  // (an array of exactly the inbox's size would be taken for it)
-                arg = ctx.newUint8ArrayUncleared(bytes.size());
-                std::memcpy(arg.bytes().data, bytes.data(), bytes.size());
-            } else if (!bytes.empty()) {
-                if (s->inbox.isNullish())
-                    s->inbox = ctx.newUint8Array(kInbox);
-                std::memcpy(s->inbox.bytes().data, bytes.data(), bytes.size());
-                arg = s->inbox;
-            }
-            const Value args[2] = {Value(id), arg};
-            s->rt->callback(s->onMessage, args, 2);
+            // (null: the peer closed)
+            const Value args[4] = {Value(id), message.bytes.empty() ? Value::null() : message.forCallback(ctx, s->inbox), Value(false), message.buffers(ctx)};
+            s->rt->callback(s->onMessage, args, 4);
         }
         s->giving.clear();
         s->given = 0;
@@ -146,17 +138,17 @@ void wake(const std::shared_ptr<Side>& to, bool local)
 }
 
 /// Under g_m: a message for mailbox id. `from` is the sender's side.
-void deliver(int id, std::string bytes, Side* from)
+void deliver(int id, WireMessage message, Side* from)
 {
     const auto it = g_boxes.find(id);
     if (it == g_boxes.end())
         return;
     Box& box = it->second;
     if (!box.started || !box.home || !box.home->loop) {
-        box.waiting.push_back(std::move(bytes));
+        box.waiting.push_back(std::move(message));
         return;
     }
-    box.home->in.emplace_back(id, std::move(bytes));
+    box.home->in.emplace_back(id, std::move(message));
     wake(box.home, box.home.get() == from);
 }
 
@@ -192,17 +184,8 @@ void closeBox(Side& me, int id)
     if (other == g_boxes.end())
         return;
     other->second.peer = 0;
-    deliver(peer, std::string(), &me);
+    deliver(peer, WireMessage(), &me);
     settle(me, peer);
-}
-
-std::string stringOf(const Value& v, const Value& length)
-{
-    const Value::Bytes b = v.bytes();
-    std::size_t n = b.size;
-    if (length.isNumber())
-        n = std::min(n, std::size_t(length.toDouble()));
-    return std::string(reinterpret_cast<const char*>(b.data), n);
 }
 
 template <class F>
@@ -220,7 +203,11 @@ void installChannelNatives(Runtime& rt, Value& native)
     native.set("channel", n);
     auto me = std::make_shared<Side>();
     me->rt = &rt;
-    me->loop = &rt.loop();
+    // `me` as the home of a mailbox: its runtime needs its loop from now on. Under g_m.
+    const auto home = [me] {
+        me->loop = &me->rt->loop();
+        return me;
+    };
     rt.atShutdown([me] {
         std::lock_guard<std::mutex> g(g_m);
         std::vector<int> mine;
@@ -248,23 +235,23 @@ void installChannelNatives(Runtime& rt, Value& native)
         me->onMessage = ci.arg(0);
         return Value::undefined();
     }, 1);
-    def(ctx, n, "pair", [&ctx, me](CallInfo&) -> Value {
+    def(ctx, n, "pair", [&ctx, home](CallInfo&) -> Value {
         std::lock_guard<std::mutex> g(g_m);
         const int a = g_next++, b = g_next++;
         Box& first = g_boxes[a];
-        first.home = me;
+        first.home = home();
         first.peer = b;
         Box& second = g_boxes[b];
-        second.home = me;
+        second.home = home();
         second.peer = a;
         return ctx.array({Value(a), Value(b)});
     }, 0);
-    def(ctx, n, "open", [me](CallInfo& ci) -> Value {
+    def(ctx, n, "open", [me, home](CallInfo& ci) -> Value {
         std::string name = ci.arg(0).toString();
         std::lock_guard<std::mutex> g(g_m);
         const int id = g_next++;
         Box& box = g_boxes[id];
-        box.home = me;
+        box.home = home();
         box.channel = true;
         box.started = true;
         box.name = std::move(name);
@@ -278,22 +265,22 @@ void installChannelNatives(Runtime& rt, Value& native)
         if (it == g_boxes.end() || it->second.home != me || it->second.started)
             return Value::undefined();
         it->second.started = true;
-        std::vector<std::string> waiting;
+        std::vector<WireMessage> waiting;
         waiting.swap(it->second.waiting);
-        for (std::string& bytes : waiting)
-            deliver(id, std::move(bytes), me.get());
+        for (WireMessage& message : waiting)
+            deliver(id, std::move(message), me.get());
         settle(*me, id);
         return Value::undefined();
     }, 1);
-    const auto post = [me](int id, std::string bytes) {
+    const auto post = [me](int id, WireMessage message) {
         std::lock_guard<std::mutex> g(g_m);
         const auto it = g_boxes.find(id);
         if (it == g_boxes.end() || it->second.peer == 0)
             return false;
-        deliver(it->second.peer, std::move(bytes), me.get());
+        deliver(it->second.peer, std::move(message), me.get());
         return true;
     };
-    const auto broadcast = [me](int id, const std::string& bytes) {
+    const auto broadcast = [me](int id, const WireMessage& message) {
         std::lock_guard<std::mutex> g(g_m);
         const auto it = g_boxes.find(id);
         if (it == g_boxes.end())
@@ -301,9 +288,9 @@ void installChannelNatives(Runtime& rt, Value& native)
         const std::string name = it->second.name;
         for (const auto& [other, box] : g_boxes)
             if (box.channel && other != id && box.name == name)
-                deliver(other, bytes, me.get());
+                deliver(other, message, me.get());
     };
-    def(ctx, n, "post", [post](CallInfo& ci) -> Value { return Value(post(ci.arg(0).toInt(), stringOf(ci.arg(1), ci.arg(2)))); }, 3);
+    def(ctx, n, "post", [post](CallInfo& ci) -> Value { return Value(post(ci.arg(0).toInt(), WireMessage(ci.arg(1), ci.arg(2), ci.arg(3)))); }, 4);
     def(ctx, n, "postData", [&ctx, post](CallInfo& ci) -> Value {
         std::string bytes;
         if (!messageOf(ctx, ci.arg(1), bytes))
@@ -312,50 +299,48 @@ void installChannelNatives(Runtime& rt, Value& native)
         return Value(true);
     }, 2);
     def(ctx, n, "broadcast", [broadcast](CallInfo& ci) -> Value {
-        broadcast(ci.arg(0).toInt(), stringOf(ci.arg(1), ci.arg(2)));
+        broadcast(ci.arg(0).toInt(), WireMessage(ci.arg(1), ci.arg(2), ci.arg(3)));
         return Value::undefined();
-    }, 3);
+    }, 4);
     def(ctx, n, "broadcastData", [&ctx, broadcast](CallInfo& ci) -> Value {
         std::string bytes;
         if (!messageOf(ctx, ci.arg(1), bytes))
             return Value(false);
-        broadcast(ci.arg(0).toInt(), bytes);
+        broadcast(ci.arg(0).toInt(), std::move(bytes));
         return Value(true);
     }, 2);
     def(ctx, n, "take", [&ctx, me](CallInfo& ci) -> Value {
         const int id = ci.arg(0).toInt();
-        std::string bytes;
+        WireMessage message;
         {
             std::lock_guard<std::mutex> g(g_m);
             const auto it = g_boxes.find(id);
             if (it == g_boxes.end() || it->second.home != me)
                 return Value::undefined();
             // The oldest message for the port: in what is given out now, then in what came since, or it waits for the start.
-            std::pair<int, std::string>* found = nullptr;
+            std::pair<int, WireMessage>* found = nullptr;
             for (std::size_t i = me->given + 1; i < me->giving.size() && !found; ++i)
                 if (me->giving[i].first == id)
                     found = &me->giving[i];
             for (std::size_t i = 0; i < me->in.size() && !found; ++i)
                 if (me->in[i].first == id)
                     found = &me->in[i];
-            std::vector<std::string>& waiting = it->second.waiting;
+            std::vector<WireMessage>& waiting = it->second.waiting;
             if (found) {
-                if (found->second.empty())
+                if (found->second.bytes.empty())
                     return Value::undefined();
-                bytes = std::move(found->second);
+                message = std::move(found->second);
                 found->first = 0;
             } else {
-                if (waiting.empty() || waiting.front().empty())
+                if (waiting.empty() || waiting.front().bytes.empty())
                     return Value::undefined();
-                bytes = std::move(waiting.front());
+                message = std::move(waiting.front());
                 waiting.erase(waiting.begin());
             }
         }
-        if (isDataMessage(bytes))
-            return ctx.array({dataOfMessage(ctx, bytes)});
-        Value out = ctx.newUint8ArrayUncleared(bytes.size());
-        std::memcpy(out.bytes().data, bytes.data(), bytes.size());
-        return out;
+        if (isDataMessage(message.bytes))
+            return ctx.array({dataOfMessage(ctx, message.bytes)});
+        return ctx.array({message.array(ctx), message.buffers(ctx)});
     }, 1);
     def(ctx, n, "detach", [me](CallInfo& ci) -> Value {
         const int id = ci.arg(0).toInt();
@@ -384,13 +369,13 @@ void installChannelNatives(Runtime& rt, Value& native)
         settle(*me, box.peer);
         return Value::undefined();
     }, 1);
-    def(ctx, n, "attach", [me](CallInfo& ci) -> Value {
+    def(ctx, n, "attach", [me, home](CallInfo& ci) -> Value {
         const int id = ci.arg(0).toInt();
         std::lock_guard<std::mutex> g(g_m);
         const auto it = g_boxes.find(id);
         if (it == g_boxes.end() || it->second.home)
             return Value(false);
-        it->second.home = me;
+        it->second.home = home();
         settle(*me, it->second.peer);
         return Value(true);
     }, 1);

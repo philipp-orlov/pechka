@@ -18,6 +18,7 @@
 #endif
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@
 namespace pechka {
 
 struct WorkerLink;
+struct WireMessage;
 
 /// Makes an async context (script::Context::asyncContext) current until the end of the scope.
 struct InContext
@@ -63,7 +65,7 @@ public:
         /// A worker's: its tie to the runtime that started it (natives_worker.cpp); null on the main thread.
         std::shared_ptr<WorkerLink> worker;
         int threadId = 0;
-        std::string workerData;  ///< the serialized `workerData`; a worker made from source has it in `evalSource`
+        std::shared_ptr<WireMessage> workerData;  ///< the serialized `workerData`, null for none
         /// A standalone executable's program (`pechka build --compile`): run it in place of a file; null otherwise.
         std::shared_ptr<const standalone::Program> program;
     };
@@ -77,13 +79,15 @@ public:
     int run();
 
     script::Context& context() noexcept { return ctx_; }
-    /// Made by the first use, on the runtime's thread: many programs only compute.
+    /// Made by the first use: many programs only compute. From any thread that knows the runtime lives (the parent of a
+    /// worker posts to its loop).
     net::IoLoop& loop()
     {
-        if (!loop_)
-            loop_ = std::make_unique<net::IoLoop>(4096, 8192);
-        return *loop_;
+        net::IoLoop* const made = loopMade_.load(std::memory_order_acquire);
+        return made ? *made : makeLoop();
     }
+    /// `IoLoop::setSpin`, of the loop when it is made. From the same threads.
+    void setSpin(unsigned us);
     const Options& options() const noexcept { return options_; }
 
     /// Hold the loop open, and let it go. The loop stops when the count reaches zero.
@@ -139,6 +143,7 @@ public:
 
 private:
     void install();
+    net::IoLoop& makeLoop();
     void runImmediates();
     bool held() const noexcept { return refs_ > 0 || flags[1] > 0; }
     void reportPending();
@@ -152,6 +157,9 @@ private:
     std::unique_ptr<net::IoLoop> loop_;
     std::unique_ptr<sched::ThreadPool> pool_;
     std::unique_ptr<BlockingPool> blocking_;
+    std::atomic<net::IoLoop*> loopMade_{nullptr};  ///< `loop_`
+    std::mutex loopMutex_;                         ///< while it is made, and of `spinUs_`
+    unsigned spinUs_ = 0;
     std::int64_t refs_ = 0;
     std::uint64_t timerId_ = 0;
     bool immediatePosted_ = false;

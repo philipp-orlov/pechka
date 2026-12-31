@@ -218,6 +218,25 @@ void Runtime::install()
     runTicks_ = hooks.get("runTicks");
 }
 
+net::IoLoop& Runtime::makeLoop()
+{
+    const std::lock_guard<std::mutex> lock(loopMutex_);
+    if (!loop_) {
+        loop_ = std::make_unique<net::IoLoop>(4096, 8192);
+        loop_->setSpin(spinUs_);
+        loopMade_.store(loop_.get(), std::memory_order_release);
+    }
+    return *loop_;
+}
+
+void Runtime::setSpin(unsigned us)
+{
+    const std::lock_guard<std::mutex> lock(loopMutex_);
+    spinUs_ = us;
+    if (loop_)
+        loop_->setSpin(us);
+}
+
 int Runtime::run()
 {
     ctx_.setRuntimeCode(options_.refuseStrings == 0);

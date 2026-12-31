@@ -5,7 +5,7 @@
 
 const EventEmitter = require('node/events');
 const { serialize, deserialize, serializeFor, deserializeFrom, lastPorts, hooks } = require('internal/serialize');
-const postBytes = (bytes, length) => nw.post(bytes, length);
+const postBytes = (bytes, length, buffers) => nw.post(bytes, length, buffers);
 const nw = native.worker;
 
 let webListeners = 0;
@@ -63,8 +63,8 @@ Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, writabl
 Object.defineProperty(globalThis, 'postMessage', { configurable: true, writable: true, value: (value, transfer) => { post(value, transfer); } });
 Object.defineProperty(globalThis, 'close', { configurable: true, writable: true, value: () => process.exit(0) });
 
-nw.onMessage((payload, whole) => {
-    const value = whole === true ? payload : deserializeFrom(payload);  // the bytes are in a buffer the next message overwrites
+nw.onMessage((payload, whole, buffers) => {
+    const value = whole === true ? payload : deserializeFrom(payload, buffers);  // the bytes are in a buffer the next message overwrites
     parentPort.emit('message', value);
     if (onmessage || webListeners) {
         const { MessageEvent } = require('web/websocket');
@@ -83,12 +83,14 @@ function reportToParent(e) {
 
 // What the parent gave at the start: the workerData, with the environment data before it when there is some.
 let workerData, environmentData;
-if (nw.data !== undefined) {
-    if (nw.data[0] !== 0) workerData = deserialize(nw.data);
+const given = nw.takeData();
+if (given !== undefined) {
+    const [data, buffers] = given;
+    if (data[0] !== 0) workerData = deserialize(data, buffers);
     else {
-        const n = new DataView(nw.data.buffer, nw.data.byteOffset).getUint32(1);
-        environmentData = deserialize(nw.data.subarray(5, 5 + n));
-        workerData = deserialize(nw.data.subarray(5 + n));
+        const n = new DataView(data.buffer, data.byteOffset).getUint32(1);
+        environmentData = deserialize(data.subarray(5, 5 + n), buffers);
+        workerData = deserialize(data.subarray(5 + n), buffers);
     }
 }
 
