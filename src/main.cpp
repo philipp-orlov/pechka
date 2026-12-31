@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // pechka: the command line. `pechka file [args]`, `pechka run file [args]`, `pechka -e code`, `pechka -p code`.
-#if defined(__linux__)
-#include <malloc.h>  // mallopt with glibc
-#endif
 #if defined(_WIN32)
 #include <fcntl.h>
 #include <io.h>
@@ -22,6 +19,7 @@
 
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "sys/proc.hpp"
 
 namespace {
 
@@ -228,11 +226,7 @@ void runJob(void* p)
 /// at 71 MB instead of 75 MB, with no measurable cost in time (the engines allocate from their own pools).
 void fixAllocatorLimits()
 {
-#if defined(__GLIBC__)
-    ::mallopt(M_MMAP_THRESHOLD, 2 * 1024 * 1024);
-    ::mallopt(M_TRIM_THRESHOLD, 4 * 1024 * 1024);
-    ::mallopt(M_ARENA_MAX, 4);
-#endif
+    sys::tuneAllocator({4, 2 * 1024 * 1024, 4 * 1024 * 1024});
 }
 
 }  // namespace
@@ -391,9 +385,14 @@ int main(int argc, char** argv)
     for (; i < args.size(); ++i)
         job.options.argv.push_back(args[i]);
 
-    // JavaScript recursion is deep: the program runs on a large stack (reserved, not committed).
+    // JavaScript recursion is deep: the program runs on a large stack (reserved, not committed). On Windows it is the main
+    // thread's own (CMakeLists.txt: /STACK).
+#if defined(_WIN32)
+    runJob(&job);
+#else
     if (!pechka::os::runOnStack(std::size_t(256) << 20, runJob, &job) &&
         !pechka::os::startThread(std::size_t(256) << 20, runJob, &job, true))
         runJob(&job);
+#endif
     return job.code;
 }

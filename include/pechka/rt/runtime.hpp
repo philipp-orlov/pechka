@@ -107,7 +107,7 @@ public:
 
     /// Run `work` on the pool and `done` on the loop thread afterwards, holding the loop open between. Each captures
     /// what it needs; `work` must not touch a Value. `done` runs in the async context of now.
-    void runBlocking(std::function<void()> work, std::function<void()> done);
+    void runBlocking(net::TaskCallback work, net::TaskCallback done);
     /// A pool for other work, made with `threads` threads by the first call.
     sched::ThreadPool& pool(std::size_t threads);
 
@@ -133,7 +133,7 @@ public:
     void atShutdown(std::function<void()> hook) { shutdown_.push_back(std::move(hook)); }
     /// `hook` runs once at the end of the current turn: when the JavaScript that runs now, its ticks and its promise
     /// jobs are done and the loop is next. For what a native holds only while JavaScript runs on (a read snapshot).
-    void atTurnEnd(std::function<void()> hook) { turnEnd_.push_back(std::move(hook)); }
+    void atTurnEnd(net::TaskCallback hook) { turnEnd_.push_back(std::move(hook)); }
 
     /// The hooks the bootstrap module returned.
     script::Value hooks;
@@ -174,7 +174,9 @@ private:
     int exitCode_ = 0;
     std::atomic<bool> interrupted_{false};
     std::vector<std::function<void()>> shutdown_;
-    std::vector<std::function<void()>> turnEnd_;
+    std::vector<net::TaskCallback> turnEnd_, endingTurn_;  ///< (the second: of the turn that ends, empty otherwise)
+    std::vector<std::unique_ptr<BlockingPool::Op>> spareOps_;  ///< to be used again: at most kSpareOps
+    static constexpr std::size_t kSpareOps = 64;
 };
 
 /// The natives: each adds its functions to `native`.

@@ -317,10 +317,8 @@ script::Value Runtime::kept(const script::Value& fn)
         return fn;
     return ctx_.function("", [this, fn, context](script::CallInfo& ci) -> script::Value {
         const InContext in(ctx_, context);
-        std::vector<script::Value> args;
-        for (int i = 0, n = int(ci.size()); i < n; ++i)
-            args.push_back(ci.arg(i));
-        return fn.call(args);
+        const script::CallInfo::Args args = ci.args();
+        return fn.call(args.data(), args.size());
     }, 0);
 }
 
@@ -354,10 +352,10 @@ void Runtime::afterCallback()
             break;
     }
     if (!turnEnd_.empty()) {
-        std::vector<std::function<void()>> hooks;
-        hooks.swap(turnEnd_);
-        for (auto& hook : hooks)
+        endingTurn_.swap(turnEnd_);  // (a hook may ask for the next turn's end)
+        for (net::TaskCallback& hook : endingTurn_)
             hook();
+        endingTurn_.clear();
     }
 }
 
@@ -383,17 +381,22 @@ void Runtime::reportPending()
     }
 }
 
-void Runtime::runBlocking(std::function<void()> work, std::function<void()> done)
+void Runtime::runBlocking(net::TaskCallback work, net::TaskCallback done)
 {
-    if (const script::Value context = ctx_.asyncContext(); !context.isUndefined()) {
-        done = [this, context, done = std::move(done)] {
-            const InContext in(ctx_, context);
-            done();
-        };
-    }
     if (!blocking_)
         blocking_ = std::make_unique<BlockingPool>(loop(), [this] { land(true); });
-    blocking_->run(new BlockingPool::Op{std::move(work), std::move(done)});
+    std::unique_ptr<BlockingPool::Op> op;
+    if (spareOps_.empty()) {
+        op = std::make_unique<BlockingPool::Op>();
+    } else {
+        op = std::move(spareOps_.back());
+        spareOps_.pop_back();
+    }
+    op->work = std::move(work);
+    op->done = std::move(done);
+    op->asyncContext = ctx_.asyncContext();
+    op->next = nullptr;
+    blocking_->run(op.release());
     ref();
 }
 
@@ -401,17 +404,27 @@ void Runtime::land(bool posted)
 {
     BlockingPool::Op* next = blocking_->finished(posted);
     while (next) {
-        const std::unique_ptr<BlockingPool::Op> op(next);
+        std::unique_ptr<BlockingPool::Op> op(next);
         next = op->next;
         unref();
         if (exiting_)
             continue;
         try {
-            op->done();
+            if (op->asyncContext.isUndefined()) {
+                op->done();
+            } else {
+                const InContext in(ctx_, op->asyncContext);
+                op->done();
+            }
             afterCallback();
         } catch (...) {
             // (As the loop does with what a task throws.)
         }
+        op->work = nullptr;
+        op->done = nullptr;
+        op->asyncContext = script::Value();
+        if (spareOps_.size() < kSpareOps)
+            spareOps_.push_back(std::move(op));
     }
 }
 

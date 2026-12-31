@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "net/io_loop.hpp"
+#include "script/value.hpp"
 
 namespace pechka {
 
@@ -25,9 +26,10 @@ class BlockingPool
 public:
     struct Op
     {
-        std::function<void()> work;  ///< on a thread of the pool
-        std::function<void()> done;  ///< on the loop's
+        net::TaskCallback work;        ///< on a thread of the pool
+        net::TaskCallback done;        ///< on the loop's
         Op* next = nullptr;
+        script::Value asyncContext{};  ///< what `done` runs in, or undefined; the loop's thread only
     };
 
     /// `land` is posted to the loop when something has finished and the loop does not wait for it here.

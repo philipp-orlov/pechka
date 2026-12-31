@@ -13,6 +13,7 @@
 #if defined(__APPLE__)
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/uio.h>
@@ -44,6 +45,7 @@
 #include <vector>
 
 #include "pechka/native/bundle_graph.hpp"
+#include "json/json.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -295,6 +297,7 @@ void installCoreNatives(Runtime& rt, Value& native)
     }, 1);
     def(ctx, native, "gc", [&ctx](CallInfo&) -> Value {
         ctx.collectGarbage();
+        json::Json::trimCache();
         sys::trimHeap();  // what the cells held outside the engine's heap goes back to the system too
         return Value::undefined();
     });
@@ -602,6 +605,11 @@ void installCoreNatives(Runtime& rt, Value& native)
         const struct mallinfo2 mi = ::mallinfo2();
         out.set("mallocUsed", Value(double(mi.uordblks) + double(mi.hblkhd)));
         out.set("mallocFree", Value(double(mi.fordblks)));
+#elif defined(__APPLE__)
+        malloc_statistics_t mi{};
+        ::malloc_zone_statistics(nullptr, &mi);
+        out.set("mallocUsed", Value(double(mi.size_in_use)));
+        out.set("mallocFree", Value(double(mi.size_allocated - mi.size_in_use)));
 #else
         out.set("mallocUsed", Value(0.0));
         out.set("mallocFree", Value(0.0));

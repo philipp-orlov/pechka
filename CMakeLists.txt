@@ -268,6 +268,11 @@ if(WIN32)
     target_link_options(pechka PRIVATE /DELAYLOAD:DNSAPI.dll /DELAYLOAD:bcrypt.dll /DELAYLOAD:Secur32.dll /DELAYLOAD:CRYPT32.dll
                         /DELAYLOAD:ncrypt.dll)
     target_link_libraries(pechka PRIVATE delayimp)
+    # The program runs on the main thread: 256 MiB reserved for its stack, 64 KiB of it committed.
+    target_link_options(pechka PRIVATE /STACK:268435456,65536)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The stack of a thread that asks for none: musl's own default is 128 KiB, too little for the parsers.
+    target_link_options(pechka PRIVATE -Wl,-z,stack-size=2097152)
 endif()
 if(PECHKA_START_ORDER)
     target_link_options(pechka PRIVATE "-Wl,-T,${PECHKA_START_ORDER}" -Wl,--gc-sections)
