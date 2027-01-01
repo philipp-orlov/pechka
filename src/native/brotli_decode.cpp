@@ -607,13 +607,10 @@ private:
         if (need <= room_)
             return true;
         const std::size_t size = last ? need : std::max(need, room_ + room_ / 2);
-        auto* const p = static_cast<std::uint8_t*>(std::realloc(out_.bytes.get(), size));
-        if (!p)
+        if (!out_.resize(size, made_))
             return false;
-        (void)out_.bytes.release();
-        out_.bytes.reset(p);
-        base_ = p;
-        room_ = size;
+        base_ = out_.get();
+        room_ = out_.block.capacity;
         return true;
     }
 

@@ -945,19 +945,10 @@ private:
         auto node = std::make_unique<Node>();
         node->m.file = file;
         node->m.leaf = leaf;
-        if (!leaf) {
-            struct stat st;
-            node->bytes = ::stat(file.c_str(), &st) == 0 ? std::size_t(st.st_size) : 0;
-        }
         byFile_.emplace(file, nodes_.size());
         nodes_.push_back(std::move(node));
         if (!leaf) {
-            // The largest waiting file first: a large one started last would be the walk's tail.
-            const std::size_t index = nodes_.size() - 1, bytes = nodes_[index]->bytes;
-            auto at = queue_.begin();
-            while (at != queue_.end() && nodes_[*at]->bytes >= bytes)
-                ++at;
-            queue_.insert(at, index);
+            queue_.push_back(nodes_.size() - 1);
             // A thread more while files wait that no thread is free for, up to the cores: a small graph starts few.
             if (queue_.size() > idle_ && threads_.size() + 1 < maxThreads_)
                 threads_.emplace_back([this] { worker(); });

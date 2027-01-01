@@ -7,20 +7,78 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <memory>
+#include <cstring>
+
+#include "mem/size_class_pool.hpp"
 
 namespace pechka {
 
-/// Memory of `malloc`, with some room after the `size` bytes that are meant.
+/// Memory from mem::SizeClassPool::global(), with some room after the `size` bytes that are meant.
 struct Unbrotlied
 {
-    struct Free
-    {
-        void operator()(std::uint8_t* p) const noexcept { std::free(p); }
-    };
-    std::unique_ptr<std::uint8_t, Free> bytes;
+    mem::SizeClassPool::Block block;
     std::size_t size = 0;
+
+    Unbrotlied() noexcept = default;
+    ~Unbrotlied() noexcept { reset(); }
+    Unbrotlied(const Unbrotlied&) = delete;
+    Unbrotlied& operator=(const Unbrotlied&) = delete;
+    Unbrotlied(Unbrotlied&& o) noexcept : block(o.block), size(o.size)
+    {
+        o.block = {};
+        o.size = 0;
+    }
+    Unbrotlied& operator=(Unbrotlied&& o) noexcept
+    {
+        if (this != &o) {
+            reset();
+            block = o.block;
+            size = o.size;
+            o.block = {};
+            o.size = 0;
+        }
+        return *this;
+    }
+
+    std::uint8_t* get() const noexcept { return static_cast<std::uint8_t*>(block.data); }
+    void reset() noexcept
+    {
+        if (block.data) {
+            mem::SizeClassPool::global().release(block);
+            block = {};
+        }
+        size = 0;
+    }
+    mem::SizeClassPool::Block release() noexcept
+    {
+        const mem::SizeClassPool::Block out = block;
+        block = {};
+        size = 0;
+        return out;
+    }
+    bool resize(std::size_t minBytes, std::size_t keep) noexcept
+    {
+        if (!minBytes)
+            minBytes = 1;
+        if (block.data && block.capacity >= minBytes)
+            return true;
+        auto& pool = mem::SizeClassPool::global();
+        if (block.data) {
+            if (const auto grown = pool.tryResize(block, minBytes)) {
+                block = grown;
+                return true;
+            }
+        }
+        const auto next = pool.tryAcquire(minBytes);
+        if (!next)
+            return false;
+        if (block.data && keep)
+            std::memcpy(next.data, block.data, keep);
+        if (block.data)
+            pool.release(block);
+        block = next;
+        return true;
+    }
 };
 
 /// Decodes the stream that `data` is, all of it. `most`: the bytes it may make; 0: any. False: it is not one stream, has a fault,

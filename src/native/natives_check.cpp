@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
 #include "script/typecheck.hpp"
 
@@ -38,6 +39,7 @@ script::TypeCheckHost hostOf(const Value& o)
     host.terminal = o.get("terminal").toBool();
     host.colors = o.get("colors").toBool();
     host.runtimeProgram = o.get("program").toString();
+    host.threads = unsigned(os::usableCores());
     return host;
 }
 

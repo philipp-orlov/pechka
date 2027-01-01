@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The tables of a coder (megabytes) are lent for a call and shared by the threads of the process, instead of kept by
-// every thread that ever used them.
+// every thread that ever used them. Each instance lives in its own page-aligned sys::vmMap region so returning idle
+// workspaces releases 100% of their pages back to the OS with zero system-malloc retention.
 #pragma once
 
 #include <cstddef>
@@ -12,27 +13,80 @@
 #include <utility>
 #include <vector>
 
+#include "sys/vm.hpp"
+
 namespace pechka {
+
+namespace detail {
+
+struct WorkspaceRegistry
+{
+    std::mutex mu;
+    std::vector<void (*)() noexcept> trimmers;
+};
+
+inline WorkspaceRegistry& workspaceRegistry() noexcept
+{
+    static auto* const reg = new WorkspaceRegistry;
+    return *reg;
+}
+
+inline void registerWorkspaceTrimmer(void (*fn)() noexcept)
+{
+    auto& reg = workspaceRegistry();
+    const std::lock_guard<std::mutex> g(reg.mu);
+    reg.trimmers.push_back(fn);
+}
+
+}  // namespace detail
+
+/// Drops all idle coder workspaces back to the OS (called on explicit GC).
+inline void trimAllWorkspaces() noexcept
+{
+    std::vector<void (*)() noexcept> fns;
+    {
+        auto& reg = detail::workspaceRegistry();
+        const std::lock_guard<std::mutex> g(reg.mu);
+        fns = reg.trimmers;
+    }
+    for (auto fn : fns)
+        fn();
+}
+
+template <class T>
+struct VmWorkspaceDeleter
+{
+    std::size_t mappedBytes = 0;
+    void operator()(T* p) const noexcept
+    {
+        if (p) {
+            p->~T();
+            sys::vmUnmap(p, mappedBytes);
+        }
+    }
+};
 
 template <class T>
 class Workspaces
 {
 public:
+    using Ptr = std::unique_ptr<T, VmWorkspaceDeleter<T>>;
+
     /// One that was given back, or null: the caller makes it.
-    std::unique_ptr<T> take()
+    Ptr take()
     {
         const std::lock_guard<std::mutex> g(m_);
         ++lent_;
         if (idle_.empty())
             return nullptr;
-        std::unique_ptr<T> one = std::move(idle_.back());
+        Ptr one = std::move(idle_.back());
         idle_.pop_back();
         return one;
     }
     /// After each `take`, with it or with null. While others are lent up to kMost wait for the next; at rest one does.
-    void give(std::unique_ptr<T> one)
+    void give(Ptr one)
     {
-        std::vector<std::unique_ptr<T>> gone;  // (freed after the lock)
+        std::vector<Ptr> gone;  // (unmapped after the lock)
         const std::lock_guard<std::mutex> g(m_);
         --lent_;
         if (one)
@@ -42,12 +96,29 @@ public:
             idle_.pop_back();
         }
     }
+    void trimAll() noexcept
+    {
+        std::vector<Ptr> gone;
+        {
+            const std::lock_guard<std::mutex> g(m_);
+            gone.swap(idle_);
+        }
+    }
+
+    static Ptr make() noexcept
+    {
+        const sys::VmRegion r = sys::tryVmMap(sizeof(T));
+        if (!r.base)
+            return nullptr;
+        sys::vmAdviseNoHuge(r.base, r.bytes);
+        return Ptr(::new (r.base) T(), VmWorkspaceDeleter<T>{r.bytes});
+    }
 
 private:
     static constexpr std::size_t kMost = 4;
 
     std::mutex m_;
-    std::vector<std::unique_ptr<T>> idle_;
+    std::vector<Ptr> idle_;
     std::size_t lent_ = 0;
 };
 
@@ -55,7 +126,11 @@ private:
 template <class T>
 Workspaces<T>& workspaces()
 {
-    static auto* const all = new Workspaces<T>;
+    static auto* const all = [] {
+        auto* p = new Workspaces<T>;
+        detail::registerWorkspaceTrimmer([]() noexcept { workspaces<T>().trimAll(); });
+        return p;
+    }();
     return *all;
 }
 
@@ -67,7 +142,7 @@ public:
     Workspace() : one_(workspaces<T>().take())
     {
         if (!one_)
-            one_.reset(new (std::nothrow) T);
+            one_ = Workspaces<T>::make();
     }
     ~Workspace() { workspaces<T>().give(std::move(one_)); }
     Workspace(const Workspace&) = delete;
@@ -75,11 +150,11 @@ public:
     explicit operator bool() const { return bool(one_); }
     T* operator->() const { return one_.get(); }
     T& operator*() const { return *one_; }
-    /// It is freed now, not kept for the next.
+    /// It is unmapped now, not kept for the next.
     void drop() { one_.reset(); }
 
 private:
-    std::unique_ptr<T> one_;
+    typename Workspaces<T>::Ptr one_;
 };
 
 }  // namespace pechka

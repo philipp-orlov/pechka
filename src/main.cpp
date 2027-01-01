@@ -6,6 +6,8 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #include <cctype>
@@ -17,8 +19,11 @@
 #include <string>
 #include <vector>
 
+#include "json/json.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
+#include "script/typecheck.hpp"
+#include "sys/fs.hpp"
 #include "sys/proc.hpp"
 
 namespace {
@@ -195,6 +200,95 @@ struct Job
     pechka::Runtime::Options options;
     int code = 0;
 };
+
+/// Whether any startup config / env file exists in the current directory (matches js/internal/bootstrap.js kStartFiles).
+bool hasAnyStartFile() noexcept
+{
+    static constexpr const char* kStartFiles[] = {
+        "bunfig.toml", ".env", ".env.local",
+        ".env.development", ".env.development.local",
+        ".env.production", ".env.production.local",
+        ".env.test", ".env.test.local",
+    };
+    sys::fs::Stat st;
+    for (const char* f : kStartFiles)
+        if (sys::fs::stat(f, st) == 0 && st.isFile())
+            return true;
+    return false;
+}
+
+/// Whether the nearest package.json from cwd upward defines a string "scripts"."check" entry.
+bool hasPackageCheckScript()
+{
+    std::string dir;
+    if (sys::fs::realPath(".", dir) != 0 || dir.empty())
+        return false;
+    for (;;) {
+        const std::string file = dir + (dir.back() == '/' || dir.back() == '\\' ? "package.json" : "/package.json");
+        std::string text;
+        if (sys::fs::readFile(file.c_str(), text) == 0) {
+            json::Json root;
+            std::string err;
+            if (!json::Json::parse(text, root, err) || !root.isObject())
+                return false;
+            const json::Json* scripts = root.find("scripts");
+            if (!scripts || !scripts->isObject())
+                return false;
+            const json::Json* check = scripts->find("check");
+            return check && check->isString();
+        }
+        const std::size_t slash = dir.find_last_of("/\\");
+        if (slash == std::string::npos || slash == 0)
+            break;
+#if defined(_WIN32)
+        if (slash == 2 && dir[1] == ':')
+            break;
+#endif
+        dir.resize(slash);
+    }
+    return false;
+}
+
+/// Direct C++ dispatch for `pechka check` (avoids booting pechka::Runtime and script::Context when no package script or
+/// start file applies). Returns false if the caller should fall back to the JS Runtime path.
+bool tryRunCheckDirect(Job& job, const char* argv0)
+{
+    if (job.options.command != "check" || job.options.watch || !job.options.runOptions.empty())
+        return false;
+    if (hasAnyStartFile())
+        return false;
+    bool noScript = false, help = false;
+    std::vector<std::string> own;
+    own.reserve(job.options.argv.size());
+    for (std::size_t idx = 1; idx < job.options.argv.size(); ++idx) {
+        const std::string& a = job.options.argv[idx];
+        if (a == "--no-script") {
+            noScript = true;
+            continue;
+        }
+        if (a == "-h" || a == "--help")
+            help = true;
+        own.push_back(a);
+    }
+    if (!noScript && !help && !std::getenv("PECHKA_IN_CHECK_SCRIPT") && hasPackageCheckScript())
+        return false;
+    script::TypeCheckHost host;
+    host.commandName = calledAs(argv0, "bun") || calledAs(argv0, "bunx") ? "bun" : "pechka";
+    host.version = std::string(kVersion) + " 7.1.2";
+#if defined(_WIN32)
+    host.terminal = ::_isatty(1) != 0;
+#else
+    host.terminal = ::isatty(1) != 0;
+#endif
+    const char* forceColor = std::getenv("FORCE_COLOR");
+    const char* noColor = std::getenv("NO_COLOR");
+    host.colors = forceColor ? std::strcmp(forceColor, "0") != 0 : (host.terminal && !noColor);
+    host.runtimeProgram = pechka::os::exePath();
+    host.threads = unsigned(pechka::os::usableCores());
+    host.processEnds = true;
+    job.code = script::typeCheckCommand(own, host);
+    return true;
+}
 
 void runJob(void* p)
 {
@@ -384,6 +478,40 @@ int main(int argc, char** argv)
     }
     for (; i < args.size(); ++i)
         job.options.argv.push_back(args[i]);
+
+    // Fast path for `pechka check`: run script::typeCheckCommand directly without booting pechka::Runtime.
+    if (job.options.command == "check" && !job.options.watch && job.options.runOptions.empty()) {
+        struct DirectCheck
+        {
+            Job* job;
+            const char* argv0;
+            bool ran = false;
+        } dc{&job, argv[0]};
+        const auto run = [](void* p) {
+            auto& d = *static_cast<DirectCheck*>(p);
+            try {
+                d.ran = tryRunCheckDirect(*d.job, d.argv0);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "pechka: %s\n", e.what());
+                d.job->code = 1;
+                d.ran = true;
+            }
+        };
+#if defined(_WIN32)
+        run(&dc);
+#else
+        if (!pechka::os::runOnStack(std::size_t(64) << 20, run, &dc))
+            run(&dc);
+#endif
+        if (dc.ran) {
+            const char* full = std::getenv("PECHKA_FULL_EXIT");
+            if (!full || std::strcmp(full, "1") != 0) {
+                std::fflush(nullptr);
+                pechka::os::quickExit(job.code);
+            }
+            return job.code;
+        }
+    }
 
     // JavaScript recursion is deep: the program runs on a large stack (reserved, not committed). On Windows it is the main
     // thread's own (CMakeLists.txt: /STACK).

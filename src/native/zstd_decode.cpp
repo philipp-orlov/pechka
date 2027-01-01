@@ -604,7 +604,7 @@ inline void copyMatch(Byte* out, std::size_t distance, std::size_t length, bool 
         Byte some[32];
         std::memcpy(some, from, 16);
         for (std::size_t n = distance; n < 16; n *= 2)
-            std::memcpy(some + n, some, 16);
+            std::memcpy(some + n, some, n);
         for (const std::size_t step = 16 - 16 % distance; out < end; out += step)
             std::memcpy(out, some, 16);
         return;

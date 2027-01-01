@@ -23,6 +23,7 @@
 
 #include "image_codec.hpp"
 #include "on_threads.hpp"
+#include "sys/vm.hpp"
 
 namespace pechka::image {
 
@@ -100,6 +101,17 @@ void* largeMemory(std::size_t& size, bool zeros)
                 return zeros ? std::memset(p, 0, wanted) : p;
             }
     }
+    if (kMostKept != 0 && size >= kLeastKept) {
+        const sys::VmRegion r = sys::tryVmMap(size);
+        if (!r.base)
+            throw std::bad_alloc();
+        if (size >= 2 * kHugePage)
+            sys::vmAdviseHuge(r.base, r.bytes);
+        else
+            sys::vmAdviseNoHuge(r.base, r.bytes);
+        size = r.bytes;
+        return r.base;
+    }
 #if defined(_WIN32)
     void* const p = zeros ? std::calloc(size, 1) : std::malloc(size);  // (no aligned_alloc there, and no huge pages)
 #else
@@ -107,19 +119,17 @@ void* largeMemory(std::size_t& size, bool zeros)
 #endif
     if (p == nullptr)
         throw std::bad_alloc();
-#if defined(__linux__)
-    // Of a large part whole huge pages: each of its pages is touched, and there are 500 times fewer to ask for.
-    const std::uintptr_t from = (std::uintptr_t(p) + kHugePage - 1) / kHugePage * kHugePage, to = (std::uintptr_t(p) + wanted) / kHugePage * kHugePage;
-    if (from < to)
-        ::madvise(reinterpret_cast<void*>(from), to - from, MADV_HUGEPAGE);
-#endif
     return p;
 }
 
 void GiveBack::operator()(void* p) const noexcept
 {
-    if (size < kLeastKept || size > kMostKept) {
+    if (kMostKept == 0 || size < kLeastKept) {
         std::free(p);
+        return;
+    }
+    if (size > kMostKept) {
+        sys::vmUnmap(p, size);
         return;
     }
 #if defined(MADV_FREE)
@@ -130,7 +140,7 @@ void GiveBack::operator()(void* p) const noexcept
     KeptMemory& kept = keptMemory();
     const std::lock_guard<std::mutex> lock(kept.mutex);
     while (kept.size + size > kMostKept) {
-        std::free(kept.parts.front().first);
+        sys::vmUnmap(kept.parts.front().first, kept.parts.front().second);
         kept.size -= kept.parts.front().second;
         kept.parts.erase(kept.parts.begin());
     }
@@ -151,12 +161,10 @@ void forgetKeptMemory() noexcept
     KeptMemory& kept = keptMemory();
     const std::lock_guard<std::mutex> lock(kept.mutex);
     for (const auto& [p, size] : kept.parts) {
-#if defined(__linux__)
-        // (The allocator can keep a part for itself: its pages are gone all the same.)
-        const std::uintptr_t from = (std::uintptr_t(p) + 4095) / 4096 * 4096, to = (std::uintptr_t(p) + size) / 4096 * 4096;
-        ::madvise(reinterpret_cast<void*>(from), to - from, MADV_DONTNEED);
-#endif
-        std::free(p);
+        if (kMostKept != 0 && size >= kLeastKept)
+            sys::vmUnmap(p, size);
+        else
+            std::free(p);
     }
     kept.parts.clear();
     kept.size = 0;

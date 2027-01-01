@@ -294,7 +294,7 @@ class OutgoingMessage extends Writable {
         this.strictContentLength = false;
         this.useChunkedEncodingByDefault = true;
         this.maxHeadersCount = null;
-        this._chunks = [];
+        this._chunks = null;
     }
     setHeader(name, value) {
         if (this.headersSent) {
@@ -351,6 +351,7 @@ class OutgoingMessage extends Writable {
         return flat;
     }
     _write(chunk, encoding, cb) {
+        if (this._chunks === null) this._chunks = [];
         this._chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk);
         cb();
     }
@@ -366,7 +367,7 @@ class ServerResponse extends OutgoingMessage {
         this.statusCode = 200;
         this.statusMessage = undefined;
         this.socket = null;
-        this._held = [];         // what is written before there is a socket
+        this._held = null;       // what is written before there is a socket
         this._hasBody = req.method !== 'HEAD';
         if (req.httpVersionMinor === 0) this.useChunkedEncodingByDefault = false;
     }
@@ -395,7 +396,7 @@ class ServerResponse extends OutgoingMessage {
         const headers = this._headers, code = this.statusCode;
         let date = this.sendDate, known = false, connection = false, transfer = false;
         if (code === 204 || code === 304 || code < 200) this._hasBody = false;
-        let head = `HTTP/1.1 ${code} ${this.statusMessage}\r\n`;
+        let head = code === 200 && this.statusMessage === 'OK' ? 'HTTP/1.1 200 OK\r\n' : `HTTP/1.1 ${code} ${this.statusMessage}\r\n`;
         for (let i = 0; i < headers.length; i += 3) {
             const key = headers[i], name = headers[i + 1], value = headers[i + 2];
             if (key === 'content-length') known = true;
@@ -436,13 +437,13 @@ class ServerResponse extends OutgoingMessage {
     writeEarlyHints() {}
     assignSocket(socket) {
         this.socket = socket;
-        if (this._held.length > 0) for (const [data, cb] of this._held.splice(0)) this._out(data, cb);
+        if (this._held !== null && this._held.length > 0) for (const [data, cb] of this._held.splice(0)) this._out(data, cb);
     }
     detachSocket() { this.socket = null; }
     setTimeout(ms, cb) { if (cb) this.once('timeout', cb); if (this.socket) this.socket.setTimeout(ms); return this; }
     /// To the connection; `cb` once the bytes are out. (A connection that is gone is no error of the response's.)
     _out(data, cb) {
-        if (this.socket === null) this._held.push([data, cb]);
+        if (this.socket === null) { if (this._held === null) this._held = []; this._held.push([data, cb]); }
         else this.socket.write(data, cb && (() => cb()));
     }
     write(chunk, encoding, cb) {
@@ -781,7 +782,7 @@ class ClientRequest extends OutgoingMessage {
         if (this.headersSent) return;
         this.headersSent = true;
         this.finished = true;
-        const body = this._chunks.length ? this._body() : null;
+        const body = this._chunks !== null && this._chunks.length ? this._body() : null;
         if (!this.aborted && this._upgrades()) return this._upgrade.send(this, body, IncomingMessage);
         const { outgoingHeaders, hostHeader } = require('internal/http_fetch');
         const outgoing = outgoingHeaders(this._flatHeaders(), hostHeader(this.host, this.port, this._tls ? 443 : 80), null,
@@ -899,10 +900,14 @@ function validateHeaderValue(name, value) {
         e.code = 'ERR_HTTP_INVALID_HEADER_VALUE';
         throw e;
     }
-    if (kInvalidValue.test(value)) {
-        const e = new TypeError(`Invalid character in header content ["${name}"]`);
-        e.code = 'ERR_INVALID_CHAR';
-        throw e;
+    const s = typeof value === 'string' ? value : String(value);
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if ((c <= 0x1f && c !== 9) || c === 0x7f || c > 0xff) {
+            const e = new TypeError(`Invalid character in header content ["${name}"]`);
+            e.code = 'ERR_INVALID_CHAR';
+            throw e;
+        }
     }
 }
 

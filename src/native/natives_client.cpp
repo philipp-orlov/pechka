@@ -132,6 +132,7 @@ struct ClientThread
         if (!c) {
             http::ClientOptions options;
             options.verifyPeer = !unchecked;
+            options.http2 = true;
             c = std::make_unique<http::Client>(loop, options);
         }
         return c.get();
@@ -238,6 +239,7 @@ struct ClientState
         if (!c) {
             http::ClientOptions options;
             options.verifyPeer = !unchecked;
+            options.http2 = true;
             c = std::make_unique<http::Client>(loop, options);
         }
         return c.get();
@@ -451,10 +453,11 @@ struct Download
         const std::string part = file + ".tmp";
         if (FILE* f = std::fopen(part.c_str(), "wb")) {
             const bool whole = std::fwrite(manifest->text.data(), 1, manifest->text.size(), f) == manifest->text.size();
-            // The file takes the place of the text in memory.
-            if (std::fclose(f) == 0 && whole && sys::fs::rename(part.c_str(), file.c_str()) == 0 && manifest->text.size() >= 32768)
-                if (auto mapped = openManifest(file))
-                    manifest = std::move(mapped);
+            // The file takes the place of the text in memory (release raw text before mapping so both aren't resident).
+            if (std::fclose(f) == 0 && whole && sys::fs::rename(part.c_str(), file.c_str()) == 0 && manifest->text.size() >= 32768) {
+                manifest.reset();
+                manifest = openManifest(file);
+            }
         }
     }
 };

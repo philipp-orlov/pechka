@@ -203,7 +203,7 @@ bool zstdUsual(std::string_view data, int level, std::string& out, unsigned thre
         for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < count;) {
             const std::size_t from = size * i / count, end = size * (i + 1) / count, window = std::min(from, kBefore);
             try {
-                pieces[i].reserve((end - from) / 2 + 64);
+                pieces[i].reserve(std::min<std::size_t>((end - from) / 2 + 64, 65536));
                 if (i == 0)
                     zstdHead(size, pieces[i]);
                 if (!zstdPart(data.substr(from, end - from), data.substr(from - window, window), i + 1 == count, level, pieces[i]))
@@ -363,25 +363,25 @@ void takeIn(ToValue& to, Unbrotlied& r)
     if (r.size < kOwnBytes) {
         std::uint8_t* const at = roomIn(to, r.size);
         if (r.size)
-            std::memcpy(at, r.bytes.get(), r.size);
+            std::memcpy(at, r.get(), r.size);
         return;
     }
-    const Value buffer = to.ctx.newArrayBuffer(r.bytes.get(), r.size, [](void* p, void*) { std::free(p); });
-    (void)r.bytes.release();
-    to.made = to.ctx.newUint8Array(buffer, 0, r.size);
+    const std::size_t size = r.size;
+    to.made = wrapPooledBytes(to.ctx, r.release(), size);
 }
 std::uint8_t* roomIn(RawBytes& to, std::size_t size)
 {
-    to.data.reset(static_cast<char*>(std::malloc(size + !size)));
-    if (!to.data)
+    to.reset();
+    if (!to.resize(size))
         throw std::bad_alloc();
     to.size = size;
-    return reinterpret_cast<std::uint8_t*>(to.data.get());
+    return reinterpret_cast<std::uint8_t*>(to.get());
 }
 void takeIn(RawBytes& to, Unbrotlied& r)
 {
+    to.reset();
     to.size = r.size;
-    to.data.reset(reinterpret_cast<char*>(r.bytes.release()));
+    to.block = r.release();
 }
 
 /// The data of a gzip file that has one member, of a zstd frame that says its size, of a brotli stream, or of a small zlib or raw
@@ -414,7 +414,62 @@ bool inflateAtOnce(zip::Format format, std::string_view data, const zip::Options
         const bool few = size <= kRoom / 8;
         std::uint8_t* const at = few ? room.get() : roomIn(to, size);
         const Inflated r = inflateWhole(p + head, packed, at, few ? kRoom : size);
-        if (!r.good || r.used != packed || r.made != size || zip::crc32({reinterpret_cast<const char*>(at), size}) != tail[0])
+        if (!r.good || r.used != packed || r.made != size)
+            return false;
+        std::uint32_t crc = 0;
+        if (size >= (std::size_t(2) << 20)) {
+            const auto gf2Mul = [](const std::uint32_t mat[32], std::uint32_t vec) noexcept {
+                std::uint32_t sum = 0;
+                for (int i = 0; vec; ++i, vec >>= 1)
+                    if (vec & 1)
+                        sum ^= mat[i];
+                return sum;
+            };
+            const auto gf2Square = [&](std::uint32_t out[32], const std::uint32_t mat[32]) noexcept {
+                for (int n = 0; n < 32; ++n)
+                    out[n] = gf2Mul(mat, mat[n]);
+            };
+            const auto crcCombine = [&](std::uint32_t crc1, std::uint32_t crc2, std::size_t len2) noexcept {
+                if (!len2)
+                    return crc1;
+                std::uint32_t odd[32], even[32];
+                odd[0] = 0xEDB88320u;
+                for (int n = 1; n < 32; ++n)
+                    odd[n] = 1u << (n - 1);
+                gf2Square(even, odd);
+                gf2Square(odd, even);
+                do {
+                    gf2Square(even, odd);
+                    if (len2 & 1)
+                        crc1 = gf2Mul(even, crc1);
+                    if ((len2 >>= 1) == 0)
+                        break;
+                    gf2Square(odd, even);
+                    if (len2 & 1)
+                        crc1 = gf2Mul(odd, crc1);
+                    len2 >>= 1;
+                } while (len2);
+                return crc1 ^ crc2;
+            };
+            const std::size_t parts = std::min<std::size_t>(std::max<std::size_t>(1, os::usableCores()), std::min<std::size_t>(8, size >> 20));
+            std::uint32_t partCrc[8] = {};
+            std::size_t partLen[8] = {};
+            std::atomic<std::size_t> next{0};
+            const auto work = [&]() noexcept {
+                for (std::size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < parts;) {
+                    const std::size_t from = size * i / parts, end = size * (i + 1) / parts;
+                    partLen[i] = end - from;
+                    partCrc[i] = zip::crc32({reinterpret_cast<const char*>(at + from), partLen[i]});
+                }
+            };
+            onThreads(parts, work);
+            crc = partCrc[0];
+            for (std::size_t i = 1; i < parts; ++i)
+                crc = crcCombine(crc, partCrc[i], partLen[i]);
+        } else {
+            crc = zip::crc32({reinterpret_cast<const char*>(at), size});
+        }
+        if (crc != tail[0])
             return false;
         return !few || made(size);
     }
@@ -1218,11 +1273,11 @@ void installZipNatives(Runtime& rt, Value& native)
     Value n = ctx.object();
     native.set("zip", n);
 
-    def(ctx, n, "deflate", [&ctx](CallInfo& ci) -> Value {
+    def(ctx, n, "deflate", [&ctx, &rt](CallInfo& ci) -> Value {
         std::string scratch, out;
         const std::string_view data = viewOf(ci.arg(1), scratch);
         zip::Options o = optionsOf(ci, 2);
-        o.threads = data.size() < 65536 ? 1 : unsigned(os::usableCores());  // (the system is asked for the cores: 0.1 us)
+        o.threads = (rt.isWorker() || data.size() < 65536) ? 1u : unsigned(os::usableCores());  // (the system is asked for the cores: 0.1 us)
         paramsOf(ci.arg(6), o);
         if (deflateAtOnce(zip::Format(ci.arg(0).toInt()), data, out, o) != zip::Status::Ok)
             ci.fail(script::ErrorCode::Exception, "deflate failed");
@@ -1251,7 +1306,7 @@ void installZipNatives(Runtime& rt, Value& native)
         job->format = zip::Format(ci.arg(0).toInt());
         job->data = viewOf(ci.arg(1), scratch);
         job->o = optionsOf(ci, 2);
-        job->o.threads = job->data.size() < 65536 ? 1 : unsigned(os::usableCores());
+        job->o.threads = (rt.isWorker() || job->data.size() < 65536) ? 1u : unsigned(os::usableCores());
         paramsOf(ci.arg(6), job->o);
         rt.runBlocking([job] { job->attempt([&] { job->status = deflateAtOnce(job->format, job->data, job->out, job->o); }); },
                        [&ctx, job, prototype = ci.arg(7), done = ci.arg(8)] {
@@ -1277,7 +1332,7 @@ void installZipNatives(Runtime& rt, Value& native)
         }, [&ctx, job, prototype = ci.arg(4), done = ci.arg(5)] {
             if (job->status != zip::Status::Ok) {
                 done.call({ctx.array({Value(job->status == zip::Status::TooLarge ? -2 : -1), ctx.str(job->message)})});
-            } else if (job->whole.data) {
+            } else if (job->whole) {
                 Value made = ownBytes(ctx, std::move(job->whole));
                 made.setPrototype(prototype);
                 done.call({made});

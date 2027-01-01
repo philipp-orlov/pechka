@@ -88,6 +88,7 @@ function oneShot(format, compress, data, options) {
     }
     let bytes;
     if (typeof data === 'string') bytes = Buffer.from(data);
+    else if (data instanceof Uint8Array) bytes = data;
     else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
     else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     else return undefined;
@@ -101,8 +102,8 @@ function oneShot(format, compress, data, options) {
 }
 /// Bun.zstdCompressSync and zstdDecompressSync: a Buffer; Bun's error on bad data.
 function zstd(compress, data, options) {
-    const bytes = typeof data === 'string' ? Buffer.from(data) : data instanceof ArrayBuffer ? new Uint8Array(data)
-        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const bytes = typeof data === 'string' ? Buffer.from(data) : data instanceof Uint8Array ? data
+        : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     if (compress) {
         const level = options && options.level !== undefined ? options.level : -1;
         if (level !== -1 && !(level >= 1 && level <= 22)) throw new RangeError('Compression level must be between 1 and 22');

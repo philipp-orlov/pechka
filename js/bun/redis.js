@@ -69,6 +69,7 @@ class RedisClient {
         // array (nnet.respRead), so it is changed in place, never replaced.
         this._queue = [1];
         this._out = [];            // this turn's commands, [name, count, arguments, ...], encoded and sent together
+        this._staged = false;      // whether chunks of this turn were already staged in C++
         this._flushQueued = false;
         this._sinceIdle = 0;       // commands since one came when none waited for a reply
         this._flushFn = () => { this._flushQueued = false; this._flush(); };
@@ -148,6 +149,7 @@ class RedisClient {
                 if (this._state !== 3) this._state = 0;
                 this._connecting = null;
                 this._out = [];
+                this._staged = false;
                 const waiting = this._queue.slice(this._queue[0]);
                 this._queue.length = 1;
                 this._queue[0] = 1;
@@ -264,6 +266,11 @@ class RedisClient {
         // one before it did alone, is one of a row of single commands: it goes at once (no job is queued for it).
         if (!idle) {
             this._sinceIdle++;
+            if (this._out.length >= 3072 && this._plain && this._sock !== null && this._sock._id !== null && !this._sock.destroyed) {
+                nnet.respStage(this._sock._id, this._out);
+                this._out.length = 0;
+                this._staged = true;
+            }
         } else {
             const alone = this._sinceIdle === 1;
             this._sinceIdle = 1;
@@ -286,16 +293,18 @@ class RedisClient {
         if (this._state === 0) this.connect().catch(() => {});  // its failure rejects the waiting commands
     }
     _flush() {
-        if (this._sock === null || this._out.length === 0) return;
+        if (this._sock === null || (this._out.length === 0 && !this._staged)) return;
         const out = this._out;
         const sock = this._sock;
         // A plain socket: encoded into the write in C++ (no byte array is made), and the list is used again.
         if (this._plain && sock._id !== null && !sock.destroyed) {
+            this._staged = false;
             nnet.respWrite(sock._id, out, sock._directDone);
             out.length = 0;
             return;
         }
         this._out = [];
+        this._staged = false;
         const bytes = proto.respEncode(out);
         sock.write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
     }

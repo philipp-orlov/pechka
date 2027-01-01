@@ -286,12 +286,12 @@ Value toValue(script::Context& ctx, Out& o)
     switch (o.kind) {
         case Out::None: return Value::undefined();
         case Out::Number: return Value(o.number);
-        case Out::Text: return utf8String(ctx, o.raw.data ? std::string_view(o.raw.data.get(), o.raw.size) : std::string_view(o.text));
+        case Out::Text: return utf8String(ctx, o.raw ? std::string_view(o.raw.get(), o.raw.size) : std::string_view(o.text));
         case Out::MaybeText: return o.text.empty() ? Value::undefined() : utf8String(ctx, o.text);
         case Out::Part:
             o.kind = Out::Bytes;
             return ctx.array({Value(std::int32_t(o.number)), toValue(ctx, o)});
-        case Out::Bytes: return o.raw.data ? ownBytes(ctx, std::move(o.raw)) : ownBytes(ctx, std::move(o.text));
+        case Out::Bytes: return o.raw ? ownBytes(ctx, std::move(o.raw)) : ownBytes(ctx, std::move(o.text));
         case Out::Names:
         case Out::TypedNames: {
             std::vector<Value> names;
@@ -531,14 +531,12 @@ int readFile(const std::string& path, std::string& out, RawBytes& raw)
         out.resize(have);
         return err;
     }
-    for (std::size_t room = size + 1; more; room += room / 2) {
-        char* const p = static_cast<char*>(std::realloc(raw.data.get(), room));
-        if (!p) {
+    for (std::size_t room = size; more; room += room / 2) {
+        if (!raw.resize(room, have)) {
             err = ENOMEM;
             break;
         }
-        raw.data.release();
-        raw.data.reset(p);
+        char* const p = raw.get();
         if (have == sizeof few)
             std::memcpy(p, few, have);
 #if defined(__linux__)
@@ -558,10 +556,24 @@ int readFile(const std::string& path, std::string& out, RawBytes& raw)
                 p[i] = 0;
 #endif
         more = fill(p, room);
-        // (The file is shorter than its size said.)
-        if (char* const less = !more && have < room - room / 4 ? static_cast<char*>(std::realloc(p, have)) : nullptr) {
-            raw.data.release();
-            raw.data.reset(less);
+        if (more) {
+            // Exact-size probe on the stack so a 20 MiB file doesn't request 20 MiB + 1 bytes.
+            char extra;
+            ssize_t n;
+            do
+                n = ::read(fd, &extra, 1);
+            while (n < 0 && errno == EINTR);
+            if (n == 0) {
+                more = false;
+            } else if (n < 0) {
+                err = errno;
+                more = false;
+            } else if (raw.resize(room + room / 2, have)) {
+                raw.get()[have++] = extra;
+            } else {
+                err = ENOMEM;
+                more = false;
+            }
         }
     }
     ::close(fd);

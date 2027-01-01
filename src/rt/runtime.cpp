@@ -68,7 +68,7 @@ script::Context::Options contextOptions(bool worker)
     // (It grows where collections are dear.)
     o.gcThreshold = std::size_t(worker ? 1 : 4) << 20;
     // A program that prints a line needs a little more than one.
-    o.smallSegments = 2;
+    o.smallSegments = 4;
     return o;
 }
 

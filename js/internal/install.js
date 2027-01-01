@@ -109,7 +109,10 @@ class Registry {
     }
     /// Lets go of the packuments and, now, of their text.
     forget() {
-        for (const p of this.packuments.values()) Promise.resolve(p).then((m) => m.close(), () => {});
+        for (const p of this.packuments.values()) {
+            if (p && typeof p.close === 'function') p.close();
+            else Promise.resolve(p).then((m) => m && m.close(), () => {});
+        }
         this.packuments.clear();
     }
     /// `url` fetched by a native, with no part of it on this thread (native.client.download): [status, result], or null

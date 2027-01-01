@@ -176,7 +176,7 @@ void respEncodeList(std::string& out, const Value& list)
     Walk items(list);
     const std::uint32_t n = items.size();
     thread_local std::string scratch, body;
-    out.reserve(out.size() + 12 * n);
+    out.reserve(out.size() + 7 * n);
     for (std::uint32_t i = 0; i + 1 < n;) {
         body.clear();
         std::size_t count = 0;

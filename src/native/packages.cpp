@@ -178,6 +178,7 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
     auto made = std::make_unique<SlimManifest>();
     std::string_view name, tags;
     std::string& lines = made->text;
+    std::vector<std::pair<std::size_t, std::size_t>> spans;
     lines.reserve(json.size() / 8 + 256);
     JsonWalk w(json);
     w.object([&](std::string_view key) {
@@ -211,6 +212,7 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
                         if (field == kFields[i])
                             fields[i] = v;
                 });
+                const std::size_t from = lines.size();
                 lines.append(version).append("\t{\"dist\":{");
                 if (!tarball.empty())
                     appendCompact(lines.append("\"tarball\":"), tarball);
@@ -221,6 +223,7 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
                     if (!fields[i].empty())
                         appendCompact(lines.append(",\"").append(kFields[i]).append("\":"), fields[i]);
                 lines.append(script ? ",\"hasInstallScript\":true}\n" : "}\n");
+                spans.emplace_back(from, lines.size() - from);
             });
         } else {
             w.value();
@@ -229,7 +232,7 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
     if (!w.ok || w.peek())
         return nullptr;
     std::string out;
-    out.reserve(tags.size() + 256);
+    out.reserve(tags.size() + 256 + lines.size());
     out += '{';
     if (!name.empty())
         appendCompact(out.append("\"name\":"), name);
@@ -237,8 +240,11 @@ std::unique_ptr<SlimManifest> slimManifest(std::string_view json, std::string_vi
         appendCompact(out.append(name.empty() ? "\"dist-tags\":" : ",\"dist-tags\":"), tags);
     out.append(out.size() == 1 && !more.empty() ? more.substr(1) : more).append("}\n");
     made->body = out.size();
-    lines.insert(0, out);
-    lines.shrink_to_fit();  // (it stays until all are resolved)
+    // Emit versions newest-first so `manifestLine` hits recent / `latest` versions on page 0 of the mmap.
+    for (auto it = spans.rbegin(); it != spans.rend(); ++it)
+        out.append(lines, it->first, it->second);
+    made->text = std::move(out);
+    made->text.shrink_to_fit();  // (it stays until all are resolved)
     return made;
 }
 

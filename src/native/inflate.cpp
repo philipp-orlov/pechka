@@ -287,7 +287,7 @@ inline void copyMatch(std::uint8_t* out, std::size_t distance, std::size_t lengt
     std::uint8_t some[32];
     std::memcpy(some, from, 16);
     for (std::size_t n = distance; n < 16; n *= 2)
-        std::memcpy(some + n, some, 16);
+        std::memcpy(some + n, some, n);
     for (const std::size_t step = 16 - 16 % distance; out < end; out += step)
         std::memcpy(out, some, 16);
 }
@@ -306,7 +306,7 @@ struct Run
             distance = far = back;
             made = 0;
         } else if (far < kFarEnough) {
-            far = distance + made / distance * distance;
+            far = made < distance ? distance : made < distance * 2 ? distance * 2 : distance + made / distance * distance;
         }
         copyMatch(out, far, length);
         made += length;
@@ -356,7 +356,7 @@ struct State
         const std::uint64_t distance = (e >> 48) + right(held & ~left(~std::uint64_t(0), e), e >> 8), length = pending + (e >> 32 & 511);
         std::memcpy(out, reinterpret_cast<const char*>(&e) + 2, 2);
         std::uint8_t* const to = out + (e >> 6 & 3);
-        if (length > kCopy || distance < 16 || distance > std::size_t(to - the.begin)) [[unlikely]] {
+        if (length > kCopy || distance < 16 || distance > std::size_t(to - the.begin)) {
             if (isRare(e) || (length && distance > std::size_t(to - the.begin)))
                 return false;
             if (length)

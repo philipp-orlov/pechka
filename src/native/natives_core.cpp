@@ -47,6 +47,7 @@
 #include "pechka/native/bundle_graph.hpp"
 #include "json/json.hpp"
 #include "json/writer.hpp"
+#include "mem/size_class_pool.hpp"
 #include "pechka/native/packages.hpp"
 #include "pechka/rt/os.hpp"
 #include "pechka/rt/runtime.hpp"
@@ -60,6 +61,7 @@
 #include "modules_ahead.hpp"
 #include "on_threads.hpp"
 #include "text_codec.hpp"
+#include "workspaces.hpp"
 
 #if defined(_WIN32)
 #define environ _environ
@@ -328,8 +330,30 @@ void installCoreNatives(Runtime& rt, Value& native)
         rt.exit(ci.arg(0).toInt());
         return Value::undefined();  // a worker's: the program stops at the next interrupt check
     }, 1);
+    def(ctx, native, "hasStartFiles", [](CallInfo&) -> Value {
+        static constexpr const char* kStartFiles[] = {
+            "bunfig.toml", ".env", ".env.local",
+            ".env.development", ".env.development.local",
+            ".env.production", ".env.production.local",
+            ".env.test", ".env.test.local",
+        };
+        sys::fs::Stat st;
+        for (const char* f : kStartFiles)
+            if (sys::fs::stat(f, st) == 0 && st.isFile())
+                return Value(true);
+        return Value(false);
+    });
     def(ctx, native, "gc", [&ctx](CallInfo&) -> Value {
+        // Scrub stale C++ stack temporaries below SP before GC so dead large ArrayBuffers aren't pinned conservatively.
+        static void (*const scrub)() noexcept = []() noexcept {
+            volatile std::uint64_t zero[128] = {};
+            (void)zero;
+        };
+        scrub();
         ctx.collectGarbage();
+        trimAllWorkspaces();
+        mem::SizeClassPool::global().releaseIdleLarge();
+        mem::SizeClassPool::global().trim(true);
         json::Json::trimCache();
         sys::trimHeap();  // what the cells held outside the engine's heap goes back to the system too
         return Value::undefined();

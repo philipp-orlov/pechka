@@ -18,6 +18,8 @@
 #include <string_view>
 #include <utility>
 
+#include "sys/vm.hpp"
+
 namespace pechka::lz {
 
 using Byte = std::uint8_t;
@@ -109,7 +111,7 @@ template <U32 Window> class Matches
 {
 public:
     /// Whether there was memory for the tables.
-    bool good() const noexcept { return tables_ != nullptr; }
+    bool good() const noexcept { return tables_.get() != nullptr; }
     /// The next part: `size` bytes, after `window` bytes that are before them in memory. There can be read `kFront` bytes before these
     /// and `kBack` after the part when it is `padded`. `last`: what is after it cannot be read.
     /// The place of its first byte.
@@ -148,13 +150,27 @@ private:
 
     static constexpr U32 kSequence = 30;  // in quarters of a bit, about: a sequence with a distance of 1
     static constexpr unsigned kTableBits = Window > 32768 ? 16 : 15;  // the most of their sizes
+    static constexpr std::size_t kTableBytes = (std::size_t(2) << kTableBits) * sizeof(U32);
     // The tables: the last place with a hash. The places go on from one part to the next, so that what is there of another one is too
-    // far away; from time to time the tables are cleared.
-    struct Free
+    // far away; from time to time the tables are cleared. Backed by sys::vmMap (zero-filled lazily by the OS, no malloc retention).
+    struct TableMap
     {
-        void operator()(U32* p) const noexcept { std::free(p); }
-    };
-    std::unique_ptr<U32[], Free> tables_{static_cast<U32*>(std::calloc(std::size_t(2) << kTableBits, sizeof(U32)))};  // (its pages are made at their first use)
+        sys::VmRegion region = sys::tryVmMap(kTableBytes);
+        TableMap() noexcept
+        {
+            if (region.base)
+                sys::vmAdviseNoHuge(region.base, region.bytes);
+        }
+        ~TableMap() noexcept
+        {
+            if (region.base)
+                sys::vmUnmap(region.base, region.bytes);
+        }
+        TableMap(const TableMap&) = delete;
+        TableMap& operator=(const TableMap&) = delete;
+        U32* get() const noexcept { return static_cast<U32*>(region.base); }
+        U32& operator[](std::size_t i) const noexcept { return get()[i]; }
+    } tables_;
     U32 next_ = 0;         ///< the first place for the next part
     U32 begin_ = 0;        ///< the first place that a match can be compared from
     U32 beginSecond_ = 0;  ///< the same for the second table

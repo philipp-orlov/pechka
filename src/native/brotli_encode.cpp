@@ -2010,7 +2010,7 @@ bool brotlied(const std::uint8_t* data, std::size_t size, int quality, std::stri
         if (!kept)
             return false;
         Encoder(data, U32(size), quality, *kept, out).all();
-        if (size > 256 * 1024 && !kept->inParts)
+        if (size > 256 * 1024)
             kept.drop();
         return true;
     } catch (const std::bad_alloc&) {

@@ -137,6 +137,7 @@ struct Head
 struct Write
 {
     std::string bytes;
+    std::size_t offset = 0;
     Value done;
     bool shutdown = false;  ///< not bytes: the end of the writing side
     bool quiet = false;     ///< 'done' is called only when the write failed
@@ -157,6 +158,7 @@ struct Sock
     bool respHeld = false;  ///< the JavaScript holds bytes of a reply not complete: it reads what comes
     bool framed = false;    ///< Bun.sql: onData(buffer, size) reads whole messages, in place, and gives the bytes it used
     std::string rest;       ///< the start of a message that is not complete
+    std::string staged;     ///< Bun.redis: RESP bytes staged before the end-of-turn flush
     bool reading = false, paused = false, readPending = false;
     bool refHeld = false;
     std::deque<Write> writes;
@@ -518,29 +520,31 @@ struct NetState
                 rt.callback(done, {Value(err)});
             writeNext(id);
         };
-        const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data());
+        const auto* data = reinterpret_cast<const unsigned char*>(w.bytes.data() + w.offset);
+        const std::size_t remaining = w.bytes.size() - w.offset;
 #if defined(_WIN32)
         // As epoll's loop and libuv's try-write: what the socket takes now completes now, not at an IOCP completion
         // after the reads that came in meanwhile. (A limit on the depth: each completion starts the next write.)
         static thread_local int depth = 0;
         if (!s.tls && depth < 16) {
-            const std::size_t sent = s.conn->tryWrite(data, w.bytes.size(), nullptr, 0);
-            if (sent == w.bytes.size()) {
+            const std::size_t sent = s.conn->tryWrite(data, remaining, nullptr, 0);
+            if (sent == remaining) {
                 ++depth;
                 onWritten(net::IoResult{sent, true, 0});
                 --depth;
                 return;
             }
             if (sent) {
-                w.bytes.erase(0, sent);
-                data = reinterpret_cast<const unsigned char*>(w.bytes.data());
+                w.offset += sent;
+                data = reinterpret_cast<const unsigned char*>(w.bytes.data() + w.offset);
             }
         }
 #endif
+        const std::size_t left = w.bytes.size() - w.offset;
         if (s.tls)
-            s.tls->asyncWrite(data, w.bytes.size(), std::move(onWritten));
+            s.tls->asyncWrite(data, left, std::move(onWritten));
         else
-            s.conn->asyncWrite(data, w.bytes.size(), std::move(onWritten));
+            s.conn->asyncWrite(data, left, std::move(onWritten));
     }
 
     /// How many of the bytes the socket takes now; 0 while others wait, and with TLS.
@@ -554,15 +558,25 @@ struct NetState
     /// Writes `out`: what the socket takes now, with no copy, and the rest when it can. `done(error)` only when that failed.
     void writeOut(double id, Sock& s, const Value& done)
     {
-        const std::size_t sent = sendNow(s, out);
-        if (sent < out.size()) {
+        writeBuf(id, s, out, done);
+        trimOut();
+    }
+    void writeBuf(double id, Sock& s, std::string& buf, const Value& done)
+    {
+        const std::size_t sent = sendNow(s, buf);
+        if (sent < buf.size()) {
             Write w;
-            w.bytes.assign(out, sent);
+            if (buf.capacity() >= 65536) {
+                w.bytes = std::move(buf);
+                w.offset = sent;
+                buf.clear();
+            } else {
+                w.bytes.assign(buf, sent);
+            }
             w.done = rt.kept(done);
             w.quiet = true;
             s.writes.push_back(std::move(w));
         }
-        trimOut();
         writeNext(id);
     }
     /// One large write does not keep its memory in `out`.
@@ -892,14 +906,31 @@ void installNetNatives(Runtime& rt, Value& native)
             it->second->respHeld = ci.arg(1).toBool();
         return Value::undefined();
     }, 2);
+    def(ctx, n, "respStage", [st](CallInfo& ci) -> Value {
+        const double id = ci.arg(0).toDouble();
+        const auto it = st->sockets.find(id);
+        if (it == st->sockets.end())
+            return Value(false);
+        respEncodeTo(it->second->staged, ci.arg(1));
+        return Value(true);
+    }, 2);
     def(ctx, n, "respWrite", [st](CallInfo& ci) -> Value {
         const double id = ci.arg(0).toDouble();
         const auto it = st->sockets.find(id);
         if (it == st->sockets.end())
             return Value(false);
+        Sock& s = *it->second;
+        if (!s.staged.empty()) {
+            respEncodeTo(s.staged, ci.arg(1));
+            st->writeBuf(id, s, s.staged, ci.arg(2));
+            s.staged.clear();
+            if (s.staged.capacity() > 262144)
+                s.staged = std::string();
+            return Value(true);
+        }
         st->out.clear();
         respEncodeTo(st->out, ci.arg(1));
-        st->writeOut(id, *it->second, ci.arg(2));
+        st->writeOut(id, s, ci.arg(2));
         return Value(true);
     }, 3);
     def(ctx, n, "shutdown", [st](CallInfo& ci) -> Value {

@@ -136,7 +136,6 @@ internalRequire('internal/polyfills');
 // (Loaded by what runs modules: `pechka check`, `pm` and an install with nothing to do need none of it.)
 const loader = () => internalRequire('internal/loader');
 
-const kStartFiles = ['bunfig.toml', '.env', '.env.local', ...['development', 'production', 'test'].flatMap((m) => ['.env.' + m, `.env.${m}.local`])];
 const kNoOptions = { preload: [], filters: [] };
 /// `run()` when the modules of `list` have run (--preload).
 function after(list, run) {
@@ -162,7 +161,7 @@ return {
             internalRequire('internal/check').watchReads(reporter);
         }
         // (Most programs start with no option and none of these files.)
-        const options = native.runOptions.length !== 0 || kStartFiles.some((f) => native.fs.kind(f) === 1) ? internalRequire('internal/options').start() : kNoOptions;
+        const options = native.runOptions.length !== 0 || native.hasStartFiles() ? internalRequire('internal/options').start() : kNoOptions;
         if (native.standalone !== undefined) {
             loader().runStandalone(native.standalone);
             return;

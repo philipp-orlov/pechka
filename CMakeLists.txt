@@ -113,7 +113,7 @@ if(NOT TARGET script::script)
     set(SCRIPT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(SCRIPT_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
     # pechka runs JavaScript and TypeScript only.
-    foreach(lang CSHARP PYTHON C CPP)
+    foreach(lang CSHARP PYTHON C CPP LUA)
         set(SCRIPT_LANG_${lang} OFF CACHE BOOL "" FORCE)
     endforeach()
     add_subdirectory("${PECHKA_SCRIPT_DIR}" libscript)
@@ -237,7 +237,7 @@ add_library(pechka_rt STATIC
     ${PECHKA_IMAGES_CPP})
 target_include_directories(pechka_rt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(pechka_rt SYSTEM PRIVATE ${LIBDEFLATE_INCLUDE_DIR})
-target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::js)
+target_link_libraries(pechka_rt PUBLIC script::script http ${PECHKA_CRYPTO_LIBRARY} core::mem core::zip core::tar core::json core::pass core::hash core::net core::sched core::sys core::base Threads::Threads sql wasm::js)
 if(WIN32)
     # The lean windows.h (no winsock.h of its own to clash with winsock2.h), and no min and max macros.
     target_compile_definitions(pechka_rt PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
