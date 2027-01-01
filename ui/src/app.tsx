@@ -67,12 +67,12 @@ function Hero() {
           bundler in one 36 MB file. Bun is 143 MB.
         </p>
         <p>
-          On Linux with five cores, its Bun.serve answers <a href="#numbers">1,045,000 requests a second</a> from a static route. Bun’s
-          own answers 191,000 on its one thread.
+          On Linux with five cores, its Bun.serve answers <a href="#numbers">1,040,000 requests a second</a> from a static route. Bun’s
+          own answers 219,000 on its one thread.
         </p>
         <p>
-          Under load, a node:http server needs 25 MB, and 64 MB in Bun. Memory stays level: a Bun.serve process went from 23.7 to
-          24.7 MB in 271.2 million requests.
+          Under load, a node:http server needs 23 MB, and 64 MB in Bun. Memory stays level: a Bun.serve process went from 22.9 to
+          23.7 MB in 272.7 million requests.
         </p>
         <div className="actions">
           <a className="button" href="#build-it">Build pechka</a>
@@ -239,8 +239,9 @@ function Behind() {
       <div>
         <h2>Where Bun is faster</h2>
         <p>
-          On long calculations in pure JavaScript, pechka is ahead of JavaScriptCore, the engine in Bun: it takes 0.79 of
-          the time on JetStream 3, and 0.87 of the time on 98 programs of npm packages. But 19 of those 98 take longer in pechka.
+          On long calculations in pure JavaScript, pechka is ahead of JavaScriptCore, the engine in Bun: it takes 0.77 of
+          the time on JetStream 3, and 0.87 of the time on 98 programs of npm packages. But 24 of those 98 take longer in pechka.
+          Also, pechka cannot read a file over 64 MiB whole; Bun.file().stream() reads it.
         </p>
         <p>
           Bun is also faster in many short calls into the engine, such as a regular expression on a short string. On x86-64, pechka does
@@ -284,8 +285,8 @@ function Engine() {
           nothing holds, and large buffers go back to the system.
         </p>
         <p>
-          In a run of 271.2 million requests at 904,000 requests/s, the memory of the process went from 23.7 to 24.7 MB, and it stayed
-          there in the last 50 of the 300 seconds (Linux arm64). In a mixed run of 3.6 million requests with WebSockets and workers, the heap stayed at 1.8 MB.
+          In a run of 272.7 million requests at 909,000 requests/s, the memory of the process went from 22.9 to 23.7 MB, and it did not
+          rise above that in the 300 seconds (Linux arm64). In a mixed run of 3.6 million requests with WebSockets and workers, the heap stayed at 1.8 MB.
         </p>
       </div>
       <dl>
