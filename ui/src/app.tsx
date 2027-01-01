@@ -64,15 +64,15 @@ function Hero() {
         <h1>The small stove that runs your Bun projects</h1>
         <p className="lead">
           Pechka is a drop-in replacement for Bun: the runtime, the package manager, the test runner, the type checker and the
-          bundler in one 39 MB file. Bun is 143 MB.
+          bundler in one 36 MB file. Bun is 143 MB.
         </p>
         <p>
-          On Linux with five cores, its Bun.serve answers <a href="#numbers">1,048,000 requests a second</a> from a static route. Bun’s
-          own answers 185,000 on its one thread.
+          On Linux with five cores, its Bun.serve answers <a href="#numbers">1,045,000 requests a second</a> from a static route. Bun’s
+          own answers 191,000 on its one thread.
         </p>
         <p>
-          Under load, a node:http server needs 30 MB, and 64 MB in Bun. Memory stays level: a Bun.serve process went from 24.3 to
-          24.7 MB in 271.5 million requests.
+          Under load, a node:http server needs 25 MB, and 64 MB in Bun. Memory stays level: a Bun.serve process went from 23.7 to
+          24.7 MB in 271.2 million requests.
         </p>
         <div className="actions">
           <a className="button" href="#build-it">Build pechka</a>
@@ -211,8 +211,8 @@ function Numbers() {
     <section id="numbers" className="wide">
       <h2>Measured against Bun 1.5</h2>
       <p className="lead">
-        One machine (Linux arm64, five fast cores of 20), December 29, 2026, Bun 1.5.0. The figures of tsc 7.1.2 are of
-        December 23. Each script is in the repository, so you can run it on your machine.
+        One machine (Linux arm64, five fast cores of 20), December 31, 2026, Bun 1.5.0 and tsc
+        7.1.2. Each script is in the repository, so you can run it on your machine.
       </p>
       <Tabs label="Benchmarks" value={id} tabs={benches.map(b => ({ value: b.id, label: b.label }))} onChange={setId} />
       <div className="bench" role="tabpanel" aria-label={bench.label}>
@@ -239,8 +239,8 @@ function Behind() {
       <div>
         <h2>Where Bun is faster</h2>
         <p>
-          On long calculations in pure JavaScript, pechka is now ahead of JavaScriptCore, the engine in Bun: it takes 0.80 of
-          the time on JetStream 3, and 0.87 of the time on 98 programs of npm packages. But 21 of those 98 take longer in pechka.
+          On long calculations in pure JavaScript, pechka is ahead of JavaScriptCore, the engine in Bun: it takes 0.79 of
+          the time on JetStream 3, and 0.87 of the time on 98 programs of npm packages. But 19 of those 98 take longer in pechka.
         </p>
         <p>
           Bun is also faster in many short calls into the engine, such as a regular expression on a short string. On x86-64, pechka does
@@ -284,8 +284,8 @@ function Engine() {
           nothing holds, and large buffers go back to the system.
         </p>
         <p>
-          In a run of 271.5 million requests at 905,000 requests/s, the memory of the process went from 24.3 to 24.7 MB, and it stayed
-          there in the last 50 of the 300 seconds (Linux arm64). In an earlier mixed run of 3.6 million requests with WebSockets and workers, the heap stayed at 1.8 MB.
+          In a run of 271.2 million requests at 904,000 requests/s, the memory of the process went from 23.7 to 24.7 MB, and it stayed
+          there in the last 50 of the 300 seconds (Linux arm64). In a mixed run of 3.6 million requests with WebSockets and workers, the heap stayed at 1.8 MB.
         </p>
       </div>
       <dl>

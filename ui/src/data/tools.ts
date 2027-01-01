@@ -37,7 +37,7 @@ export const tools: Tool[] = [
     ],
     code: { file: 'run.ts', ...run },
     terminal: `$ pechka run.ts\n${clean(runOut)}`,
-    bars: { ...row('Time to start a worker and get its answer', 3.6, 10.6), unit: 'ms' },
+    bars: { ...row('Time to start a worker and get its answer', 4.9, 11.6), unit: 'ms' },
     missing: 'The flags `--inspect`, `--cpu-prof` and `--heap-prof` print a note and do nothing.',
   },
   {
@@ -46,7 +46,7 @@ export const tools: Tool[] = [
     replaces: 'npm, yarn, pnpm and npx',
     text: [
       'pechka installs from your `package.json` and writes the same `bun.lock` as Bun, byte for byte. Each reads the file of the other, so a team can move one person at a time.',
-      'Workspaces, overrides, trusted dependencies, private registries and frozen lockfiles work. When nothing changed, an install of 213 packages takes 2.5 ms, and 3.0 ms in Bun. From the cache with no lockfile it takes 24.0 ms, and Bun takes 20.3 ms.',
+      'Workspaces, overrides, trusted dependencies, private registries and frozen lockfiles work. When nothing changed, an install of 213 packages takes 2.6 ms, and 2.7 ms in Bun. From the cache with no lockfile it takes 22.6 ms, and Bun takes 20.9 ms.',
     ],
     terminal: `$ pechka add hono zod
 pechka add v1.0.26.1205
@@ -93,7 +93,7 @@ $ pechka x cowsay warm
     ],
     code: { file: 'check.ts', ...check },
     terminal: `$ pechka check check.ts\n${clean(checkOut)}`,
-    bars: { ...row('Time to check one line', 12.0, 50.4, ['tsc 7.1', 74.7]), unit: 'ms' },
+    bars: { ...row('Time to check one line', 10.1, 47.7, ['tsc 7.1', 73.6]), unit: 'ms' },
     missing: 'The flags `--aot` and `--explain`.',
   },
   {
@@ -123,7 +123,7 @@ $ PORT=8080 ./todo-api &
 todo API on http://localhost:8080/api/todos
 $ curl -s localhost:8080/api/todos -d '{"title":"buy milk"}'
 {"id":1,"title":"buy milk","done":false,"created":"2026-12-25 23:21:20"}`,
-    bars: { ...row('A compiled hello world', 39.3, 144.6), unit: 'MB' },
+    bars: { ...row('A compiled hello world', 36.1, 144.6), unit: 'MB' },
     missing: 'Executables for another system or CPU (`--target`) and `--compile-exec-argv`.',
   },
 ];
